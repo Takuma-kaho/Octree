@@ -73,6 +73,8 @@ export const SETTINGS = [
   ["Shown like “14:05”.", "「14:05」のように出します。", "显示为“14:05”。", "顯示為「14:05」。", "“14:05”처럼 표시합니다.", "Se muestra como “14:05”.", "Mostrado como “14:05”.", "Affiché comme « 14:05 ».", "Angezeigt wie „14:05“."],
   ["Relative", "経過時間", "相对时间", "相對時間", "상대 시간", "Relativo", "Relativo", "Relatif", "Relativ"],
   ["Clock", "時刻", "具体时间", "具體時間", "시각", "Reloj", "Relógio", "Horloge", "Uhrzeit"],
+  ["Forest on New thread", "新しいスレッドの森", "新线程里的森林", "新執行緒的森林", "새 스레드의 숲", "Bosque en el nuevo hilo", "Floresta no novo tópico", "Forêt dans le nouveau fil", "Wald im neuen Thread"],
+  ["A small pixel-art forest at the bottom.", "下に小さなドット絵の森を出します。", "在底部显示一片像素风的小森林。", "在底部顯示一片像素風的小森林。", "아래에 작은 픽셀 아트 숲을 보여 줍니다.", "Un pequeño bosque pixelado abajo.", "Uma pequena floresta em pixel art embaixo.", "Une petite forêt en pixel art en bas.", "Ein kleiner Pixel-Wald am unteren Rand."],
   ["Reduce motion", "動きを減らす", "减少动态效果", "減少動態效果", "동작 줄이기", "Reducir movimiento", "Reduzir movimento", "Réduire les animations", "Bewegung reduzieren"],
   ["System follows your Mac.", "システムは Mac の設定に合わせます。", "“跟随系统”会使用 Mac 的设置。", "「跟隨系統」會使用 Mac 的設定。", "시스템은 Mac 설정을 따릅니다.", "Sistema sigue a tu Mac.", "Sistema segue o seu Mac.", "Système suit votre Mac.", "System folgt deinem Mac."],
 

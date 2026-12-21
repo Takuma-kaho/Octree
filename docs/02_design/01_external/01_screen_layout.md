@@ -154,6 +154,8 @@
 | 箱の下の左 | プロジェクト（Auto は書いた文から決める）、フォルダ（プロジェクトにフォルダがあるとき）、くり返しの印 | フォルダのメニューに「すべてのフォルダ」「別のコピーで作業する」 |
 | 箱の下の右 | 優先度（Agent decides）、任せ方（When it’s done。中に Automate tasks like this） | くり返しを選んで送ると、すぐ1回目が動き、自動の作業に入る |
 | 例 | プロジェクトに合う頼む例 | 押すと箱に入る |
+| 続けてやる（任せ方のメニューの中） | くり返し、曜日（毎週のとき。いくつでも）・日にち（毎月）・間隔（数時間おき）、時刻、決める | 行を押すと、同じ場所で一覧に切り替わる。時刻は30分刻みで、数字を打つとそこへ飛ぶ |
+| 下の飾り | ドット絵の森（木はモノトーン、蛍だけ橙）。少しだけ動く | 押せない。設定の Appearance で消せる。動きを減らす設定では止まった1枚 |
 
 送ったあと・進行中と完了を開いたとき：
 
@@ -188,10 +190,10 @@
 | ページ | 中身 |
 |---|---|
 | General | Language（表示の言語）、Notifications（知らせ、音、Dock の件数、知らせない時間、朝のまとめ）、Startup（ログインで開く、開いたときの画面）、Writing（送るキー）、Confirmations（終わる前に聞く） |
-| Appearance | Color scheme（System・Light・Dark を絵で選ぶ）、Interface（文字の大きさ、Inbox の行、時刻の出し方、動きを減らす） |
+| Appearance | Color scheme（System・Light・Dark を絵で選ぶ）、Interface（文字の大きさ、Inbox の行、時刻の出し方、動きを減らす、新しいスレッドの森） |
 | Providers | 左にエンジンの一覧（版、更新の印、サインアウト）、右に中身：Status、Usage（使った量のメーター）、Account（ぼかしたメール、Sign out）、Ask before（先に聞く操作のスイッチ）、Models（隠す）、What it can use |
 | Threads | New threads（モデル、使い切ったときの代わり、任せ方、優先度）、While it works（作業の見せ方） |
-| Automations | しくみの3段の説明、自分の自動の作業（任せ方、スイッチ、⋯：今すぐ動かす・最初のスレッドを開く・消す）、新しく作る、例から始める |
+| Automations | しくみの3段の説明、自分の自動の作業（任せ方、スイッチ、⋯：今すぐ動かす・最初のスレッドを開く・消す）、新しく作る（1行目に くり返し・曜日など・時刻、2行目に任せ方と決めるボタン）、例から始める |
 | Rules | Learning（学習する、自分で書く）、種類ごとの決まり（使った回数、スイッチ、⋯：直す・消す） |
 | Projects | Sorting（振り分ける）、Projects（一覧と Edit、New project）、Archived（戻す） |
 | Apps | 左につないだアプリ（ぼかしたアカウント、スイッチ）、右に中身：Status、Inbox（持ってくるもの、範囲）、Agents（使えるか）、Account。Add app で小窓（P10） |

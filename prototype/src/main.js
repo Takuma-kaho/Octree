@@ -265,7 +265,8 @@ setTimeout(() => keys.showTip(), 1200);
 // ---------- 設定を画面に効かせる ----------
 // 文字の大きさ・動き・時刻・Inbox の行・送るキー。言語は全部の画面を描き直す
 function onPrefs(k) {
-  if (k === "size" || k === "motion") return applyLook();
+  if (k === "size" || k === "motion") { applyLook(); return thread.refresh(); }
+  if (k === "scenery") return thread.refresh();
   if (k === "lang") setLang(prefs.lang);
   if (k === "rows" || k === "time" || k === "send" || k === "lang") {
     inbox.refresh();

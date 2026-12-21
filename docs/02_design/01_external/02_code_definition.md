@@ -177,11 +177,14 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | コード | 値 | 画面（英語） | 日本語 |
 |---|---|---|---|
 | きっかけ | `schedule` / `similar` | （時刻で出す）/ When something like it comes in | 決まった時刻 / 似たものが来たとき |
-| くり返し | `daily` / `weekdays` / `weekly` / `similar` | Every day / Weekdays / Every week / When it comes in | 毎日 / 平日 / 毎週 / 似たものが来たとき |
-| 曜日 | `mon` 〜 `sun` | Mon 〜 Sun | 月 〜 日 |
+| くり返し | `daily` / `weekdays` / `weekly` / `monthly` / `hourly` / `similar` | Every day / Weekdays / Every week / Every month / Every few hours / When something like it comes in | 毎日 / 平日 / 毎週 / 毎月 / 数時間おき / 似たものが来たとき |
+| 曜日（毎週のとき。いくつでも） | `mon` 〜 `sun` | Mon 〜 Sun | 月 〜 日 |
+| 日にち（毎月のとき） | `1` 〜 `28` / `last` | Day 1 〜 Day 28 / Last day | 1日 〜 28日 / 末日 |
+| 間隔（数時間おきのとき） | `1` / `2` / `3` / `6` / `12` | Every hour / Every {n} hours | 1時間おき / {n}時間おき |
 | 状態 | `on` / `off` | （スイッチ） | 動かす / 止める |
 
-- 時刻は、選べる候補（7:00、8:00、9:00、12:00、18:00）から選ぶ
+- 時刻は 0:00〜23:30 の30分刻みで選ぶ（数時間おきと、似たものが来たときは時刻なし）。知らせない時間と朝のまとめも同じ
+- 毎週の曜日は、最後の1つは外せない。7日すべてなら「毎日」、月〜金なら「平日」と出す
 - 動くと、新しいスレッドとして始まる。任せ方は自動の作業ごとに選ぶ
 - 新しいスレッドで「くり返す」を選んで送ると、すぐ1回目が動き、自動の作業に入る
 
@@ -237,6 +240,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | Inbox の行 | `one_line` / `two_lines` | One line / Two lines | `one_line` |
 | 時刻の出し方 | `relative` / `clock` | Relative / Clock | `relative` |
 | 動きを減らす | `system` / `on` / `off` | System / On / Off | `system` |
+| 新しいスレッドの森 | `true` / `false` | Forest on New thread | `true` |
 | 新しいスレッドの任せ方 | 3章の任せ方 | When it’s done | `ask_first` |
 | 新しいスレッドの優先度 | `agent_decides` と 3章の優先度 | Agent decides など | `agent_decides` |
 | 学習する | `true` / `false` | Learn from what I do | `true` |
