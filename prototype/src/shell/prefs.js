@@ -2,7 +2,7 @@
 // この Mac に残す（閉じても、再読み込みしても戻らない）
 import { detectLang, LANGS } from "./i18n.js";
 
-const KEY = "newapp2.settings.v1";
+const KEY = "octree.settings.v1";
 
 export const PREF_DEFAULTS = {
   notify: "all", sound: true, badge: true, quiet: true, qFrom: "22:00", qTo: "8:00", digest: false, digestAt: "9:00",

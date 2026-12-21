@@ -10,6 +10,7 @@ import { APP_CATALOG, ENGINES, MCP_SERVERS, FOUND_MCP, OUTSIDE, AUTOMATIONS, AUT
 import { sourceMark } from "../shell/sidebar-nav.js";
 import { logo } from "../shell/brand.js";
 import { prefs, PREF_DEFAULTS, savePrefs } from "../shell/prefs.js";
+import { APP_NAME, appMark } from "../shell/app-mark.js";
 import { REPEAT, DAYS, TIMES, DATES, EVERY, freshRepeat, repeatLabel, nextRun, dateShort, everyName, toggleDay, timeFromKeys, centerCurrent } from "../shell/repeat.js";
 import { captureSegs, playSegs } from "../shell/seg.js";
 import { LANGS, t as tr } from "../shell/i18n.js";
@@ -348,9 +349,9 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
       + sec("Danger zone", row({ id: "delete", t: "Delete all data", d: confirmDel ? "Delete everything? This can’t be undone." : "Removes items, decisions, and learned rules from this computer.", c: confirmDel ? '<button type="button" class="st-btn is-sm" data-st-delno>Cancel</button><button type="button" class="st-btn is-sm is-pri is-danger" data-st-delno>Delete</button>' : '<button type="button" class="st-btn is-sm is-danger" data-st-del>Delete…</button>' }), { cls: "is-danger" });
   }
   function about() {
-    const logo = '<svg viewBox="0 0 20 20" width="30" height="30" aria-hidden="true"><rect x="2" y="2" width="7" height="7" rx="2" fill="#E0873A"/><rect x="11" y="2" width="7" height="7" rx="2" fill="currentColor" opacity=".18"/><rect x="2" y="11" width="7" height="7" rx="2" fill="currentColor" opacity=".18"/><rect x="11" y="11" width="7" height="7" rx="2" fill="currentColor" opacity=".55"/></svg>';
+    const logo = appMark(30);
     const upd = updateState === "busy" ? think("Checking") : updateState === "done" ? '<span class="st-state">Up to date</span>' : '<button type="button" class="st-btn is-sm" data-st-checkupd>Check for updates</button>';
-    return sec("", row({ id: "version", lead: logo, t: "New App 2", d: "Version 0.1.0", c: upd })
+    return sec("", row({ id: "version", lead: logo, t: APP_NAME, d: "Version 0.1.0", c: upd })
       + row({ t: "What’s new", d: `Version ${NEWS.version}`, c: `<button type="button" class="st-ib" data-st-dlg="news" aria-label="What’s new" title="Open">${IC.fwd}</button>` })
       + row({ t: "Open source licenses", c: `<button type="button" class="st-ib" data-st-dlg="licenses" aria-label="Open source licenses" title="Open">${IC.fwd}</button>` }));
   }
@@ -727,7 +728,7 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
       return render();
     }
     if (at("[data-st-addrule]")) return addRule();
-    if (at("[data-st-export]")) { toast('<b>Exported</b><div class="tr">new-app-2-export.json</div>'); return render(); }
+    if (at("[data-st-export]")) { toast('<b>Exported</b><div class="tr">octree-export.json</div>'); return render(); }
     if (at("[data-st-del]")) { confirmDel = true; return render(); }
     if (at("[data-st-delno]")) { confirmDel = false; return render(); }
     if (at("[data-st-checkupd]")) { updateState = "busy"; render(); setTimeout(() => { updateState = "done"; if (isOpen()) render(); }, 1400); }
