@@ -11,6 +11,7 @@ import { DETAILS } from "../data/demo-detail.js";
 import { SUGGESTIONS, guessProject, guessPriority, WORK_LOG, THINK_STATES, REPLY_ANSWER, HEARD, HISTORY } from "../data/demo-thread.js";
 import { sourceMark } from "../shell/sidebar-nav.js";
 import { captureSegs, playSegs } from "../shell/seg.js";
+import { composerHtml as composer, trayHtml as tray } from "../shell/composer.js";
 import { isSendKey, prefs, timeLabel } from "../shell/prefs.js";
 import { REPEAT, DAYS, TIMES, freshRepeat, repeatLabel, repeatShort, nextRun } from "../shell/repeat.js";
 import { AUTOMATIONS } from "../data/demo-settings.js";
@@ -80,35 +81,26 @@ export function initNewThread({ root, onChrome, onExit, onChange, onOpenSettings
   const opts = () => (view === "new" ? set : T());
 
   // ---------- 部品 ----------
-  function refHtml(r, i) {
-    const rm = `<button type="button" class="x" data-ntunref="${i}" aria-label="Remove">${IC.x}</button>`;
-    if (r.kind === "img") return `<span class="ak-thumb" style="background-image:url('${r.url}')" title="${esc(r.name)}">${rm}</span>`;
-    return `<span class="ak-ref is-art">${IC.doc}${esc(r.name)}${rm}</span>`;
-  }
-  const trayHtml = (anim) => `<div class="ak-tray${anim ? " is-new" : ""}" role="menu">
-      <button type="button" role="menuitem" data-ntpick="image">${IC.image}<span class="nm">Image</span><kbd>⌘V</kbd></button>
-      <button type="button" role="menuitem" data-ntpick="file">${IC.doc}<span class="nm">File</span></button>
-    </div>`;
+  const trayHtml = (anim) => tray({ anim, imgAttr: 'data-ntpick="image"', fileAttr: 'data-ntpick="file"' });
 
   // 入力欄（右パネルと同じ部品）。hero は真ん中の大きい形、dock はスレッドの下に出る形
   function composerHtml(kind, anim) {
-    const ph = rec ? "Listening…" : kind === "hero" ? "Describe the task…" : "Reply…";
-    return `<div class="ak-cwrap nt-cmp is-${kind}${kind === "dock" && dockFresh ? " is-in" : ""}">
-      ${menu === "tray" ? trayHtml(anim) : ""}
-      <div class="ak-comp${rec ? " is-rec" : ""}" data-ak-comp>
-        ${refs.length ? `<div class="ak-attrow">${refs.map(refHtml).join("")}</div>` : ""}
-        <textarea data-ntin rows="1" placeholder="${ph}" aria-label="${kind === "hero" ? "What do you need done?" : "Reply"}">${esc(draft)}</textarea>
-        <div class="ak-tool">
-          <button type="button" class="ak-tb${menu === "tray" ? " is-on" : ""}" data-ak-attach aria-label="Add" title="Add">${IC.plus}</button>
-          <span class="grow"></span>
-          ${picker.trigHtml(menu === "model")}
-          ${micHtml(rec)}
-          ${sendHtml(draft.trim() || refs.length)}
-        </div>
-      </div>
-      ${menu === "model" ? picker.html(anim) : ""}
-      <input type="file" multiple hidden data-ntfile>
-    </div>`;
+    return composer({
+      cls: `nt-cmp is-${kind}${kind === "dock" && dockFresh ? " is-in" : ""}`,
+      input: "data-ntin",
+      text: draft,
+      placeholder: kind === "hero" ? "Describe the task…" : "Reply…",
+      aria: kind === "hero" ? "What do you need done?" : "Reply",
+      refs,
+      unrefAttr: "data-ntunref",
+      rec,
+      tray: menu === "tray" ? trayHtml(anim) : "",
+      trayOn: menu === "tray",
+      picker,
+      modelOn: menu === "model",
+      anim,
+      file: "data-ntfile"
+    });
   }
 
   const projLabel = (p) => (p === "auto" ? `${IC.folder}Auto` : `${projMark(PROJECTS[p])}${esc(PROJECTS[p].name)}`);
@@ -192,17 +184,47 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     return `<p class="nt-p">${esc(e.text)}</p>`;
   }
 
+  // 作業の記録は流さない。エンジンの最新の一文だけを「いま」として出し、ほかの記録は1行にたたむ（押すと全部）
+  function logHtml(t, st) {
+    const items = st === "done" ? t.items.filter((e) => e.k !== "done") : t.items;
+    const parts = [];
+    let seg = null;
+    for (const e of items) {
+      if (e.k === "head") { seg = { head: e, list: [] }; parts.push(seg); continue; }
+      if (seg && (e.k === "p" || e.k === "s" || e.k === "cmd")) { seg.list.push(e); continue; }
+      seg = null;
+      parts.push(e);
+    }
+    const lastSeg = parts.length && parts[parts.length - 1].head ? parts[parts.length - 1] : null;
+    let html = parts.map((x) => (x.head ? segHtml(x, t.working && x === lastSeg, t) : entryHtml(x))).join("");
+    if (t.working && !lastSeg) html += `<div data-ntthink>${thinkHtml(THINK_STATES, t.ti)}</div>`;
+    return html;
+  }
+  function segHtml(seg, live, t) {
+    const ps = seg.list.filter((e) => e.k === "p");
+    const now = ps[ps.length - 1];
+    const rest = seg.list.filter((e) => e !== now);
+    const steps = rest.filter((e) => e.k === "s" || e.k === "cmd");
+    const sum = (steps.length ? steps : rest.slice(0, 1))
+      .map((e) => (e.k === "cmd" ? `<span><code>${esc(e.text)}</code> <span class="res${e.bad ? " is-bad" : ""}">${esc(e.res)}</span></span>` : `<span>${esc(e.text)}</span>`))
+      .join("<i>·</i>");
+    const nowHtml = now ? `<p class="nt-p nt-now${live ? " is-live" : ""}">${live ? '<span class="nt-pulse"></span>' : ""}<span>${esc(now.text)}</span></p>` : live ? `<div data-ntthink>${thinkHtml(THINK_STATES, t.ti)}</div>` : "";
+    const restHtml = rest.length ? `<details class="nt-steps"><summary><span class="ln">${sum}</span>${IC.chev}</summary><div class="nt-steps-in">${rest.map(entryHtml).join("")}</div></details>` : "";
+    return entryHtml(seg.head) + nowHtml + restHtml;
+  }
+
   function threadHtml(anim) {
     const t = T();
     const b = setBtns("nt-tag", anim, false);
     const st = statusOf(t.id);
     // 人とのやり取りで終わったもの（返事を送った・完了にした）は、ここからは続けない
     const dock = t.person && st === "done" ? "" : dockOpen ? composerHtml("dock", anim) : `<button type="button" class="nt-replypill${dockFresh ? " is-in" : ""}" data-ntdock>Reply…</button>`;
-    const tag = st === "done" ? `<span class="nt-tag is-done">${IC.check}Done</span>` : st === "queued" ? `<span class="nt-tag is-queued">${IC.clock}Queued</span>` : '<span class="nt-tag is-status">In progress</span>';
+    const endE = st === "done" ? t.items.find((e) => e.k === "done") : null;
+    const tag = st === "done" ? `<span class="nt-tag is-done">${IC.check}${esc(endE?.text || "Done")}</span>` : st === "queued" ? `<span class="nt-tag is-queued">${IC.clock}Queued</span>` : '<span class="nt-tag is-status">In progress</span>';
     return `<div class="nt-scroll"><div class="nt-doc${entering ? " is-entering" : ""}">
         <h1 class="nt-title">${esc(t.title)}</h1>
         <div class="nt-tags">${tag}${b.pri}${b.proj}${t.person ? "" : b.mode}${t.repeat ? `<button type="button" class="nt-tag is-repeat" data-ntautolink title="${esc(repeatLabel(t.repeat))} · Open in Automations">${IC.repeat}${esc(repeatShort(t.repeat))}</button>` : ""}</div>
-        <div class="nt-log">${t.items.map(entryHtml).join("")}${t.working ? `<div data-ntthink>${thinkHtml(THINK_STATES, t.ti)}</div>` : ""}</div>
+        <div class="nt-log">${logHtml(t, st)}</div>
       </div></div>
       <div class="nt-dock">${dock}</div>`;
   }
@@ -268,16 +290,12 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
       // 設定の Show the work が When it’s finished なら、終わるまでためておく（考え中だけ出す）
       if (prefs.stream === "done") { (t.held ||= []).push(e); continue; }
       t.items.push(e);
-      const log = isOpen() && view === "thread" && cur === t.id && root.querySelector(".nt-log");
-      if (!log) continue;
-      const holder = document.createElement("div");
-      holder.innerHTML = entryHtml(e);
-      const node = holder.firstElementChild;
-      log.insertBefore(node, log.querySelector("[data-ntthink]"));
+      if (!(isOpen() && view === "thread" && cur === t.id)) continue;
       const sc = root.querySelector(".nt-scroll");
       const near = sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 200;
-      if (e.k === "p") await streamIn(node, { scroller: near ? sc : null });
-      else node.classList.add("is-new");
+      const opened = [...root.querySelectorAll(".nt-steps")].map((d) => d.open);
+      render();
+      root.querySelectorAll(".nt-steps").forEach((d, i) => { if (opened[i]) d.open = true; });
       if (near) scrollEnd();
     }
     t.running = false;

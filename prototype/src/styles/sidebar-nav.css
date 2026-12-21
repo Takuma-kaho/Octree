@@ -92,30 +92,17 @@
   background: var(--c);
 }
 
-/* 最近の案件の頭につく、エンジンかつながる先のアイコン */
+/* エンジンとつながる先のロゴ（shell/brand.js）。1色のロゴは文字の色に合わせる */
+.logo { display: block; width: 100%; height: 100%; }
+.logo.is-mono { color: var(--fg); }
 .src {
   display: grid;
   flex: none;
   place-items: center;
   width: 20px;
   height: 20px;
-  border-radius: 5px;
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 1;
 }
-.src-cc { background: color-mix(in srgb, #D97745 16%, transparent); color: #D97745; }
-.src-codex { background: color-mix(in srgb, var(--fg) 86%, transparent); color: var(--card); font-size: 9px; letter-spacing: -.5px; }
-.src-gmail { background: color-mix(in srgb, #D94B3F 14%, transparent); color: #D94B3F; }
-.src-slack { background: color-mix(in srgb, #7B4FB8 14%, transparent); color: #7B4FB8; }
-.src-x { background: var(--fg); color: var(--card); }
-.src-github { background: color-mix(in srgb, var(--fg) 12%, transparent); color: var(--fg); }
-
-/* 枠の中に置くときは、地の色をなくして記号だけにする */
-.ibx-mark .src-codex,
-.ibx-mark .src-x,
-.ibx-chip .src-codex,
-.ibx-chip .src-x { color: var(--fg); }
+.src .logo { width: 15px; height: 15px; }
 
 .side-foot {
   display: flex;

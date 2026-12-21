@@ -8,6 +8,7 @@
 import { CONNECTIONS, NOTICES, PROJECTS, SOURCES } from "../data/demo.js";
 import { APP_CATALOG, ENGINES, MCP_SERVERS, FOUND_MCP, OUTSIDE, AUTOMATIONS, AUTOMATION_EXAMPLES, RULES, NEWS, LICENSES } from "../data/demo-settings.js";
 import { sourceMark } from "../shell/sidebar-nav.js";
+import { logo } from "../shell/brand.js";
 import { prefs, PREF_DEFAULTS, savePrefs } from "../shell/prefs.js";
 import { REPEAT, DAYS, TIMES, freshRepeat, repeatLabel, nextRun } from "../shell/repeat.js";
 import { captureSegs, playSegs } from "../shell/seg.js";
@@ -167,7 +168,7 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
   const backBtn = (name) => `<button type="button" class="st-back" data-st-mdback>${IC.back}${name}</button>`;
   const think = (t) => `<span class="ak-think sm">${matrix("orbit")}${t}…</span>`;
   const mark = (src) => `<span class="st-mark">${sourceMark(src)}</span>`;
-  const pav = (p) => `<span class="st-pav" style="--pc:${PROVIDERS[p].color}"><svg viewBox="0 0 16 16">${PROVIDERS[p].glyph}</svg></span>`;
+  const pav = (p) => `<span class="st-pav">${logo(PROVIDERS[p].logo)}</span>`;
   const usedBy = () => `<div class="st-used"><span class="av">${liveEngines().map((g) => av(g.p)).join("")}</span><span class="st-ds" style="margin:0">${liveEngines().map(engName).join(", ")}</span></div>`;
   const copyBtn = (k) => `<button type="button" class="st-ib" data-st-copy="${k}" aria-label="Copy" title="Copy">${copied === k ? IC.ok : IC.copy}</button>`;
 
@@ -203,14 +204,14 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
   function providers() {
     const upd = ENGINES.some((g) => !g.missing && g.ver !== g.latest);
     const list = ENGINES.map((g) => {
-      if (g.missing) return `<div class="st-mi${provSel === g.id ? " is-on" : ""}" data-st-prov="${g.id}"><span class="st-pav is-miss">◇</span><div class="tx"><div class="nm">${esc(g.name)}</div><div class="st-ds">Not installed</div></div></div>`;
+      if (g.missing) return `<div class="st-mi${provSel === g.id ? " is-on" : ""}" data-st-prov="${g.id}"><span class="st-pav is-miss">${logo(g.id)}</span><div class="tx"><div class="nm">${esc(g.name)}</div><div class="st-ds">Not installed</div></div></div>`;
       const u = g.ver !== g.latest;
       return `<div class="st-mi${provSel === g.id ? " is-on" : ""}" data-st-prov="${g.id}">${pav(g.p)}<div class="tx"><div class="nm">${PROVIDERS[g.p].name}<span class="st-mono">v${g.ver}</span>${u ? `<span class="up" title="Update available">${IC.update}</span>` : ""}</div><div class="st-ds${g.out ? " is-warn" : ""}">${g.out ? "Signed out" : `Signed in · ${esc(g.plan)}`}</div></div>${sw("eng-" + g.id, g.on, `Use ${PROVIDERS[g.p].name}`)}</div>`;
     }).join("") + `<button type="button" class="st-md-add" data-st-addprov>${IC.plus}Add provider</button>`;
     const g = ENGINES.find((x) => x.id === provSel);
     let det;
     if (g.missing) {
-      det = `${backBtn("Providers")}<div class="st-dh"><span class="st-pav is-miss">◇</span><b>${esc(g.name)}</b></div>
+      det = `${backBtn("Providers")}<div class="st-dh"><span class="st-pav is-miss">${logo(g.id)}</span><b>${esc(g.name)}</b></div>
         <div class="st-dsec"><h3>Install</h3><div class="st-drow"><div class="tx"><div class="st-ds">Run this in Terminal, then check again.</div></div><div class="ctl">${busy === g.id ? think("Checking") : `<button type="button" class="st-btn is-sm" data-st-recheck="${g.id}">${IC.refresh}Check again</button>`}</div></div><div class="st-code"><span class="st-mono">${esc(g.install)}</span>${copyBtn("inst-" + g.id)}</div></div>`;
     } else {
       const u = g.ver !== g.latest;

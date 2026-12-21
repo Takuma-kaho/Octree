@@ -2,6 +2,7 @@
 // 件数・プロジェクト・最近の案件はデモデータから出す
 import { CONNECTIONS, ITEMS, PROJECTS, RECENT, SOURCES } from "../data/demo.js";
 import { projMark } from "./project-mark.js";
+import { logo } from "./brand.js";
 
 const KEY_FOLDED = "newapp2.sidebar-folded.v1";
 
@@ -24,7 +25,7 @@ function writeFolded(set) {
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 export const sourceMark = (key) =>
-  `<span class="src src-${key}" title="${esc(SOURCES[key].name)}">${esc(SOURCES[key].glyph)}</span>`;
+  `<span class="src src-${key}" title="${esc(SOURCES[key].name)}">${logo(key)}</span>`;
 
 // onSelect({ type: "inbox" | "project" | "item" | "settings", id })
 // onEditProject(id | null, anchor)：Projects の + で作る

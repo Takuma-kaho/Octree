@@ -6,6 +6,8 @@
 // - 入力欄のマイク・送るボタン
 // 画面ごとに別の動きは作らず、ここの部品を使う
 
+import { logo } from "./brand.js";
+
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 export const ic = (d) => `<svg class="ak-ic" viewBox="0 0 16 16">${d}</svg>`;
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,16 +30,14 @@ export const IC = {
 export const PROVIDERS = {
   claude: {
     name: "Claude Code",
-    color: "#D97745",
-    glyph: '<path d="M8 2.5v11M2.5 8h11M4.1 4.1l7.8 7.8M11.9 4.1l-7.8 7.8" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>',
+    logo: "cc",
     models: ["Opus 5.5", "Sonnet 5.5", "Haiku 5.5"],
     label: (n) => `Claude ${n}`,
     efforts: ["Low", "Medium", "High", "Max"]
   },
   codex: {
     name: "Codex",
-    color: "#202020",
-    glyph: '<path d="M4.5 5.5 7 8l-2.5 2.5M8.5 11H12" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    logo: "codex",
     models: ["GPT-5.5", "GPT-5-Codex", "GPT-5-Codex mini"],
     label: (n) => n,
     efforts: ["Low", "Medium", "High", "XHigh"]
@@ -45,7 +45,7 @@ export const PROVIDERS = {
 };
 export const FAVORITES = [["claude", "Opus 5.5"], ["codex", "GPT-5.5"]];
 export const DEFAULT_EFFORT = "Medium";
-export const av = (p) => `<span class="ak-pav" style="--pc:${PROVIDERS[p].color}"><svg viewBox="0 0 16 16">${PROVIDERS[p].glyph}</svg></span>`;
+export const av = (p) => `<span class="ak-pav">${logo(PROVIDERS[p].logo)}</span>`;
 
 // 許可（Permissions）。左から、確かめる度合いが下がる
 export const PERMS = [
@@ -77,7 +77,7 @@ export function createModelPicker() {
     return list
       .map(([p, n], i) => {
         const on = m.model.p === p && m.model.name === n;
-        const glyph = p === "claude" ? `<span class="glyph" style="color:${PROVIDERS.claude.color}">${ic('<path d="M8 1.5v13M1.5 8h13M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2"/>')}</span>` : `<span class="glyph">${av(p)}</span>`;
+        const glyph = `<span class="glyph">${logo(PROVIDERS[p].logo)}</span>`;
         return `<button type="button" class="ak-mrow" role="option" aria-selected="${on}" data-ak-pick="${p}|${esc(n)}">${glyph}<span class="mn">${esc(PROVIDERS[p].label(n))}</span>${on ? '<span class="chk">✓</span>' : ""}<kbd>⌘${i + 1}</kbd></button>`;
       })
       .join("");

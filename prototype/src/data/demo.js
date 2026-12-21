@@ -2,16 +2,16 @@
 // min は「試作品を開いた時刻から何分前か」
 
 export const SOURCES = {
-  cc: { name: "Claude Code", glyph: "✳" },
-  codex: { name: "Codex", glyph: "›_" },
-  gmail: { name: "Gmail", glyph: "M" },
-  slack: { name: "Slack", glyph: "#" },
-  github: { name: "GitHub", glyph: "⌥" },
-  x: { name: "X", glyph: "𝕏" },
-  gcal: { name: "Google Calendar", glyph: "31" },
-  notion: { name: "Notion", glyph: "N" },
-  linear: { name: "Linear", glyph: "◐" },
-  discord: { name: "Discord", glyph: "◎" }
+  cc: { name: "Claude Code" },
+  codex: { name: "Codex" },
+  gmail: { name: "Gmail" },
+  slack: { name: "Slack" },
+  github: { name: "GitHub" },
+  x: { name: "X" },
+  gcal: { name: "Google Calendar" },
+  notion: { name: "Notion" },
+  linear: { name: "Linear" },
+  discord: { name: "Discord" }
 };
 
 export const PROJECTS = {

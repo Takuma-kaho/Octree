@@ -77,7 +77,8 @@
 }
 .ibx-chip.is-text { padding: 0 10px; }
 .ibx-chip em { font-style: normal; font-variant-numeric: tabular-nums; }
-.ibx-chip .src { width: 16px; height: 16px; background: none; }
+.ibx-chip .src { width: 16px; height: 16px; }
+.ibx-chip .src .logo { width: 14px; height: 14px; }
 .ibx-chip:hover { background: var(--hover); color: var(--fg); }
 .ibx-chip.is-on {
   border-color: color-mix(in srgb, var(--fg) 22%, transparent);
@@ -176,7 +177,8 @@
   border-radius: 7px;
   background: var(--card);
 }
-.ibx-mark .src { width: 18px; height: 18px; font-size: 12.5px; background: none; }
+.ibx-mark .src { width: 18px; height: 18px; }
+.ibx-mark .src .logo { width: 16px; height: 16px; }
 
 .ibx-name,
 .ibx-title {

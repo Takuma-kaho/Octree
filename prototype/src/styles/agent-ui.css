@@ -20,8 +20,9 @@
 }
 .ak-ic { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
-.ak-pav { display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--pc); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
-.ak-pav svg { width: 13px; height: 13px; }
+/* エンジンの丸い印。地は白っぽく、ロゴは本物の色のまま */
+.ak-pav { display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--card); box-shadow: inset 0 0 0 1px var(--hair); }
+.ak-pav .logo { width: 12px; height: 12px; }
 
 /* 考え中：ドットのくるくると、入れ替わる一言（シマー） */
 .ak-think { display: flex; align-items: center; gap: 9px; height: 22px; }
@@ -97,6 +98,7 @@
 .ak-trig { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 240px; height: 30px; padding: 3px 8px 3px 4px; border-radius: 999px; font-size: 13.5px; white-space: nowrap; transition: background-color .12s; }
 .ak-trig:hover, .ak-trig.is-on { background: var(--hover); }
 .ak-trig .ak-pav { width: 22px; height: 22px; }
+.ak-trig .ak-pav .logo { width: 13px; height: 13px; }
 .ak-trig .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ak-trig .ef { color: var(--muted); }
 .ak-trig > .ak-ic { width: 13px; height: 13px; color: var(--muted); }
@@ -119,7 +121,7 @@
 .ak-pop .rail > button.is-on { color: var(--fg); }
 .ak-pop .rail > .seg-thumb { position: absolute; right: -1px; width: 2px; border-radius: 2px; background: #4C8DF6; transition: top .25s var(--ease), height .25s var(--ease); }
 .ak-pop .rail .ak-pav { width: 26px; height: 26px; }
-.ak-pop .rail .ak-pav svg { width: 16px; height: 16px; }
+.ak-pop .rail .ak-pav .logo { width: 15px; height: 15px; }
 .ak-star { width: 21px; height: 21px; fill: currentColor; }
 .ak-pop .rail .hr { width: 24px; height: 1px; margin: 2px 0; background: var(--hair); }
 .ak-pop .ml { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px 12px; border-right: 1px solid var(--hair); }
@@ -131,7 +133,7 @@
 .ak-mrow { display: flex; flex: none; align-items: center; gap: 9px; height: 38px; padding: 0 8px; border-radius: 8px; font-size: 14.5px; text-align: left; transition: background-color .12s; }
 .ak-mrow:hover { background: var(--hover); }
 .ak-mrow .glyph { display: grid; flex: none; place-items: center; width: 18px; height: 18px; }
-.ak-mrow .glyph .ak-ic { width: 17px; height: 17px; stroke-width: 1.6; }
+.ak-mrow .glyph .logo { width: 15px; height: 15px; }
 .ak-mrow .mn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ak-mrow .chk { color: var(--muted); font-size: 13.5px; }
 .ak-mrow kbd { margin-left: auto; border-color: transparent; background: color-mix(in srgb, var(--fg) 7%, transparent); }
@@ -197,3 +199,9 @@
 @media (prefers-reduced-motion: reduce) {
   .t-stream-w { opacity: 1; filter: none; }
 }
+
+/* 入力欄が狭いときは、考える深さを隠し、モデル名は省略する（送るはいつも右端に残す） */
+.ak-comp { container-type: inline-size; }
+.ak-tool .ak-trig { flex: 0 1 auto; }
+.ak-tool .ak-send, .ak-tool .ak-mic { flex: none; }
+@container (max-width: 340px) { .ak-tool .ak-trig .ef { display: none; } }
