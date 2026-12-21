@@ -1,7 +1,7 @@
 # コード定義書
 
-状態：たたき台
-最終更新：2026-12-18
+状態：試作品に合わせた版
+最終更新：2026-12-21
 
 ## 1. 目的・方針
 
@@ -13,9 +13,10 @@
 
 - 値は、英語の小文字とアンダースコアで書く（例：`needs_decision`）
 - 画面には値を出さず、この文書で決めた言葉を出す
-- 画面の言葉は仮のもの。画面レイアウトと試作品で見直し、直したらこの文書も直す
+- 画面の言葉は英語で決める。表示するときに、選んだ言語に訳す（13章）。この文書には、英語と日本語を並べて書く
 - 新しい値を足すときは、この文書に足してから使う
 - つながる先（外部サービス、AIエージェント）は、後から足せるようにする
+- 試作品では、値を短く書いているところがある（14章）
 
 ## 2. IDの形
 
@@ -23,112 +24,250 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 
 | 頭の文字 | 対象 | | 頭の文字 | 対象 |
 |---|---|---|---|---|
-| `itm_` | 案件 | | `con_` | コネクター（つないだ外部サービスのアカウント） |
-| `msg_` | 案件の中の1通（連絡、確認、報告、提案、下書き） | | `agt_` | エージェント（つないだClaude Code、Codex） |
+| `itm_` | 案件（スレッドも1つの案件） | | `con_` | コネクター（つないだ外部サービスのアカウント） |
+| `msg_` | 案件の中の1通（連絡、確認、報告、提案、下書き、作業の記録） | | `agt_` | エージェント（つないだClaude Code、Codex） |
 | `prp_` | 提案（次の一手） | | `run_` | エージェントの作業（1回分） |
 | `opt_` | 提案の選択肢 | | `prj_` | プロジェクト |
 | `dec_` | 判断 | | `req_` | エンジンからの確認 |
 | `out_` | 送るもの（返信、投稿、コメント、マージ） | | `lrn_` | 学習した決まり |
 | `art_` | 成果物 | | `log_` | 記録 |
+| `pin_` | ピン（成果物に立てた印） | | `aut_` | 自動の作業 |
+| `ask_` | 相談の1往復 | | `mcp_` | MCPサーバー |
+| `cli_` | ほかのAIアプリ（外から頼んでくるもの） | | | |
 
 ## 3. 案件
 
-| コード | 値 | 画面の言葉 |
-|---|---|---|
-| 案件の状態 | `needs_decision` / `in_progress` / `done` / `hidden` | 判断待ち / 進行中 / 完了 / 非表示 |
-| 案件の出どころ | `connector` / `agent` / `user` | 外部サービス / AIエージェント / あなた |
-| 呼ばれた理由 | `reply_needed` / `decision_needed` / `review_needed` / `fyi` / `maybe` | 返信が要る / 判断が要る / 確認してほしい / 見ておくといい / 関係があるかもしれない |
-| 任せ方 | `ask_first` / `act_and_notify` / `background` | 先に聞く / 進めて知らせる / 裏で進める |
-| 用意の状態 | `none` / `drafted` / `proposed` / `answered` | （出さない） / 下書きあり / 提案あり / 答えあり |
-| 優先度 | `urgent` / `high` / `medium` / `low` | 急ぎ / 高 / 中 / 低 |
-| 優先度を決めた元 | `ai` / `user` / `learned` | AI / あなた / 学習 |
+| コード | 値 | 画面（英語） | 日本語 |
+|---|---|---|---|
+| 案件の状態 | `needs_decision` / `in_progress` / `done` / `hidden` | To decide / In progress / Done / Hidden | 判断待ち / 進行中 / 完了 / 非表示 |
+| 案件の出どころ | `connector` / `agent` / `user` / `other_app` | （出さない） | 外部サービス / AIエージェント / あなた / ほかのアプリ |
+| 呼ばれた理由 | `reply_needed` / `decision_needed` / `review_needed` / `fyi` / `maybe` | （FYI だけ出す） | 返信が要る / 判断が要る / 確認してほしい / 見ておくといい / 関係があるかもしれない |
+| 任せ方 | `ask_first` / `act_and_notify` / `background` | Review first / Just notify / Background | 先に確認する / 知らせるだけ / 裏で |
+| 用意の状態 | `none` / `drafted` / `proposed` / `answered` | （AIの一言で出す） | なし / 下書きあり / 提案あり / 答えあり |
+| 優先度 | `urgent` / `high` / `medium` / `low` | Urgent / High / Medium / Low | 緊急 / 高 / 中 / 低 |
+| 優先度を決めた元 | `ai` / `user` / `learned` | （learned だけ出す） | AI / あなた / 学習 |
+| 未読 | `true` / `false` | Unread（点） | 未読 |
+| 作業の状態（進行中のとき） | `working` / `queued` | Working / Queued | 作業中 / 順番待ち |
 
 ### 3-1. 案件の状態の意味
 
 | 状態 | 入るもの | 移るとき |
 |---|---|---|
 | 判断待ち | 人間の判断が要る案件 | 届いたとき、AIエージェントが確認や提案を出したとき（外部設計書 2-3） |
-| 進行中 | 人間が判断して、AIエージェントが作業している案件 | 承認や指示をしたとき |
-| 完了 | 終わった案件 | 完了にしたとき、送り終えて後の作業がないとき |
+| 進行中 | AIエージェントが作業している案件 | 承認や指示をして、AIの作業が続くとき。新しいスレッドを始めたとき。完了したエージェントの作業に返信したとき |
+| 完了 | 終わった案件 | 完了にしたとき。マージ、送信、投稿などで終わったとき。人に返信したとき。裏で進めた作業が終わったとき |
 | 非表示 | 要らないと判断した案件 | 非表示にしたとき、学習した決まりで隠したとき |
 
 - AIエージェントの1つの作業（スレッド）は、1つの案件にする。同じ作業から何度確認が来ても、案件は増やさない
-- 判断は要らないが目を通しておくとよい案件（報告だけ、関係があるかもしれない連絡）は、状態を分けずに判断待ちに入れ、優先度を下げて並べる。画面では「見ておくといいもの」と呼ぶ
+- 判断は要らないが目を通しておくとよい案件（報告だけ、関係があるかもしれない連絡）は、状態を分けずに判断待ちに入れ、優先度を下げて並べる。画面では FYI と呼ぶ（並べ方のメニューで出す・出さないを選べる）
 - 任せ方による出し方は、外部設計書 2-3 のとおり
 - 進行中の案件でも、AIエージェントがまた判断を求めたら、判断待ちに戻る
-- 完了と非表示の案件は、元に戻せる
+- 判断のすぐあとは、知らせから取り消せる。完了と非表示の案件は、あとからも元に戻せる
+- 「未読にする」と、判断待ちのまま未読に戻る
 
 ### 3-2. 呼ばれた理由の決め方
 
 - 1件に付ける理由は1つ
 - 迷ったら、強いほうを付ける（返信が要る ＞ 判断が要る ＞ 確認してほしい ＞ 見ておくといい ＞ 関係があるかもしれない）。見落としを防ぐため
 
+### 3-3. Inboxの並べ方とまとめ方
+
+| コード | 値 | 画面（英語） | 日本語 | はじめ |
+|---|---|---|---|---|
+| 並べ方（判断待ち） | `priority` / `newest` / `oldest` | Priority / Newest / Oldest | 優先度 / 新しい順 / 古い順 | `priority` |
+| 並べ方（進行中・完了） | `newest` / `oldest` | Newest / Oldest | 新しい順 / 古い順 | `newest` |
+| まとめ方 | `none` / `project` / `source` | None / Project / Source | なし / プロジェクト / 来たところ | `none` |
+| FYI を出すか | `true` / `false` | Show FYI | お知らせも出す | `true` |
+
+- プロジェクトで絞っているときは、プロジェクトでまとめない
+
 ## 4. 案件の中の1通
 
-| コード | 値 | 画面の言葉 |
-|---|---|---|
-| 書いた人の種類 | `person` / `agent` / `user` / `system` | 相手 / AI / あなた / 自動 |
-| 1通の種類 | `message` / `question` / `report` / `proposal` / `draft` / `work_log` | 連絡 / 確認 / 報告 / 提案 / 下書き / 作業の記録 |
+| コード | 値 | 画面（英語） | 日本語 |
+|---|---|---|---|
+| 書いた人の種類 | `person` / `agent` / `user` / `system` | （名前で出す）/ Claude Code など / You / （出さない） | 相手 / AI / あなた / 自動 |
+| 1通の種類 | `message` / `question` / `report` / `proposal` / `draft` / `work_log` / `command` / `outcome` | （中身で出す） | 連絡 / 確認 / 報告 / 提案 / 下書き / 作業の記録 / 実行したコマンド / 結果の一行 |
+| 作業の記録の種類 | `read_files` / `changed_files` / `updated_packages` / `note` | Read {n} files / Changed {n} files / Updated {n} packages / （文） | {n} ファイルを読みました / {n} ファイルを変えました / {n} 個の部品を更新しました / （文） |
+| 結果の一行 | `replied` / `sent` / `merged` / `posted` / `marked_done` / `ran_in_background` | Replied / Sent to {x} / Merged / Posted / Marked done / Ran in background | 返信しました / {x} に送りました / マージしました / 投稿しました / 完了にしました / 裏で実行しました |
+
+- 実行したコマンドは、コマンドと結果の要約（例：20 passed）を1行で出し、押すと出力を読める。画面から打つことはできない
 
 ## 5. 提案と判断
 
-| コード | 値 | 画面の言葉 |
-|---|---|---|
-| 判断の種類 | `approve` / `instruct` / `reply` / `done` / `hide` | 承認 / 指示 / 返信 / 完了 / 非表示 |
-| 次の一手の種類 | `send_reply` / `post` / `comment` / `merge` / `continue_work` / `create_artifact` / `answer_request` / `other` | 返信を送る / 投稿する / コメントする / マージする / 作業を進める / 成果物を作る / 確認に答える / そのほか |
-| 提案の状態 | `open` / `accepted` / `rejected` / `replaced` | 判断待ち / 承認した / 断った / 新しい提案に変わった |
-| 選択肢の印 | `recommended` / `normal` | おすすめ / （出さない） |
+| コード | 値 | 画面（英語） | 日本語 |
+|---|---|---|---|
+| 判断の種類 | `approve` / `instruct` / `reply` / `done` / `hide` | （選択肢の名前）/ Reply / Reply / Mark done / Hide | 承認 / 指示 / 返信 / 完了 / 非表示 |
+| 次の一手の種類 | `send_reply` / `post` / `comment` / `merge` / `continue_work` / `create_artifact` / `answer_request` / `other` | （選択肢の名前で出す） | 返信を送る / 投稿する / コメントする / マージする / 作業を進める / 成果物を作る / 確認に答える / そのほか |
+| 提案の状態 | `open` / `accepted` / `rejected` / `replaced` | （出さない） | 判断待ち / 承認した / 断った / 新しい提案に変わった |
+| 選択肢の印 | `recommended` / `normal` | 橙の点 / （出さない） | おすすめ / （出さない） |
+| エージェントへの返信の行き先 | `same_thread` / `new_thread_with_summary` | （出さない）/ Starts a new {x} thread with a summary | 同じスレッドで続ける / 要約を渡して、{x} の新しいスレッドで始める |
+
+- エージェントへの返信で、そのスレッドと別のエンジンを選んだときだけ、`new_thread_with_summary` になる。同じエンジンのモデルや考える深さを変えるだけなら、同じスレッドで続ける
 
 ## 6. エンジンからの確認
 
 危険な操作の確認は、Claude Code、Codexが出す。本プロダクトは独自の確認を足さず、受け取ったものを見せて、ユーザーの答えをエンジンに返す（外部設計書 1-2）。
 
-| コード | 値 | 画面の言葉 |
-|---|---|---|
-| 確認の種類 | `command` / `file_change` / `network` / `tool` / `question` | コマンドの実行 / ファイルの変更 / 通信 / 道具の利用 / AIからの質問 |
-| 確認の状態 | `pending` / `answered` / `expired` / `cancelled` | 答え待ち / 答えた / 期限切れ / エンジンが取り下げた |
-| 確認への答え | `allow_once` / `allow_session` / `deny` | 今回だけ許す / この作業の間は許す / 断る |
-| 答えた主体 | `user` / `engine` | あなた / エンジンの設定 |
+| コード | 値 | 画面（英語） | 日本語 |
+|---|---|---|---|
+| 確認の種類 | `command` / `file_change` / `network` / `tool` / `question` | （中身で出す） | コマンドの実行 / ファイルの変更 / 通信 / 道具の利用 / AIからの質問 |
+| 確認の状態 | `pending` / `answered` / `expired` / `cancelled` | （出さない） | 答え待ち / 答えた / 期限切れ / エンジンが取り下げた |
+| 確認への答え | `allow_once` / `allow_session` / `deny` | Allow once / Allow for this task / Deny | 今回だけ許可 / この作業のあいだ許可 / 許可しない |
+| 答えた主体 | `user` / `engine` | （出さない） | あなた / エンジンの設定 |
+| 先に聞く操作（設定の Ask before） | `install` / `delete` / `outside` / `command` / `network` | Installing a package / Deleting files / Changing files outside the project / Running a command / Using the internet | 部品を入れる / ファイルを消す / プロジェクトの外のファイルを変える / コマンドを動かす / ネットを使う |
 
 - 確認の種類と答えの選択肢は、エンジンが出すものに合わせる。エンジンにない答えは足さない
+- 先に聞く操作の設定は、作業を始めるときにエンジンに渡す。エンジンの設定ファイルは変えない。本プロダクトが自分で止めることはしない
 - おすすめの出し方は、承認制御設計（`12_approval_policy.md`）で決める
 
-## 7. 学習
+## 7. エンジンとモデル
 
-| コード | 値 | 画面の言葉 |
+| コード | 値 | 画面（英語） | 日本語 |
+|---|---|---|---|
+| エンジン | `claude_code` / `codex` / `opencode` | Claude Code / Codex / OpenCode | （同じ） |
+| エンジンの状態 | `available` / `update_available` / `signed_out` / `not_installed` / `error` | （版の番号）/ v{x} is available / Signed out / Not installed / （出さない） | 使える / 新しい版がある / サインアウト中 / 入っていない / うまく動いていない |
+| 考える深さ | `low` / `medium` / `high` / `max`（Claude Code）・`xhigh`（Codex） | Low / Medium / High / Max / XHigh | 低 / 中 / 高 / 最大 / 最大 |
+| 速さ | `standard` / `fast` | Standard / Fast | 標準 / 高速 |
+| 許可 | `ask` / `edits` / `auto` / `full` | Ask first / Accept edits / Auto / Full access | 先に聞く / 編集は任せる / 自動 / すべて任せる |
+| 使い切ったときの代わり | `none` / `codex` / `claude` | None / GPT-5.5 / Claude Sonnet 5.5 | なし / （モデルの名前） |
+| 作業の見せ方 | `live` / `when_done` | As it happens / When it’s finished | その場で / 終わってから |
+
+- モデルの名前はエンジンが決める。本プロダクトはエンジンから一覧をもらって出す（試作品の見本：Claude Code は Opus 5.5・Sonnet 5.5・Haiku 5.5、Codex は GPT-5.5・GPT-5-Codex・GPT-5-Codex mini）
+- 使わないモデルは、設定で隠せる
+- 考える深さのはじめは `medium`
+
+## 8. 学習
+
+| コード | 値 | 画面（英語） | 日本語 |
+|---|---|---|---|
+| 学習した決まりの種類 | `hide` / `priority` / `recommendation` | Hide / Priority / Recommendations | 隠す / 優先度 / おすすめ |
+| 学習した決まりの元 | `hide_reason` / `priority_change` / `decision_history` / `written` | （元の文で出す） | 非表示の理由 / 優先度の変更 / 判断の積み重ね / あなたが書いた |
+| 学習した決まりの状態 | `active` / `paused` / `deleted` | （スイッチ）/ （スイッチ）/ Delete | 使う / 止める / 消した |
+
+- 優先度は、同じ相手のものを同じ高さに2回変えたら、決まりにする
+- 隠した理由を書いたら、すぐ決まりにする
+- 決まりごとに、使った回数と最後に使ったときを持つ
+
+## 9. つながる先
+
+| コード | 値 | 画面（英語） | 日本語 |
+|---|---|---|---|
+| 外部サービス | `gmail` / `slack` / `x` / `github` / `google_calendar` / `notion` / `linear` / `discord` | Gmail / Slack / X / GitHub / Google Calendar / Notion / Linear / Discord | （同じ） |
+| コネクターの状態 | `connected` / `paused` / `expired` / `disconnected` / `error` | （調べた時刻）/ Paused / Reconnect needed / （一覧から消える）/ （出さない） | つながっている / 止めている / つなぎ直しが必要 / 外した / うまく取り込めていない |
+| Inboxに持ってくるもの | 下の表 | | |
+| エージェントが使えるか | `true` / `false` | Agents can use it | エージェントも使える |
+| MCPサーバーの状態 | `signed_in` / `needs_sign_in` / `local` / `off` | Signed in / Needs sign-in / Runs on this Mac / Turned off | サインイン中 / サインインが必要 / この Mac で動きます / 止めている |
+| ほかのアプリから頼めるか | `true` / `false` | Let other apps ask you to decide | ほかのアプリからも判断を頼めるようにする |
+| つなぎ方 | `cli_login` / `browser_login` / `app_password` / `api_key` | Use your {x} sign-in / Sign in with browser / App password / Your API key | 手元のログインを使う / ブラウザでログイン / アプリパスワード / 自分の API キー |
+
+| 外部サービス | 持ってくるもの（値：画面の英語） | はじめ |
 |---|---|---|
-| 学習した決まりの種類 | `hide` / `priority` / `recommendation` | 隠す / 優先度 / おすすめ |
-| 学習した決まりの元 | `hide_reason` / `priority_change` / `decision_history` | 非表示の理由 / 優先度の変更 / 判断の積み重ね |
-| 学習した決まりの状態 | `active` / `paused` / `deleted` | 使う / 止める / 消した |
+| Gmail | `reply`：Mail that needs a reply / `all`：All new mail / `off`：Nothing | `reply` |
+| Slack、X、Discord | `mentions`：Mentions and DMs / `all`：Every message（Slack だけ） / `off`：Nothing | `mentions` |
+| GitHub | `mine`：Reviews, mentions, failed CI / `all`：Everything / `off`：Nothing | `mine` |
+| Google Calendar | `invites`：Invites and changes / `off`：Nothing | `invites` |
+| Notion | `mentions`：Mentions and comments / `off`：Nothing | `mentions` |
+| Linear | `assigned`：Assigned issues and mentions / `off`：Nothing | `assigned` |
 
-## 8. つながる先
+- 範囲（Gmail のラベル、Slack のチャンネル、GitHub のリポジトリ、Google Calendar のカレンダー）を選べる。はじめはすべて
+- エージェントが送るものは、つながる先にかかわらず、ユーザーの OK を待つ
 
-| コード | 値 | 画面の言葉 |
+## 10. 自動の作業
+
+| コード | 値 | 画面（英語） | 日本語 |
+|---|---|---|---|
+| きっかけ | `schedule` / `similar` | （時刻で出す）/ When something like it comes in | 決まった時刻 / 似たものが来たとき |
+| くり返し | `daily` / `weekdays` / `weekly` / `similar` | Every day / Weekdays / Every week / When it comes in | 毎日 / 平日 / 毎週 / 似たものが来たとき |
+| 曜日 | `mon` 〜 `sun` | Mon 〜 Sun | 月 〜 日 |
+| 状態 | `on` / `off` | （スイッチ） | 動かす / 止める |
+
+- 時刻は、選べる候補（7:00、8:00、9:00、12:00、18:00）から選ぶ
+- 動くと、新しいスレッドとして始まる。任せ方は自動の作業ごとに選ぶ
+- 新しいスレッドで「くり返す」を選んで送ると、すぐ1回目が動き、自動の作業に入る
+
+## 11. プロジェクト
+
+| コード | 値 | 画面（英語） | 日本語 |
+|---|---|---|---|
+| プロジェクトの状態 | `active` / `archived` | （一覧に出る）/ Archived | 使っている / アーカイブ |
+| 色 | `#4F7BE0` / `#B7793B` / `#8A7FD1` / `#3E9E6B` / `#E0453A` / `#E8833A` / `#D4A72C` / `#7A8691` | （色で出す） | 青 / 茶 / 紫 / 緑 / 赤 / 橙 / 黄 / 灰 |
+| アイコン | `dot` / `folder` / `code` / `cup` / `megaphone` / `book` / `star` / `bolt` / `heart` / `globe` / `phone` / `pen` | （絵で出す） | 四角 / フォルダ / コード / カップ / メガホン / 本 / 星 / 稲妻 / ハート / 地球 / スマホ / ペン |
+| フォルダの種類 | `existing` / `new` | （場所）/ New | 前からある / 新しく作る |
+| GitHub にも作るか | `true` / `false` | Also create on GitHub · Private | GitHub にも作る（非公開） |
+| 作業するフォルダ（新しいスレッド） | フォルダの番号 / `all` | （フォルダの名前）/ All folders | すべてのフォルダ |
+| 別のコピーで作業するか | `true` / `false` | Work in a separate copy | 別のコピーで作業する |
+| 新しいスレッドのプロジェクト | プロジェクトのID / `auto` | （名前）/ Auto | 自動（書いた文から決める） |
+
+- フォルダはいくつでも持てる。はじめの1つが、新しいスレッドで最初に選ばれる
+- 新しいフォルダの名前は、プロジェクトの名前を英数字にしたもの（日本語の名前なら `new-project`）
+- 別のコピーで作業するかのはじめは `true`
+
+## 12. 成果物と送るもの
+
+| コード | 値 | 画面（英語） | 日本語 |
+|---|---|---|---|
+| 成果物の種類 | `image` / `comparison` / `choices` / `table` / `chart` / `report` / `prototype` / `code_change` / `test_result` / `command` / `error` / `post` / `file` | （中身で出す） | 画像 / 比較 / 選択肢 / 表 / グラフ / レポート（計画） / 試作品 / コードの変更 / テストの結果 / コマンド / エラー / 投稿 / ファイル |
+| 成果物の見る大きさ | `desktop` / `tablet` / `phone` | （絵で出す） | PC / タブレット / スマホ |
+| 成果物の見る形 | `split` / `full` | Split / Full screen | 横に並べる / 全画面 |
+| 成果物の操作 | `interact` / `comment` | Interact / Comment | 操作する / コメント |
+| ピンの状態 | `draft` / `sent` | （番号の印） | 送る前 / 送った |
+| 送るものの状態 | `waiting` / `sending` / `sent` / `failed` / `cancelled` | （知らせで出す） | 送る前（取り消せる） / 送っている / 送った / 送れなかった / 取り消した |
+
+- ピンの番号：送る前のピンは、消したら詰める。送ったピンは、番号を変えない（相談の答えに「Pin 2」と残るため）。新しいピンは、送ったピンの続きの番号から
+- ピンは、成果物の中の部品に付ける。見る大きさを変えても、同じ部品の上に出る。ほかのページでは出さない
+- 送る前（取り消せる）の長さは4秒（操作一覧 4章）
+
+## 13. 設定の値と言語
+
+| 設定 | 値 | 画面（英語） | はじめ |
+|---|---|---|---|
+| 言語 | `ja` / `en` / `zh-Hans` / `zh-Hant` / `ko` / `es` / `pt` / `fr` / `de` | 日本語 / English / 简体中文 / 繁體中文 / 한국어 / Español / Português / Français / Deutsch | OS の言語（合わなければ `en`） |
+| 知らせ | `all` / `urgent` / `off` | Anything that needs me / Only Urgent and High / Off | `all` |
+| 音、Dock の件数 | `true` / `false` | Sound / Count on the Dock icon | `true` |
+| 知らせない時間 | `true` / `false`、始まりと終わりの時刻 | Quiet hours | `true`、22:00〜8:00 |
+| 朝のまとめ | `true` / `false`、時刻 | Morning summary | `false`、9:00 |
+| ログインで開く | `true` / `false` | Open at login | `true` |
+| 開いたときの画面 | `to_decide` / `last` | To decide / Where I left off | `to_decide` |
+| 送るキー | `enter` / `cmd_enter` | Enter / ⌘ Enter | `enter` |
+| 終わる前に聞く | `true` / `false` | Ask before quitting | `true` |
+| 色 | `system` / `light` / `dark` | System / Light / Dark | `system` |
+| 文字の大きさ | `small` / `default` / `large` | Small / Default / Large | `default` |
+| Inbox の行 | `one_line` / `two_lines` | One line / Two lines | `one_line` |
+| 時刻の出し方 | `relative` / `clock` | Relative / Clock | `relative` |
+| 動きを減らす | `system` / `on` / `off` | System / On / Off | `system` |
+| 新しいスレッドの任せ方 | 3章の任せ方 | When it’s done | `ask_first` |
+| 新しいスレッドの優先度 | `agent_decides` と 3章の優先度 | Agent decides など | `agent_decides` |
+| 学習する | `true` / `false` | Learn from what I do | `true` |
+| プロジェクトに振り分ける | `true` / `false` | Sort new items into projects | `true` |
+| 完了を残す期間 | `30` / `90` / `forever` | 30 days / 90 days / Forever | `90` |
+
+- メールアドレスなどの持ち主の情報は、押すまでぼかして出す
+
+## 14. 試作品での書き方
+
+試作品（`prototype/`）では、次の値を短く書いている。本番は、この文書の値に合わせる。
+
+| この文書の値 | 試作品 |
+|---|---|
+| `needs_decision` / `in_progress` | `decide` / `progress` |
+| `medium` | `mid` |
+| `claude_code` | `cc`（つながる先の印）、`claude`（モデルの選択） |
+| `daily` / `weekly` / `similar` | `day` / `week` / `like` |
+| `schedule` | `sched` |
+| `to_decide` / `cmd_enter` / `small` / `default` / `large` | `decide` / `cmd` / `s` / `m` / `l` |
+| `one_line` / `two_lines` | `one` / `two` |
+| `when_done` | `done` |
+| `agent_decides` | `agent` |
+| `google_calendar` | `gcal` |
+
+## 15. 記録
+
+| コード | 値 | 日本語 |
 |---|---|---|
-| 外部サービス | `gmail` / `slack` / `x` / `github` | Gmail / Slack / X / GitHub |
-| コネクターの状態 | `connected` / `expired` / `disconnected` / `error` | つながっている / 切れた（つなぎ直しが要る） / 外した / うまく取り込めていない |
-| AIエージェント | `claude_code` / `codex` | Claude Code / Codex |
-| エージェントの状態 | `available` / `not_installed` / `not_signed_in` / `error` | 使える / 入っていない / ログインしていない / うまく動いていない |
-| エージェントの作業の状態 | `queued` / `working` / `waiting_user` / `succeeded` / `failed` / `cancelled` | 順番待ち / 作業中 / 判断待ち / 終わった / 止まった / 取り消した |
+| 記録の「誰が」 | `user` / `agent` / `system` / `other_app` | あなた / AI / 自動 / ほかのアプリ |
+| 記録する操作 | `item_created` / `decided` / `undone` / `request_answered` / `sent` / `send_failed` / `send_cancelled` / `priority_changed` / `moved_to_project` / `marked_unread` / `rule_learned` / `rule_changed` / `thread_started` / `automation_ran` / `project_created` / `project_changed` / `project_archived` / `folder_created` / `repo_created` / `connector_connected` / `connector_disconnected` / `mcp_added` / `other_app_allowed` / `setting_changed` / `data_exported` / `data_deleted` | 案件が届いた / 判断した / 取り消した / 確認に答えた / 送った / 送れなかった / 送るのを取り消した / 優先度を変えた / プロジェクトを移した / 未読に戻した / 学習した / 決まりを変えた / スレッドを始めた / 自動の作業が動いた / プロジェクトを作った / プロジェクトを変えた / アーカイブした / フォルダを作った / リポジトリを作った / つないだ / 外した / MCPサーバーを足した / ほかのアプリを許した / 設定を変えた / データを書き出した / データを消した |
 
-## 9. 成果物と送るもの
-
-| コード | 値 | 画面の言葉 |
-|---|---|---|
-| 成果物の種類 | `image` / `comparison` / `table` / `chart` / `report` / `prototype` / `code_change` / `file` | 画像 / 比較 / 表 / グラフ / レポート / 試作品 / コードの変更 / ファイル |
-| 送るものの状態 | `waiting` / `sending` / `sent` / `failed` / `cancelled` | 送る前（取り消せる） / 送っている / 送った / 送れなかった / 取り消した |
-| プロジェクトの状態 | `active` / `archived` | 進行中 / しまった |
-
-- 送る前（取り消せる）の長さは、操作一覧（`10_operation_list.md`）で決める
-
-## 10. 記録
-
-| コード | 値 | 画面の言葉 |
-|---|---|---|
-| 記録の「誰が」 | `user` / `agent` / `system` | あなた / AI / 自動 |
-| 記録する操作 | `item_created` / `decided` / `request_answered` / `sent` / `send_failed` / `send_cancelled` / `priority_changed` / `rule_learned` / `connector_connected` / `connector_disconnected` / `setting_changed` / `data_exported` / `data_deleted` | 案件が届いた / 判断した / 確認に答えた / 送った / 送れなかった / 送るのを取り消した / 優先度を変えた / 学習した / つないだ / 外した / 設定を変えた / データを書き出した / データを消した |
-
-## 11. 画面に出さない値
+## 16. 画面に出さない値
 
 | コード | 値 | 意味 |
 |---|---|---|
@@ -139,13 +278,13 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | | `auth_expired` | 鍵の期限が切れた |
 | | `rate_limited` | 呼び出しの回数の上限を超えた |
 | | `agent_unavailable` | エージェントが使えない（入っていない、ログインしていない） |
+| | `usage_exhausted` | エンジンの契約の使える量を使い切った |
 | | `send_failed` | 相手のサービスが受け取らなかった |
 | | `timeout` | 時間内に答えが返ってこなかった |
 | | `duplicate` | 同じ操作がもう実行されている（二重に実行しない） |
 
-## 12. 未決定
+## 17. 未決定
 
 | # | 決めること | 決める文書 |
 |---|---|---|
-| 1 | 画面の言葉（この文書の言葉はすべて仮） | 画面レイアウト、試作品 |
-| 2 | 多言語に対応するか。対応するなら、この文書の日本語を元に訳す | 外部設計書 |
+| 1 | OpenCode などほかのエンジンを足すときの、考える深さと許可の値 | 内部設計 |
