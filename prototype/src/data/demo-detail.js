@@ -40,13 +40,58 @@ export const DETAILS = {
   },
   D01: {
     reason: "decision",
-    earlier: [you("iPhoneとMacで同期がずれる件を直して", "2h ago"), { agent: true, sub: "work log", text: "原因を調べた → 保存の順番を直した → テストを24件流した", time: "1h ago" }],
+    earlier: [
+      you("iPhoneとMacで同期がずれる件を直して", "3h ago"),
+      { agent: true, q: "原因は保存の順番でした。オフラインから戻ったときも同じことが起きます。一緒に直す？", time: "2h ago" },
+      you("うん、一緒に直して", "2h ago"),
+      { agent: true, sub: "work log", text: "保存の順番を直した → オフラインの戻りを直した → テストを24件流した", time: "1h ago" }
+    ],
     turns: [{
       agent: true,
       q: "iPhoneとMacの同期のずれを直しました。マージする？",
       p: ["保存の順番が入れ替わることがあったので、順番を必ず守るようにしました。"],
       art: [
-        { type: "code", total: "3 files · +42 −8", files: [["src/sync/queue.ts", 31, 6], ["src/sync/merge.ts", 9, 2], ["tests/sync.test.ts", 2, 0]] },
+        {
+          type: "code",
+          total: "3 files · +42 −8",
+          pr: { repo: "memo-app", num: 128, head: "fix/sync-order", base: "main" },
+          // [名前, 増えた行, 減った行, 中身]。中身は差分の一部（残りは「ほか n 行」）
+          files: [
+            ["src/sync/queue.ts", 31, 6, { at: [12, 12], head: " export class SyncQueue {", more: 22, lines: [
+              [" ", "  private pending = new Map<string, Note>();"],
+              ["-", "  private running = 0;"],
+              ["+", "  private tail: Promise<void> = Promise.resolve();"],
+              [" ", ""],
+              ["-", "  push(note: Note) {"],
+              ["-", "    this.pending.set(note.id, note);"],
+              ["-", "    void this.flush(note.id);"],
+              ["+", "  // 前の書き込みが終わってから、次を始める"],
+              ["+", "  enqueue(task: () => Promise<void>) {"],
+              ["+", "    this.tail = this.tail.then(task, task);"],
+              ["+", "    return this.tail;"],
+              ["+", "  }"],
+              ["+", ""],
+              ["+", "  push(note: Note) {"],
+              ["+", "    this.pending.set(note.id, note);"],
+              ["+", "    return this.enqueue(() => this.flush(note.id));"],
+              [" ", "  }"]
+            ] }],
+            ["src/sync/merge.ts", 9, 2, { at: [40, 40], head: " export function merge(local: Note, remote: Note) {", more: 4, lines: [
+              ["-", "  if (remote.updatedAt > local.updatedAt) return remote;"],
+              ["+", "  // 時計のずれに負けないよう、版の番号でくらべる"],
+              ["+", "  if (remote.version !== local.version) {"],
+              ["+", "    return remote.version > local.version ? remote : local;"],
+              ["+", "  }"],
+              [" ", "  return local;"]
+            ] }],
+            ["tests/sync.test.ts", 2, 0, { at: [88, 88], head: ' describe("sync", () => {', lines: [
+              [" ", '  it("同じメモを2台で同時に直す", twoDevices);'],
+              ["+", '  it("保存の順番を守る", keepsOrder);'],
+              ["+", '  it("オフラインから戻ったとき", afterOffline);'],
+              [" ", "});"]
+            ] }]
+          ]
+        },
         { type: "checks", title: "Sync tests", sum: "24 / 24 passed", rows: [["保存の順番を守る", "0.4s"], ["オフラインから戻ったとき", "1.2s"], ["同じメモを2台で同時に直す", "0.8s"]] }
       ]
     }],
@@ -151,7 +196,7 @@ export const DETAILS = {
   },
   D06: {
     reason: "decision",
-    turns: [{ agent: true, q: "メニューページの作り直し、この計画で進める？", p: ["3段階で進めます。"], art: [{ type: "plan", total: "about 5 days", steps: [["写真と文の差し替え", "1 day"], ["スマホでの見やすさ", "2 days"], ["季節メニューの切り替え", "2 days"]] }] }],
+    turns: [{ agent: true, q: "メニューページの作り直し、この計画で進める？", p: ["3段階で進めます。"], art: [{ type: "plan", total: "about 5 days", steps: [["写真と文の差し替え", "1 day", 1], ["スマホでの見やすさ", "2 days", 2], ["季節メニューの切り替え", "2 days", 2]] }] }],
     opts: [["Go with this plan", "Started the plan", "progress"], ["Reshoot photos first", "Asked to reshoot first", "progress"]]
   },
   D07: {
@@ -175,7 +220,13 @@ export const DETAILS = {
   W01: {
     reason: "fyi",
     mode: "act_notify",
-    turns: [{ agent: true, sub: "report", p: ["壊れていたテストを3件直しました。報告だけです。"], art: [{ type: "checks", rows: [["日付の表示", "fixed"], ["タグの並び順", "fixed"], ["ゴミ箱を空にする", "fixed"]] }] }],
+    turns: [{ agent: true, sub: "report", p: [
+      "日付の表示、タグの並び順、ゴミ箱を空にする、の3件です。どれも先週の変更のあとから失敗していました。",
+      "日付の表示：タイムゾーンを考えずに日付を作っていたので、夜11時より後に作ったメモが、次の日の日付になっていました。端末のタイムゾーンで日付を作るように直しました。",
+      "タグの並び順：並べ替えで大文字と小文字を区別していて、「Apple」が「banana」より前に来ていました。区別しないで並べるようにしました。",
+      "ゴミ箱を空にする：消し終わるのを待たずに次へ進んでいたので、テストのほうが先に終わっていました。消し終わるまで待つようにしました。",
+      "3件とも今回の作業とは関係のない古いテストで、ほかのテストへの影響はありません。"
+    ], art: [{ type: "checks", rows: [["日付の表示", "fixed"], ["タグの並び順", "fixed"], ["ゴミ箱を空にする", "fixed"]] }] }],
     opts: [["Got it", "Marked done", "done"]]
   },
   W02: {
@@ -189,7 +240,7 @@ export const DETAILS = {
   W03: {
     reason: "fyi",
     mode: "act_notify",
-    turns: [{ agent: true, sub: "report", p: ["先週の投稿、反応がいつもの2倍でした。"], art: [{ type: "bars", title: "Reactions", note: "last 4 weeks", values: [34, 40, 31, 78] }] }],
+    turns: [{ agent: true, sub: "report", p: ["先週の投稿、反応がいつもの2倍でした。"], art: [{ type: "bars", title: "Reactions", note: "last 4 weeks", labels: ["11/23", "11/30", "12/7", "12/14"], values: [34, 40, 31, 78], base: 35 }] }],
     opts: [["Got it", "Marked done", "done"]]
   }
 };

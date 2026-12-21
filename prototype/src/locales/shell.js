@@ -144,7 +144,6 @@ export const SHELL = [
   ["Ran", "実行", "已运行", "已執行", "실행함", "Ejecutó", "Executou", "A exécuté", "Ausgeführt"],
   ["{n} passed", "{n} 件成功", "{n} 个通过", "{n} 個通過", "{n}개 통과", "{n} correctas", "{n} aprovados", "{n} réussis", "{n} bestanden"],
   ["New thread with a summary", "要約を渡して新しいスレッドで", "带摘要开启新线程", "帶摘要開啟新對話串", "요약을 넘겨 새 스레드로", "Hilo nuevo con un resumen", "Nova thread com um resumo", "Nouveau fil avec un résumé", "Neuer Thread mit Zusammenfassung"],
-  ["Starts a new {x} thread with a summary", "要約を渡して、{x} の新しいスレッドで始めます", "带摘要开启新的 {x} 线程", "帶摘要開啟新的 {x} 對話串", "요약을 넘겨 새 {x} 스레드를 시작합니다", "Empieza un hilo nuevo de {x} con un resumen", "Inicia uma nova thread do {x} com um resumo", "Lance un nouveau fil {x} avec un résumé", "Startet einen neuen {x}-Thread mit Zusammenfassung"],
   ["Started in {x}", "{x} で始めました", "已在 {x} 中开始", "已在 {x} 中開始", "{x}에서 시작함", "Iniciado en {x}", "Iniciado no {x}", "Lancé dans {x}", "In {x} gestartet"],
   ["Not set", "未設定", "未设置", "未設定", "설정 안 됨", "Sin definir", "Não definido", "Non défini", "Nicht festgelegt"],
   ["Choose…", "選ぶ…", "选择…", "選擇…", "선택…", "Elegir…", "Escolher…", "Choisir…", "Wählen …"],

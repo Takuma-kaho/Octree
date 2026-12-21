@@ -95,7 +95,7 @@
 .st-dd .ak-ic { width: 14px; height: 14px; color: var(--muted); }
 .st-dd > .ak-ic:last-child { width: 13px; height: 13px; }
 .st-dd .ak-pav { width: 16px; height: 16px; }
-.st-dd .ak-pav svg { width: 10px; height: 10px; }
+.st-dd .ak-pav .logo { width: 10px; height: 10px; }
 .st-dd.is-sm { min-width: 0; }
 .st-sw { position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: var(--faint); transition: background-color .18s; }
 .st-sw i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .2s var(--ease); }
@@ -139,16 +139,16 @@
 
 /* 印 */
 .st-mark { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border: 1px solid var(--hair); border-radius: 8px; background: var(--card); color: var(--muted); }
-.st-mark .src { width: 20px; height: 20px; font-size: 12px; background: none; }
-.st-mark .src-codex, .st-mark .src-x, .st-mark .src-notion { color: var(--fg); }
-.st-pav { display: inline-grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--pc); }
-.st-pav svg { width: 16px; height: 16px; }
-.st-pav.is-miss { background: var(--selected); color: var(--muted); font-size: 13px; font-weight: 700; }
+.st-mark .src { width: 20px; height: 20px; }
+.st-mark .src .logo { width: 18px; height: 18px; }
+.st-pav { display: inline-grid; flex: none; place-items: center; width: 30px; height: 30px; border: 1px solid var(--hair); border-radius: 8px; background: var(--card); }
+.st-pav .logo { width: 18px; height: 18px; }
+.st-pav.is-miss .logo { opacity: .45; filter: grayscale(1); }
 .st-used { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
 .st-used .av { display: inline-flex; }
 .st-used .ak-pav { width: 16px; height: 16px; }
 .st-used .ak-pav + .ak-pav { margin-left: -4px; box-shadow: 0 0 0 1.5px var(--st-panel); }
-.st-used .ak-pav svg { width: 10px; height: 10px; }
+.st-used .ak-pav .logo { width: 10px; height: 10px; }
 
 /* 左に一覧・右に中身（Providers・Apps） */
 .st-md { display: flex; min-height: 420px; border: 1px solid var(--hair); border-radius: 12px; background: var(--st-panel); }
@@ -254,12 +254,6 @@
 /* サイドバーの Settings：つながる先に直すことがあると橙の点 */
 .side-warn { width: 7px; height: 7px; margin-right: 4px; border-radius: 50%; background: var(--accent); }
 .side-warn[hidden] { display: none; }
-
-/* つながる先の印（サイドバーの色と同じ） */
-.src-gcal { background: color-mix(in srgb, #3B7BE0 14%, transparent); color: #3B7BE0; }
-.src-notion { background: color-mix(in srgb, var(--fg) 12%, transparent); color: var(--fg); }
-.src-linear { background: color-mix(in srgb, #6B6FE0 14%, transparent); color: #6B6FE0; }
-.src-discord { background: color-mix(in srgb, #5865F2 14%, transparent); color: #5865F2; }
 
 @media (prefers-reduced-motion: reduce) {
   .st-scrim { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(0, 0, 0, .4); }

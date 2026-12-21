@@ -1,7 +1,7 @@
 # コード定義書
 
 状態：試作品に合わせた版
-最終更新：2026-12-21
+最終更新：2026-12-22
 
 ## 1. 目的・方針
 
@@ -100,7 +100,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 次の一手の種類 | `send_reply` / `post` / `comment` / `merge` / `continue_work` / `create_artifact` / `answer_request` / `other` | （選択肢の名前で出す） | 返信を送る / 投稿する / コメントする / マージする / 作業を進める / 成果物を作る / 確認に答える / そのほか |
 | 提案の状態 | `open` / `accepted` / `rejected` / `replaced` | （出さない） | 判断待ち / 承認した / 断った / 新しい提案に変わった |
 | 選択肢の印 | `recommended` / `normal` | 橙の点 / （出さない） | おすすめ / （出さない） |
-| エージェントへの返信の行き先 | `same_thread` / `new_thread_with_summary` | （出さない）/ Starts a new {x} thread with a summary | 同じスレッドで続ける / 要約を渡して、{x} の新しいスレッドで始める |
+| エージェントへの返信の行き先 | `same_thread` / `new_thread_with_summary` | （出さない） | （出さない） |
 
 - エージェントへの返信で、そのスレッドと別のエンジンを選んだときだけ、`new_thread_with_summary` になる。同じエンジンのモデルや考える深さを変えるだけなら、同じスレッドで続ける
 
@@ -210,6 +210,8 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 成果物の見る大きさ | `desktop` / `tablet` / `phone` | （絵で出す） | PC / タブレット / スマホ |
 | 成果物の見る形 | `split` / `full` | Split / Full screen | 横に並べる / 全画面 |
 | 成果物の操作 | `interact` / `comment` | Interact / Comment | 操作する / コメント |
+| 写真の比べ方 | `side` / `slider` | Side by side / Slider（絵だけのボタン。名前は乗せたとき） | 並べる / 重ねる |
+| グラフの見せ方 | `chart` / `table` | Chart / Table（同じ） | グラフ / 表 |
 | ピンの状態 | `draft` / `sent` | （番号の印） | 送る前 / 送った |
 | 送るものの状態 | `waiting` / `sending` / `sent` / `failed` / `cancelled` | （知らせで出す） | 送る前（取り消せる） / 送っている / 送った / 送れなかった / 取り消した |
 

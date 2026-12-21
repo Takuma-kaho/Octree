@@ -22,6 +22,9 @@ import { learnFromHide, learnFromPriority } from "../data/demo-settings.js";
 import { isSendKey, sendKbd, timeLabel, prefs } from "../shell/prefs.js";
 import { PRI_NAME, priBars, priMenu, projMenu } from "../shell/pri-menu.js";
 import { createModelPicker, PROVIDERS, DEFAULT_EFFORT } from "../shell/agent-ui.js";
+import { composerHtml as composer, trayHtml as tray, fitInput, imageRefs } from "../shell/composer.js";
+import { HEARD } from "../data/demo-thread.js";
+import { mockShot, photo, postImage, POST_LOOKS, diffHtml, barsHtml, planHtml } from "./artifacts.js";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const ago = (m) => timeLabel(m, { suffix: " ago" });
@@ -68,6 +71,14 @@ const voiceBar = (click) =>
   `<div class="voice-bar"><button type="button" class="voice-cancel" data-vcancel>Cancel <kbd>esc</kbd></button><button type="button" class="voice-rec" data-vsend>${wave()}<span>${click ? "Click to send" : "Release to send"}</span><span class="voice-time" data-vtime>0:00</span></button></div>`;
 
 // ---------- 成果物（本文の中） ----------
+// 成果物ごとの見え方。view：グラフか表か。v：選んでいる画像の案。made：作った案の数。mode：写真の比べ方。folded：たたんだファイル
+const ART_STATE = new WeakMap();
+const ART_LIST = [];
+const artState = (a) => {
+  if (!ART_STATE.has(a)) { ART_STATE.set(a, { id: ART_LIST.push(a) - 1, view: "chart", v: 0, made: 3, mode: "side", pos: 50, folded: new Set(), busy: false }); }
+  return ART_STATE.get(a);
+};
+const artOf = (el) => ART_LIST[Number(el.closest("[data-aid]")?.dataset.aid)];
 // 右に分けて開けるもの。名前は右のパネルの見出しになる
 const OPENABLE = { code: "Code changes", compare: "Options", form: "予約フォーム", photos: "Photos", post: "Post on X" };
 const CHECK = '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>';
@@ -75,21 +86,35 @@ const CHECK = '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>';
 // 選んでいるものだけ細い枠と ✓。おすすめは名前の横の小さな文字だけ
 const optsHtml = (a, sel = 0, act = "zoom") =>
   `<div class="itm-opts n${a.options.length}">${a.options
-    .map(([k, name, kind, rec], i) => `<button type="button" class="itm-opt${i === sel ? " is-chosen" : ""}" data-oi="${i}" ${act === "zoom" ? `data-zoom="${i}" title="Click to enlarge"` : `data-choose="${i}"`}><div class="shot ${kind}">${shot(kind)}<span class="check">${CHECK}</span></div><div class="cap"><b>${k}</b><span class="nm">${esc(name)}</span>${rec ? '<span class="rec">Recommended</span>' : ""}</div></button>`)
+    .map(([k, name, kind, rec], i) => `<button type="button" class="itm-opt${i === sel ? " is-chosen" : ""}" data-oi="${i}" ${act === "zoom" ? `data-zoom="${i}" title="Click to enlarge"` : `data-choose="${i}"`}><div class="shot ${kind}">${mockShot(kind)}<span class="check">${CHECK}</span></div><div class="cap"><b>${k}</b><span class="nm">${esc(name)}</span>${rec ? '<span class="rec">Recommended</span>' : ""}</div></button>`)
     .join("")}</div>`;
 // 文章の選択肢（A・B・C）。押すと選ぶ
 const choicesHtml = (a, sel = 0) =>
   `<div class="itm-choices">${a.options
     .map(([k, name, desc, rec], i) => `<button type="button" class="itm-choice${i === sel ? " is-chosen" : ""}" data-oi="${i}" data-choose="${i}"><span class="l">${k}</span><span class="tx"><b>${esc(name)}</b>${desc ? `<span>${esc(desc)}</span>` : ""}</span>${rec ? '<span class="rec">Recommended</span>' : ""}</button>`)
     .join("")}</div>`;
-const photoA = "linear-gradient(135deg,#6b4a32,#c79a6b)";
-const photoB = "linear-gradient(135deg,#d98a6a,#f1d08a 60%,#9bb87a)";
+// X の投稿の見本。本文は小さく、右のパネルは大きく。下に AI が作った画像の案（押して選ぶ・もう1枚作る）
+function postHtml(a, big) {
+  const s = artState(a);
+  const looks = Array.from({ length: s.made }, (_, i) => `<button type="button" class="gen-pick${i === s.v ? " is-on" : ""}" data-postvar="${i}" aria-label="${POST_LOOKS[i]}" title="${POST_LOOKS[i]}">${postImage(i, true)}</button>`).join("");
+  const more = s.made < POST_LOOKS.length ? `<button type="button" class="gen-new" data-postnew title="Make another" aria-label="Make another"${s.busy ? " disabled" : ""}>${s.busy ? '<span class="gen-spin"></span>' : '<svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>'}</button>` : "";
+  return `<div class="xp${big ? " is-big" : ""}" data-aid="${s.id}"><div class="xp-h"><span class="xp-av">メ</span><span class="xp-nm"><b>メモアプリ</b><small>@memo_app_jp</small></span></div><div class="xp-tx">${esc(a.text)}</div><div class="xp-img">${postImage(s.v)}</div><div class="gen-row">${looks}${more}</div></div>`;
+}
+// 写真をくらべる：並べる｜重ねてスライド
+function photosPane(a) {
+  const s = artState(a);
+  const seg = `<div class="pv-ph-bar" data-aid="${s.id}"><span class="ch-seg ch-icseg"><button type="button" class="${s.mode === "side" ? "is-on" : ""}" data-phmode="side" title="Side by side" aria-label="Side by side"><svg viewBox="0 0 16 16"><rect x="1.5" y="3.5" width="5.5" height="9" rx="1.2"/><rect x="9" y="3.5" width="5.5" height="9" rx="1.2"/></svg></button><button type="button" class="${s.mode === "slide" ? "is-on" : ""}" data-phmode="slide" title="Slider" aria-label="Slider"><svg viewBox="0 0 16 16"><rect x="1.5" y="3.5" width="13" height="9" rx="1.2"/><path d="M8 2v12"/></svg></button></span></div>`;
+  if (s.mode === "slide") {
+    return `${seg}<div class="pv-slide" data-aid="${s.id}" style="--pos:${s.pos}%"><div class="ly">${photo("a")}</div><div class="ly is-top">${photo("b")}</div><i class="hd"><span></span></i><span class="lb l">Current</span><span class="lb r">New</span><input type="range" min="0" max="100" value="${s.pos}" data-phpos aria-label="Compare"></div>`;
+  }
+  return `${seg}<div class="pv-photos"><figure><div class="img">${photo("a")}</div><figcaption>Current top photo</figcaption></figure><figure><div class="img">${photo("b")}</div><figcaption>New photo</figcaption></figure></div>`;
+}
 
 function openable(a, i, isOpen, sel) {
   const cls = `itm-art is-openable${isOpen ? " is-open" : ""}`;
   switch (a.type) {
     case "code":
-      return `<div class="${cls}" data-pane="${i}" title="Open beside"><div class="itm-art-h"><b>Code changes</b><span class="r">${esc(a.total)}</span></div><div>${a.files
+      return `<div class="${cls}" data-pane="${i}" title="Open beside"><div class="itm-art-h">${a.pr ? sourceMark("github") : ""}<b>Code changes</b><span class="r">${esc(a.total)}</span></div><div>${a.files
         .map(([f, add, del]) => `<div class="itm-file"><span>${esc(f)}</span><span class="add">+${add}</span><span class="del">${del ? `−${del}` : ""}</span></div>`)
         .join("")}</div></div>`;
     case "compare":
@@ -99,9 +124,9 @@ function openable(a, i, isOpen, sel) {
         .map((f) => `<div class="fld">${esc(f)}<span></span></div>`)
         .join("")}<div class="btn">${esc(a.button)}</div></div></div>`;
     case "photos":
-      return `<div class="${cls}" style="max-width:360px" data-pane="${i}" title="Open beside"><div class="itm-art-h"><b>Photos</b><span class="r">${esc(a.caption)}</span></div><div class="itm-photos2"><div style="background:${photoA}"></div><div style="background:${photoB}"></div></div></div>`;
+      return `<div class="${cls}" style="max-width:360px" data-pane="${i}" title="Open beside"><div class="itm-art-h"><b>Photos</b><span class="r">${esc(a.caption)}</span></div><div class="itm-photos2"><div>${photo("a")}</div><div>${photo("b")}</div></div></div>`;
     case "post":
-      return `<div class="${cls}" data-pane="${i}" title="Open beside"><div class="itm-art-h">${sourceMark("x")}<b>Post on X</b></div><div class="itm-post-body"><div>${esc(a.text)}</div><div class="img">${esc(a.image)}</div></div></div>`;
+      return `<div class="${cls}" style="max-width:420px" data-pane="${i}" title="Open beside"><div class="itm-art-h">${sourceMark("x")}<b>Post on X</b></div><div class="itm-post-body"><div>${esc(a.text)}</div><div class="img">${postImage(artState(a).v)}</div></div></div>`;
     default:
       return "";
   }
@@ -126,25 +151,16 @@ function artifact(a, ctx) {
     case "progress":
       return `<div class="itm-art"><div class="itm-art-h"><b>${esc(a.title)}</b><span class="r">${a.done} / ${a.done + a.left}</span></div><div class="itm-bar"><i style="flex:${a.done};background:var(--working)"></i><i style="flex:${a.left};background:var(--accent)"></i></div><div class="itm-legend"><span style="--c:var(--working)">Done ${a.done}</span><span style="--c:var(--accent)">${esc(a.note)}</span></div></div>`;
     case "plan":
-      return `<div class="itm-art"><div class="itm-art-h"><b>Plan</b><span class="r">${esc(a.total)}</span></div>${a.steps
-        .map(([s, t], i) => `<div class="itm-step"><span class="n">${i + 1}</span>${esc(s)}<span class="t">${esc(t)}</span></div>`)
-        .join("")}</div>`;
+      return planHtml(a);
     case "invoice":
       return `<div class="itm-art"><div class="itm-art-h"><b>Invoice</b><span class="r">${esc(a.month)}</span></div><table class="itm-tbl">${a.rows
         .map(([n, v]) => `<tr><td>${esc(n)}</td><td>${esc(v)}</td></tr>`)
         .join("")}<tr class="total"><td>合計</td><td>${esc(a.total)}</td></tr></table></div>`;
     case "bars":
-      return `<div class="itm-art"><div class="itm-art-h"><b>${esc(a.title)}</b><span class="r">${esc(a.note)}</span></div><div class="itm-cols">${a.values
-        .map((h, i) => `<i style="height:${h}%;background:${i === a.values.length - 1 ? "var(--accent)" : "var(--faint)"}"></i>`)
-        .join("")}</div></div>`;
+      return `<div data-aid="${artState(a).id}">${barsHtml(a, artState(a).view)}</div>`;
     default:
       return "";
   }
-}
-function shot(kind) {
-  if (kind === "list") return [80, 60, 72, 50].map((w) => `<i style="width:${w}%"></i>`).join("");
-  if (kind === "cards") return `<div class="grid">${"<i></i>".repeat(4)}</div>`;
-  return `<div class="tabs"><i></i><i class="off"></i></div><i style="width:70%"></i><i style="width:55%"></i>`;
 }
 
 // ---------- 成果物（右のパネルで大きく） ----------
@@ -169,24 +185,42 @@ function paneCanvas(a, sel = 0, page = 0) {
     case "compare":
       return `<div class="pv-compare">${optsHtml(a, sel, "choose")}</div>`;
     case "code":
-      return `<div class="pv-diff">${a.files
-        .map(([f, add, del]) => {
-          const rows = [...Array(Math.min(del, 3)).fill("r"), ...Array(Math.min(add, 5)).fill("a")];
-          return `<div class="fh">${esc(f)}<span class="add">+${add}</span><span class="del">${del ? `−${del}` : ""}</span></div>${rows
-            .map((k, j) => `<div class="ln ${k}"><span class="mark">${k === "a" ? "+" : "−"}</span><i style="width:${40 + ((j * 23) % 45)}%"></i></div>`)
-            .join("")}`;
-        })
-        .join("")}</div>`;
+      return `<div data-aid="${artState(a).id}">${a.files[0]?.[3] ? diffHtml(a.files, artState(a).folded) : diffHtml(a.files.map(([f, ad, dl]) => [f, ad, dl]))}</div>`;
     case "photos":
-      return `<div class="pv-photos"><figure><div class="img" style="background:${photoA}"></div><figcaption>Current top photo</figcaption></figure><figure><div class="img" style="background:${photoB}"></div><figcaption>New photo</figcaption></figure></div>`;
+      return photosPane(a);
     case "post":
-      return `<div class="pv-post"><div class="h">${sourceMark("x")}<b>Post on X</b></div><div>${esc(a.text)}</div><div class="img">${esc(a.image)}</div></div>`;
+      return postHtml(a, true);
     default:
       return "";
   }
 }
 
 // ---------- 会話のカード ----------
+// 本文が長いときは3行でたたむ（下がうっすら消える）。押すと全部。文字のボタンは置かない
+function bodyHtml(ps = []) {
+  const h = ps.map((p) => `<p class="itm-p">${esc(p)}</p>`).join("");
+  if (ps.join("").length < 140) return h;
+  return `<div class="itm-bodywrap"><div class="itm-body is-clamp" data-clamp>${h}</div><button type="button" class="itm-bodymore" data-clampbtn aria-label="Show all"><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></button></div>`;
+}
+// 1回のやり取りの中身だけ（名前の行なし）。前のやり取りを開いたときに使う
+function turnBody(t, x) {
+  if (t.you || t.person) return `<p class="itm-p">${esc(t.text)}</p>${(t.art || []).map((a) => artifact(a)).join("")}`;
+  return `${t.q ? `<p class="itm-p">${esc(t.q)}</p>` : ""}${(t.p || []).map((p) => `<p class="itm-p">${esc(p)}</p>`).join("")}${(t.art || []).map((a) => artifact(a)).join("")}${t.text ? `<p class="itm-p">${esc(t.text)}</p>` : ""}`;
+}
+// 前のやり取り：1回を1行に。最初に頼んだことと、最後の1回だけ見せて、あいだは「⋯」にたたむ。行を押すと、その回だけ全文
+function histHtml(list, x) {
+  const agentKey = x.src === "cc" || x.src === "codex" ? x.src : "cc";
+  const line = (t) => t.text || t.q || (t.p || [])[0] || "";
+  const mid = list.length > 2 ? list.length - 2 : 0;
+  const rows = list.map((t, i) => {
+    const mark = t.you ? '<span class="itm-hme"></span>' : t.person ? `<span class="itm-hav" style="background:${t.color}">${esc(t.initial)}</span>` : sourceMark(agentKey);
+    const hide = mid && i > 0 && i < list.length - 1;
+    return `<div class="itm-hrow${t.you ? " is-you" : ""}" data-hrow${hide ? " hidden" : ""}><button type="button" class="itm-hl" data-hl>${mark}<span class="tx">${esc(line(t))}</span><span class="t">${esc(t.time || "")}</span></button><div class="itm-hfull" hidden>${turnBody(t, x)}</div></div>`;
+  });
+  if (mid) rows.splice(1, 0, `<button type="button" class="itm-hmore" data-hmore aria-label="Show ${mid} more"><span>⋯</span>${mid}</button>`);
+  return `<div class="itm-hist">${rows.join("")}</div>`;
+}
+
 function turn(t, x, ctx) {
   if (t.you) {
     return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:#7a7a7a">中</span><b>You</b><span class="t">${esc(t.time)}</span></div><p class="itm-p">${esc(t.text)}</p></div>`;
@@ -195,7 +229,7 @@ function turn(t, x, ctx) {
     return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:${t.color}">${esc(t.initial)}</span><b>${esc(t.person)}</b><span class="sub">${esc(t.sub || "")}</span><span class="t">${sourceMark(x.src)} ${ago(x.min)}</span></div><p class="itm-p">${esc(t.text)}</p>${(t.art || []).map((a) => artifact(a, ctx)).join("")}</div>`;
   }
   const agentKey = x.src === "cc" || x.src === "codex" ? x.src : "cc";
-  return `<div class="itm-turn${t.fail ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${sourceMark(agentKey)}</span><b>${esc(SOURCES[agentKey].name)}</b>${t.sub ? `<span class="sub">${esc(t.sub)}</span>` : ""}<span class="t">${t.time ? esc(t.time) : ago(x.min)}</span></div>${t.q ? `<p class="itm-q">${esc(t.q)}</p>` : ""}${(t.p || []).map((p) => `<p class="itm-p">${esc(p)}</p>`).join("")}${(t.art || []).map((a) => artifact(a, ctx)).join("")}${t.paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}${t.text ? `<p class="itm-p">${esc(t.text)}</p>` : ""}</div>`;
+  return `<div class="itm-turn${t.fail ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${sourceMark(agentKey)}</span><b>${esc(SOURCES[agentKey].name)}</b>${t.sub ? `<span class="sub">${esc(t.sub)}</span>` : ""}<span class="t">${t.time ? esc(t.time) : ago(x.min)}</span></div>${t.q ? `<p class="itm-q">${esc(t.q)}</p>` : ""}${bodyHtml(t.p)}${(t.art || []).map((a) => artifact(a, ctx)).join("")}${t.paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}${t.text ? `<p class="itm-p">${esc(t.text)}</p>` : ""}</div>`;
 }
 
 export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
@@ -323,6 +357,30 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     };
   }
 
+  // 参照に選べるもの（ピン・成果物）。相談と返信の ＋ で同じものを使う
+  const refOptions = () => {
+    const out = [];
+    const a = paneIdx !== null ? paneArts[paneIdx] : null;
+    if (a) (pins[pinKey()] || []).forEach((p) => out.push({ kind: "pin", id: p.id, n: p.n, label: pinLabel(a, p.page) }));
+    paneArts.forEach((p) => out.push({ kind: "art", label: OPENABLE[p.type] }));
+    return out;
+  };
+  // チップを押したら、そのピンの成果物とページを開いて光らせる
+  const flashPin = (id) => {
+    const f = findPin(String(id));
+    if (!f) return;
+    const [itemId, idx] = f.key.split(":");
+    if (itemId !== item()?.id) return;
+    if (paneIdx !== Number(idx)) openPane(Number(idx));
+    if (paneArts[paneIdx]?.type === "form" && page !== f.p.page) { page = f.p.page; renderPane(); }
+    if (tabbed && paneTab !== "art") { paneTab = "art"; layout(); renderPane(); renderAsk(); }
+    const pin = paneEl.querySelector(`.pane-pin[data-pin="${CSS.escape(f.p.id)}"]`);
+    if (!pin) return;
+    pin.classList.remove("is-flash");
+    void pin.offsetWidth;
+    pin.classList.add("is-flash");
+  };
+
   // 右の相談パネル。ピンや成果物を参照に選べるようにする
   const askPanel = initAsk({
     el: askEl,
@@ -330,31 +388,11 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     data: askData,
     agentName,
     headExtra: () => (paneIdx !== null ? tabsHtml() : ""),
-    refOptions: () => {
-      const out = [];
-      const a = paneIdx !== null ? paneArts[paneIdx] : null;
-      if (a) (pins[pinKey()] || []).forEach((p) => out.push({ kind: "pin", id: p.id, n: p.n, label: pinLabel(a, p.page) }));
-      paneArts.forEach((p) => out.push({ kind: "art", label: OPENABLE[p.type] }));
-      return out;
-    },
+    refOptions,
     isShown: () => isOpen() && askOpen && !(tabbed && paneTab !== "ask"),
     onClose: () => closeAsk(),
     onPromote: (text, toDraft) => promote(text, toDraft),
-    // チップを押したら、そのピンの成果物とページを開いて光らせる
-    onFlashPin: (id) => {
-      const f = findPin(String(id));
-      if (!f) return;
-      const [itemId, idx] = f.key.split(":");
-      if (itemId !== item()?.id) return;
-      if (paneIdx !== Number(idx)) openPane(Number(idx));
-      if (paneArts[paneIdx]?.type === "form" && page !== f.p.page) { page = f.p.page; renderPane(); }
-      if (tabbed && paneTab !== "art") { paneTab = "art"; layout(); renderPane(); renderAsk(); }
-      const pin = paneEl.querySelector(`.pane-pin[data-pin="${CSS.escape(f.p.id)}"]`);
-      if (!pin) return;
-      pin.classList.remove("is-flash");
-      void pin.offsetWidth;
-      pin.classList.add("is-flash");
-    },
+    onFlashPin: flashPin,
     // 送る前のチップを消したら、そのピンも消す
     onUnref: (r) => {
       if (r.kind !== "pin") return;
@@ -549,6 +587,14 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
   }
 
   // ---------- 描く ----------
+  function redrawThread() {
+    const x = item();
+    if (!x) return;
+    const ctx = { arts: [], open: paneIdx, sel: selIdx(x) };
+    const th = docEl.querySelector(".itm-thread");
+    if (th) th.innerHTML = detail(x).turns.map((t) => turn(t, x, ctx)).join("");
+    paneArts = ctx.arts;
+  }
   function render(anim) {
     const x = item();
     if (!x) return exit();
@@ -570,7 +616,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     docEl.innerHTML = `
       <h1 class="itm-title">${esc(x.title)}</h1>
       ${metaHtml(x)}
-      ${d.earlier ? `<button type="button" class="itm-earlier" data-earlier>${ICON.chev}${d.earlier.length} earlier message${d.earlier.length > 1 ? "s" : ""}</button><div class="itm-history" hidden>${d.earlier.map((t) => turn(t, x)).join("")}</div>` : ""}
+      ${d.earlier ? histHtml(d.earlier, x) : ""}
       <div class="itm-thread">${d.turns.map((t) => turn(t, x, ctx)).join("")}</div>
       ${d.rule ? `<div class="itm-rule">↺ ${esc(d.rule)}</div>` : ""}
       ${d.draft ? `<div class="itm-draft"><div class="to">To ${esc(d.draft.to)}</div><div class="tx" contenteditable="true" spellcheck="false" data-draft>${esc(d.draft.text)}</div><div class="df">${sourceMark("cc")}<span>Drafted by Claude Code</span><span class="grow"></span><span class="sendgrp">${sourceMark(x.src)}<button type="button" class="itm-sendb" data-opt="0">${esc(d.draft.send)} <kbd>⌘↵</kbd></button></span></div></div>` : ""}`;
@@ -614,6 +660,12 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
   let replyPickFor = null;
   let replyMenu = false;
   let replyMenuShown = false;
+  let replyTray = false; // ＋ のトレイ
+  let replyTrayShown = false;
+  let replyOpts = [];
+  let replyRec = false; // 返信欄のマイク（聞き取った文を入れる）
+  const replyRefsBy = {}; // 案件ごとの、つけたもの（書きかけと同じく残す）
+  const replyRefs = () => (item() ? (replyRefsBy[item().id] ||= []) : []);
   const isAgent = (x) => x.src === "cc" || x.src === "codex";
   const engineOf = (x) => (x.src === "codex" ? "codex" : "claude");
   function syncReplyPicker(x) {
@@ -627,15 +679,28 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
   const keepReply = () => { const v = root.querySelector("[data-replyin]")?.value; if (v !== undefined && item()) replyDrafts[item().id] = v; };
   function replyHtml(x) {
     const agent = isAgent(x);
-    const other = agent && replyPicker.model.p !== engineOf(x);
-    const anim = replyMenu && !replyMenuShown;
+    const anim = (replyMenu && !replyMenuShown) || (replyTray && !replyTrayShown);
     replyMenuShown = replyMenu;
+    replyTrayShown = replyTray;
     if (!replyMenu) replyPicker.close();
-    const baton = agent ? "" : `<span class="baton">Sending hands this back to ${esc(replyTo(x))}</span>`;
-    // 別のエンジンを選んだときだけ、入力欄の下に一言
-    const swap = other ? `<div class="swap">Starts a new ${PROVIDERS[replyPicker.model.p].name} thread with a summary</div>` : "";
-    return `<div class="ak-cwrap itm-replywrap"><div class="itm-reply"><div class="in"><textarea data-replyin placeholder="Reply to ${esc(replyTo(x))}…">${esc(prefill || replyDrafts[x.id] || "")}</textarea></div>${swap}<div class="ft">${agent ? replyPicker.trigHtml(replyMenu) : ""}${baton}<span class="grow"></span><button type="button" class="itm-cancel" data-replycancel>Cancel <kbd>esc</kbd></button><button type="button" class="itm-send" data-replysend>Send <kbd>${sendKbd()}</kbd></button></div></div>${replyMenu ? replyPicker.html(anim) : ""}</div>`;
+    if (replyTray) replyOpts = refOptions();
+    // 入力欄は相談・新しいスレッドと同じ部品。人への返信ではモデルを出さない
+    return composer({
+      cls: "itm-replywrap",
+      input: "data-replyin",
+      text: prefill || replyDrafts[x.id] || "",
+      placeholder: `Reply to ${replyTo(x)}…`,
+      refs: replyRefs(),
+      rec: replyRec,
+      tray: replyTray ? tray({ refs: replyOpts, anim }) : "",
+      trayOn: replyTray,
+      picker: agent ? replyPicker : null,
+      modelOn: replyMenu,
+      anim,
+      accept: "image/*"
+    });
   }
+
 
   function renderDock() {
     const x = item();
@@ -655,7 +720,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
       if (replyMenu) return;
       requestAnimationFrame(() => {
         const t = target.querySelector("[data-replyin]");
-        if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+        if (t) { fitInput(t); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
       });
       return;
     }
@@ -690,7 +755,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     const chosenNow = selIdx(item()) === zoomIdx;
     zoomEl.hidden = false;
     zoomEl.innerHTML = `<div class="zh"><b>${esc(k)} ${esc(name)}</b>${rec ? '<span class="rec">Recommended</span>' : ""}${chosenNow ? '<span class="chosen">✓ Chosen</span>' : ""}<span class="grow"></span><span class="hint">← → to compare · 1–${a.options.length} to choose</span><button type="button" class="chrome-btn" data-zoomclose aria-label="Close" title="Close  Esc">${ICON.close}</button></div>
-      <div class="zb"><button type="button" class="nav" data-zoomstep="-1" aria-label="Previous">${ICON.chev}</button><div class="zf"><div class="shot ${kind}">${shot(kind)}</div></div><button type="button" class="nav is-next" data-zoomstep="1" aria-label="Next">${ICON.chev}</button></div>`;
+      <div class="zb"><button type="button" class="nav" data-zoomstep="-1" aria-label="Previous">${ICON.chev}</button><div class="zf"><div class="shot ${kind}">${mockShot(kind)}</div></div><button type="button" class="nav is-next" data-zoomstep="1" aria-label="Next">${ICON.chev}</button></div>`;
   }
   function openZoom(i) {
     const a = compareArt();
@@ -968,7 +1033,36 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
   document.addEventListener("pointerdown", (e) => {
     if (replyMenu && !e.target.closest(".itm-replywrap .ak-pop, .itm-replywrap [data-ak-model]")) { keepReply(); replyMenu = false; renderDock(); }
   });
-  root.addEventListener("input", (e) => { if (replyMenu) replyPicker.input(e.target, root); });
+  const addReplyImages = (files) => { const add = imageRefs(files); if (!add.length) return false; keepReply(); replyRefs().push(...add); renderDock(); return true; };
+  root.addEventListener("change", (e) => { if (e.target.matches?.(".itm-replywrap [data-ak-file]")) addReplyImages(e.target.files); });
+  root.addEventListener("paste", (e) => { if (e.target.matches?.("[data-replyin]") && addReplyImages(e.clipboardData?.files)) e.preventDefault(); });
+  root.addEventListener("dragover", (e) => { const c = e.target.closest?.(".itm-replywrap [data-ak-comp]"); if (c) { e.preventDefault(); c.classList.add("is-drag"); } });
+  root.addEventListener("dragleave", (e) => e.target.closest?.(".itm-replywrap [data-ak-comp]")?.classList.remove("is-drag"));
+  root.addEventListener("drop", (e) => { if (e.target.closest?.(".itm-replywrap [data-ak-comp]")) { e.preventDefault(); addReplyImages(e.dataTransfer.files); } });
+  root.addEventListener("input", (e) => {
+    // 写真を重ねてくらべるつまみ
+    if (e.target.matches?.("[data-phpos]")) {
+      const box = e.target.closest(".pv-slide");
+      artState(artOf(box)).pos = Number(e.target.value);
+      box.style.setProperty("--pos", `${e.target.value}%`);
+      return;
+    }
+    if (e.target.matches?.("[data-replyin]")) {
+      const sb = root.querySelector(".itm-replywrap [data-ak-send]");
+      if (sb) sb.disabled = !e.target.value.trim() && !replyRefs().length;
+      fitInput(e.target);
+      if (e.inputType === "insertText" && e.data === "@") { keepReply(); replyTray = true; replyMenu = false; return renderDock(); }
+    }
+    if (replyMenu) replyPicker.input(e.target, root);
+  });
+  // 返信欄：何も書いていなければ、外を押すと閉じる（書きかけは閉じない。Esc でも閉じる）
+  document.addEventListener("pointerdown", (e) => {
+    if (mode !== "reply" || replyMenu || !isOpen()) return;
+    if (e.target.closest(".itm-replywrap, .ak-pop, [data-reply]")) return;
+    if (replyTray) { keepReply(); replyTray = false; renderDock(); return; }
+    if (replyRefs().length) return;
+    if (!(root.querySelector("[data-replyin]")?.value || "").trim()) closeReply();
+  });
   document.addEventListener("pointerdown", (e) => {
     if (menu && !moreEl.contains(e.target) && !moreBtn?.contains(e.target) && !e.target.closest(".itm-prihost")) closeMenu();
   });
@@ -1056,6 +1150,8 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     const v = root.querySelector("[data-replyin]")?.value ?? "";
     if (x) { if (v.trim()) replyDrafts[x.id] = v; else delete replyDrafts[x.id]; }
     replyMenu = false;
+    replyTray = false;
+    replyRec = false;
     mode = "pill";
     renderDock();
   }
@@ -1121,7 +1217,33 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
   root.addEventListener("click", (e) => {
     const t = e.target;
     if (t.closest("[data-primenu]")) { menu = menu === "metapri" ? null : "metapri"; return renderMenu(true); }
-    if (t.closest(".itm-replywrap [data-ak-model]")) { keepReply(); replyMenu = !replyMenu; if (replyMenu) replyPicker.open(); return renderDock(); }
+    if (t.closest(".itm-replywrap [data-ak-model]")) { keepReply(); replyMenu = !replyMenu; replyTray = false; if (replyMenu) replyPicker.open(); return renderDock(); }
+    // 返信欄の ＋・マイク・つけたもの（相談・新しいスレッドと同じ動き）
+    if (t.closest(".itm-replywrap [data-ak-attach]")) { keepReply(); replyTray = !replyTray; replyMenu = false; return renderDock(); }
+    const rar = t.closest(".itm-replywrap [data-ak-addref]");
+    if (rar) {
+      keepReply();
+      const r = replyOpts[Number(rar.dataset.akAddref)];
+      const x = item();
+      if (x && replyDrafts[x.id]?.endsWith("@")) replyDrafts[x.id] = replyDrafts[x.id].slice(0, -1);
+      if (r && !replyRefs().some((q) => q.kind === r.kind && q.label === r.label && q.id === r.id)) replyRefs().push(r);
+      replyTray = false;
+      return renderDock();
+    }
+    if (t.closest(".itm-replywrap [data-ak-image]")) { keepReply(); replyTray = false; renderDock(); return root.querySelector(".itm-replywrap [data-ak-file]")?.click(); }
+    const run = t.closest(".itm-replywrap [data-ak-unref]");
+    if (run) { keepReply(); replyRefs().splice(Number(run.dataset.akUnref), 1); return renderDock(); }
+    const rfl = t.closest(".itm-replywrap [data-ak-flash]");
+    if (rfl) return flashPin(rfl.dataset.akFlash);
+    if (t.closest(".itm-replywrap [data-ak-mic]")) {
+      keepReply();
+      const x = item();
+      if (replyRec && x) { const v = replyDrafts[x.id] || ""; replyDrafts[x.id] = v ? `${v.trimEnd()} ${HEARD.reply}` : HEARD.reply; }
+      replyRec = !replyRec;
+      replyTray = false;
+      return renderDock();
+    }
+    if (replyTray && !t.closest(".itm-replywrap .ak-tray")) { keepReply(); replyTray = false; renderDock(); }
     if (replyMenu && t.closest(".itm-replywrap .ak-pop")) { if (replyPicker.click(t, true)) { keepReply(); renderDock(); } return; }
     if (t.closest(".itm-prihost .ak-menu")) return onMenuClick(e);
     const o = t.closest("[data-opt]");
@@ -1129,6 +1251,46 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     // 下の選択肢の行：選んでいる行をもう一度押すと決める
     const rw = t.closest("[data-row]");
     if (rw) { const i = Number(rw.dataset.row); return i === selIdx(item()) ? decide(i) : choose(i); }
+    // 成果物の中の操作（右のパネルでコメント中は、ピンを立てるほうが先）
+    if (!(commenting && t.closest(".pane-canvas"))) {
+      const cv = t.closest("[data-chartview]");
+      if (cv) { artState(artOf(cv)).view = cv.dataset.chartview; return redrawThread(); }
+      const pv = t.closest("[data-postvar]");
+      if (pv) { e.stopPropagation(); artState(artOf(pv)).v = Number(pv.dataset.postvar); redrawThread(); return renderPane(); }
+      const pn = t.closest("[data-postnew]");
+      if (pn) {
+        const a = artOf(pn), s = artState(a);
+        if (s.busy) return;
+        s.busy = true; redrawThread(); renderPane();
+        setTimeout(() => { s.busy = false; s.made = Math.min(POST_LOOKS.length, s.made + 1); s.v = s.made - 1; redrawThread(); renderPane(); }, 1200);
+        return;
+      }
+      const pm = t.closest("[data-phmode]");
+      if (pm) { artState(artOf(pm)).mode = pm.dataset.phmode; return renderPane(); }
+      const fd = t.closest("[data-fold]");
+      if (fd) { const f = artState(artOf(fd)).folded, k = Number(fd.dataset.fold); f.has(k) ? f.delete(k) : f.add(k); return renderPane(); }
+      if (t.closest("[data-ext]")) return toast("GitHub", "Opens in your browser");
+      // 差分の行にコメント：そのまま Claude Code への指示になる
+      const da = t.closest("[data-difcm]");
+      if (da) {
+        const ln = da.closest(".dif-ln");
+        if (!ln.nextElementSibling?.matches(".dif-cm")) ln.insertAdjacentHTML("afterend", `<div class="dif-cm"><span class="nt-me"></span><textarea rows="1" data-difin placeholder="Reply…"></textarea><button type="button" class="dif-send" data-difsend aria-label="Send"><svg viewBox="0 0 16 16"><path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7"/></svg></button></div>`);
+        ln.classList.add("is-cm");
+        ln.nextElementSibling.querySelector("textarea").focus();
+        return;
+      }
+      const dsd = t.closest("[data-difsend]");
+      if (dsd) {
+        const box = dsd.closest(".dif-cm");
+        const v = box.querySelector("textarea").value.trim();
+        if (!v) return;
+        box.outerHTML = `<div class="dif-cmt"><span class="nt-me"></span><p>${esc(v)}</p></div>`;
+        const x = item();
+        return toast(x?.title || "", `Sent to ${PROVIDERS[engineOf(x)].name}`);
+      }
+      if (t.closest("[data-difmore]")) return;
+      if (t.closest(".gen-row, [data-phpos]")) return;
+    }
     const zm = t.closest("[data-zoom]");
     if (zm && !commenting) return openZoom(Number(zm.dataset.zoom));
     const zs = t.closest("[data-zoomstep]");
@@ -1181,12 +1343,14 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     if (t.closest("[data-ask]")) return askOpen ? closeAsk() : openAsk();
     if (t.closest("[data-closeask]")) return closeAsk();
     if (t.closest("[data-reply]")) { mode = "reply"; return renderDock(); }
-    if (t.closest("[data-replycancel]")) return closeReply();
-    if (t.closest("[data-replysend]")) {
+    if (t.closest(".itm-replywrap [data-ak-send]")) {
       const v = root.querySelector("[data-replyin]")?.value.trim();
       if (v) {
         const x = item();
         delete replyDrafts[x.id];
+        delete replyRefsBy[x.id];
+        replyRec = false;
+        replyTray = false;
         const other = isAgent(x) && replyPicker.model.p !== engineOf(x);
         replyMenu = false;
         // 人への返事は送ったら Done。エンジンへの返事は、作業が続くので In progress
@@ -1201,11 +1365,14 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     if (t.closest("[data-vcancel]")) return stopVoice(false);
     if (t.closest("[data-done]")) return handOff("Marked done", "done");
     if (t.closest("[data-hide]")) return openWhy();
-    if (t.closest("[data-earlier]")) {
-      const b = t.closest("[data-earlier]");
-      b.classList.toggle("is-open");
-      b.nextElementSibling.hidden = !b.classList.contains("is-open");
-    }
+    const hm = t.closest("[data-hmore]");
+    if (hm) { hm.parentElement.querySelectorAll("[data-hrow][hidden]").forEach((r) => { r.hidden = false; }); hm.remove(); return; }
+    const hl = t.closest("[data-hl]");
+    if (hl) { const f = hl.nextElementSibling; f.hidden = !f.hidden; hl.classList.toggle("is-open", !f.hidden); return; }
+    const cb = t.closest("[data-clampbtn]");
+    if (cb) { const b = cb.previousElementSibling; b.classList.toggle("is-clamp"); cb.parentElement.classList.toggle("is-open", !b.classList.contains("is-clamp")); return; }
+    const cl = t.closest("[data-clamp].is-clamp");
+    if (cl) { cl.classList.remove("is-clamp"); cl.parentElement.classList.add("is-open"); return; }
   });
 
   layer.addEventListener("click", (e) => {
@@ -1230,12 +1397,17 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
       const x = item();
-      if (t.matches?.("[data-replyin]")) root.querySelector("[data-replysend]")?.click();
+      if (t.matches?.("[data-replyin]")) root.querySelector(".itm-replywrap [data-ak-send]")?.click();
       else if (detail(x).draft) decide(0);
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
 
+    if (t.matches?.("[data-difin]")) {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); t.closest(".dif-cm").querySelector("[data-difsend]").click(); }
+      if (e.key === "Escape") { const b = t.closest(".dif-cm"); b.previousElementSibling?.classList.remove("is-cm"); b.remove(); }
+      return;
+    }
     if (t.matches?.("[data-whyin]")) {
       if (e.key === "Escape") layer.innerHTML = "";
       if (e.key === "Enter") { e.preventDefault(); layer.querySelector("[data-whyok]")?.click(); }
@@ -1243,8 +1415,12 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     }
     if (replyMenu && e.key === "Escape") { e.preventDefault(); keepReply(); replyMenu = false; renderDock(); return; }
     if (t.matches?.("[data-replyin]")) {
-      if (e.key === "Escape") closeReply();
-      else if (isSendKey(e)) { e.preventDefault(); root.querySelector("[data-replysend]")?.click(); }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (replyRec) { keepReply(); replyRec = false; renderDock(); }
+        else if (replyTray) { keepReply(); replyTray = false; renderDock(); }
+        else closeReply();
+      } else if (isSendKey(e)) { e.preventDefault(); root.querySelector(".itm-replywrap [data-ak-send]")?.click(); }
       return;
     }
     if (typing) return;

@@ -109,5 +109,6 @@ export const NEWS = {
   ]
 };
 export const LICENSES = [
-  { name: "Vite", license: "MIT License", note: "Builds the app. Not included in it.", url: "https://github.com/vitejs/vite" }
+  { name: "Vite", license: "MIT License", note: "Builds the app. Not included in it.", url: "https://github.com/vitejs/vite" },
+  { name: "Logos", license: "CC0 1.0", note: "Logos of the apps and engines you connect.", url: "https://github.com/gilbarbara/logos" }
 ];

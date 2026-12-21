@@ -10,6 +10,7 @@
 import { captureSegs, playSegs } from "../shell/seg.js";
 import { esc, ic, IC as BASE_IC, av, createModelPicker, pickByNumber, micHtml, sendHtml, bindMotionCleanup, matrix, thinkHtml as thinkBox, swapThinkText, streamIn } from "../shell/agent-ui.js";
 import { isSendKey } from "../shell/prefs.js";
+import { composerHtml as composer, refHtml, trayHtml as tray } from "../shell/composer.js";
 
 // 共通の部品（入力欄・モデル・考え中・流れて出る動き）は shell/agent-ui.js。ここは相談だけのもの
 const IC = {
@@ -52,12 +53,6 @@ export function initAsk({ el, item, data, agentName, headExtra, refOptions, isSh
   const openFor = (x) => item() === x && isShown();
 
   // ---------- 描く ----------
-  const refHtml = (r, i) => {
-    const rm = i >= 0 ? `<button type="button" class="x" data-ak-unref="${i}" aria-label="Remove">${IC.x}</button>` : "";
-    if (r.kind === "img") return `<span class="ak-thumb" style="background-image:url('${r.url}')" title="${esc(r.name)}">${rm}</span>`;
-    if (r.kind === "pin") return `<span class="ak-ref" data-ak-flash="${esc(r.id)}" title="Show Pin ${r.n}"><span class="pin">${r.n}</span>${esc(r.label)}${rm}</span>`;
-    return `<span class="ak-ref is-art">${IC.doc}${esc(r.label)}${rm}</span>`;
-  };
 
   const thinkHtml = (m) => thinkBox(m.states, m.ti);
 
@@ -82,13 +77,10 @@ export function initAsk({ el, item, data, agentName, headExtra, refOptions, isSh
     return `<div class="ak-empty"><b>Ask about this item</b><span class="ak-uses">Uses ${reads.map(esc).join(" · ")}</span><div class="ak-chips">${a.chips.map((c) => `<button type="button" data-ak-chip>${esc(c)}</button>`).join("")}</div></div>`;
   }
 
-  // ＋ のトレイ：入力欄と同じ幅で、入力欄の後ろに重なる
+  // ＋ のトレイ（共通の部品）。参照（ピン・成果物）と画像
   function trayHtml(anim) {
     opts = refOptions();
-    return `<div class="ak-tray${anim ? " is-new" : ""}" role="menu">
-      ${opts.length ? `<div class="sec">Reference</div>${opts.map((o, k) => `<button type="button" role="menuitem" data-ak-addref="${k}">${o.kind === "pin" ? `<span class="pin">${o.n}</span><span class="nm">Pin ${o.n} · ${esc(o.label)}</span>` : `${IC.doc}<span class="nm">${esc(o.label)}</span>`}</button>`).join("")}<div class="hr"></div>` : ""}
-      <button type="button" role="menuitem" data-ak-image>${IC.image}<span class="nm">Image</span><kbd>⌘V</kbd></button>
-    </div>`;
+    return tray({ refs: opts, anim });
   }
 
   function composerHtml(x) {
@@ -96,22 +88,7 @@ export function initAsk({ el, item, data, agentName, headExtra, refOptions, isSh
     const anim = menu !== shownMenu;
     shownMenu = menu;
     if (!menu) picker.close();
-    return `<div class="ak-cwrap">
-      ${menu === "tray" ? trayHtml(anim) : ""}
-      <div class="ak-comp${rec ? " is-rec" : ""}" data-ak-comp>
-        ${refs.length ? `<div class="ak-attrow">${refs.map(refHtml).join("")}</div>` : ""}
-        <textarea data-askin rows="1" placeholder="${rec ? "Listening…" : "Ask about this…"}">${esc(d)}</textarea>
-        <div class="ak-tool">
-          <button type="button" class="ak-tb${menu === "tray" ? " is-on" : ""}" data-ak-attach aria-label="Add" title="Add">${IC.plus}</button>
-          ${picker.trigHtml(menu === "model")}
-          <span class="grow"></span>
-          ${micHtml(rec)}
-          ${sendHtml(d.trim() || refs.length)}
-        </div>
-      </div>
-      ${menu === "model" ? picker.html(anim) : ""}
-      <input type="file" accept="image/*" multiple hidden data-ak-file>
-    </div>`;
+    return composer({ input: "data-askin", text: d, placeholder: "Ask about this…", refs, rec, tray: menu === "tray" ? trayHtml(anim) : "", trayOn: menu === "tray", picker, modelOn: menu === "model", anim, accept: "image/*" });
   }
 
   // 別の案件に移ったら、つけたものをその案件の分に入れ替え、メニューは閉じる
