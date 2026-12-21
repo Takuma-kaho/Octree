@@ -48,6 +48,20 @@ button.nt-tag:hover, .nt-tag.is-on { background: var(--hover); border-color: var
 .nt-tag .ak-ic { width: 14px; height: 14px; color: var(--muted); }
 .nt-tag.is-status { color: color-mix(in srgb, var(--working) 85%, var(--fg)); }
 .nt-tag.is-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--working); animation: ibx-blink 1.4s infinite; }
+/* Done・Queued（In progress・Done の行から開いたとき） */
+.nt-tag.is-done { color: color-mix(in srgb, var(--working) 85%, var(--fg)); }
+.nt-tag.is-done .ak-ic { color: var(--working); }
+.nt-tag.is-queued { color: var(--muted); }
+/* 相手からのメッセージは、あなたの枠と見分けるため少し地の色を付ける */
+.nt-you.is-from { background: color-mix(in srgb, var(--fg) 3%, transparent); }
+.nt-you.is-from .src { width: 20px; height: 20px; }
+/* 最後の一行：終わった（✓ Merged など）／順番待ち */
+.nt-end { display: flex; align-items: center; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--hair); color: var(--muted); font-size: 13.5px; }
+.nt-end .ak-ic { width: 16px; height: 16px; }
+.nt-end.is-done span:first-of-type { color: var(--fg); font-weight: 500; }
+.nt-end.is-done .ak-ic { color: var(--working); }
+.nt-end .t { margin-left: auto; font-size: 13px; }
+.nt-end.is-wait { border-top: 0; padding-top: 0; }
 
 .nt-log { margin-top: 22px; }
 .nt-log .is-new { animation: itm-up .25s var(--ease) both; }

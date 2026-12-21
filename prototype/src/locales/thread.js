@@ -54,6 +54,10 @@ export const THREAD = [
   ["Checking it works", "動くか確かめています", "正在检查能否运行", "正在檢查能否運作", "동작을 확인하는 중", "Comprobando que funciona", "Verificando se funciona", "Vérification du fonctionnement", "Funktion wird geprüft"],
   ["Read {n} files", "{n} ファイルを読みました", "读取了 {n} 个文件", "讀取了 {n} 個檔案", "파일 {n}개를 읽음", "Leyó {n} archivos", "Leu {n} arquivos", "{n} fichiers lus", "{n} Dateien gelesen"],
   ["Changed {n} files", "{n} ファイルを変えました", "修改了 {n} 个文件", "修改了 {n} 個檔案", "파일 {n}개를 변경함", "Cambió {n} archivos", "Alterou {n} arquivos", "{n} fichiers modifiés", "{n} Dateien geändert"],
+  ["Updated {n} packages", "{n} 個の部品を更新しました", "已更新 {n} 个依赖包", "已更新 {n} 個套件", "패키지 {n}개를 업데이트함", "Se actualizaron {n} paquetes", "{n} pacotes atualizados", "{n} paquets mis à jour", "{n} Pakete aktualisiert"],
+  ["No problems", "問題なし", "没有问题", "沒有問題", "문제 없음", "Sin problemas", "Sem problemas", "Aucun problème", "Keine Probleme"],
+  ["Automation", "自動の作業", "自动化", "自動化", "자동화", "Automatización", "Automação", "Automatisation", "Automatisierung"],
+  ["Starts when another Claude Code thread finishes", "ほかの Claude Code のスレッドが終わったら始まります", "其他 Claude Code 线程结束后开始", "其他 Claude Code 對話串結束後開始", "다른 Claude Code 스레드가 끝나면 시작됩니다", "Empieza cuando termine otro hilo de Claude Code", "Começa quando outra thread do Claude Code terminar", "Démarre quand un autre fil Claude Code se termine", "Startet, wenn ein anderer Claude-Code-Thread fertig ist"],
 
   // モデルを選ぶ小窓
   ["Model", "モデル", "模型", "模型", "모델", "Modelo", "Modelo", "Modèle", "Modell"],

@@ -32,7 +32,7 @@ export const CONNECTIONS = [
 
 // つながる先のうち、直すことがあるもの（知らせの帯に出す）。id はつながる先と同じ
 export const NOTICES = [
-  { id: "con_04", source: "github", text: "is disconnected.", action: "Reconnect" }
+  { id: "con_04", source: "github", text: "New issues and reviews won’t come in until you reconnect.", action: "Reconnect" }
 ];
 
 // 優先度：urgent > high > mid > low

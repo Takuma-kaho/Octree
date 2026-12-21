@@ -6,10 +6,12 @@
 //   作業の記録は、右パネルの答えと同じく流れて出る。考え中もドットと入れ替わる一言
 // - 下の真ん中の「Reply…」で、同じ入力欄が出て、続けて頼める
 // - 動きと部品は shell/agent-ui.js（右パネルと共通）
-import { ITEMS, PROJECTS } from "../data/demo.js";
-import { SUGGESTIONS, guessProject, guessPriority, WORK_LOG, THINK_STATES, REPLY_ANSWER, HEARD } from "../data/demo-thread.js";
+import { ITEMS, PROJECTS, SOURCES } from "../data/demo.js";
+import { DETAILS } from "../data/demo-detail.js";
+import { SUGGESTIONS, guessProject, guessPriority, WORK_LOG, THINK_STATES, REPLY_ANSWER, HEARD, HISTORY } from "../data/demo-thread.js";
+import { sourceMark } from "../shell/sidebar-nav.js";
 import { captureSegs, playSegs } from "../shell/seg.js";
-import { isSendKey, prefs } from "../shell/prefs.js";
+import { isSendKey, prefs, timeLabel } from "../shell/prefs.js";
 import { REPEAT, DAYS, TIMES, freshRepeat, repeatLabel, repeatShort, nextRun } from "../shell/repeat.js";
 import { AUTOMATIONS } from "../data/demo-settings.js";
 import { esc, ic, IC as BASE_IC, av, PROVIDERS, createModelPicker, pickByNumber, micHtml, sendHtml, bindMotionCleanup, thinkHtml, swapThinkText, streamIn } from "../shell/agent-ui.js";
@@ -25,6 +27,8 @@ const IC = {
   spark: ic('<path d="M8 2.5 9.2 6.8 13.5 8 9.2 9.2 8 13.5 6.8 9.2 2.5 8 6.8 6.8Z"/>'),
   folders: ic('<path d="M4.5 3.5h2l1 1h4a1 1 0 0 1 1 1v4.5"/><path d="M2.5 6.8a1 1 0 0 1 1-1h2.2l1.1 1.1h3.7a1 1 0 0 1 1 1v3.6a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1Z"/>'),
   copy: ic('<path d="M5.5 3.5v6.2a1.8 1.8 0 0 0 1.8 1.8h0M5.5 6.2h3.2a1.8 1.8 0 0 0 1.8-1.8V3.5"/><circle cx="5.5" cy="3" r="1.2"/><circle cx="10.5" cy="3" r="1.2"/><circle cx="8.6" cy="12.6" r="1.2"/>'),
+  check: ic('<path d="M3.5 8.5 6.5 11.5 12.5 5"/>'),
+  clock: ic('<circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.3"/>'),
   term: ic('<rect x="2" y="3" width="12" height="10" rx="1.8"/><path d="M4.8 6.4 6.8 8l-2 1.6M8.4 10h2.8"/>')
 };
 
@@ -170,9 +174,17 @@ export function initNewThread({ root, onChrome, onExit, onChange, onOpenSettings
     </div></div>`;
   }
 
+  // 何分前か（min がなければ「たった今」）
+  const ago = (min) => (min === undefined || min < 1 ? "just now" : timeLabel(min, { suffix: " ago" }));
   function entryHtml(e) {
-    if (e.k === "you") return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">just now</span></div>${e.refs?.length ? `<div class="ak-attrow">${e.refs.map((r) => (r.kind === "img" ? `<span class="ak-thumb" style="background-image:url('${r.url}')"></span>` : `<span class="ak-ref is-art">${IC.doc}${esc(r.name)}</span>`)).join("")}</div>` : ""}${e.text ? `<p>${esc(e.text)}</p>` : ""}</div>`;
-    if (e.k === "head") return `<div class="nt-who is-agent">${av(e.model.p)}<b>${PROVIDERS[e.model.p].name}</b><span class="t">${esc(e.model.name)} · just now</span></div>`;
+    // 相手からのメッセージ（Gmail・Slack など）と、あなたが送った返事
+    if (e.k === "from") return `<div class="nt-you is-from"><div class="nt-who">${sourceMark(e.src)}<b>${esc(e.who)}</b><span class="t">${ago(e.min)}</span></div><p>${esc(e.text)}</p></div>`;
+    if (e.k === "sent") return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">To ${esc(e.to)} · ${ago(e.min)}</span></div><p>${esc(e.text)}</p></div>`;
+    // 終わったときの一行（Merged・Replied など）と、順番待ちの理由
+    if (e.k === "done") return `<div class="nt-end is-done">${IC.check}<span>${esc(e.text)}</span><span class="t">${ago(e.min)}</span></div>`;
+    if (e.k === "wait") return `<div class="nt-end is-wait">${IC.clock}<span>${esc(e.text)}</span></div>`;
+    if (e.k === "you") return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">${e.auto ? "Automation · " : ""}${ago(e.min)}</span></div>${e.refs?.length ? `<div class="ak-attrow">${e.refs.map((r) => (r.kind === "img" ? `<span class="ak-thumb" style="background-image:url('${r.url}')"></span>` : `<span class="ak-ref is-art">${IC.doc}${esc(r.name)}</span>`)).join("")}</div>` : ""}${e.text ? `<p>${esc(e.text)}</p>` : ""}</div>`;
+    if (e.k === "head") return `<div class="nt-who is-agent">${av(e.model.p)}<b>${PROVIDERS[e.model.p].name}</b><span class="t">${esc(e.model.name)} · ${ago(e.min)}</span></div>`;
     if (e.k === "s") return `<div class="nt-step">${esc(e.text)}</div>`;
     // 実行したコマンド：1行で出し、押すと出力（読むだけ）
     if (e.k === "cmd") return `<details class="nt-cmd"><summary>${IC.term}<span class="tx">Ran</span><code>${esc(e.text)}</code><span class="res${e.bad ? " is-bad" : ""}">${esc(e.res)}</span>${IC.chev}</summary><pre class="nt-term" translate="no"><span class="pr">$</span> ${esc(e.text)}
@@ -183,10 +195,13 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
   function threadHtml(anim) {
     const t = T();
     const b = setBtns("nt-tag", anim, false);
-    const dock = dockOpen ? composerHtml("dock", anim) : `<button type="button" class="nt-replypill${dockFresh ? " is-in" : ""}" data-ntdock>Reply…</button>`;
+    const st = statusOf(t.id);
+    // 人とのやり取りで終わったもの（返事を送った・完了にした）は、ここからは続けない
+    const dock = t.person && st === "done" ? "" : dockOpen ? composerHtml("dock", anim) : `<button type="button" class="nt-replypill${dockFresh ? " is-in" : ""}" data-ntdock>Reply…</button>`;
+    const tag = st === "done" ? `<span class="nt-tag is-done">${IC.check}Done</span>` : st === "queued" ? `<span class="nt-tag is-queued">${IC.clock}Queued</span>` : '<span class="nt-tag is-status">In progress</span>';
     return `<div class="nt-scroll"><div class="nt-doc${entering ? " is-entering" : ""}">
         <h1 class="nt-title">${esc(t.title)}</h1>
-        <div class="nt-tags"><span class="nt-tag is-status">In progress</span>${b.pri}${b.proj}${b.mode}${t.repeat ? `<button type="button" class="nt-tag is-repeat" data-ntautolink title="${esc(repeatLabel(t.repeat))} · Open in Automations">${IC.repeat}${esc(repeatShort(t.repeat))}</button>` : ""}</div>
+        <div class="nt-tags">${tag}${b.pri}${b.proj}${t.person ? "" : b.mode}${t.repeat ? `<button type="button" class="nt-tag is-repeat" data-ntautolink title="${esc(repeatLabel(t.repeat))} · Open in Automations">${IC.repeat}${esc(repeatShort(t.repeat))}</button>` : ""}</div>
         <div class="nt-log">${t.items.map(entryHtml).join("")}${t.working ? `<div data-ntthink>${thinkHtml(THINK_STATES, t.ti)}</div>` : ""}</div>
       </div></div>
       <div class="nt-dock">${dock}</div>`;
@@ -220,7 +235,7 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
         ta.setSelectionRange(c, c);
       }
     }
-    onChrome?.({ view, title: view === "thread" ? T().title : "" });
+    onChrome?.({ view, title: view === "thread" ? T().title : "", done: view === "thread" && statusOf(cur) === "done" });
     syncThink();
   }
   function fit(t) {
@@ -285,6 +300,10 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     rec = false;
     if (view === "thread") {
       const t = T();
+      // Done から続きを頼んだら、In progress に戻す
+      const x = ITEMS.find((y) => y.id === t.id);
+      if (x && x.state !== "progress") { x.state = "progress"; x.work = "Working"; x.ai = text.slice(0, 40) || x.ai; t.working = true; onChange?.(); }
+      if (x?.work === "Queued") t.working = false;
       t.items.push(sent);
       t.queue.push({ k: "head", model, delay: 900 }, { k: "p", text: REPLY_ANSWER, delay: 1500 });
       dockOpen = false;
@@ -357,8 +376,40 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     root.hidden = false;
     render(true);
   }
+  // In progress・Done の行から開くとき、その案件からスレッドの形を作る
+  // HISTORY にあればそれを、この画面で決めた案件なら「問い → 決めたこと → そのあと」を並べる
+  function statusOf(id) {
+    const x = ITEMS.find((y) => y.id === id);
+    return x?.state === "done" ? "done" : x?.work === "Queued" ? "queued" : "progress";
+  }
+  function fromItem(id) {
+    const x = ITEMS.find((y) => y.id === id);
+    if (!x || (x.state !== "progress" && x.state !== "done")) return null;
+    const p = x.src === "codex" ? "codex" : "claude";
+    const person = !(x.src === "cc" || x.src === "codex");
+    const model = { p, name: PROVIDERS[p].models[0], effort: "Medium" };
+    const who = x.who || SOURCES[x.src].name;
+    let items = (HISTORY[id] || []).map((e) => ({ ...e }));
+    if (!items.length) {
+      const turn = DETAILS[id]?.turns?.slice(-1)[0];
+      if (person) items.push({ k: "from", who, src: x.src, text: turn?.text || x.title, min: x.min });
+      else items.push({ k: "head", min: x.min }, { k: "p", text: turn?.q || x.title });
+      if (x.reply) items.push(person ? { k: "sent", to: DETAILS[id]?.draft?.to || who, text: x.reply } : { k: "you", text: x.reply });
+      else if (x.chose) items.push({ k: "you", text: x.chose });
+      items.push(x.state === "done" ? { k: "done", text: x.result || "Marked done" } : { k: "s", text: x.result || "Working" });
+    }
+    items.forEach((e) => { if (e.k === "head") e.model = { ...model, p: e.p || p, name: PROVIDERS[e.p || p].models[0] }; });
+    return { id, title: x.title, proj: x.proj, pri: x.pri || "mid", mode: x.mode || "ask_first", repeat: null, model, person, items,
+      working: x.state === "progress" && x.work !== "Queued", ti: 0, running: false, queue: [] };
+  }
   function openThread(id) {
-    if (!threads[id]) return;
+    if (!threads[id]) {
+      const t = fromItem(id);
+      if (!t) return;
+      threads[id] = t;
+    }
+    // 続けて頼むときのモデルは、そのスレッドを動かしているもの
+    if (!threads[id].person) picker.model = { ...threads[id].model };
     view = "thread";
     cur = id;
     draft = "";
@@ -378,7 +429,7 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     rec = false;
     root.hidden = true;
     syncThink();
-    onExit?.(from, cur);
+    onExit?.(from, cur, from === "thread" && statusOf(cur) === "done" ? "done" : "progress");
   }
 
   // ---------- 操作 ----------

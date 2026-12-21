@@ -73,7 +73,7 @@ function setItemChrome({ show, title, pos, total, canPrev, canNext }) {
 }
 
 // 新しいスレッド：真ん中に箱。送ると、同じ場所がスレッドの画面になる
-function setThreadChrome({ view, title }) {
+function setThreadChrome({ view, title, done }) {
   setFwd(null);
   $("inbox").hidden = true;
   $("chromeInbox").hidden = false;
@@ -84,7 +84,7 @@ function setThreadChrome({ view, title }) {
   $("pageTitle").innerHTML =
     view === "new"
       ? `<button type="button" class="crumb-link" data-back>Inbox</button><span class="sep">/</span><span class="crumb-now">New thread</span>`
-      : `<button type="button" class="crumb-link" data-back>In progress</button><span class="sep">/</span><span class="crumb-now">${esc(title)}</span>`;
+      : `<button type="button" class="crumb-link" data-back>${done ? "Done" : "In progress"}</button><span class="sep">/</span><span class="crumb-now">${esc(title)}</span>`;
 }
 
 // ---------- 画面 ----------
@@ -108,9 +108,9 @@ const thread = initNewThread({
     nav.renderCounts();
     inbox.refresh();
   },
-  onExit: (from, id) => {
+  onExit: (from, id, tab) => {
     $("inbox").hidden = false;
-    if (from === "thread") inbox.showTab("progress");
+    if (from === "thread") inbox.showTab(tab || "progress");
     else inbox.refresh();
     showInboxChrome();
     setFwd(from === "thread" ? { type: "thread", id } : { type: "new" });
@@ -186,6 +186,8 @@ const nav = initSidebarNav({
       const x = ITEMS.find((y) => y.id === id);
       if (x?.state === "decide" && threadOpen()) thread.exit();
       if (x?.state === "decide") item.open(id, ITEMS.filter((y) => y.state === "decide").map((y) => y.id));
+      // もう決めた案件（In progress・Done）は、やり取りと作業の記録の画面で開く
+      else if (x && x.state !== "hidden") { if (itemOpen()) item.exit(); thread.openThread(id); }
     }
   }
 });

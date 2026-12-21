@@ -973,12 +973,19 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     if (menu && !moreEl.contains(e.target) && !moreBtn?.contains(e.target) && !e.target.closest(".itm-prihost")) closeMenu();
   });
 
-  function handOff(status, nextState) {
+  // 決めたら、次の案件へ。In progress・Done で開いたときに「何を決めたか」を見せるため、決めた中身も残す
+  // how：{ chose: 押したボタンの名前 } か { reply: 送った文 }
+  function handOff(status, nextState, how = {}) {
     const x = item();
     if (!x) return;
-    last = { id: x.id, prev: x.state, at: cur, list: [...list] };
+    last = { id: x.id, prev: x.state, at: cur, list: [...list], was: { ai: x.ai, work: x.work, result: x.result, chose: x.chose, reply: x.reply } };
     x.state = nextState;
     x.unread = false;
+    x.result = status;
+    x.ai = status;
+    x.chose = how.chose;
+    x.reply = how.reply;
+    if (nextState === "progress") x.work = "Working";
     askPanel.forget(x.id);
     Object.keys(pins).forEach((k) => { if (k.startsWith(x.id + ":")) delete pins[k]; });
     closeAsk();
@@ -1011,13 +1018,17 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
       return;
     }
     dock().querySelector(`.itm-go[data-opt="${i}"], .itm-op[data-row="${i}"]`)?.classList.add("is-flash");
-    setTimeout(() => handOff(msg, next), 160);
+    // 下書きを送るときは、直した文も残す
+    const d = detail(x).draft;
+    const how = d && i === 0 ? { reply: docEl.querySelector("[data-draft]")?.innerText.trim() || d.text } : { chose: detail(x).opts[i][0] };
+    setTimeout(() => handOff(msg, next, how), 160);
   }
 
   function undo() {
     if (!last) return;
     const x = byId(last.id);
     x.state = last.prev;
+    Object.assign(x, last.was);
     list = last.list;
     cur = last.at;
     last = null;
@@ -1178,7 +1189,8 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
         delete replyDrafts[x.id];
         const other = isAgent(x) && replyPicker.model.p !== engineOf(x);
         replyMenu = false;
-        handOff(other ? `Started in ${PROVIDERS[replyPicker.model.p].name}` : `Sent to ${replyTo(x)}`, "progress");
+        // 人への返事は送ったら Done。エンジンへの返事は、作業が続くので In progress
+        handOff(other ? `Started in ${PROVIDERS[replyPicker.model.p].name}` : `Sent to ${replyTo(x)}`, isAgent(x) ? "progress" : "done", { reply: v });
       }
       return;
     }
