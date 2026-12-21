@@ -104,7 +104,8 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
   function renderNotices() {
     noticesEl.innerHTML = NOTICES.filter((n) => !dismissed.has(n.id))
       .map(
-        (n) => `<div class="ibx-notice" data-notice="${n.id}"><span class="ibx-notice-dot"></span><span><b>${esc(SOURCES[n.source].name)}</b> ${esc(n.text)}</span><button type="button" class="ibx-notice-fix">${esc(n.action)}</button><button type="button" class="ibx-notice-x" data-dismiss="${n.id}" aria-label="Dismiss">${ICON.close}</button></div>`
+        // 一覧の行やタブと見分けがつくよう、橙の枠のカードにする（どのアプリか・何が起きるか・直すボタン）
+        (n) => `<div class="ibx-notice" role="status" data-notice="${n.id}"><span class="ibx-notice-ic">${sourceMark(n.source)}<i aria-hidden="true">!</i></span><span class="ibx-notice-tx"><b>${esc(SOURCES[n.source].name)} is disconnected</b><small>${esc(n.text)}</small></span><button type="button" class="ibx-notice-fix">${esc(n.action)}</button><button type="button" class="ibx-notice-x" data-dismiss="${n.id}" aria-label="Later" title="Later">${ICON.close}</button></div>`
       )
       .join("");
   }
@@ -224,9 +225,11 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
   function settle(i, state, status) {
     const x = visible()[i];
     if (!x || x.state !== "decide") return;
-    last = { id: x.id, prev: x.state, unread: x.unread, sel: i };
+    last = { id: x.id, prev: x.state, unread: x.unread, sel: i, was: { ai: x.ai, result: x.result } };
     x.state = state;
     x.unread = false;
+    x.result = status;
+    x.ai = status;
     sel = Math.min(i, visible().length - 1);
     onChange?.();
     renderTabs();
@@ -268,6 +271,7 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
     }
     x.state = last.prev;
     x.unread = last.unread;
+    Object.assign(x, last.was);
     sel = last.sel;
     last = null;
     clearTimeout(toastTimer);
@@ -373,9 +377,9 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
     if (!x) return;
     sel = i;
     if (priFor) { priFor = null; priEl.innerHTML = ""; }
+    // To decide は案件の画面。In progress・Done は、やり取りと作業の記録を見る画面（スレッドと同じ）
     if (x.state === "decide") onOpen?.(x.id, V.map((y) => y.id));
-    else if (x.thread) onOpenThread?.(x.id);
-    else markSelected();
+    else onOpenThread?.(x.id);
   }
 
   listEl.addEventListener("click", (e) => {

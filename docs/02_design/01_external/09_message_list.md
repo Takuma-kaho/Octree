@@ -1,0 +1,119 @@
+# メッセージ一覧
+
+状態：たたき台
+最終更新：2026-12-21
+
+## 1. 目的・方針
+
+### 1-1. 目的
+
+本プロダクトがユーザーとほかのアプリに出す文を、すべて並べる。
+
+### 1-2. 方針
+
+- 文は英語で書き、表示のときに訳す（ファイル仕様書 FL1）。この一覧には英語と日本語を並べる
+- 短く書く。何が起きたかと、次にできることだけ
+- 取り消せる操作のあとは、取り消しのボタンを出す
+- 責める言い方をしない。エラーでも、ユーザーがすることを書く
+- `{x}` などは、ファイル仕様書 3-2 の型
+
+### 1-3. IDの付け方
+
+| 頭 | 種類 | 出る場所 |
+|---|---|---|
+| N | OS の知らせ | 画面の外（デスクトップ） |
+| C | 確かめ | 小窓、行の中 |
+| I | お知らせ | 右上の知らせ |
+| W | 注意 | Inbox の上のカード、設定の中 |
+| E | エラー | 右上の知らせ、設定の中 |
+| A | ほかのアプリ向け | MCP の答え |
+
+## 2. OS の知らせ（N）
+
+| ID | 英語 | 日本語 | 出すとき |
+|---|---|---|---|
+| N01 | {題} — {AIの一言} | （同じ） | 判断待ちに案件が届いたとき（設定のとおり） |
+| N02 | {n} items are waiting | {n} 件が判断を待っています | 朝のまとめ |
+| N03 | {x} stopped and needs you | {x} が止まって、判断を待っています | エンジンの確認で作業が止まったとき（知らせない時間でも出す） |
+
+## 3. 確かめ（C）
+
+| ID | 英語 | 日本語 | 出すとき |
+|---|---|---|---|
+| C01 | Why didn’t this need you? | なぜ要らなかった？ | 非表示にするとき（書かなくてもよい） |
+| C02 | Delete everything? This can’t be undone. | すべて消しますか？元に戻せません。 | すべて消すとき |
+| C03 | An agent is still working. Quit anyway? | エージェントがまだ作業中です。終わりますか？ | 終わる前に聞く設定がオンで、作業中のとき |
+| C04 | {x} wants to ask you to decide. Allow? | {x} が判断を頼もうとしています。許しますか？ | ほかのアプリが初めて頼んできたとき |
+
+## 4. お知らせ（I）
+
+| ID | 英語 | 日本語 | 取り消し |
+|---|---|---|---|
+| I01 | Marked done | 完了にしました | あり |
+| I02 | Hidden / Hidden · rule learned | 非表示にしました／非表示にしました · 決まりを覚えました | あり |
+| I03 | Sent to {x} | {x} に送りました | あり（送る前のあいだ） |
+| I04 | Started in {x} | {x} で始めました | あり |
+| I05 | Transcribing reply | 返事を文字にしています | あり |
+| I06 | 選択肢ごとの結果（例：Merged、Allowed once. Claude Code resumed、Going with A） | （訳の表のとおり） | あり |
+| I07 | Priority: {x} / Priority: {x} · rule learned | 優先度：{x}／優先度：{x} · 決まりを覚えました | あり（Inbox から変えたとき） |
+| I08 | Moved to {x} | {x} に移しました | なし |
+| I09 | Opened in {x} | {x} で開きました | なし |
+| I10 | Archived {x} — Restore it in Settings › Projects | {x} をアーカイブしました — 設定の Projects で戻せます | なし |
+| I11 | Created {x} — Ready to use with Git / Also on GitHub · Private | {x} を作りました — Git ですぐ使えます／GitHub にも作りました · 非公開 | なし |
+| I12 | {x} connected — Things start coming into Inbox | {x} をつなぎました — Inbox に届きはじめます | なし |
+| I13 | {x} reconnected — Things come into Inbox again | {x} をつなぎ直しました — また Inbox に届きます | なし |
+| I14 | {x} disconnected — Nothing comes in from it now | {x} を外しました — もう届きません | なし |
+| I15 | Signed in to {x} / Signed out of {x} | {x} にサインインしました／サインアウトしました | なし |
+| I16 | {x} added — Every agent can use it / Sign in to finish | {x} を足しました — どのエージェントも使えます／サインインして仕上げてください | なし |
+| I17 | Automation added — {x} | 自動の作業を足しました — {x} | なし |
+| I18 | Ran it — {x} | 動かしました — {x} | なし |
+| I19 | Rule deleted | 決まりを消しました | なし |
+| I20 | Exported — {x} | 書き出しました — {x} | なし |
+| I21 | Press ? to see keyboard shortcuts | ? でキーの一覧が見られます | 初めて使うときに1回 |
+
+- 取り消しのボタンは「Z Undo」、開くボタンは「O Open」。知らせは4秒で消える
+
+## 5. 注意（W）
+
+| ID | 英語 | 日本語 | 出す場所 |
+|---|---|---|---|
+| W01 | {x} is disconnected — New issues and reviews won’t come in until you reconnect. ［Reconnect］ | {x} の接続が切れています — つなぎ直すまで、新しい Issue やレビューの依頼は届きません。［つなぎ直す］ | Inbox の上（文はアプリごとに変える） |
+| W02 | Reconnect needed | つなぎ直しが必要 | 設定の Apps |
+| W03 | Needs sign-in | サインインが必要 | 設定の MCP servers |
+| W04 | v{x} is available | v{x} が出ています | 設定の Providers |
+| W05 | {n}% used · Resets at {t} | {n}% 使用 · {t} に戻ります | 設定の Providers（80%を超えたら色を変える） |
+| W06 | Starts a new {x} thread with a summary | 要約を渡して、{x} の新しいスレッドで始めます | 返信の欄で別のエンジンを選んだとき |
+| W07 | Paused. The rules below still apply. | 止めています。下の決まりは使います。 | 設定の Rules で学習を止めたとき |
+
+## 6. エラー（E）
+
+| ID | 英語 | 日本語 | 次にできること |
+|---|---|---|---|
+| E01 | Couldn’t send to {x} | {x} に送れませんでした | ［Try again］ |
+| E02 | {x} isn’t signed in | {x} にサインインしていません | 設定の Providers を開く |
+| E03 | {x} plan ran out — Resets at {t} | {x} の使える量を使い切りました — {t} に戻ります | 代わりのモデルで始める |
+| E04 | Not found yet — Run the command, then check again | まだ見つかりません — コマンドを動かしてから、もう一度確かめてください | ［Check again］ |
+| E05 | Couldn’t create the folder | フォルダを作れませんでした | 場所を選び直す |
+| E06 | Couldn’t reach {x} | {x} につながりません | あとで自動でやり直す |
+| E07 | No results for “{x}” | 「{x}」は見つかりませんでした | 検索の言葉を変える |
+| E08 | Couldn’t sign in to {x}. Check the key and try again. | {x} につなげませんでした。キーを確かめて、もう一度試してください。 | キー・アプリパスワードを入れ直す |
+
+## 7. ほかのアプリ向け（A）
+
+MCP の答えに入れる文。ほかのアプリのAIが読むので、英語だけで書く。
+
+| ID | 文 | 出すとき |
+|---|---|---|
+| A01 | Waiting for the user to allow this app. | まだ許されていないアプリ（`not_allowed`） |
+| A02 | A question and at least two options are required. | 問いか選択肢が足りない（`invalid_request`） |
+| A03 | No request with this id. | ID が違う（`not_found`） |
+| A04 | Artifact is too large. Send a link instead. | 成果物が大きすぎる（`too_large`） |
+| A05 | Still waiting. Call wait_for_decision again or check later. | 時間内に決まらなかった |
+| A06 | The user dismissed this request. | ユーザーが要らないとした |
+
+## 8. 未決定
+
+| # | 決めること |
+|---|---|
+| 1 | アプリごとの W01 の文（Gmail、Slack など） |
+| 2 | E03 のときに、代わりのモデルで自動で始めるか、聞くか |
