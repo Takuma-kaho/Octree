@@ -1,0 +1,129 @@
+/* S03 新しいスレッド。入力欄・モデル・メニュー・考え中・流れて出る動きは agent-ui.css（右パネルと共通） */
+.nt { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; container-type: inline-size; }
+.nt[hidden] { display: none; }
+.nt .grow { flex: 1; }
+.nt-anc { position: relative; display: flex; }
+
+/* ---------- まっさらな画面の真ん中に箱 ---------- */
+.nt-hero { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 24px 40px 90px; overflow-y: auto; }
+.nt-hero .in { width: 100%; max-width: 600px; margin: auto; }
+.nt-hero .in.is-entering { animation: itm-up .28s var(--ease) both; }
+.nt-hero h1 { margin: 0 0 20px; font-size: 28px; font-weight: 600; line-height: 1.3; letter-spacing: -.02em; text-align: center; }
+
+.nt-cmp { margin: 0; }
+.nt-cmp.is-hero .ak-comp { border-color: color-mix(in srgb, var(--fg) 12%, transparent); border-radius: 16px; box-shadow: 0 12px 32px -20px rgba(0, 0, 0, .5); }
+.nt-cmp.is-hero .ak-comp:focus-within { border-color: var(--faint); box-shadow: 0 12px 32px -20px rgba(0, 0, 0, .5), 0 0 0 3px color-mix(in srgb, var(--fg) 6%, transparent); }
+.nt-cmp.is-hero .ak-comp textarea { min-height: 78px; max-height: 220px; padding: 15px 16px 4px; font-size: 16px; }
+.nt-cmp.is-hero .ak-attrow { padding: 10px 12px 0; }
+.nt-cmp.is-hero .ak-tool { padding: 6px 8px 8px; }
+/* 真ん中の箱では、モデルのポップアップは下に開く（形と動きは右パネルと同じ。出てくる向きだけ逆） */
+.nt-cmp.is-hero .ak-pop { top: calc(100% + 9px); right: 0; bottom: auto; left: 0; width: auto; height: min(410px, 48vh); --pop-dy: -6px; }
+.nt-cmp.is-hero .ak-pop.is-new { transform-origin: 70% 0; }
+
+/* 箱の下：左にプロジェクト、右に優先度と任せ方 */
+.nt-opts { display: flex; align-items: center; gap: 2px; padding: 9px 2px 0; }
+.nt-opt { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: 8px; color: var(--muted); font-size: 13.5px; white-space: nowrap; transition: background-color .12s, color .12s; }
+.nt-opt:hover, .nt-opt.is-on { background: var(--hover); color: var(--fg); }
+.nt-opt .ak-ic { width: 15px; height: 15px; }
+.nt-opt .dot, .nt-tag .dot { width: 8px; height: 8px; border-radius: 2.5px; background: var(--c); }
+.nt-opt .pri-bars, .nt-tag .pri-bars { transform: scale(.85); transform-origin: 50% 100%; }
+
+/* プロンプトの例。書き始めると消える */
+.nt-sugg { display: flex; flex-direction: column; gap: 2px; margin-top: 22px; transition: opacity .2s; }
+.nt-sugg.is-hidden { opacity: 0; pointer-events: none; }
+.nt-sg { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; border-radius: 9px; color: color-mix(in srgb, var(--fg) 72%, transparent); font-size: 14.5px; text-align: left; transition: background-color .12s, color .12s; }
+.nt-sg:hover { background: var(--hover); color: var(--fg); }
+.nt-sg .dot { width: 7px; height: 7px; flex: none; border-radius: 2px; background: var(--c); }
+.nt-sg .ak-ic { width: 14px; height: 14px; margin-left: auto; color: var(--muted); opacity: 0; transition: opacity .12s; }
+.nt-sg:hover .ak-ic { opacity: 1; }
+
+/* ---------- 送ったあと：スレッドの画面 ---------- */
+.nt-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.nt-doc { max-width: 640px; margin: 0 auto; padding: 32px 32px 220px; }
+.nt-doc.is-entering { animation: itm-up .28s var(--ease) both; }
+.nt-title { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.35; letter-spacing: -.02em; }
+.nt-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.nt-tag { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px 0 9px; border: 1px solid var(--hair); border-radius: 999px; color: color-mix(in srgb, var(--fg) 82%, transparent); font-size: 13px; white-space: nowrap; transition: background-color .12s, border-color .12s; }
+button.nt-tag:hover, .nt-tag.is-on { background: var(--hover); border-color: var(--faint); }
+.nt-tag .ak-ic { width: 14px; height: 14px; color: var(--muted); }
+.nt-tag.is-status { color: color-mix(in srgb, var(--working) 85%, var(--fg)); }
+.nt-tag.is-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--working); animation: ibx-blink 1.4s infinite; }
+
+.nt-log { margin-top: 22px; }
+.nt-log .is-new { animation: itm-up .25s var(--ease) both; }
+.nt-you { padding: 13px 16px 14px; border: 1px solid var(--hair); border-radius: 14px; }
+.nt-log > * + .nt-you { margin-top: 22px; }
+.nt-you p { margin: 7px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.nt-you .ak-attrow { padding: 8px 0 0; }
+.nt-who { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.nt-who b { font-weight: 600; }
+.nt-who .t { color: var(--muted); font-size: 13px; }
+.nt-me { width: 22px; height: 22px; flex: none; border-radius: 50%; background: linear-gradient(135deg, #F2B880, #D9805B); }
+.nt-who.is-agent { margin-top: 24px; color: var(--muted); }
+.nt-who.is-agent b { color: var(--fg); font-weight: 500; }
+.nt-p { margin: 10px 0 0; font-size: 15.5px; line-height: 1.65; }
+.nt-step { margin-top: 9px; color: var(--muted); font-size: 13px; }
+/* 実行したコマンド：1行。押すと出力が開く（読むだけ） */
+.nt-cmd { margin-top: 9px; }
+.nt-cmd > summary { display: flex; align-items: center; gap: 7px; width: fit-content; max-width: 100%; height: 28px; margin-left: -8px; padding: 0 8px; border-radius: 7px; color: var(--muted); font-size: 13px; list-style: none; cursor: pointer; transition: background-color .12s, color .12s; }
+.nt-cmd > summary::-webkit-details-marker { display: none; }
+.nt-cmd > summary:hover, .nt-cmd[open] > summary { background: var(--hover); color: var(--fg); }
+.nt-cmd > summary .ak-ic { width: 15px; height: 15px; }
+.nt-cmd > summary code { font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 12.5px; color: var(--fg); }
+.nt-cmd > summary .res { color: var(--ok, #4FB37A); }
+.nt-cmd > summary .res.is-bad { color: var(--bad, #E06464); }
+.nt-cmd > summary .ak-ic:last-child { width: 12px; height: 12px; transition: transform .18s var(--ease); }
+.nt-cmd:not([open]) > summary .ak-ic:last-child { transform: rotate(-90deg); }
+.nt-term { margin: 6px 0 2px; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--hair); border-radius: 10px; background: color-mix(in srgb, var(--fg) 4%, var(--card)); color: color-mix(in srgb, var(--fg) 82%, transparent); font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 12px; line-height: 1.55; white-space: pre; }
+.nt-term .pr { color: var(--muted); }
+.nt-log .ak-think { margin-top: 14px; }
+
+/* 下の真ん中：Reply… を押すと、同じ入力欄が出る */
+.nt-dock { position: absolute; bottom: 16px; left: 50%; z-index: 4; display: flex; justify-content: center; width: min(580px, calc(100% - 48px)); transform: translateX(-50%); }
+.nt-cmp.is-dock { width: 100%; }
+.nt-cmp.is-dock .ak-comp { background: var(--popover); box-shadow: var(--pop-shadow); }
+.nt-cmp.is-dock .ak-pop { right: 0; left: 0; width: auto; height: min(410px, 60vh); }
+.nt-cmp.is-in, .nt-replypill.is-in { animation: itm-pop .2s var(--ease) both; }
+.nt-replypill { display: flex; align-items: center; height: 40px; padding: 0 18px; border: 1px solid var(--hair); border-radius: 999px; background: var(--popover); box-shadow: var(--pop-shadow); color: var(--muted); font-size: 14px; transition: color .15s, border-color .15s; }
+.nt-replypill:hover { border-color: var(--faint); color: var(--fg); }
+
+@container (max-width: 560px) {
+  .nt-hero { padding: 20px 20px 60px; }
+  .nt-hero h1 { font-size: 24px; }
+  .nt-doc { padding: 24px 20px 220px; }
+}
+
+/* 任せ方のメニュー：見出しの右に「Automations ↗」、下に「Automate tasks like this」 */
+.nt-mh { display: flex; align-items: center; gap: 4px; }
+.nt-mlk { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; padding: 1px 5px; border-radius: 5px; color: var(--muted); font-size: 12.5px; font-weight: 500; transition: background-color .12s, color .12s; }
+.nt-mlk:hover { background: var(--hover); color: var(--fg); }
+.nt-mlk .ak-ic { width: 11px; height: 11px; }
+.nt-mback { display: grid; place-items: center; width: 20px; height: 20px; margin: 0 2px 0 -4px; border-radius: 5px; color: var(--muted); }
+.nt-mback:hover { background: var(--hover); color: var(--fg); }
+.nt-mback .ak-ic { width: 13px; height: 13px; }
+.ak-mi .nt-go { display: flex; margin-left: auto; color: var(--muted); }
+.ak-mi .nt-go .ak-ic { width: 14px; height: 14px; }
+/* 頻度を選ぶ */
+.nt-rep-menu { min-width: 390px; }
+.nt-rep-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; }
+.nt-rep-row > span { width: 34px; color: var(--muted); font-size: 12.5px; }
+.nt-rep-row .ak-seg > button { height: 26px; padding: 0 7px; font-size: 12.5px; white-space: nowrap; }
+.nt-rep-foot { display: flex; align-items: center; gap: 10px; padding: 4px 6px 2px 8px; }
+.nt-rep-foot small { flex: 1; color: var(--muted); font-size: 12px; }
+.nt-rep-set { height: 28px; padding: 0 12px; border-radius: 8px; background: var(--fg); color: var(--card); font-size: 13px; transition: opacity .12s; }
+.nt-rep-set:hover { opacity: .9; }
+/* 箱の下の 🔁 の印（送ると今すぐ1回目が動いて、そのあとも続く） */
+.nt-repchip { display: inline-flex; align-items: center; height: 28px; margin-left: 4px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: color-mix(in srgb, var(--accent) 78%, var(--fg)); animation: itm-pop .18s var(--ease) both; }
+.nt-repchip button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 3px 0 9px; font-size: 13.5px; white-space: nowrap; }
+.nt-repchip .x { padding: 0 7px 0 3px; opacity: .65; transition: opacity .12s; }
+.nt-repchip .x:hover { opacity: 1; }
+.nt-repchip .ak-ic { width: 14px; height: 14px; }
+.nt-repchip .x .ak-ic { width: 12px; height: 12px; }
+.nt-tag.is-repeat { color: color-mix(in srgb, var(--accent) 78%, var(--fg)); }
+.nt-tag.is-repeat .ak-ic { color: currentColor; }
+
+/* 作業するフォルダ（プロジェクトにフォルダがあるとき、プロジェクトの右に出る） */
+.nt-mono { font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 12.5px; }
+.ak-mi .tx.nt-mono { font-size: 13px; }
+.nt-copy { display: inline-flex; margin-left: -2px; opacity: .8; }
+.nt-copy .ak-ic { width: 13px !important; height: 13px !important; }

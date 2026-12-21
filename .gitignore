@@ -1,0 +1,13 @@
+# 手元のメモ（リポジトリには入れない）
+memo/
+
+# macOS
+.DS_Store
+
+# 依存と作ったもの
+node_modules/
+dist/
+
+# 秘密の値
+.env
+.env.*
