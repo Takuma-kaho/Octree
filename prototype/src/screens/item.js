@@ -40,8 +40,8 @@ const COLS = {
 // 本文＋相談が入らない → 相談を本文の上に重ねる。ドラッグで広げた幅も、狭くなったら入る幅まで縮める
 const SASH_W = 8;
 const OVERLAY_DOC = 340; // 相談を横に並べるとき、本文に残したい幅
-const KEY_DOC = "newapp2.item-doc-width.v1";
-const KEY_ASK = "newapp2.item-ask-width.v1";
+const KEY_DOC = "octree.item-doc-width.v1";
+const KEY_ASK = "octree.item-ask-width.v1";
 
 const ICON = {
   reply: '<svg viewBox="0 0 16 16"><path d="M13.5 7.8c0 2.8-2.5 5-5.5 5-.9 0-1.8-.2-2.5-.5l-3 1.2 1-2.6c-.6-.9-1-2-1-3.1 0-2.8 2.5-5 5.5-5s5.5 2.2 5.5 5Z"/></svg>',

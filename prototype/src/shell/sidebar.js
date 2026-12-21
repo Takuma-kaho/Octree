@@ -8,8 +8,8 @@ export const SIDEBAR = {
   ANIMATE_MS: 240
 };
 
-const KEY_WIDTH = "newapp2.sidebar-width.v1";
-const KEY_OPEN = "newapp2.sidebar-open.v1";
+const KEY_WIDTH = "octree.sidebar-width.v1";
+const KEY_OPEN = "octree.sidebar-open.v1";
 
 const clamp = (v) =>
   Number.isFinite(v) ? Math.round(Math.min(SIDEBAR.MAX, Math.max(SIDEBAR.MIN, v))) : SIDEBAR.DEFAULT;

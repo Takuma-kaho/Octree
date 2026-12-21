@@ -43,9 +43,9 @@ export const OUTSIDE = {
     { id: "term", name: "Claude Code (Terminal)", last: "yesterday" }
   ],
   howto: {
-    cc: ["Claude Code", "Run this in Terminal", "claude mcp add --transport http new-app-2 http://localhost:7425/mcp"],
-    cursor: ["Cursor", "Cursor Settings › MCP › Add, then paste", '{\n  "mcpServers": {\n    "new-app-2": { "url": "http://localhost:7425/mcp" }\n  }\n}'],
-    desktop: ["Claude Desktop", "Settings › Developer › Edit Config, then paste", '{\n  "mcpServers": {\n    "new-app-2": {\n      "command": "npx",\n      "args": ["mcp-remote", "http://localhost:7425/mcp"]\n    }\n  }\n}']
+    cc: ["Claude Code", "Run this in Terminal", "claude mcp add --transport http octree http://localhost:7425/mcp"],
+    cursor: ["Cursor", "Cursor Settings › MCP › Add, then paste", '{\n  "mcpServers": {\n    "octree": { "url": "http://localhost:7425/mcp" }\n  }\n}'],
+    desktop: ["Claude Desktop", "Settings › Developer › Edit Config, then paste", '{\n  "mcpServers": {\n    "octree": {\n      "command": "npx",\n      "args": ["mcp-remote", "http://localhost:7425/mcp"]\n    }\n  }\n}']
   }
 };
 

@@ -4,7 +4,7 @@ import { CONNECTIONS, ITEMS, PROJECTS, RECENT, SOURCES } from "../data/demo.js";
 import { projMark } from "./project-mark.js";
 import { logo } from "./brand.js";
 
-const KEY_FOLDED = "newapp2.sidebar-folded.v1";
+const KEY_FOLDED = "octree.sidebar-folded.v1";
 
 function readFolded() {
   try {

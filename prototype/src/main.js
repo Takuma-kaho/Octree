@@ -1,3 +1,4 @@
+import "./shell/migrate.js";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/shell.css";
@@ -277,7 +278,7 @@ function onPrefs(k) {
 applyLook();
 
 // ---------- Open to：起動したとき、前に開いていた画面に戻る ----------
-const LAST_KEY = "newapp2.last.v1";
+const LAST_KEY = "octree.last.v1";
 function saveLast() {
   const where = itemOpen() ? { type: "item", id: item.current() } : threadOpen() && thread.current() ? { type: "thread", id: thread.current() } : { type: "inbox", ...inbox.state() };
   try { localStorage.setItem(LAST_KEY, JSON.stringify(where)); } catch { /* 残せなくても続ける */ }

@@ -3,7 +3,7 @@
 // - はじめて使うときだけ、右上の知らせで「? で見られる」と1回だけ教える
 import { prefs } from "./prefs.js";
 
-const TIP_KEY = "newapp2.keysTip.v1";
+const TIP_KEY = "octree.keysTip.v1";
 
 const SETS = {
   inbox: ["Inbox", [["Move", ["J", "K"]], ["Open", ["↵"]], ["Done", ["E"]], ["Hide", ["X"]], ["Undo", ["Z"]]]],
