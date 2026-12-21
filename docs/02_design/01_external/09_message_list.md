@@ -1,7 +1,7 @@
 # メッセージ一覧
 
 状態：たたき台
-最終更新：2026-12-21
+最終更新：2026-12-22
 
 ## 1. 目的・方針
 
@@ -82,7 +82,6 @@
 | W03 | Needs sign-in | サインインが必要 | 設定の MCP servers |
 | W04 | v{x} is available | v{x} が出ています | 設定の Providers |
 | W05 | {n}% used · Resets at {t} | {n}% 使用 · {t} に戻ります | 設定の Providers（80%を超えたら色を変える） |
-| W06 | Starts a new {x} thread with a summary | 要約を渡して、{x} の新しいスレッドで始めます | 返信の欄で別のエンジンを選んだとき |
 | W07 | Paused. The rules below still apply. | 止めています。下の決まりは使います。 | 設定の Rules で学習を止めたとき |
 
 ## 6. エラー（E）

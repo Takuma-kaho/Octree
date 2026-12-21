@@ -1285,7 +1285,8 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
         const v = box.querySelector("textarea").value.trim();
         if (!v) return;
         box.outerHTML = `<div class="dif-cmt"><span class="nt-me"></span><p>${esc(v)}</p></div>`;
-        return toast("Claude Code", "Send");
+        const x = item();
+        return toast(x?.title || "", `Sent to ${PROVIDERS[engineOf(x)].name}`);
       }
       if (t.closest("[data-difmore]")) return;
       if (t.closest(".gen-row, [data-phpos]")) return;
