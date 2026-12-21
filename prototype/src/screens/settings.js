@@ -10,7 +10,7 @@ import { APP_CATALOG, ENGINES, MCP_SERVERS, FOUND_MCP, OUTSIDE, AUTOMATIONS, AUT
 import { sourceMark } from "../shell/sidebar-nav.js";
 import { logo } from "../shell/brand.js";
 import { prefs, PREF_DEFAULTS, savePrefs } from "../shell/prefs.js";
-import { REPEAT, DAYS, TIMES, freshRepeat, repeatLabel, nextRun } from "../shell/repeat.js";
+import { REPEAT, DAYS, TIMES, DATES, EVERY, freshRepeat, repeatLabel, nextRun, dateShort, everyName, toggleDay, timeFromKeys, centerCurrent } from "../shell/repeat.js";
 import { captureSegs, playSegs } from "../shell/seg.js";
 import { LANGS, t as tr } from "../shell/i18n.js";
 import { projMark } from "../shell/project-mark.js";
@@ -65,7 +65,7 @@ const NAME = Object.fromEntries(TOC.flatMap((g) => g[1]).map(([id, n]) => [id, n
 const INDEX = [
   ["general", "Notify me about", "notification alert 通知"], ["general", "Quiet hours", "night do not disturb 夜"], ["general", "Morning summary", "digest 朝 まとめ"],
   ["general", "Send with", "enter keyboard 送信"], ["general", "Open at login", "startup 起動"], ["appearance", "Time format", "clock relative 時刻"], ["general", "Language", "english 日本語 中文 한국어 español português français deutsch 言語"],
-  ["appearance", "Color scheme", "theme dark light テーマ"], ["appearance", "Text size", "font 文字"], ["appearance", "Inbox rows", "density compact 行"], ["appearance", "Reduce motion", "animation 動き"],
+  ["appearance", "Color scheme", "theme dark light テーマ"], ["appearance", "Text size", "font 文字"], ["appearance", "Inbox rows", "density compact 行"], ["appearance", "Reduce motion", "animation 動き"], ["appearance", "Forest on New thread", "scenery pixel 森 ドット絵 飾り"],
   ["providers", "Providers", "claude code codex engine version sign in エンジン"], ["providers", "Usage", "limit plan 使用量"], ["providers", "Ask before", "permission install delete command 確認"], ["providers", "Models", "opus gpt hide モデル"],
   ["threads", "Model for new threads", "default モデル"], ["threads", "Fallback model", "usage limit 代わり"], ["threads", "When it’s done", "mode review notify background 任せ方"], ["threads", "Priority", "agent decides 優先度"],
   ["automations", "Automations", "schedule repeat 自動"], ["rules", "Learn from what I do", "learning 学習"], ["rules", "Write a rule", "add 決まり"],
@@ -81,12 +81,14 @@ const MODES = [
   ["background", "Background", "Finishes quietly. Shows up in Done", ic('<path d="M12.8 9.9A5.2 5.2 0 1 1 6.1 3.2a4.2 4.2 0 0 0 6.7 6.7Z"/>')]
 ];
 const modeItems = MODES.map(([v, n, d, i]) => [v, n, i, d]);
-const HOURS = ["21:00", "22:00", "23:00", "0:00"].map((h) => [h, h]);
-const MORN = ["6:00", "7:00", "8:00", "9:00"].map((h) => [h, h]);
+// 時刻はどこでも 0:00〜23:30 の30分刻み（数字を打つとそこへ飛ぶ）
+const HOURS = TIMES.map((h) => [h, h]);
+const MORN = HOURS;
+const TIME_MENUS = new Set(["qFrom", "qTo", "digestAt", "ed-time"]);
 
 // 決まった値（変えたら名前の横に ↺。値は shell/prefs.js）。ページごとに「元に戻す」の対象
 const DEF = PREF_DEFAULTS;
-const PAGE_KEYS = { general: ["notify", "sound", "badge", "quiet", "qFrom", "qTo", "digest", "digestAt", "login", "openTo", "send", "lang", "askQuit"], appearance: ["theme", "size", "rows", "time", "motion"], threads: ["fallback", "defMode", "pri", "stream"] };
+const PAGE_KEYS = { general: ["notify", "sound", "badge", "quiet", "qFrom", "qTo", "digest", "digestAt", "login", "openTo", "send", "lang", "askQuit"], appearance: ["theme", "size", "rows", "time", "motion", "scenery"], threads: ["fallback", "defMode", "pri", "stream"] };
 // テーマ：System なら OS に合わせる（tokens.css の data-theme）
 function applyTheme(t) {
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
@@ -147,7 +149,7 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
   function dd(id, items, cur, anim, { sm = false, wide = false, left = false } = {}) {
     const open = menu === id;
     const c = items.find((x) => x[0] === cur) || items[0];
-    return `<span class="st-anc"><button type="button" class="st-dd${sm ? " is-sm" : ""}${open ? " is-on" : ""}" data-st-menu="${id}" aria-expanded="${open}"><span class="v">${c[2] || ""}${esc(c[1])}</span>${IC.chev}</button>${open ? `<div class="ak-menu${left ? "" : " is-right"}${wide ? " is-wide" : ""}${anim ? " is-new" : ""}" role="menu"${wide ? "" : ' style="min-width:100%"'}>${items.map(([val, n, pre, d]) => `<button type="button" class="ak-mi" role="menuitem" data-st-pick="${id}|${val}">${pre || ""}<span class="tx">${esc(n)}${d ? `<small>${esc(d)}</small>` : ""}</span>${cur === val ? '<span class="chk">✓</span>' : ""}</button>`).join("")}</div>` : ""}</span>`;
+    return `<span class="st-anc"><button type="button" class="st-dd${sm ? " is-sm" : ""}${open ? " is-on" : ""}" data-st-menu="${id}" aria-expanded="${open}"><span class="v">${c[2] || ""}${esc(c[1])}</span>${IC.chev}</button>${open ? `<div class="ak-menu${left ? "" : " is-right"}${wide ? " is-wide" : ""}${items.length > 12 ? " is-scroll" : ""}${anim ? " is-new" : ""}" role="menu"${wide ? "" : ' style="min-width:100%"'}>${items.map(([val, n, pre, d]) => `<button type="button" class="ak-mi${cur === val ? " is-cur" : ""}" role="menuitem" data-st-pick="${id}|${val}">${pre || ""}<span class="tx">${esc(n)}${d ? `<small>${esc(d)}</small>` : ""}</span>${cur === val ? '<span class="chk">✓</span>' : ""}</button>`).join("")}</div>` : ""}</span>`;
   }
   const ddv = (k, items, anim, o) => dd(k, items, v[k], anim, o);
   // いくつでも選べるメニュー（押しても閉じない）
@@ -197,7 +199,8 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
         row({ id: "size", t: "Text size", d: "Everywhere in the app.", k: "size", c: ddv("size", [["s", "Small"], ["m", "Default"], ["l", "Large"]], anim) })
         + row({ id: "rows", t: "Inbox rows", d: v.rows === "two" ? "Title on top, what it needs below." : "Everything on one line. More fit on screen.", k: "rows", c: ddv("rows", [["one", "One line"], ["two", "Two lines"]], anim) })
         + row({ id: "time", t: "Time format", d: v.time === "relative" ? "Shown like “3m”." : "Shown like “14:05”.", k: "time", c: ddv("time", [["relative", "Relative"], ["clock", "Clock"]], anim) })
-        + row({ id: "motion", t: "Reduce motion", d: "System follows your Mac.", k: "motion", c: ddv("motion", [["system", "System"], ["on", "On"], ["off", "Off"]], anim) }));
+        + row({ id: "motion", t: "Reduce motion", d: "System follows your Mac.", k: "motion", c: ddv("motion", [["system", "System"], ["on", "On"], ["off", "Off"]], anim) })
+        + row({ id: "scenery", t: "Forest on New thread", d: "A small pixel-art forest at the bottom.", k: "scenery", c: swv("scenery", "Forest on New thread") }));
   }
 
   // ---------- Agents › Providers（左に一覧・右に中身） ----------
@@ -253,7 +256,7 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
   function automations(anim) {
     const how = `<div class="st-how">${[["1", "When", "On a schedule, or when something like it comes in"], ["2", "Works", "As a new thread, with the model you chose"], ["3", "Lands", "Where When it’s done says"]].map(([n, t, d]) => `<div><b><i>${n}</i>${t}</b><p>${d}</p></div>`).join("")}</div>`;
     const r = newAuto?.repeat;
-    const editor = newAuto ? `<div class="st-card" style="margin-bottom:10px"><div class="st-ed"><textarea data-st-autoin placeholder="What should it do?" aria-label="What should it do?">${esc(newAuto.text)}</textarea><div class="eo">${dd("ed-freq", REPEAT.map(([k, n, d]) => [k, n, "", d]), r.freq, anim, { sm: true, wide: true, left: true })}${r.freq === "week" ? dd("ed-day", DAYS.map(([k, , n]) => [k, n]), r.day, anim, { sm: true, left: true }) : ""}${r.freq !== "like" ? dd("ed-time", TIMES.map((t) => [t, t]), r.time, anim, { sm: true, left: true }) : ""}${dd("ed-mode", modeItems, newAuto.mode, anim, { sm: true, wide: true, left: true })}<span class="grow"></span><button type="button" class="st-btn is-sm" data-st-autocancel>Cancel</button><button type="button" class="st-btn is-sm is-pri" data-st-autosave${newAuto.text.trim() ? "" : " disabled"}>Schedule</button></div></div></div>` : "";
+    const editor = newAuto ? `<div class="st-card" style="margin-bottom:10px"><div class="st-ed"><textarea data-st-autoin placeholder="What should it do?" aria-label="What should it do?">${esc(newAuto.text)}</textarea><div class="eo">${dd("ed-freq", REPEAT.map(([k, n]) => [k, n]), r.freq, anim, { sm: true, left: true })}${r.freq === "week" ? `<span class="nt-days">${DAYS.map(([k, n]) => `<button type="button" class="${(r.days || []).includes(k) ? "is-on" : ""}" aria-pressed="${(r.days || []).includes(k)}" data-st-day="${k}">${n}</button>`).join("")}</span>` : ""}${r.freq === "month" ? dd("ed-date", DATES.map((d) => [d, dateShort(d)]), r.date, anim, { sm: true, left: true }) : ""}${r.freq === "hours" ? dd("ed-every", EVERY.map((n) => [n, everyName(n)]), r.every, anim, { sm: true, left: true }) : ""}${r.freq !== "like" && r.freq !== "hours" ? dd("ed-time", HOURS, r.time, anim, { sm: true, left: true }) : ""}</div><div class="eo">${dd("ed-mode", modeItems, newAuto.mode, anim, { sm: true, wide: true, left: true })}<span class="grow"></span><button type="button" class="st-btn is-sm" data-st-autocancel>Cancel</button><button type="button" class="st-btn is-sm is-pri" data-st-autosave${newAuto.text.trim() ? "" : " disabled"}>Schedule</button></div></div></div>` : "";
     const rows = AUTOMATIONS.map((a) => row({ id: "auto" + a.id, lead: `<span class="st-mark">${a.kind === "sched" ? IC.clock : IC.bolt}</span>`, t: esc(a.text), d: `${esc(a.when)} · ${busy === "auto" + a.id ? "Running…" : esc(a.status)}`, c: `${dd("am" + a.id, modeItems, a.mode, anim, { sm: true, wide: true })}${sw("auto" + a.id, a.on, "Turn on")}${more("ax" + a.id, [["run", "Run now", IC.play], ...(a.thread ? [["open", "Open first thread", IC.open]] : []), "hr", ["del", "Delete", IC.trash, true]], anim)}`, cls: a.on ? "" : "is-off" })).join("");
     const ex = AUTOMATION_EXAMPLES.filter((t) => !t.used);
     return how + `<section class="st-sec"><div class="st-sec-h"><h2>Your automations</h2><span class="grow"></span><button type="button" class="st-btn is-sm" data-st-newauto>${IC.plus}New automation</button></div><p class="st-sec-p">Made here, it waits for its time. Made with Automate in New thread, it runs right away and keeps going.</p>${editor}<div class="st-card">${rows || row({ t: '<span style="color:var(--muted);font-weight:400">No automations yet</span>' })}</div></section>`
@@ -476,6 +479,8 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
       m.style.maxHeight = `${Math.max(below, above) / k}px`;
       m.style.overflowY = "auto";
     });
+    // 時刻などの長い一覧は、今の値を真ん中に
+    root.querySelectorAll(".st-doc .ak-menu.is-scroll").forEach(centerCurrent);
     if (flash) {
       const r = root.querySelector(`[data-st-row="${flash}"]`);
       if (r) el.scroll.scrollTop = Math.max(0, r.offsetTop - 80);
@@ -609,6 +614,7 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
       }
       return render();
     }
+    const sd = at("[data-st-day]"); if (sd) { toggleDay(newAuto.repeat, sd.dataset.stDay); return render(); }
     const mu = at("[data-st-multi]");
     if (mu) {
       const [id, val] = mu.dataset.stMulti.split("|");
@@ -639,7 +645,8 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
       else if (id.startsWith("feed-")) CONNECTIONS.find((c) => c.id === id.slice(5)).feed = val;
       else if (id.startsWith("am")) AUTOMATIONS.find((a) => a.id === +id.slice(2)).mode = val;
       else if (id === "ed-freq") newAuto.repeat.freq = val;
-      else if (id === "ed-day") newAuto.repeat.day = val;
+      else if (id === "ed-date") newAuto.repeat.date = val;
+      else if (id === "ed-every") newAuto.repeat.every = val;
       else if (id === "ed-time") newAuto.repeat.time = val;
       else if (id === "ed-mode") newAuto.mode = val;
       menu = null;
@@ -743,6 +750,12 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
     e.stopPropagation();
     if (e.isComposing) return;
     const t = e.target;
+    // 時刻の一覧を開いているとき：数字を打つと、その時刻へ（9 → 9:00、930 → 9:30）
+    if (menu && TIME_MENUS.has(menu) && /^\d$/.test(e.key) && !t.matches?.("input, textarea")) {
+      const tm = timeFromKeys(e.key), b = tm && root.querySelector(`[data-st-pick="${menu}|${tm}"]`);
+      if (b) { e.preventDefault(); b.focus(); const L = b.closest(".ak-menu"); L.scrollTop = b.offsetTop - L.clientHeight / 2; }
+      return;
+    }
     if (e.key === "Escape") {
       e.preventDefault();
       if (dlg) dlg = null;

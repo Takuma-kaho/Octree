@@ -205,3 +205,12 @@
 .ak-tool .ak-trig { flex: 0 1 auto; }
 .ak-tool .ak-send, .ak-tool .ak-mic { flex: none; }
 @container (max-width: 340px) { .ak-tool .ak-trig .ef { display: none; } }
+
+/* 長い一覧のメニュー（時刻など）。今の値を真ん中に出す */
+.ak-menu.is-scroll { max-height: 280px; overflow-y: auto; }
+/* 曜日をいくつでも選ぶボタン（New thread のくり返し、設定の Automations） */
+.nt-days { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.nt-days button { min-width: 30px; height: 28px; padding: 0 6px; border: 1px solid var(--hair); border-radius: 7px; color: var(--muted); font-size: 12.5px; transition: background-color .12s, color .12s, border-color .12s; }
+.nt-days button:hover { border-color: var(--faint); color: var(--fg); }
+.nt-days button.is-on { border-color: var(--fg); background: var(--fg); color: var(--card); }
+.nt-num { font-variant-numeric: tabular-nums; }

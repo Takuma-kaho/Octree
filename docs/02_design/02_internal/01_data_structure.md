@@ -1,7 +1,7 @@
 # データ構造設計
 
 状態：たたき台
-最終更新：2026-12-21
+最終更新：2026-12-22
 
 ## 1. 目的・方針
 
@@ -173,7 +173,7 @@
 
 | 表 | 項目 |
 |---|---|
-| `automations` | `id`、`text`、`trigger`（`schedule`・`similar`）、`repeat`、`day`、`time`、`match`（json：似たものの条件）、`mode`、`model`（json）、`project_id`、`enabled`（bool）、`last_run_at`、`next_run_at`、`first_item_id` |
+| `automations` | `id`、`text`、`trigger`（`schedule`・`similar`）、`repeat`（コード定義書 10章）、`days`（json：曜日）、`date`（`1`〜`28`・`last`）、`every`（時間）、`time`（30分刻み）、`match`（json：似たものの条件）、`mode`、`model`（json）、`project_id`、`enabled`（bool）、`last_run_at`、`next_run_at`、`first_item_id` |
 | `rules` | `id`、`kind`、`source`、`text`（人が読む文）、`condition`（json：機械が読む条件）、`effect`（json：隠す、優先度、おすすめ）、`state`、`hits`、`last_hit_at`、`origin_item_id`、`created_at` |
 | `logs` | `id`、`actor`、`op`、`target_kind`、`target_id`、`diff`（json：要るものだけ）、`at` |
 | `settings` | `key`、`value`（json）、`updated_at` |

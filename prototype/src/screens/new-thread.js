@@ -12,8 +12,9 @@ import { SUGGESTIONS, guessProject, guessPriority, WORK_LOG, THINK_STATES, REPLY
 import { sourceMark } from "../shell/sidebar-nav.js";
 import { captureSegs, playSegs } from "../shell/seg.js";
 import { composerHtml as composer, trayHtml as tray } from "../shell/composer.js";
+import { mountScene } from "../shell/pixel-scene.js";
 import { isSendKey, prefs, timeLabel } from "../shell/prefs.js";
-import { REPEAT, DAYS, TIMES, freshRepeat, repeatLabel, repeatShort, nextRun } from "../shell/repeat.js";
+import { REPEAT, DAYS, TIMES, DATES, EVERY, freshRepeat, repeatLabel, repeatShort, nextRun, dateShort, everyName, toggleDay, timeFromKeys, centerCurrent } from "../shell/repeat.js";
 import { AUTOMATIONS } from "../data/demo-settings.js";
 import { esc, ic, IC as BASE_IC, av, PROVIDERS, createModelPicker, pickByNumber, micHtml, sendHtml, bindMotionCleanup, thinkHtml, swapThinkText, streamIn } from "../shell/agent-ui.js";
 import { projMark } from "../shell/project-mark.js";
@@ -74,9 +75,18 @@ export function initNewThread({ root, onChrome, onExit, onChange, onOpenSettings
   // 続けてやる（Automate tasks like this）：任せ方のメニューの中で頻度を選ぶ。決めると箱の下に 🔁 の印。送ると今すぐ1回目が動いて、Automations に入る
   let repStep = false; // 任せ方のメニューが「頻度を選ぶ」中身になっている
   let repDraft = null; // 選んでいる途中の頻度
+  let repPage = null; // 頻度の小窓で、同じ場所に切り替えて出している一覧（freq | time | date | every）
   let autoSeq = 900;
 
   const isOpen = () => !root.hidden;
+  // 新しく頼む画面の飾り（ドット絵の景色）。描き直しで消えないよう、画面の外側に置く
+  const sceneHost = document.createElement("div");
+  sceneHost.className = "nt-scene";
+  sceneHost.hidden = true;
+  root.before(sceneHost);
+  const scene = mountScene(sceneHost, "forest");
+  const syncScene = () => scene.show(isOpen() && view === "new" && prefs.scenery !== false);
+  new MutationObserver(syncScene).observe(root, { attributes: true, attributeFilter: ["hidden"] });
   const T = () => threads[cur];
   const opts = () => (view === "new" ? set : T());
 
@@ -128,14 +138,26 @@ export function initNewThread({ root, onChrome, onExit, onChange, onOpenSettings
   // 頻度を選ぶ（同じメニューの中身が入れ替わる）。Set で箱の下に印が付く。まだ登録はしない
   function repeatMenuHtml(cls) {
     const r = repDraft;
-    return `<div class="${cls} is-wide nt-rep-menu" role="menu"><h5 class="nt-mh"><button type="button" class="nt-mback" data-ntrepback aria-label="Back">${IC.back}</button>Keep doing this</h5>
-      <div class="nt-rep-row"><span>Repeat</span><div class="ak-seg" data-seg="nt-rep-freq">${REPEAT.map(([k, n, , short]) => `<button type="button" class="${r.freq === k ? "is-on" : ""}" data-ntrepf="${k}" title="${n}">${short}</button>`).join("")}</div></div>
-      ${r.freq === "week" ? `<div class="nt-rep-row"><span>Day</span><div class="ak-seg" data-seg="nt-rep-day">${DAYS.map(([k, n]) => `<button type="button" class="${r.day === k ? "is-on" : ""}" data-ntrepd="${k}">${n}</button>`).join("")}</div></div>` : ""}
-      ${r.freq !== "like" ? `<div class="nt-rep-row"><span>Time</span><div class="ak-seg" data-seg="nt-rep-time">${TIMES.map((t) => `<button type="button" class="${r.time === t ? "is-on" : ""}" data-ntrept="${t}">${t}</button>`).join("")}</div></div>` : ""}
+    const back = `<button type="button" class="nt-mback" data-ntrepback aria-label="Back">${IC.back}</button>`;
+    // 行を押すと、同じ場所で一覧に切り替わる（メニューの決まり）。選ぶと戻る
+    const list = (title, items, attr, cur, scroll) => `<div class="${cls} nt-rep-menu" role="menu"><h5 class="nt-mh">${back}${title}</h5><div class="nt-rep-list${scroll ? " is-scroll" : ""}" data-ntlist>${items.map(([v, n, d]) => `<button type="button" class="ak-mi${cur === v ? " is-cur" : ""}" ${attr}="${v}"><span class="tx nt-num">${esc(n)}${d ? `<small>${esc(d)}</small>` : ""}</span>${check(cur === v)}</button>`).join("")}</div></div>`;
+    if (repPage === "freq") return list("Repeat", REPEAT.map(([k, n]) => [k, n]), "data-ntrepf", r.freq);
+    if (repPage === "time") return list("Time", TIMES.map((t) => [t, t]), "data-ntrept", r.time, true);
+    if (repPage === "date") return list("Date", DATES.map((d) => [d, dateShort(d)]), "data-ntrepdt", r.date, true);
+    if (repPage === "every") return list("Interval", EVERY.map((n) => [n, everyName(n)]), "data-ntrepe", r.every);
+    const row = (label, page, value) => `<button type="button" class="nt-rep-row is-btn" data-ntreppage="${page}"><span>${label}</span><b>${esc(value)}</b><i class="nt-rep-go">${IC.chev}</i></button>`;
+    const days = r.days?.length ? r.days : [r.day || "mon"];
+    return `<div class="${cls} nt-rep-menu" role="menu"><h5 class="nt-mh">${back}Keep doing this</h5>
+      ${row("Repeat", "freq", REPEAT.find((x) => x[0] === r.freq)[1])}
+      ${r.freq === "week" ? `<div class="nt-rep-row"><span>Days</span><div class="nt-days">${DAYS.map(([k, n]) => `<button type="button" class="${days.includes(k) ? "is-on" : ""}" aria-pressed="${days.includes(k)}" data-ntrepd="${k}">${n}</button>`).join("")}</div></div>` : ""}
+      ${r.freq === "month" ? row("Date", "date", dateShort(r.date || "1")) : ""}
+      ${r.freq === "hours" ? row("Interval", "every", everyName(r.every || "2")) : ""}
+      ${r.freq !== "hours" && r.freq !== "like" ? row("Time", "time", r.time) : ""}
       <div class="hr"></div>
-      <div class="nt-rep-foot"><small>Runs now when you send, then ${r.freq === "like" ? "whenever something like it comes in" : esc(repeatLabel(r).replace(/^Every day/, "every day").replace(/^Weekdays/, "weekdays"))}.</small><button type="button" class="nt-rep-set" data-ntrepset>Set</button></div>
+      <div class="nt-rep-foot"><button type="button" class="nt-rep-set" data-ntrepset>Set</button></div>
     </div>`;
   }
+
   // 箱の下の 🔁 の印（押すと頻度を選び直す。× で外す）
   const repChip = () => (set.repeat ? `<span class="nt-repchip"><button type="button" data-ntrepedit title="${esc(repeatLabel(set.repeat))}">${IC.repeat}${esc(repeatShort(set.repeat))}</button><button type="button" class="x" data-ntrepx aria-label="Don’t repeat" title="Don’t repeat">${IC.x}</button></span>` : "");
   // 設定のボタン（箱の下では文字だけ、スレッドでは丸いタグ）
@@ -232,7 +254,18 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
   // 開いたメニューが窓の下にはみ出すなら、上に開く
   function flipMenus() {
     const bottom = root.getBoundingClientRect().bottom - 8;
-    root.querySelectorAll(".ak-menu").forEach((m) => { if (m.getBoundingClientRect().bottom > bottom) m.classList.add("is-up"); });
+    const top = root.getBoundingClientRect().top + 8;
+    // 下に入らなければ、空いているほうに開く。それでも入らなければ、中をスクロール
+    root.querySelectorAll(".ak-menu").forEach((m) => {
+      const r = m.getBoundingClientRect();
+      if (r.bottom <= bottom) return;
+      const k = r.height / m.offsetHeight || 1;
+      const btn = m.parentElement.getBoundingClientRect();
+      const below = bottom - btn.bottom - 6, above = btn.top - top - 6;
+      if (above > below) m.classList.add("is-up");
+      const room = Math.max(below, above);
+      if (r.height > room) { m.style.maxHeight = `${room / k}px`; m.style.overflowY = "auto"; }
+    });
   }
   function render(focus) {
     const ta0 = root.querySelector("[data-ntin]");
@@ -244,6 +277,7 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     root.innerHTML = view === "new" ? heroHtml(anim) : threadHtml(anim);
     playSegs(root, prev);
     picker.afterRender(root);
+    centerCurrent(root.querySelector("[data-ntlist].is-scroll"));
     flipMenus();
     entering = false;
     dockFresh = false;
@@ -258,6 +292,7 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
       }
     }
     onChrome?.({ view, title: view === "thread" ? T().title : "", done: view === "thread" && statusOf(cur) === "done" });
+    syncScene();
     syncThink();
   }
   function fit(t) {
@@ -459,12 +494,15 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
       return render();
     }
     if (picker.click(t, menu === "model")) return render();
-    if (t.closest("[data-ntautolink]")) { menu = null; repStep = false; render(); return onOpenSettings?.("automations"); }
-    if (t.closest("[data-ntrep]")) { repStep = true; repDraft = { ...(set.repeat || freshRepeat()) }; shownMenu = null; return render(); }
-    if (t.closest("[data-ntrepback]")) { repStep = false; shownMenu = null; return render(); }
-    const rf = t.closest("[data-ntrepf]"); if (rf) { repDraft.freq = rf.dataset.ntrepf; return render(); }
-    const rd = t.closest("[data-ntrepd]"); if (rd) { repDraft.day = rd.dataset.ntrepd; return render(); }
-    const rt = t.closest("[data-ntrept]"); if (rt) { repDraft.time = rt.dataset.ntrept; return render(); }
+    if (t.closest("[data-ntautolink]")) { menu = null; repStep = false; repPage = null; render(); return onOpenSettings?.("automations"); }
+    if (t.closest("[data-ntrep]")) { repStep = true; repPage = null; repDraft = { ...freshRepeat(), ...(set.repeat || {}) }; shownMenu = null; return render(); }
+    if (t.closest("[data-ntrepback]")) { if (repPage) { repPage = null; return render(); } repStep = false; shownMenu = null; return render(); }
+    const rpg = t.closest("[data-ntreppage]"); if (rpg) { repPage = rpg.dataset.ntreppage; return render(); }
+    const rdt = t.closest("[data-ntrepdt]"); if (rdt) { repDraft.date = rdt.dataset.ntrepdt; repPage = null; return render(); }
+    const rev = t.closest("[data-ntrepe]"); if (rev) { repDraft.every = rev.dataset.ntrepe; repPage = null; return render(); }
+    const rf = t.closest("[data-ntrepf]"); if (rf) { repDraft.freq = rf.dataset.ntrepf; repPage = null; return render(); }
+    const rd = t.closest("[data-ntrepd]"); if (rd) { toggleDay(repDraft, rd.dataset.ntrepd); return render(); }
+    const rt = t.closest("[data-ntrept]"); if (rt) { repDraft.time = rt.dataset.ntrept; repPage = null; return render(); }
     if (t.closest("[data-ntrepset]")) { set.repeat = { ...repDraft }; repStep = false; menu = null; return render(true); }
     if (t.closest("[data-ntrepedit]")) { menu = "mode"; repStep = true; repDraft = { ...set.repeat }; return render(); }
     if (t.closest("[data-ntrepx]")) { set.repeat = null; return render(true); }
@@ -496,12 +534,12 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     const ur = t.closest("[data-ntunref]");
     if (ur) { refs.splice(Number(ur.dataset.ntunref), 1); return render(true); }
     if (t.closest("[data-ntdock]")) { dockOpen = true; dockFresh = true; draft = ""; return render(true); }
-    if (menu && !t.closest(".ak-menu, .ak-pop, .ak-tray")) { menu = null; repStep = false; render(); }
+    if (menu && !t.closest(".ak-menu, .ak-pop, .ak-tray")) { menu = null; repStep = false; repPage = null; render(); }
   });
 
   // 外を押したら、メニューを閉じる
   document.addEventListener("click", (e) => {
-    if (isOpen() && menu && !e.composedPath().includes(root)) { menu = null; repStep = false; render(); }
+    if (isOpen() && menu && !e.composedPath().includes(root)) { menu = null; repStep = false; repPage = null; render(); }
   });
 
   root.addEventListener("input", (e) => {
@@ -548,6 +586,11 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     if (!isOpen() || e.isComposing || e.keyCode === 229) return;
     if (document.querySelector(".search-scrim:not([hidden])")) return;
     if (menu === "model" && pickByNumber(e, root)) return;
+    if (repPage === "time" && /^\d$/.test(e.key)) {
+      const tm = timeFromKeys(e.key), b = tm && root.querySelector(`[data-ntrept="${tm}"]`);
+      if (b) { e.preventDefault(); b.focus(); const L = b.closest("[data-ntlist]"); L.scrollTop = b.offsetTop - L.clientHeight / 2; }
+      return;
+    }
     const t = e.target;
     if (t.matches?.("[data-ak-mq]") && e.key === "Escape") { e.preventDefault(); menu = null; render(true); return; }
     if (t.matches?.("[data-ntin]")) {
@@ -576,6 +619,6 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     focus: () => root.querySelector("[data-ntin]")?.focus(),
     view: () => view,
     current: () => (isOpen() && view === "thread" ? cur : null),
-    refresh: () => { if (isOpen()) render(); }
+    refresh: () => { if (isOpen()) render(); syncScene(); }
   };
 }

@@ -7,7 +7,7 @@ const KEY = "newapp2.settings.v1";
 export const PREF_DEFAULTS = {
   notify: "all", sound: true, badge: true, quiet: true, qFrom: "22:00", qTo: "8:00", digest: false, digestAt: "9:00",
   login: true, openTo: "decide", send: "enter", time: "relative", lang: detectLang(), askQuit: true,
-  theme: "system", size: "m", rows: "one", motion: "system",
+  theme: "system", size: "m", rows: "one", motion: "system", scenery: true,
   fallback: "none", defMode: "ask_first", pri: "agent", stream: "live",
   learn: true, autoSort: true, keep: "90",
   // Inbox の Sort and view（To decide の並べ方 / ほかのタブの並べ方 / まとめ方 / FYI を出すか）
