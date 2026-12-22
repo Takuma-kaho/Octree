@@ -16,7 +16,7 @@ function friday(now: number) {
 
 export function seed(db: Db, now: number, language: Language) {
   const ago = (minutes: number) => now - minutes * 60000;
-  transaction(db, () => {
+  const populate = () => {
     if (one(db, "SELECT 1 FROM settings UNION ALL SELECT 1 FROM items LIMIT 1")) return;
     changeSettings(db, { ...SETTING_DEFAULTS, language }, now);
     for (const { folders, ...p } of projects) {
@@ -135,7 +135,9 @@ export function seed(db: Db, now: number, language: Language) {
       reindex(db, item.id);
     }
     seedHistory(db, ago);
-  });
+  };
+  if (db.isTransaction) populate();
+  else transaction(db, populate);
 }
 function seedHistory(db: Db, ago: (minutes: number) => number) {
   const requests = [

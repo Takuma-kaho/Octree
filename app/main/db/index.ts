@@ -5,6 +5,7 @@ import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from "node:sqli
 import { initial } from "./migrations/001-initial";
 import { sending } from "./migrations/002-sending";
 import { receipts } from "./migrations/003-receipts";
+import { work } from "./migrations/004-work";
 
 export type Db = DatabaseSync;
 export type Row = Record<string, SQLOutputValue>;
@@ -39,7 +40,7 @@ function copyBeforeMigration(db: Db, path: string, version: number) {
   }
 }
 
-export function openDatabase(path = ":memory:", migrations = [initial, sending, receipts]): Db {
+export function openDatabase(path = ":memory:", migrations = [initial, sending, receipts, work]): Db {
   const existing = path !== ":memory:" && existsSync(path) && statSync(path).size > 0;
   const db = new DatabaseSync(path);
   try {

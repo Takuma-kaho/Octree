@@ -1,5 +1,7 @@
 import { net, protocol } from "electron";
 import { pathToFileURL } from "node:url";
+import { attachmentResponse } from "./files/storage";
+import { dataPath } from "./paths";
 import { resolveInside } from "./safe-path";
 
 // 画面は app://octree/ から読む。file:// と違って出どころが1つに決まるので、
@@ -27,6 +29,8 @@ export function registerScheme(): void {
 export function serveRenderer(root: string): void {
   protocol.handle("app", async (request) => {
     const url = new URL(request.url);
+    if (url.host === "octree" && url.pathname.startsWith("/files/"))
+      return attachmentResponse(dataPath("files"), url.pathname.slice(7));
     const file = url.host === "octree" ? resolveInside(root, url.pathname) : null;
     if (!file) return new Response("Not found", { status: 404 });
     const response = await net.fetch(pathToFileURL(file).toString()).catch(() => null);

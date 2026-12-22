@@ -1,0 +1,20 @@
+import type { OpName, OpOutput, OpParsed } from "@shared/ops";
+import type { Db } from "../db";
+import type { Dialogs, Storage } from "../files/storage";
+import type { Context } from "./context";
+
+export type Operations<N extends OpName> = { [K in N]: (ctx: Context, input: OpParsed<K>) => OpOutput<K> };
+export interface Services {
+  storage: Storage;
+  dialogs: Dialogs;
+  version: string;
+}
+const instances = new WeakMap<Db, Services>();
+export function install(db: Db, services: Services) {
+  instances.set(db, services);
+}
+export function services(db: Db) {
+  const value = instances.get(db);
+  if (!value) throw Error("初期化されていません");
+  return value;
+}

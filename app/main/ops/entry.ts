@@ -7,12 +7,12 @@ import { identify, authorize, type Identity } from "../db/access";
 import { seed } from "../demo/seed";
 import { publish } from "../events";
 import type { Review } from "../policy";
-import { handlers } from "./items";
+import { handlers, register, type RuntimeOptions } from "./registry";
 import { changed, fail, Failure, getItem, type Context } from "./context";
 import { fakeSender, processOne, restartGrace, type Sender } from "./outbox";
 import { saveReplyDraft } from "./decisions";
 
-interface Options {
+interface Options extends RuntimeOptions {
   path?: string;
   clock?: () => number;
   language?: Language;
@@ -150,5 +150,5 @@ export function createBackend(options: Options = {}) {
       publish(events, emit);
     }
   }
-  return { db, call, tick, close: () => db.close() };
+  return register({ db, call, tick, close: () => db.close() }, options);
 }
