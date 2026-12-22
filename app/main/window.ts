@@ -1,9 +1,9 @@
-import { BrowserWindow, nativeTheme, shell } from "electron";
+import { app, BrowserWindow, nativeTheme, shell } from "electron";
 import { join } from "node:path";
 import { APP_ORIGIN } from "./protocol";
 import { keepBounds, loadBounds, MIN_SIZE } from "./window-state";
 
-const devUrl = process.env["ELECTRON_RENDERER_URL"];
+const devUrl = app.isPackaged ? undefined : process.env["ELECTRON_RENDERER_URL"];
 
 // 押したリンクは、いつものブラウザで開く。http(s) のほかは開かない
 function openOutside(url: string): void {
