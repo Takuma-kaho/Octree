@@ -98,8 +98,10 @@ type SweepFinding = {
 };
 
 function isKnownIssue(sweep: KnownSweepIssue["sweep"], finding: SweepFinding): boolean {
+  // 名前は表示の言語で変わるので、場所と部品で見分ける
+  const part = (detail: string): string => detail.split(" label=")[0] ?? detail;
   return KNOWN_SWEEP_ISSUES.some(
-    (k) => k.sweep === sweep && k.scope === finding.scope && k.detail === finding.detail
+    (k) => k.sweep === sweep && k.scope === finding.scope && part(k.detail) === part(finding.detail)
   );
 }
 

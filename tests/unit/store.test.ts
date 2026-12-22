@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { OctreeEvent } from "@shared/events";
-import type { OpName } from "@shared/ops";
+import type { ImmediateOp } from "../../app/main/ops/registry";
 import type { ItemDetail, ItemSummary, Message } from "@shared/model/item";
 import type { Overview } from "@shared/model/world";
 import { createBackend } from "../../app/main/ops/entry";
@@ -9,7 +9,7 @@ import { createStore, once, type Change, type Port } from "../../app/renderer/st
 // 中身は本物の裏から取り、届く順番だけをテストで決める
 const { overview, source } = (() => {
   const backend = createBackend({ clock: () => 1_800_000_000_000 });
-  const read = <T>(op: OpName, input: object): T => {
+  const read = <T>(op: ImmediateOp, input: object): T => {
     const reply = backend.call(op, input);
     if (!reply.ok) throw Error(reply.error.hint);
     return reply.value as T;

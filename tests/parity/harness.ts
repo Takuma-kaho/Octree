@@ -294,8 +294,9 @@ export async function launchAppSide(): Promise<SideInstance> {
   });
   // OS の選ぶ窓は、テストからは押せない。いつも同じ場所を選んだことにする
   await electron.evaluate(({ dialog }, dir) => {
-    dialog.showOpenDialogSync = () => ["/Users/demo/Developer/notes"];
-    dialog.showSaveDialogSync = () => `${dir}/export.zip`;
+    dialog.showOpenDialog = () =>
+      Promise.resolve({ canceled: false, filePaths: ["/Users/demo/Developer/notes"] });
+    dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath: `${dir}/export.zip` });
   }, dataDir);
   const page = await electron.firstWindow();
   const problems: string[] = [];

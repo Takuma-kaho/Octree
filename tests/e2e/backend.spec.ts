@@ -104,7 +104,7 @@ test("自分で作ったプロジェクト・フォルダ・別のコピー・�
 }) => {
   const paths = ["/Users/demo/notes", "/Users/demo/notes-api"];
   await app.evaluate(({ dialog }, list) => {
-    dialog.showOpenDialogSync = () => [list.shift() ?? ""];
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [list.shift() ?? ""] });
   }, paths);
   await enterInbox(page);
   // 設定のモデルを変えておく
