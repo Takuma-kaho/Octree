@@ -1,30 +1,25 @@
 // 続けてやる頻度（New thread の Automate と、設定の Automations で同じものを使う）
-// r = { freq, days, date, every, time }
-// - freq：day（毎日）| weekdays（平日）| week（選んだ曜日）| month（毎月）| hours（数時間おき）| like（似たものが来たとき）
-// - days：week のときの曜日（いくつでも）。date：month のときの日にち（1〜28 か last）。every：hours のときの間隔（時間）
-// - time：0:00〜23:30 の30分刻み（hours と like では使わない）
-import type { Weekday } from "@shared/codes";
+// 値は操作の定義のとおり（@shared/model/world の Repeat）。毎週は days、毎月は date、数時間おきは every を使う
+import type { RepeatKind, Weekday } from "@shared/codes";
+import type { Repeat } from "@shared/model/world";
 import { must } from "./dom";
 
-export type Freq = "day" | "weekdays" | "week" | "month" | "hours" | "like";
-export interface Repeat {
-  freq: Freq;
-  days?: Weekday[];
-  date?: string;
-  every?: string;
-  time?: string;
-}
+export type { Repeat };
 // 選んでいる途中のもの。どの頻度に切り替えてもよいように、全部そろえておく
-export type RepeatDraft = Required<Repeat>;
+export interface RepeatDraft extends Repeat {
+  date: NonNullable<Repeat["date"]>;
+  every: NonNullable<Repeat["every"]>;
+  time: string;
+}
 
 // [値, 名前, 説明]
-export const REPEAT: [value: Freq, name: string, desc: string][] = [
-  ["day", "Every day", "At the same time each day"],
+export const REPEAT: [value: RepeatKind, name: string, desc: string][] = [
+  ["daily", "Every day", "At the same time each day"],
   ["weekdays", "Weekdays", "Monday to Friday"],
-  ["week", "Every week", "On the days you pick"],
-  ["month", "Every month", "On the same date each month"],
-  ["hours", "Every few hours", "Through the day"],
-  ["like", "When something like it comes in", "From your connections"]
+  ["weekly", "Every week", "On the days you pick"],
+  ["monthly", "Every month", "On the same date each month"],
+  ["hourly", "Every few hours", "Through the day"],
+  ["similar", "When something like it comes in", "From your connections"]
 ];
 export const DAYS: [value: Weekday, short: string, long: string][] = [
   ["mon", "Mon", "Mondays"],
@@ -37,26 +32,34 @@ export const DAYS: [value: Weekday, short: string, long: string][] = [
 ];
 // 0:00〜23:30 を30分刻みで
 export const TIMES = Array.from({ length: 48 }, (_, i) => `${Math.floor(i / 2)}:${i % 2 ? "30" : "00"}`);
-export const DATES = [...Array.from({ length: 28 }, (_, i) => String(i + 1)), "last"];
-export const EVERY = ["1", "2", "3", "6", "12"];
-export const freshRepeat = (): RepeatDraft => ({
-  freq: "day",
-  days: ["mon"],
-  date: "1",
-  every: "2",
-  time: "9:00"
+export const DATES: RepeatDraft["date"][] = [...Array.from({ length: 28 }, (_, i) => i + 1), "last"];
+export const EVERY: RepeatDraft["every"][] = [1, 2, 3, 6, 12];
+export const freshRepeat = (from?: Repeat | null): RepeatDraft => ({
+  kind: from?.kind ?? "daily",
+  days: from?.days.length ? from.days : ["mon"],
+  date: from?.date ?? 1,
+  every: from?.every ?? 2,
+  time: from?.time ?? "9:00"
+});
+// 送るときは、その頻度で使うものだけにする
+export const trimRepeat = ({ kind, days, date, every, time }: RepeatDraft): Repeat => ({
+  kind,
+  days: kind === "weekly" ? days : [],
+  date: kind === "monthly" ? date : null,
+  every: kind === "hourly" ? every : null,
+  time: kind === "hourly" || kind === "similar" ? null : time
 });
 
-export const daysOf = (r: Repeat): Weekday[] => (r.days?.length ? r.days : ["mon"]);
+export const daysOf = (r: Repeat): Weekday[] => (r.days.length ? r.days : ["mon"]);
 const dayOf = (k: Weekday | undefined) =>
   must(
     DAYS.find((x) => x[0] === k),
     "weekday"
   );
-export const dateName = (d: string): string =>
+export const dateName = (d: RepeatDraft["date"]): string =>
   d === "last" ? "Last day of the month" : `Every month on day ${d}`;
-export const dateShort = (d: string): string => (d === "last" ? "Last day" : `Day ${d}`);
-export const everyName = (n: string): string => (n === "1" ? "Every hour" : `Every ${n} hours`);
+export const dateShort = (d: RepeatDraft["date"]): string => (d === "last" ? "Last day" : `Day ${d}`);
+export const everyName = (n: number): string => (n === 1 ? "Every hour" : `Every ${n} hours`);
 // 曜日の並び（月 · 水 · 金）。7日すべてなら毎日、月〜金なら平日
 function dayList(r: Repeat, long: boolean): string {
   const d = daysOf(r);
@@ -70,31 +73,33 @@ function dayList(r: Repeat, long: boolean): string {
 
 // 長い言い方（設定の一覧）：Every day at 8:00 / Mondays at 8:00 / Mon · Wed · Fri at 8:00
 export function repeatLabel(r: Repeat): string {
-  if (r.freq === "like") return "When something like it comes in";
-  if (r.freq === "hours") return everyName(r.every || "2");
-  if (r.freq === "month") return `${dateName(r.date || "1")} at ${r.time}`;
-  if (r.freq === "week") return `${dayList(r, true)} at ${r.time}`;
-  return `${r.freq === "day" ? "Every day" : "Weekdays"} at ${r.time}`;
+  if (r.kind === "similar") return "When something like it comes in";
+  if (r.kind === "hourly") return everyName(r.every ?? 2);
+  if (r.kind === "monthly") return `${dateName(r.date ?? 1)} at ${r.time}`;
+  if (r.kind === "weekly") return `${dayList(r, true)} at ${r.time}`;
+  return `${r.kind === "daily" ? "Every day" : "Weekdays"} at ${r.time}`;
 }
 // 短い言い方（箱の下の印・スレッドのタグ・小窓の下）：Every day · 8:00
 export function repeatShort(r: Repeat): string {
-  if (r.freq === "like") return "When it comes in";
-  if (r.freq === "hours") return everyName(r.every || "2");
-  if (r.freq === "month") return `${dateShort(r.date || "1")} · ${r.time}`;
-  if (r.freq === "week") return `${dayList(r, false)} · ${r.time}`;
-  return `${r.freq === "day" ? "Every day" : "Weekdays"} · ${r.time}`;
+  if (r.kind === "similar") return "When it comes in";
+  if (r.kind === "hourly") return everyName(r.every ?? 2);
+  if (r.kind === "monthly") return `${dateShort(r.date ?? 1)} · ${r.time}`;
+  if (r.kind === "weekly") return `${dayList(r, false)} · ${r.time}`;
+  return `${r.kind === "daily" ? "Every day" : "Weekdays"} · ${r.time}`;
 }
-// 次に動くとき（デモ）
-export function nextRun(r: Repeat): string {
-  if (r.freq === "like") return "";
-  if (r.freq === "hours")
-    return `Next at ${new Date(Date.now() + (Number(r.every) || 2) * 36e5).getHours()}:00`;
-  if (r.freq === "month") return `Next ${dateShort(r.date || "1")} ${r.time}`;
-  if (r.freq === "week") return `Next ${dayOf(daysOf(r)[0])[1]} ${r.time}`;
-  return `Next ${r.freq === "day" ? "tomorrow" : "weekday"} ${r.time}`;
+// 次に動くとき。日時は裏が決めたもの（next_run_at）を、短い言い方に直す
+export function nextLabel(r: Repeat, next: number | null): string {
+  if (next === null || r.kind === "similar") return "";
+  const d = new Date(next),
+    now = new Date();
+  if (r.kind === "hourly") return `Next at ${d.getHours()}:00`;
+  if (r.kind === "monthly") return `Next ${dateShort(r.date ?? 1)} ${r.time}`;
+  if (d.toDateString() === now.toDateString()) return `Next today ${r.time}`;
+  if (r.kind === "weekly") return `Next ${must(DAYS[(d.getDay() + 6) % 7], "weekday")[1]} ${r.time}`;
+  return `Next ${r.kind === "daily" ? "tomorrow" : "weekday"} ${r.time}`;
 }
 // 曜日を押したとき。最後の1つは外さない
-export function toggleDay(r: Repeat, k: Weekday): void {
+export function toggleDay(r: RepeatDraft, k: Weekday): void {
   const d = daysOf(r);
   if (d.includes(k)) {
     if (d.length > 1) r.days = d.filter((x) => x !== k);

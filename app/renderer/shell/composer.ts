@@ -4,24 +4,12 @@
 // - 狭いときは、考える深さ（Medium など）を隠し、モデル名は省略する（styles/agent-ui.css）
 // 押したときの動きは、各画面が data-ak-* を見て行う（send・mic・attach・model・addref・image・unref・file）
 import { IC, micHtml, sendHtml, type ModelPicker } from "./agent-ui";
+import type { Attachment, AttachmentView } from "@shared/model/item";
 import { esc } from "./dom";
+import { toast } from "./toast";
 
-// 入力欄につけたもの。相談と返信では、ピンと成果物も参照できる
-export interface ImageRef {
-  kind: "img";
-  url: string;
-  name: string;
-  id?: undefined;
-  n?: undefined;
-  label?: undefined;
-}
-export interface FileRef {
-  kind: "file";
-  name: string;
-  id?: undefined;
-  n?: undefined;
-  label?: undefined;
-}
+// 入力欄につけたもの（まだ送っていないもの）。画像とファイルは、裏に渡す形（base64）のまま持つ
+export type FileRef = Extract<Attachment, { data: string }>;
 export interface PinRef {
   kind: "pin";
   id: string;
@@ -29,12 +17,19 @@ export interface PinRef {
   label: string;
 }
 export interface ArtRef {
-  kind: "art";
+  kind: "artifact";
+  id: string;
   label: string;
-  id?: undefined;
-  n?: undefined;
 }
-export type Ref = ImageRef | FileRef | PinRef | ArtRef;
+export type Ref = FileRef | PinRef | ArtRef;
+// もう裏にあるもの（自動の作業を直すとき、前に付けたもの）
+export type KeptRef = AttachmentView & { kind: "image" | "file"; src: string };
+export const toAttachment = (r: Ref): Attachment =>
+  r.kind === "pin"
+    ? { kind: "pin", pin_id: r.id }
+    : r.kind === "artifact"
+      ? { kind: "artifact", artifact_id: r.id }
+      : r;
 
 // o：{ input, text, placeholder, aria, refs, unrefAttr, rec, tray, trayOn, picker, modelOn, anim, cls, file, accept }
 // - input：入力欄につける印（例 data-askin）。キーの動きは各画面がこれで見分ける
@@ -46,7 +41,7 @@ export interface ComposerOptions {
   text: string;
   placeholder: string;
   aria?: string;
-  refs: Ref[];
+  refs: (Ref | KeptRef)[];
   unrefAttr?: string;
   rec: boolean;
   tray: string;
@@ -81,15 +76,40 @@ export function composerHtml(o: ComposerOptions): string {
     </div>`;
 }
 
-// つけたもののチップ（画像・ピン・成果物・ファイル）。i が負なら消すボタンなし（送ったあとの吹き出し）
-export function refHtml(r: Ref, i: number, unrefAttr = "data-ak-unref"): string {
-  const rm =
-    i >= 0 ? `<button type="button" class="x" ${unrefAttr}="${i}" aria-label="Remove">${IC.x}</button>` : "";
-  if (r.kind === "img")
-    return `<span class="ak-thumb" style="background-image:url('${r.url}')" title="${esc(r.name)}">${rm}</span>`;
-  if (r.kind === "pin")
-    return `<span class="ak-ref" data-ak-flash="${esc(r.id)}" title="Show Pin ${r.n}"><span class="pin">${r.n}</span>${esc(r.label)}${rm}</span>`;
-  return `<span class="ak-ref is-art">${IC.doc}${esc(r.kind === "art" ? r.label : r.name)}${rm}</span>`;
+// 絵の場所として style に入れてよいもの（files/ の中）だけを、画面から読める住所にする
+export function imageUrl(src: string | null): string {
+  const file = /^file:([A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+)$/.exec(src ?? "");
+  return file?.[1] ? `app://octree/files/${file[1]}` : "";
+}
+// まだ送っていない画像。描くたびに大きな文字を並べないよう、短い住所にして使い回す
+const previews = new WeakMap<FileRef, string>();
+function preview(r: FileRef): string {
+  let url = previews.get(r);
+  if (url === undefined) {
+    const bytes = Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0));
+    previews.set(r, (url = URL.createObjectURL(new Blob([bytes], { type: r.mime }))));
+  }
+  return url;
+}
+const thumb = (url: string, name: string, rm = ""): string =>
+  `<span class="ak-thumb"${url ? ` style="background-image:url('${url}')"` : ""} title="${esc(name)}">${rm}</span>`;
+const pinChip = (id: string, n: number, label: string, rm = ""): string =>
+  `<span class="ak-ref" data-ak-flash="${esc(id)}" title="Show Pin ${n}"><span class="pin">${n}</span>${esc(label)}${rm}</span>`;
+const docChip = (name: string, rm = ""): string =>
+  `<span class="ak-ref is-art">${IC.doc}${esc(name)}${rm}</span>`;
+
+// つけたもののチップ（画像・ピン・成果物・ファイル）。× で外す
+export function refHtml(r: Ref | KeptRef, i: number, unrefAttr = "data-ak-unref"): string {
+  const rm = `<button type="button" class="x" ${unrefAttr}="${i}" aria-label="Remove">${IC.x}</button>`;
+  if (r.kind === "image") return thumb("src" in r ? imageUrl(r.src) : preview(r), r.name, rm);
+  if (r.kind === "pin") return pinChip(r.id, r.n, r.label, rm);
+  return docChip(r.kind === "artifact" ? r.label : r.name, rm);
+}
+// 送ったあとのチップ。名前だけでは分からないもの（ピンの場所など）は、label で補う
+export function viewHtml(a: AttachmentView, label?: string): string {
+  if (a.kind === "image") return thumb(imageUrl(a.src), a.name);
+  if (a.kind === "pin") return pinChip(a.src ?? "", Number(/\d+/.exec(a.name)?.[0] ?? 0), label ?? "");
+  return docChip(label ?? a.name);
 }
 
 // ＋ のトレイ（入力欄と同じ幅で、入力欄の後ろに重なる）
@@ -121,8 +141,32 @@ export function fitInput(t: HTMLElement, max = 140): void {
   t.style.height = `${Math.min(max, t.scrollHeight)}px`;
 }
 
-// 貼りつけ・落としたファイルから、画像のチップを作る
-export const imageRefs = (files: Iterable<File> | null | undefined): ImageRef[] =>
-  [...(files || [])]
-    .filter((f) => f.type.startsWith("image/"))
-    .map((f): ImageRef => ({ kind: "img", url: URL.createObjectURL(f), name: f.name || "image.png" }));
+// 選んだ・貼りつけた・落としたファイルを読む。画像として出せない形式は、ファイルとして付ける
+const LIMIT = 10 * 1024 * 1024;
+export async function readFiles(
+  files: Iterable<File> | null | undefined,
+  { imagesOnly = false }: { imagesOnly?: boolean } = {}
+): Promise<FileRef[]> {
+  const list = [...(files ?? [])].filter((f) => !imagesOnly || f.type.startsWith("image/"));
+  const small = list.filter((f) => f.size <= LIMIT);
+  if (small.length < list.length)
+    toast(list.find((f) => f.size > LIMIT)?.name ?? "", "Files can be up to 10 MB");
+  return Promise.all(
+    small.map(async (f): Promise<FileRef> => {
+      const url = await dataUrl(f);
+      return {
+        kind: /^image\/(png|jpeg|webp)$/.test(f.type) ? "image" : "file",
+        name: f.name || "image.png",
+        mime: f.type || "application/octet-stream",
+        data: url.slice(url.indexOf(",") + 1)
+      };
+    })
+  );
+}
+const dataUrl = (f: File): Promise<string> =>
+  new Promise((done, fail) => {
+    const reader = new FileReader();
+    reader.onload = () => done(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => fail(new Error("file could not be read"));
+    reader.readAsDataURL(f);
+  });

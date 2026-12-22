@@ -38,8 +38,8 @@ const SETS: Record<ScreenKey, [name: string, rows: KeyRow[] | (() => KeyRow[])]>
   thread: [
     "New thread",
     () => [
-      ["Send", prefs.send === "cmd" ? ["⌘", "↵"] : ["↵"]],
-      ["New line", prefs.send === "cmd" ? ["↵"] : ["⇧", "↵"]],
+      ["Send", prefs().send_key === "cmd_enter" ? ["⌘", "↵"] : ["↵"]],
+      ["New line", prefs().send_key === "cmd_enter" ? ["↵"] : ["⇧", "↵"]],
       ["Reply", ["R"]],
       ["Back", ["esc"]]
     ]

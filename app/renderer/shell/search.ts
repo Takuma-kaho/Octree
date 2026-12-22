@@ -3,77 +3,47 @@
 // - 打つと、案件（状態ごと）→ プロジェクト → 設定の順に出す。1件は1行で、見え方は Inbox の行と同じ
 // - 題に当たれば題を、本文に当たれば、その前後の文を出す。当たったところは濃くする
 // - ↑↓ で選び、↵ で開く。乗せても選べる
-import { ITEMS, priOf, PROJECTS, RECENT, SOURCES, type Item, type ItemState } from "../data/demo";
-import { DETAILS } from "../data/demo-detail";
-import { HISTORY } from "../data/demo-thread";
+// 探すのは裏（search）。画面は、当たったところを濃くして並べるだけ。設定の検索だけは、画面の中で済ませる
+import type { ItemState } from "@shared/codes";
+import type { ItemSummary } from "@shared/model/item";
+import type { OpOutput } from "@shared/ops";
+import { SOURCES } from "../data/labels";
+import { store } from "../store";
 import { sourceMark, type PlaceType } from "./sidebar-nav";
 import { projMark } from "./project-mark";
 import { priBars } from "./pri-menu";
 import { timeLabel } from "./prefs";
 import { t as tr } from "./i18n";
 import { esc, near } from "./dom";
+import { failText } from "./failure";
 
 const GEAR =
   '<svg viewBox="0 0 16 16"><path d="M2.5 5H9M12 5h1.5M2.5 11H4M7 11h6.5"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg>';
 
-// 大文字・全角・カタカナの違いをなくす。元の文のどこに当たったか分かるように、1文字ずつの対応も持つ
-function fold(s: string): { out: string; at: number[] } {
-  let out = "";
-  const at: number[] = [];
-  [...s].reduce((pos, ch) => {
-    const n = ch
-      .normalize("NFKC")
-      .toLowerCase()
-      .replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
-    for (let i = 0; i < n.length; i++) at.push(pos);
-    out += n;
-    return pos + ch.length;
-  }, 0);
-  at.push(s.length);
-  return { out, at };
-}
-// 当たったところを <mark> でくるむ
-function markup(s: string, words: string[]): string {
-  const { out, at } = fold(s);
-  const hit = new Array<boolean>(s.length).fill(false);
-  words.forEach((w) => {
-    for (let i = out.indexOf(w); i !== -1; i = out.indexOf(w, i + 1))
-      for (let k = at[i] ?? 0; k < (at[i + w.length] ?? 0); k++) hit[k] = true;
-  });
-  let html = "";
-  for (let i = 0; i < s.length;) {
-    let j = i;
-    while (j < s.length && hit[j] === hit[i]) j++;
-    html += hit[i] ? `<mark>${esc(s.slice(i, j))}</mark>` : esc(s.slice(i, j));
-    i = j;
+type Found = OpOutput<"search">;
+type Hit = Found["items"][number];
+type Ranges = [number, number][];
+// 当たったところを <mark> でくるむ。場所は裏が、元の文の位置で返す
+function markup(s: string, ranges: Ranges): string {
+  let html = "",
+    at = 0;
+  for (const [from, to] of ranges) {
+    html += `${esc(s.slice(at, from))}<mark>${esc(s.slice(from, to))}</mark>`;
+    at = to;
   }
-  return html;
+  return html + esc(s.slice(at));
 }
-const has = (s: string, w: string): boolean => fold(s).out.includes(w);
-
-// 案件の本文（届いた文、エンジンの報告、下書き、やり取り）
-function bodyOf(x: Item): string[] {
-  const d = DETAILS[x.id];
-  return [
-    ...(d?.turns || []).flatMap((t) => [t.text, t.q, ...(t.p || [])]),
-    d?.draft?.text,
-    ...(HISTORY[x.id] || []).map((e) =>
-      e.k === "you" || e.k === "p" || e.k === "from" || e.k === "sent" ? e.text : ""
-    ),
-    x.reply
-  ].flatMap((s) => (s ? [s.replace(/<[^>]+>/g, "")] : []));
-}
-// 当たった言葉の前後だけを切り出す
-function around(s: string, w: string): string {
-  const { out, at } = fold(s),
-    i = at[out.indexOf(w)] ?? 0;
-  const from = Math.max(0, i - 12);
-  return (from ? "…" : "") + s.slice(from, i + 60);
-}
+// 設定の名前を探すとき、大文字・全角・カタカナの違いを見ない
+const fold = (s: string): string =>
+  s
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+export const WORK_NAME = { working: "Working", queued: "Queued", stopped: "Stopped" } as const;
 
 const GROUPS: [state: ItemState, name: string][] = [
-  ["decide", "To decide"],
-  ["progress", "In progress"],
+  ["needs_decision", "To decide"],
+  ["in_progress", "In progress"],
   ["done", "Done"]
 ];
 
@@ -102,70 +72,64 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
   let sel = 0;
   const isOpen = (): boolean => !scrim.hidden;
 
-  function itemRow(x: Item, words: string[]): Row & { score: number } {
-    const who = x.who || SOURCES[x.src].name;
-    const inTitle = words.length && words.some((w) => has(x.title, w));
-    const miss = words.find((w) => !has(x.title, w) && !has(who, w));
-    const line = miss ? bodyOf(x).find((s) => has(s, miss)) : undefined;
+  function itemRow(x: ItemSummary, hit?: Hit): Row {
+    const who = x.sender || SOURCES[x.source].name;
     const end =
-      x.state === "decide"
-        ? priBars(priOf(x))
-        : x.state === "progress"
-          ? `<span class="sr-work">${x.work}</span>`
+      x.state === "needs_decision"
+        ? priBars(x.priority)
+        : x.state === "in_progress" && x.work_state
+          ? `<span class="sr-work">${WORK_NAME[x.work_state]}</span>`
           : "";
     return {
       type: "item",
       id: x.id,
-      score: inTitle ? 2 : line ? 0 : 1,
-      html: `<span class="sr-mark">${sourceMark(x.src)}</span><span class="sr-line"><span class="sr-t">${markup(x.title, words)}</span><span class="sr-d">${line && miss ? markup(around(line, miss), words) : markup(who, words)}</span></span><span class="sr-end">${end}<span class="sr-time">${timeLabel(x.min)}</span></span>`
+      html: `<span class="sr-mark">${sourceMark(x.source)}</span><span class="sr-line"><span class="sr-t">${markup(x.title, hit?.title_ranges ?? [])}</span><span class="sr-d">${hit?.excerpt ? markup(hit.excerpt.text, hit.excerpt.ranges) : markup(who, hit?.sender_ranges ?? [])}</span></span><span class="sr-end">${end}<span class="sr-time">${timeLabel(x.arrived_at)}</span></span>`
     };
   }
 
-  function find(q: string): [name: string, rows: Row[]][] {
-    const words = fold(q).out.split(/\s+/).filter(Boolean);
-    if (!words.length)
+  // found：裏が返したもの。何も打っていなければ null（最近開いた案件を出す）
+  function groupsOf(query: string, found: Found | null): [name: string, rows: Row[]][] {
+    if (!found)
       return [
         [
           "Recent",
-          RECENT.flatMap((id) => ITEMS.find((x) => x.id === id) ?? [])
+          store.data.recent
+            .flatMap((id) => store.item(id) ?? [])
             .filter((x) => x.state !== "hidden")
-            .map((x) => itemRow(x, []))
+            .map((x) => itemRow(x))
         ]
       ];
-    const all = (...f: (string | undefined)[]): boolean => words.every((w) => f.some((s) => s && has(s, w)));
-    // プロジェクトの名前は、ほかの言葉と一緒に打ったときの絞り込みに使う（それだけだと、中の案件が全部並んでしまう）
-    const items = ITEMS.filter((x) => {
-      const own = [x.title, x.who, SOURCES[x.src].name, ...bodyOf(x)];
-      return (
-        x.state !== "hidden" &&
-        all(...own, PROJECTS[x.proj]?.name) &&
-        words.some((w) => own.some((s) => s && has(s, w)))
-      );
-    });
     const out: [string, Row[]][] = GROUPS.map(([k, name]) => [
       name,
-      items
-        .filter((x) => x.state === k)
-        .map((x) => ({ ...itemRow(x, words), min: x.min }))
-        .sort((a, b) => b.score - a.score || a.min - b.min)
+      found.items
+        .filter((h) => h.item.state === k && !store.data.waiting_sends.some((s) => s.item_id === h.item.id))
+        .map((h) => itemRow(h.item, h))
     ]);
     out.push([
       "Projects",
-      Object.entries(PROJECTS)
-        .filter(([, p]) => !p.archived && all(p.name))
-        .map(([id, p]): Row => ({
-          type: "project",
-          id,
-          html: `<span class="sr-mark">${projMark(p)}</span><span class="sr-line"><span class="sr-t">${markup(p.name, words)}</span></span><span class="sr-end"><span class="sr-time">${ITEMS.filter((x) => x.state === "decide" && x.proj === id).length || ""}</span></span>`
-        }))
+      found.projects.flatMap(({ project_id: id, name_ranges }): Row[] => {
+        const p = store.project(id);
+        if (!p) return [];
+        const n = store.listed().filter((x) => x.state === "needs_decision" && x.project_id === id).length;
+        return [
+          {
+            type: "project",
+            id,
+            html: `<span class="sr-mark">${projMark(p)}</span><span class="sr-line"><span class="sr-t">${markup(p.name, name_ranges)}</span></span><span class="sr-end"><span class="sr-time">${n || ""}</span></span>`
+          }
+        ];
+      })
     ]);
+    const words = fold(query).split(/\s+/).filter(Boolean);
     const seen = new Set<string>();
     out.push([
       "Settings",
       settings
         .filter(
           ([page, name, keys, title]) =>
-            all(name, tr(name), keys, title, tr(title)) && !seen.has(page + name) && seen.add(page + name)
+            words.every((w) => [name, tr(name), keys, title, tr(title)].some((s) => fold(s).includes(w))) &&
+            !seen.has(page + name) &&
+            seen.add(page + name)
         )
         .slice(0, 5)
         .map(([page, name, , title]): Row => ({
@@ -177,8 +141,30 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
     return out.filter(([, L]) => L.length);
   }
 
-  function render(query: string): void {
-    const groups = find(query);
+  // いちばん新しい言葉の答えだけを出す
+  let asked = 0,
+    shown = 0;
+  // 答えが届く前に ↵ を押した。届いたら1件目を開く
+  let eager = false;
+  function search(query: string): void {
+    const mine = ++asked;
+    eager = false;
+    if (!query) return render("", null);
+    // NUL は探せない（裏が断る）ので、先に落とす
+    store.call("search", { query: query.replaceAll("\0", "").slice(0, 200) }).then(
+      (found) => {
+        if (mine === asked && isOpen()) render(query, found);
+      },
+      (error: unknown) => {
+        if (mine !== asked || !isOpen()) return;
+        hits = [];
+        body.innerHTML = `<p class="search-empty">${esc(failText(error))}</p>`;
+      }
+    );
+  }
+  function render(query: string, found: Found | null): void {
+    shown = asked;
+    const groups = groupsOf(query, found);
     hits = groups.flatMap(([, L]) => L);
     sel = 0;
     let i = 0;
@@ -192,6 +178,7 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
       : `<p class="search-empty">No results for “${esc(query)}”</p>`;
     body.scrollTop = 0;
     mark(0);
+    if (eager) go(0);
   }
   function mark(n: number, scroll = false): void {
     if (!hits.length) return input.removeAttribute("aria-activedescendant");
@@ -220,12 +207,13 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
     scrim.hidden = false;
     trigger.setAttribute("aria-expanded", "true");
     input.value = "";
-    render("");
+    search("");
     requestAnimationFrame(() => input.focus());
   }
 
   function close(): void {
     if (!isOpen()) return;
+    asked++; // 閉じたあとに届いた答えは使わない
     scrim.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
     const back =
@@ -234,7 +222,7 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
   }
 
   trigger.addEventListener("click", () => (isOpen() ? close() : open()));
-  input.addEventListener("input", () => render(input.value.trim()));
+  input.addEventListener("input", () => search(input.value.trim()));
   // 乗せて選べるのは、マウスを動かしたときだけ（キーで送って一覧が動いたときに、選んだものが飛ばないように）
   body.addEventListener("mousemove", (e) => {
     const r = near(e, "[data-sr]");
@@ -261,7 +249,8 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
       mark(sel + (e.key === "ArrowDown" ? 1 : -1), true);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      go(sel);
+      if (shown === asked) go(sel);
+      else eager = true;
     }
   });
 

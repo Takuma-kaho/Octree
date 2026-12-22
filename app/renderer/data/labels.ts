@@ -1,0 +1,258 @@
+// 画面に出す名前と見た目だけの表。値そのもの（案件、つながる先の状態など）は、裏から届いたもの（store.ts）を使う
+import type { AppKind, AppLevel, Engine, Feed, Mode, Service, Source } from "@shared/codes";
+import type { CONNECT_FIELDS } from "@shared/model/connect";
+import type { Repeat } from "@shared/model/world";
+import type { LogoKey } from "../shell/brand";
+
+// 並びは、Inbox の絞り込みに出す順
+export const SOURCES: Record<Source, { name: string }> = {
+  claude_code: { name: "Claude Code" },
+  codex: { name: "Codex" },
+  opencode: { name: "OpenCode" },
+  gmail: { name: "Gmail" },
+  slack: { name: "Slack" },
+  github: { name: "GitHub" },
+  x: { name: "X" },
+  google_calendar: { name: "Google Calendar" },
+  notion: { name: "Notion" },
+  linear: { name: "Linear" },
+  discord: { name: "Discord" }
+};
+
+export interface AppInfo {
+  // Inbox に持ってくるもの
+  feeds: [[key: Feed, name: string], ...[key: Feed, name: string][]];
+  // 範囲（ラベル、チャンネルなど）の呼び名
+  scope?: string;
+  // エージェントができること
+  can: string;
+  // 自分から出すもの（任せる範囲を、相手ごとでなくアプリごとに持つ）
+  own?: { name: string; kind: "post" | "merge" };
+  // 2つ目のアカウントもつなげる
+  many?: boolean;
+  // 接続が切れたときの知らせの文（W01）
+  lost?: string;
+}
+export const APPS: Record<Service, AppInfo> = {
+  gmail: {
+    feeds: [
+      ["reply", "Mail that needs a reply"],
+      ["all", "All new mail"],
+      ["off", "Nothing"]
+    ],
+    scope: "Labels",
+    can: "Search and read mail, write drafts",
+    many: true
+  },
+  slack: {
+    feeds: [
+      ["mentions", "Mentions and DMs"],
+      ["all", "Every message"],
+      ["off", "Nothing"]
+    ],
+    scope: "Channels",
+    can: "Read channels, write replies",
+    many: true
+  },
+  x: {
+    feeds: [
+      ["mentions", "Mentions and DMs"],
+      ["off", "Nothing"]
+    ],
+    can: "Read mentions, write posts",
+    own: { name: "Posts", kind: "post" },
+    many: true
+  },
+  github: {
+    feeds: [
+      ["mine", "Reviews, mentions, failed CI"],
+      ["all", "Everything"],
+      ["off", "Nothing"]
+    ],
+    scope: "Repositories",
+    can: "Read issues and code, comment, open PRs",
+    own: { name: "Merges", kind: "merge" },
+    many: true,
+    lost: "New issues and reviews won’t come in until you reconnect."
+  },
+  google_calendar: {
+    feeds: [
+      ["invites", "Invites and changes"],
+      ["off", "Nothing"]
+    ],
+    scope: "Calendars",
+    can: "Read your schedule, suggest times"
+  },
+  notion: {
+    feeds: [
+      ["mentions", "Mentions and comments"],
+      ["off", "Nothing"]
+    ],
+    can: "Search and read pages, write drafts"
+  },
+  linear: {
+    feeds: [
+      ["assigned", "Assigned issues and mentions"],
+      ["off", "Nothing"]
+    ],
+    can: "Read and update issues"
+  },
+  discord: {
+    feeds: [
+      ["mentions", "Mentions and DMs"],
+      ["off", "Nothing"]
+    ],
+    can: "Read channels, write replies"
+  }
+};
+
+// 鍵を自分で入れるもの。欄の数と名前は CONNECT_FIELDS と同じで、ここは見せ方だけ
+export type KeyedApp = keyof typeof CONNECT_FIELDS;
+export const KEY_FORMS: Record<
+  KeyedApp,
+  { labels: [name: string, placeholder: string][]; link: string; url: string; note?: string }
+> = {
+  gmail: {
+    labels: [
+      ["Email", "you@gmail.com"],
+      ["App password", "xxxx xxxx xxxx xxxx"]
+    ],
+    link: "Create an app password",
+    url: "https://myaccount.google.com/apppasswords"
+  },
+  x: {
+    labels: [
+      ["API key", ""],
+      ["API secret", ""]
+    ],
+    link: "Open the X developer portal",
+    url: "https://developer.x.com/en/portal/dashboard",
+    note: "The X API is paid."
+  },
+  discord: {
+    labels: [["Bot token", ""]],
+    link: "Open the Discord developer portal",
+    url: "https://discord.com/developers/applications"
+  }
+};
+
+// ほかのアプリのつなぎ方。{key} に鍵、{url} に受け付け口の住所が入る
+export const APP_KINDS = ["claude_code", "cursor", "claude_desktop"] as const satisfies AppKind[];
+export type HowtoKind = (typeof APP_KINDS)[number];
+export const HOWTO: Record<HowtoKind, { name: string; logo: LogoKey; where: string; code: string }> = {
+  claude_code: {
+    name: "Claude Code",
+    logo: "claude_code",
+    where: "Run this in Terminal",
+    code: 'claude mcp add --transport http octree {url} --header "Authorization: Bearer {key}"'
+  },
+  cursor: {
+    name: "Cursor",
+    logo: "cursor",
+    where: "Cursor Settings › MCP › Add, then paste",
+    code: '{\n  "mcpServers": {\n    "octree": {\n      "url": "{url}",\n      "headers": { "Authorization": "Bearer {key}" }\n    }\n  }\n}'
+  },
+  claude_desktop: {
+    name: "Claude Desktop",
+    logo: "claude_code",
+    where: "Settings › Developer › Edit Config, then paste",
+    code: '{\n  "mcpServers": {\n    "octree": {\n      "command": "npx",\n      "args": ["mcp-remote", "{url}", "--header", "Authorization: Bearer {key}"]\n    }\n  }\n}'
+  }
+};
+// 鍵を作る前に見せておく住所。作ったあとは、裏が返した住所を使う
+export const DEFAULT_ENDPOINT = "http://127.0.0.1:7425/mcp";
+export const APP_LOGO: Record<AppKind, LogoKey | null> = {
+  claude_code: "claude_code",
+  claude_desktop: "claude_code",
+  cursor: "cursor",
+  other: null
+};
+export const LEVEL_KEYS = ["view", "suggest", "work"] as const satisfies AppLevel[];
+export const MODE_KEYS = ["ask_first", "act_and_notify", "background"] as const satisfies Mode[];
+export const ENGINE_KEYS = ["claude_code", "codex", "opencode"] as const satisfies Engine[];
+
+// 自動の作業の例。「Use」で、このまま作る
+const at = (kind: Repeat["kind"], more: Partial<Repeat> = {}): Repeat => ({
+  kind,
+  days: [],
+  date: null,
+  every: null,
+  time: null,
+  ...more
+});
+export const AUTOMATION_EXAMPLES: { id: string; text: string; repeat: Repeat; match_text: string | null }[] =
+  [
+    {
+      id: "t1",
+      text: "依存パッケージを最新にして、テストが通ったらまとめる",
+      repeat: at("weekly", { days: ["mon"], time: "9:00" }),
+      match_text: null
+    },
+    {
+      id: "t2",
+      text: "新しい Issue にラベルを付けて、短く要約する",
+      repeat: at("similar"),
+      match_text: "GitHub に新しい Issue が来たとき"
+    }
+  ];
+
+// 新しいスレッドの箱の下に出す例。見本のプロジェクトの分だけ（自分で作ったものには、まだ例がない）
+export const SUGGESTIONS: Record<string, string[]> = {
+  prj_01: ["メモの検索を速くして", "書きかけのメモを自動で保存して", "メモにタグを付けられるようにして"],
+  prj_02: [
+    "トップの写真を冬のメニューに替えて",
+    "年末年始の営業日をお知らせに書いて",
+    "予約フォームの入力を減らして"
+  ],
+  prj_03: [
+    "今週の更新をXの投稿にまとめて",
+    "来月のニュースレターの案を3つ出して",
+    "反応がよかった投稿を調べて"
+  ]
+};
+// 考え中に入れ替わる一言
+export const THINK_STATES: string[] = [
+  "Reading your request",
+  "Looking through files",
+  "Making changes",
+  "Checking it works"
+];
+// マイクで聞き取った文。文字にする仕組みができるまでは、いつもこの見本
+export const HEARD = {
+  hero: "終わったら、前とあとの違いも見せて",
+  reply: "あと、急ぎじゃないので丁寧めにお願い"
+};
+
+// About の What’s new（この版で変わったこと）と、使っているオープンソース
+export const NEWS: { version: string; date: string; items: [title: string, text: string][] } = {
+  version: "0.1.0",
+  date: "December 2026",
+  items: [
+    ["Sort and view", "Sort To decide by priority or time, and group it by project or source."],
+    ["Keyboard shortcuts", "Press ? anywhere to see them. E and X now work right in Inbox."],
+    ["Projects", "Icons, a folder for agents to work in, and a right-click menu."],
+    ["9 languages", "Japanese, English, Chinese, Korean, Spanish, Portuguese, French, and German."],
+    ["Providers", "See how much of your plan is used, and choose what it asks you before doing."],
+    ["Rules", "A reason you give when hiding something becomes a rule."]
+  ]
+};
+export const LICENSES: { name: string; license: string; note: string; url: string }[] = [
+  {
+    name: "Vite",
+    license: "MIT License",
+    note: "Builds the app. Not included in it.",
+    url: "https://github.com/vitejs/vite"
+  },
+  {
+    name: "Logos",
+    license: "CC0 1.0",
+    note: "Logos of the apps and engines you connect.",
+    url: "https://github.com/gilbarbara/logos"
+  },
+  {
+    name: "Simple Icons",
+    license: "CC0 1.0",
+    note: "Logos of the apps and engines you connect.",
+    url: "https://github.com/simple-icons/simple-icons"
+  }
+];
