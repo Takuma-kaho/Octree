@@ -43,7 +43,6 @@
 | C01 | Why didn’t this need you? | なぜ要らなかった？ | 非表示にするとき（書かなくてもよい） |
 | C02 | Delete everything? This can’t be undone. | すべて消しますか？元に戻せません。 | すべて消すとき |
 | C03 | An agent is still working. Quit anyway? | エージェントがまだ作業中です。終わりますか？ | 終わる前に聞く設定がオンで、作業中のとき |
-| C04 | {x} wants to ask you to decide. Allow? | {x} が判断を頼もうとしています。許しますか？ | ほかのアプリが初めて頼んできたとき |
 
 ## 4. お知らせ（I）
 
@@ -70,6 +69,7 @@
 | I19 | Rule deleted | 決まりを消しました | なし |
 | I20 | Exported — {x} | 書き出しました — {x} | なし |
 | I21 | Press ? to see keyboard shortcuts | ? でキーの一覧が見られます | 初めて使うときに1回 |
+| I22 | {x} — Connected | {x} — つながっています | なし（ほかのアプリがつながったとき） |
 
 - 取り消しのボタンは「Z Undo」、開くボタンは「O Open」。知らせは4秒で消える
 
@@ -103,12 +103,17 @@ MCP の答えに入れる文。ほかのアプリのAIが読むので、英語�
 
 | ID | 文 | 出すとき |
 |---|---|---|
-| A01 | Waiting for the user to allow this app. | まだ許されていないアプリ（`not_allowed`） |
+| A01 | Missing or invalid key. Ask the user to connect this app in Settings › Other apps. | 鍵がない、無効、期限切れ（`not_allowed`） |
 | A02 | A question and at least two options are required. | 問いか選択肢が足りない（`invalid_request`） |
 | A03 | No request with this id. | ID が違う（`not_found`） |
 | A04 | Artifact is too large. Send a link instead. | 成果物が大きすぎる（`too_large`） |
 | A05 | Still waiting. Call wait_for_decision again or check later. | 時間内に決まらなかった |
 | A06 | The user dismissed this request. | ユーザーが要らないとした |
+| A07 | This needs a higher access level. Use ask_decision to ask the user instead. | 上限を超える操作（`over_limit`） |
+| A08 | Only the user can do this. | 人だけの操作（`human_only`） |
+| A09 | The user has paused this app. | 止められている（`paused`） |
+| A10 | Waiting for the user to decide. Item: {id} | 案件になった（`waiting_for_user`。エラーではない） |
+| A11 | Too many requests. Try again in {n} seconds. | 呼び出しが多すぎる（`busy`） |
 
 ## 8. 未決定
 

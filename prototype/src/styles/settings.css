@@ -97,10 +97,14 @@
 .st-dd .ak-pav { width: 16px; height: 16px; }
 .st-dd .ak-pav .logo { width: 10px; height: 10px; }
 .st-dd.is-sm { min-width: 0; }
-.st-sw { position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: var(--faint); transition: background-color .18s; }
-.st-sw i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .2s var(--ease); }
+.st-sw { position: relative; flex: none; width: 34px; height: 20px; border-radius: 999px; background: var(--faint); transition: background-color .26s ease; }
+.st-sw i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .28s cubic-bezier(.3, 1.25, .5, 1), width .16s ease; }
 .st-sw.is-on { background: var(--working); }
 .st-sw.is-on i { transform: translateX(14px); }
+.st-sw.is-still, .st-sw.is-still i { transition: none; }
+/* 押しているあいだ、つまみが少し伸びる */
+.st-sw:active i { width: 19px; }
+.st-sw.is-on:active i { transform: translateX(11px); }
 .st-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--hair); border-radius: 8px; background: var(--card); font-size: 13.5px; white-space: nowrap; transition: background-color .12s, border-color .12s, opacity .12s; }
 .st-btn:hover { border-color: var(--faint); background: var(--hover); }
 .st-btn.is-pri { border-color: transparent; background: var(--fg); color: var(--card); }
@@ -198,18 +202,6 @@
 .st-win .cmp b { width: 7px; height: 7px; border-radius: 50%; background: #E8833A; }
 .st-win .lt { background: #F4F4F2; } .st-win .lt .s i { background: #E1E1DD; } .st-win .lt .m { background: #fff; } .st-win .lt .m i { background: #E6E6E2; } .st-win .lt .cmp { border: 1px solid #E1E1DD; background: #fff; }
 .st-win .dk { background: #1A1A19; } .st-win .dk .s i { background: #33332F; } .st-win .dk .m { background: #232322; } .st-win .dk .m i { background: #36362F; } .st-win .dk .cmp { border: 1px solid #36362F; background: #1d1d1c; }
-
-/* 自動の作業：動き方の説明・新しく作る */
-.st-how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.st-how > div { padding: 12px 13px; border: 1px solid var(--hair); border-radius: 12px; background: var(--st-panel); }
-.st-how b { display: flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; }
-.st-how b i { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--selected); color: var(--muted); font-size: 11px; font-style: normal; }
-.st-how p { margin: 5px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
-.st-ed { padding: 12px 16px; }
-.st-ed textarea { width: 100%; min-height: 52px; resize: none; border: 0; outline: 0; background: none; color: var(--fg); font: inherit; font-size: 14px; line-height: 1.5; }
-.st-ed textarea::placeholder { color: var(--muted); }
-.st-ed .eo { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
-.st-ed .eo .grow { flex: 1; }
 
 /* プロジェクト：色 */
 .st-pcol { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; }
@@ -344,3 +336,35 @@
   .st-drow > .tx { flex: 1 1 180px; }
   .st-drow > .ctl { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; }
 }
+
+/* アプリをつなぐ小窓（Other apps） */
+.st-fl { display: flex; flex-direction: column; gap: 7px; font-size: 13.5px; font-weight: 500; }
+.st-fl > small { color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.st-fl .ak-seg button { display: inline-flex; align-items: center; gap: 6px; }
+.st-fl .ak-seg .logo { width: 14px; height: 14px; }
+.st-mark > .logo { width: 17px; height: 17px; }
+.st-dlg-f .grow { flex: 1; }
+.st-drow.is-inline, .st-modal.is-stack .st-drow.is-inline { flex-wrap: nowrap; }
+.st-drow.is-inline > .tx, .st-modal.is-stack .st-drow.is-inline > .tx { flex: 1 1 0; }
+.st-drow.is-inline > .ctl, .st-modal.is-stack .st-drow.is-inline > .ctl { flex: 0 0 auto; }
+
+/* ---- 自動の作業を作る・直す ---- */
+.st-crumb .is-link { border-radius: 5px; font: inherit; }
+.st-crumb .is-link:hover { color: var(--fg); }
+.st-compose { display: flex; flex-direction: column; gap: 14px; }
+.st-compose-f { display: flex; justify-content: flex-end; gap: 8px; }
+.st-cmp .ak-comp { box-shadow: none !important; }
+.st-cmp .ak-comp:focus-within { border-color: var(--faint); }
+.st-doc:has(> .st-compose) { padding-bottom: 28px; }
+.st-compose .st-cmp textarea { min-height: 156px !important; max-height: 300px !important; }
+/* ＋ のトレイは箱の上に出る。その分だけ箱を下げ、書く欄を縮めて、＋ の位置は動かさない */
+.st-compose:has(.ak-tray) { padding-top: 50px; }
+.st-compose:has(.ak-tray) .st-cmp textarea { min-height: 106px !important; }
+.st-compose:has(.ak-tray.is-new) { animation: st-room .26s var(--ease); }
+.st-compose:has(.ak-tray.is-new) .st-cmp textarea { animation: st-room-in .26s var(--ease); }
+@keyframes st-room { from { padding-top: 0; } }
+@keyframes st-room-in { from { margin-bottom: 50px; } }
+/* モデルの選択は、下の行に重なるので透かさない。低い窓でも下が切れない高さにする */
+.st-compose .st-cmp .ak-pop { height: max(270px, min(410px, calc(100vh - 360px))); background: var(--popover); }
+.st-autorows .st-row { min-height: 52px; padding: 8px 16px; }
+.st-ta { width: 100%; height: auto; min-height: 64px; padding: 9px 12px; line-height: 1.5; resize: none; }

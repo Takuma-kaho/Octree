@@ -46,6 +46,8 @@
 .ak-sources { display: flex; flex-wrap: wrap; gap: 5px; color: var(--muted); font-size: 12.5px; }
 .ak-sources span { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid var(--hair); border-radius: 6px; }
 
+/* 途中で止めた印 */
+.ak-cut { color: var(--muted); font-size: 13px; }
 /* 答えの下の操作（アイコンだけ）。いちばん新しい答えは出したまま、ほかは乗せたときだけ */
 .ak-acts { display: flex; gap: 2px; margin-left: -5px; opacity: 0; transition: opacity .2s; }
 .ak-ai:hover .ak-acts, .ak-ai.is-last .ak-acts { opacity: 1; }
@@ -61,6 +63,7 @@
 .ak-gen .img { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 46px; background: var(--card); clip-path: circle(0% at 50% 50%); transition: clip-path 900ms var(--ease); }
 .ak-gen.is-revealed .img { clip-path: circle(80% at 50% 50%); }
 .ak-gen.is-revealed .dots { opacity: 0; }
+.ak-gen.is-stopped .dots i { animation-play-state: paused; }
 .ak-gen h5 { margin: 0 0 2px; font-size: 14px; }
 .ak-gen .f { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 11px; }
 .ak-gen .f span { height: 17px; border: 1px solid var(--hair); border-radius: 5px; }
