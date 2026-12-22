@@ -171,7 +171,7 @@ it("停止中に残した差分コメントは再開してから渡す", () => {
 
 it("やり直すとき、付けたものを渡さなければ、前に付けた画像とピンをそのまま使う", () => {
   const { call, advance } = fixture();
-  const [{ id: pin_id }] = call("add_pin", pin).pins as [{ id: string }];
+  const pin_id = call("add_pin", pin).pins[0]?.id ?? "";
   const data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
   const { turn } = call("ask", {
     ...ask,
