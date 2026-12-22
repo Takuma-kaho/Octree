@@ -1,12 +1,13 @@
 // 旧版の画像は参照だけ。選択中の番号と、すでに名前の付いた画像を保つ。
+// CASE や副問い合わせを通ると JSON の印が落ちる SQLite の版があるので、使う直前に json() で付け直す
 export const postImages = `
-UPDATE artifacts SET data=json_set(data,'$.images',(
-  SELECT json_group_array(CASE WHEN type='text' THEN
+UPDATE artifacts SET data=json_set(data,'$.images',json((
+  SELECT json_group_array(json(CASE WHEN type='text' THEN
     json_object('name',CASE value WHEN 'demo:0' THEN 'Gradient' WHEN 'demo:1' THEN 'Light'
       WHEN 'demo:2' THEN 'Dark' WHEN 'demo:3' THEN 'Simple' ELSE value END,'src',value)
-    ELSE json(value) END)
+    ELSE value END))
   FROM json_each(artifacts.data,'$.images')
-)) WHERE kind='post' AND EXISTS(SELECT 1 FROM json_each(data,'$.images') WHERE type='text');
+))) WHERE kind='post' AND EXISTS(SELECT 1 FROM json_each(data,'$.images') WHERE type='text');
 
 CREATE TABLE pending_reset(id INTEGER PRIMARY KEY CHECK(id=1)) STRICT;
 ALTER TABLE ask_turns ADD COLUMN effort TEXT NOT NULL DEFAULT 'medium' CHECK(effort IN ('low','medium','high','max','xhigh'));
