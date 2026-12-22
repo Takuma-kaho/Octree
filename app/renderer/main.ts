@@ -18,6 +18,10 @@ import { initSidebarNav, type Place, type SidebarNav } from "./shell/sidebar-nav
 import { initSearch } from "./shell/search";
 import { initSending } from "./shell/sending";
 import { initKeys } from "./shell/keys";
+import { initPress } from "./shell/press";
+import { initToast } from "./shell/toast";
+import { newTurn } from "./shell/turn";
+import { closeWhy } from "./shell/why";
 import { initProjectEditor, type ProjectEditor } from "./shell/project-edit";
 import { initInbox, type Inbox, type InboxTitle, type TabKey } from "./screens/inbox";
 import { initItem, type ItemChrome, type ItemScreen } from "./screens/item";
@@ -33,7 +37,7 @@ import { failed } from "./shell/failure";
 import { startI18n, setLang } from "./shell/i18n";
 import { projMark } from "./shell/project-mark";
 import { nextColor } from "./shell/project-edit";
-import { esc, keysOf, must, near, need, oneOf } from "./shell/dom";
+import { covered, esc, keysOf, must, near, need, oneOf } from "./shell/dom";
 
 const $ = (id: string): HTMLElement => must(document.getElementById(id), id);
 const button = (id: string): HTMLButtonElement => need<HTMLButtonElement>(document, `#${id}`);
@@ -51,8 +55,13 @@ for (;;) {
 applyLook();
 pruneDrafts((key) => {
   const [kind, id] = key.split(":");
-  return kind === "new" || store.item(id)?.state === "needs_decision";
+  const state = store.item(id)?.state;
+  // スレッドの返信は、終わったあとでも続けて頼める
+  if (kind === "thread") return state !== undefined && state !== "hidden";
+  return kind === "new" || state === "needs_decision";
 });
+initPress();
+initToast();
 
 // 画面の言語：英語で組み立てた画面を、その場で設定の言語に訳す（shell/i18n.ts）
 startI18n(prefs().language, document.body);
@@ -99,6 +108,7 @@ function setItemChrome(o: ItemChrome): void {
     $("pager").textContent = `${o.pos} / ${o.total}`;
     button("itemPrev").disabled = !o.canPrev;
     button("itemNext").disabled = !o.canNext;
+    button("itemDone").disabled = !o.waits;
   }
 }
 
@@ -122,7 +132,6 @@ const setThreadChrome: NewThreadOptions["onChrome"] = ({ view, title, done }) =>
 const inbox: Inbox = initInbox({
   root: $("inbox"),
   viewBtn: $("viewOptions"),
-  layer: $("toastLayer"),
   onTitleChange: setInboxTitle,
   onOpen: (id, ids) => item.open(id, ids),
   onOpenThread: (id) => thread.openThread(id),
@@ -146,6 +155,9 @@ const thread: NewThread = initNewThread({
 // New thread を開く（案件を開いていたら閉じてから）
 // proj：右クリックの New thread here から（そのプロジェクトを選んだ状態で始める）
 function openNewThread({ proj }: { proj?: string } = {}): void {
+  // 開いている途中の案件やスレッドより、あとから頼んだこちらを出す
+  newTurn();
+  closeWhy();
   inbox.closeView();
   if (itemOpen()) item.exit();
   if (threadOpen() && thread.view() === "new" && !proj) return thread.focus();
@@ -154,7 +166,6 @@ function openNewThread({ proj }: { proj?: string } = {}): void {
 
 const item: ItemScreen = initItem({
   root: $("item"),
-  layer: $("toastLayer"),
   moreBtn: $("itemMore"),
   onChrome: setItemChrome,
   onExit: (was) => {
@@ -162,6 +173,10 @@ const item: ItemScreen = initItem({
     inbox.refresh();
     showInboxChrome();
     setFwd(was ? { type: "item", ...was } : null);
+  },
+  onReopen: (id, ids) => {
+    if (threadOpen()) thread.exit();
+    item.open(id, ids);
   }
 });
 
@@ -191,7 +206,9 @@ const decideIds = (): string[] =>
 // サイドバーと検索から、案件・プロジェクト・設定を開く
 function navTo({ type, id }: Place): void {
   if (type === "settings") return settings.open();
+  closeWhy();
   if (type === "inbox" || type === "project") {
+    newTurn();
     if (itemOpen()) item.exit();
     if (threadOpen()) thread.exit();
     setFwd(null);
@@ -250,8 +267,7 @@ $("itemDone").addEventListener("click", () => item.done());
 document.addEventListener("keydown", (e) => {
   if (e.key !== "n" && e.key !== "N") return;
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-  if (near(e, "input, textarea, [contenteditable], [role=dialog]")) return;
-  if (document.querySelector<HTMLElement>(".search-scrim:not([hidden])")) return;
+  if (covered() || near(e, "input, textarea, [contenteditable], [role=dialog]")) return;
   e.preventDefault();
   openNewThread();
 });
@@ -261,14 +277,6 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "," || !(e.metaKey || e.ctrlKey) || e.altKey || e.isComposing) return;
   e.preventDefault();
   settings.open();
-});
-
-// Inbox に戻ったあとでも、Z / O で直前の判断を取り消せる
-document.addEventListener("keydown", (e) => {
-  if (itemOpen() || threadOpen() || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-  if (near(e, "input, textarea, [contenteditable]")) return;
-  if ((e.key === "z" || e.key === "o") && $("toastLayer").querySelector<HTMLElement>("[data-undo]"))
-    item.undo();
 });
 
 initSearch({

@@ -8,9 +8,12 @@ import type { SendingChoice } from "@shared/model/item";
 import type { WaitingSend } from "@shared/model/world";
 import { once, store } from "../store";
 import { ic, IC } from "./agent-ui";
-import { esc, must, near } from "./dom";
+import { covered, esc, must, near } from "./dom";
 import { undoFailed } from "./failure";
-import { clearToast, showToast, toast } from "./toast";
+import { repaint } from "./paint";
+import { onePress } from "./press";
+import { showToast, toast, toastShown, type Toast } from "./toast";
+import { whyFor } from "./why";
 
 export const SEND_LEVELS: [value: SendLevel, name: string, icon: string, desc: string][] = [
   [
@@ -40,89 +43,102 @@ export function sendChip({ level, suggested }: SendingChoice, open = false): str
 }
 
 // ---------- 30秒待って送るもの（知らせ I23） ----------
+// - いちばん先に送るものを知らせに出し、Z・O・ボタンで止める。送るか止めたら、次のものを出す
+// - ほかにも待っているもの（と、ほかの知らせや理由の小窓が出ているあいだの全部）は、その下に1行ずつ並べる。
+//   見えないまま送られるものを作らないため
 export interface SendingOptions {
   layer: HTMLElement;
   onOpen: (id: string) => void;
 }
 export function initSending({ layer, onOpen }: SendingOptions): { update: () => void } {
   let timer = 0;
-  // いちばん先に送るものから見せる
-  const next = (): WaitingSend | undefined =>
-    store.data.waiting_sends.toSorted((a, b) => a.send_at - b.send_at)[0];
-  const shown = (): HTMLElement | null => layer.querySelector<HTMLElement>(".snd-toast");
+  let front: (Toast & { id: string }) | null = null;
+  // 止めたもの。裏からの知らせが届く前に、次のものへ進むため
+  const stopped = new Set<string>();
+  const seen = new Set<string>();
+  const restEl = document.createElement("div");
+  restEl.className = "snd-rest";
 
+  // まだ止められるもの。先に送るものから
+  const waits = (): WaitingSend[] =>
+    store.data.waiting_sends
+      .filter((s) => !stopped.has(s.outbound_id) && s.send_at > Date.now())
+      .toSorted((a, b) => a.send_at - b.send_at);
+  const left = (s: WaitingSend): string =>
+    `0:${String(Math.ceil((s.send_at - Date.now()) / 1000)).padStart(2, "0")}`;
+
+  // Z も O も、送らずに判断待ちへ戻す。O は続けて開く
+  function stop(s: WaitingSend, open: boolean): void {
+    // 続けて押した2回目が、入れ替わって出た次のものを止めないように
+    const done = onePress();
+    void once(`send:${s.outbound_id}`, () => store.call("undo", { undo_id: s.undo_id }))
+      .then((out) => {
+        if (!out) return;
+        stopped.add(s.outbound_id);
+        if (open) onOpen(s.item_id);
+      }, undoFailed(s.to))
+      .finally(() => {
+        update();
+        done();
+      });
+  }
   function draw(s: WaitingSend): void {
     const gone = 30 - (s.send_at - Date.now()) / 1000;
-    showToast(
+    const shown = showToast(
       `<div class="itm-toast snd-toast" data-send="${esc(s.outbound_id)}"><b>${esc(s.to)}</b><p>${esc(s.body)}</p><div class="tr"><span>Sending in <span data-sendin></span></span><span class="grow"></span><button type="button" data-sendopen><kbd>O</kbd>Open</button><button type="button" data-sendundo><kbd>Z</kbd>Undo</button></div><span class="line" style="animation-delay:-${gone.toFixed(1)}s"></span></div>`,
-      0
+      0,
+      { undo: () => stop(s, false), open: () => stop(s, true), waiting: true }
     );
+    front = { ...shown, id: s.outbound_id };
   }
-  // ほかの知らせに置きかわったら、空いたときに残り時間から出し直す
-  function tick(): void {
-    const s = next(),
-      el = shown();
-    if (!s) return;
-    const left = Math.ceil((s.send_at - Date.now()) / 1000);
-    if (left <= 0) {
-      // 送り終わったかは、裏からのできごとで分かる。ここでは知らせを閉じるだけ
-      if (el) clearToast();
-      return;
-    }
-    if (el ? el.dataset.send !== s.outbound_id : !layer.firstElementChild) draw(s);
-    const t = layer.querySelector<HTMLElement>("[data-sendin]");
-    if (t) t.textContent = `0:${String(left).padStart(2, "0")}`;
-  }
+  const rowHtml = (s: WaitingSend): string =>
+    `<div class="row" data-key="${esc(s.outbound_id)}" data-send="${esc(s.outbound_id)}"><b>${esc(s.to)}</b><span class="tx">${esc(s.body)}</span><span class="t"></span><button type="button" data-sendstop>Undo</button></div>`;
+  const setText = (el: Element | null | undefined, text: string): void => {
+    if (el && el.textContent !== text) el.textContent = text;
+  };
+
   function update(): void {
-    const s = next(),
-      el = shown();
-    // 送った・戻したものの知らせは閉じる
-    if (el && !store.data.waiting_sends.some((x) => x.outbound_id === el.dataset.send)) clearToast();
-    if (s && !timer) {
-      // 届いた知らせは、出ているほかの知らせと入れ替える。理由を書く欄だけは、書き終わるまで待つ
-      if (!layer.querySelector("input")) draw(s);
-      timer = window.setInterval(tick, 250);
-      tick();
-    } else if (!s && timer) {
+    const L = waits(),
+      first = L[0];
+    if (front && (!front.isShown() || front.id !== first?.outbound_id)) {
+      front.close();
+      front = null;
+    }
+    // 届いた知らせは、出ているほかの知らせと入れ替える。ほかも待っているあいだは、空くのを待つ（下の行には出ている）
+    const arrived = L.some((s) => !seen.has(s.outbound_id)) && L.length === 1;
+    L.forEach((s) => seen.add(s.outbound_id));
+    if (first && !front && whyFor() === null && (arrived || !toastShown())) draw(first);
+
+    // 下の行
+    const rest = front ? L.slice(1) : L;
+    if (rest.length) {
+      repaint(restEl, rest.map(rowHtml).join(""));
+      rest.forEach((s, i) => setText(restEl.children[i]?.querySelector(".t"), left(s)));
+      if (!restEl.isConnected) layer.append(restEl);
+    } else restEl.remove();
+
+    // いま出ている知らせの残り時間と、何件のうちの何件目か
+    if (front && first) {
+      setText(front.el.querySelector("[data-sendin]"), left(first));
+      const n = front.el.querySelector(".snd-n");
+      if (L.length < 2) n?.remove();
+      else if (n) setText(n, `1 / ${L.length}`);
+      else front.el.insertAdjacentHTML("afterbegin", `<span class="snd-n">1 / ${L.length}</span>`);
+    }
+    // 設定などを重ねていても、待っているものは見えて、止められるように
+    layer.classList.toggle("is-over", L.length > 0 && covered());
+
+    if (L.length && !timer) timer = window.setInterval(update, 250);
+    else if (!L.length && timer) {
       clearInterval(timer);
       timer = 0;
     }
   }
-  // Z も O も、送らずに判断待ちへ戻す。O は続けて開く
-  const stop = (open: boolean): void => {
-    const s = store.data.waiting_sends.find((x) => x.outbound_id === shown()?.dataset.send);
-    if (!s) return;
-    void once(`send:${s.outbound_id}`, () => store.call("undo", { undo_id: s.undo_id })).then((done) => {
-      if (done && open) onOpen(s.item_id);
-    }, undoFailed(s.to));
-  };
   layer.addEventListener("click", (e) => {
-    const open = !!near(e, "[data-sendopen]");
-    if (!open && !near(e, "[data-sendundo]")) return;
-    e.stopPropagation();
-    stop(open);
+    const id = near(e, "[data-sendstop]")?.closest<HTMLElement>("[data-send]")?.dataset.send;
+    const s = waits().find((x) => x.outbound_id === id);
+    if (s) stop(s, false);
   });
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (
-        !shown() ||
-        e.metaKey ||
-        e.ctrlKey ||
-        e.altKey ||
-        e.isComposing ||
-        near(e, "input, textarea, [contenteditable]")
-      )
-        return;
-      const k = e.key.toLowerCase();
-      if (k === "z" || k === "o") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        stop(k === "o");
-      }
-    },
-    true
-  );
   store.on((change) => {
     if (change.type !== "send_failed") return;
     // 送れなかったものは、下書きつきで判断待ちに戻っている（E01）

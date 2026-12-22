@@ -216,7 +216,7 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
       }
     } catch {
       if (st === cur) render();
-      return toast(cur.name.trim(), "Couldn’t create the folder");
+      return void toast(cur.name.trim(), "Couldn’t create the folder");
     }
     try {
       await store.call("save_project", {

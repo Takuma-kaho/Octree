@@ -12,11 +12,14 @@ import { captureSegs, playSegs } from "../shell/seg";
 import { projMark } from "../shell/project-mark";
 import { PRI, PRI_NAME, PRI_ORDER, priMenu } from "../shell/pri-menu";
 import { engineOf, haltBtn } from "../shell/agent-ui";
-import { esc, hits, keysOf, must, near, need, oneOf, targetOf } from "../shell/dom";
+import { covered, esc, keysOf, must, near, need, oneOf, targetOf } from "../shell/dom";
 import { failed, undoFailed } from "../shell/failure";
 import { paint, repaint } from "../shell/paint";
+import { onePress } from "../shell/press";
 import { WORK_NAME } from "../shell/search";
-import { clearToast, showToast, toast as notify } from "../shell/toast";
+import { toast as notify } from "../shell/toast";
+import { newTurn } from "../shell/turn";
+import { askWhy, closeWhy } from "../shell/why";
 
 export type TabKey = "decide" | "progress" | "done";
 const STATE_OF: Record<TabKey, ItemState> = {
@@ -68,7 +71,6 @@ const bars = (p: Priority): string =>
 
 // onOpen(id, ids)：行を開くとき。ids は、いま一覧に見えている順番（案件の画面で前後に移るのに使う）
 // onOpenThread(id)：New thread で始めたスレッド（In progress の行）を開くとき
-// layer：右上の小さな知らせを出す場所
 export interface InboxTitle {
   title: string;
   project?: Project | undefined;
@@ -76,7 +78,6 @@ export interface InboxTitle {
 export interface InboxOptions {
   root: HTMLElement;
   viewBtn: HTMLElement;
-  layer: HTMLElement;
   onTitleChange: (title: InboxTitle) => void;
   onOpen: (id: string, ids: string[]) => void;
   onOpenThread: (id: string) => void;
@@ -96,7 +97,6 @@ export interface Inbox {
 export function initInbox({
   root,
   viewBtn,
-  layer,
   onTitleChange,
   onOpen,
   onOpenThread,
@@ -348,73 +348,56 @@ export function initInbox({
   });
 
   // ---------- 完了（E）・非表示（X）。案件を開かずに一覧のまま片づける ----------
-  // 直前の1つ（取り消すため）。片づけたか、優先度を変えたか
-  let last: { undo_id: string; title: string; settled: boolean; sel: number } | null = null;
-  function toast(title: string, status: string): void {
-    notify(title, status, {
-      button: '<button type="button" data-iundo><kbd>Z</kbd>Undo</button>',
-      line: true
-    });
+  // どれも、押したときの案件（x）だけに効く。取り消しは、出した知らせが持つ
+  // back：片づけたものを戻したら、元の行（番号）を選び直す
+  function toast(x: ItemSummary, status: string, undo_id: string | undefined, back?: number): void {
+    const undo = (): void =>
+      void once(`undo:${undo_id}`, () => store.call("undo", { undo_id: undo_id ?? "" })).then((out) => {
+        if (!out) return;
+        shown.close();
+        if (back !== undefined) {
+          selId = out.item.id;
+          sel = back;
+        }
+        renderTabs();
+        renderChips();
+        renderList(false);
+        if (back !== undefined) markSelected();
+      }, undoFailed(x.title));
+    const shown = notify(
+      x.title,
+      status,
+      undo_id === undefined
+        ? {}
+        : { button: '<button type="button" data-iundo><kbd>Z</kbd>Undo</button>', line: true, undo }
+    );
   }
+  const waits = (x: ItemSummary | undefined): x is ItemSummary => x?.state === "needs_decision";
   // 断られたら、行はそのまま残る
   function settle(x: ItemSummary | undefined, reason?: string | null): void {
-    if (x?.state !== "needs_decision") return;
+    if (!waits(x)) return;
     const i = visible().findIndex((y) => y.id === x.id);
+    // 片づくと、同じ場所に次の行が来る
+    const done = onePress();
     void once(`item:${x.id}`, () =>
       reason === undefined
         ? store.call("mark_done", { item_id: x.id })
         : store.call("hide", { item_id: x.id, reason })
-    ).then((out) => {
-      if (!out) return;
-      last = out.undo && { undo_id: out.undo.id, title: x.title, settled: true, sel: i };
-      select(Math.min(Math.max(i, 0), visible().length - 1));
-      renderTabs();
-      renderChips();
-      renderList(false);
-      toast(x.title, out.item.ai_line ?? "");
-    }, failed(x.title));
+    )
+      .then((out) => {
+        if (!out) return;
+        select(Math.min(Math.max(i, 0), visible().length - 1));
+        renderTabs();
+        renderChips();
+        renderList(false);
+        toast(x, out.item.ai_line ?? "", out.undo?.id, i);
+      }, failed(x.title))
+      .finally(done);
   }
   // 非表示は、理由を聞いてから（書けば次から同じものを隠す。案件の画面と同じ小窓）
-  let whyFor: string | null = null;
   function openWhy(x: ItemSummary | undefined): void {
-    if (x?.state !== "needs_decision") return;
-    whyFor = x.id;
-    showToast(
-      `<div class="itm-why"><b>Why didn’t this need you?</b><input data-iwhyin placeholder="Optional" autocomplete="off"><div class="wr"><button type="button" data-iwhycancel>Cancel <kbd>esc</kbd></button><button type="button" class="pri" data-iwhyok>Hide <kbd>↵</kbd></button></div></div>`,
-      0
-    );
-    requestAnimationFrame(() => layer.querySelector<HTMLElement>("[data-iwhyin]")?.focus());
+    if (waits(x)) askWhy(x.id, "iwhy", (reason) => settle(store.item(x.id), reason));
   }
-  function closeWhy(ok: boolean): void {
-    const reason = layer.querySelector<HTMLInputElement>("[data-iwhyin]")?.value.trim() || null;
-    clearToast();
-    const x = store.item(whyFor);
-    whyFor = null;
-    if (ok) settle(x, reason);
-  }
-  function undo(): void {
-    const l = last;
-    if (!l) return;
-    void once(`undo:${l.undo_id}`, () => store.call("undo", { undo_id: l.undo_id })).then((out) => {
-      if (!out) return;
-      last = null;
-      clearToast();
-      if (l.settled) {
-        // 元の行を選び直す
-        selId = out.item.id;
-        sel = l.sel;
-      }
-      renderTabs();
-      renderChips();
-      renderList(false);
-      if (l.settled) markSelected();
-    }, undoFailed(l.title));
-  }
-  layer.addEventListener("click", (e) => {
-    if (near(e, "[data-iundo]")) undo();
-    else if (near(e, "[data-iwhycancel]")) closeWhy(false);
-    else if (near(e, "[data-iwhyok]")) closeWhy(true);
-  });
 
   // ---------- 優先度（行に乗せたときの旗から）。並びが変わっても、どこに行ったか分かるよう選んだままにする ----------
   let priFor: string | null = null;
@@ -454,17 +437,23 @@ export function initInbox({
     const to = oneOf(PRI_ORDER, b.dataset.setpri);
     priFor = null;
     priEl.innerHTML = "";
-    if (!x || !to || x.priority === to) return renderList(false);
+    // メニューが閉じると、下から行が出てくる。同じ押し方で、その行を開かないように
+    const done = onePress();
+    if (!x || !to || x.priority === to) {
+      renderList(false);
+      return done();
+    }
     void once(`item:${x.id}`, () => store.call("set_priority", { item_id: x.id, priority: to })).then(
       (out) => {
+        done();
         if (!out) return;
-        last = out.undo && { undo_id: out.undo.id, title: x.title, settled: false, sel };
         select(visible().findIndex((y) => y.id === x.id));
         renderList(false);
         markSelected();
-        toast(x.title, `Priority: ${PRI_NAME[to]}${out.learned ? " · rule learned" : ""}`);
+        toast(x, `Priority: ${PRI_NAME[to]}${out.learned ? " · rule learned" : ""}`, out.undo?.id);
       },
       (error: unknown) => {
+        done();
         renderList(false);
         failed(x.title)(error);
       }
@@ -489,6 +478,8 @@ export function initInbox({
       t?.dataset.tab
     );
     if (!to) return;
+    newTurn();
+    closeWhy();
     tab = to;
     source = "all";
     select(-1);
@@ -499,6 +490,8 @@ export function initInbox({
     const c = near(e, "[data-src]");
     const to = oneOf(["all", ...keysOf(SOURCES)], c?.dataset.src);
     if (!to) return;
+    newTurn();
+    closeWhy();
     source = to;
     select(-1);
     renderChips();
@@ -517,6 +510,7 @@ export function initInbox({
     const V = visible();
     const x = V[i];
     if (!x) return;
+    closeWhy();
     select(i, V);
     if (priFor) {
       priFor = null;
@@ -540,19 +534,16 @@ export function initInbox({
     const r = near(e, ".ibx-row");
     if (!r) return;
     const a = near(e, "[data-act]");
-    const x = visible()[Number(r.dataset.i)];
+    // 番号ではなく、押した行に書いてある案件
+    const at = visible().findIndex((y) => y.id === r.dataset.id),
+      x = store.item(r.dataset.id);
     if (a?.dataset.act === "halt") {
       if (x) halt(x);
       return;
     }
-    if (a)
-      return a.dataset.act === "pri"
-        ? togglePri(Number(r.dataset.i))
-        : a.dataset.act === "done"
-          ? settle(x)
-          : openWhy(x);
+    if (a) return a.dataset.act === "pri" ? togglePri(at) : a.dataset.act === "done" ? settle(x) : openWhy(x);
     if (near(e, ".ibx-hb")) return;
-    openRow(Number(r.dataset.i));
+    openRow(at);
   });
 
   // J/K か上下の矢印で行を選び、Enter で開く
@@ -562,28 +553,13 @@ export function initInbox({
       e.preventDefault();
       return;
     }
-    if (hits(e, "[data-iwhyin]")) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeWhy(false);
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        closeWhy(true);
-      }
-      return;
-    }
     if (
       root.hidden ||
       root.closest("[hidden]") ||
+      covered() ||
       near(e, "input, textarea, [contenteditable], [role=dialog]")
     )
       return;
-    if (document.querySelector<HTMLElement>(".search-scrim:not([hidden])")) return;
-    if (e.key === "z" && layer.querySelector<HTMLElement>("[data-iundo]")) {
-      e.preventDefault();
-      undo();
-      return;
-    }
     const n = listEl.querySelectorAll(".ibx-row").length;
     if (!n) return;
     if (e.key === "Enter" && sel >= 0) {
@@ -595,14 +571,16 @@ export function initInbox({
     }
     if (tab === "decide" && sel >= 0 && (e.key === "e" || e.key === "x")) {
       e.preventDefault();
-      if (e.key === "e") settle(visible()[sel]);
-      else openWhy(visible()[sel]);
+      const x = store.item(selId);
+      if (e.key === "e") settle(x);
+      else openWhy(x);
       return;
     }
     if (e.key === "j" || e.key === "ArrowDown") sel = Math.min(n - 1, sel + 1);
     else if (e.key === "k" || e.key === "ArrowUp") sel = Math.max(0, sel - 1);
     else return;
     e.preventDefault();
+    closeWhy();
     markSelected();
   });
 
@@ -632,6 +610,7 @@ export function initInbox({
       return closeView();
     },
     setProject(id) {
+      closeWhy();
       project = id || null;
       source = "all";
       select(-1);

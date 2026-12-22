@@ -27,10 +27,26 @@ import { isSendKey } from "../shell/prefs";
 import { PRI_NAME, PRI_ORDER, priBars, priMenu, projMenu } from "../shell/pri-menu";
 import { createModelPicker, DEFAULT_EFFORT, engineName, engineOf, keepInside } from "../shell/agent-ui";
 import { dropDraft, draftOf, setDraft } from "../shell/drafts";
-import { esc, fieldAt, hits, inputAt, keysOf, must, near, need, oneOf, targetOf } from "../shell/dom";
+import { edits } from "../shell/edits";
+import {
+  covered,
+  esc,
+  fieldAt,
+  hits,
+  inputAt,
+  keysOf,
+  must,
+  near,
+  need,
+  oneOf,
+  targetOf
+} from "../shell/dom";
 import { failed, undoFailed, type Aim } from "../shell/failure";
 import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
-import { clearToast, showToast, toast as notify, TOAST_MS } from "../shell/toast";
+import { onePress } from "../shell/press";
+import { toast as notify } from "../shell/toast";
+import { newTurn } from "../shell/turn";
+import { askWhy, closeWhy } from "../shell/why";
 import {
   composerHtml as composer,
   trayHtml as tray,
@@ -122,13 +138,23 @@ interface Choice {
 // 上の帯に出すこと。show だけなら、案件の帯に切り替える
 export type ItemChrome =
   | { show: true }
-  | { show?: undefined; title: string; pos: number; total: number; canPrev: boolean; canNext: boolean };
+  | {
+      show?: undefined;
+      title: string;
+      pos: number;
+      total: number;
+      canPrev: boolean;
+      canNext: boolean;
+      // まだ判断待ちか（よそで片づいたら、もう Mark done は押せない）
+      waits: boolean;
+    };
 export interface ItemOptions {
   root: HTMLElement;
-  layer: HTMLElement;
   moreBtn: HTMLElement;
   // was：まだ判断待ちなら、いまの案件と並び
   onExit: (was: { id: string; ids: string[] } | null) => void;
+  // 取り消した案件へ戻る。ほかの画面を見ていたら、それを閉じてから open する
+  onReopen: (id: string, ids: string[]) => void;
   onChrome: (o: ItemChrome) => void;
 }
 export interface ItemScreen {
@@ -137,26 +163,23 @@ export interface ItemScreen {
   go: (delta: number) => void;
   isOpen: () => boolean;
   done: () => void;
-  undo: () => void;
   current: () => string | null;
   refresh: () => void;
   // 裏からできごとが届いたとき。変わったところだけを直す
   update: () => void;
 }
-export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions): ItemScreen {
-  // 前後に動く並び（開いたときの一覧の順）と、いまの場所
+export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOptions): ItemScreen {
+  // 前後に動く並び（開いたときの一覧の順）
   let list: string[] = [];
-  let cur = 0;
+  // 出したい案件と、もう出している案件。中身を取りに行っているあいだは、ちがう
+  let wanted: string | null = null;
+  let renderedId: string | null = null;
   let mode: "pill" | "reply" | "voice" = "pill";
   let askOpen = false;
-  // 直前に決めたもの（取り消すため）。知らせが消えたら忘れる
-  let last: { undo_id: string; id: string; title: string; at: number; list: string[] } | null = null;
   // 裏に頼んでいるところの案件。答えが来るまで、同じ案件をもう一度は決めない
   let acting: string | null = null;
-  // 録音中。click：ボタンで始めた（Space を押している間ではない）
-  let rec: { t0: number; click: boolean; timer: number } | null = null;
-  // 出している案件。次の案件の中身を取りに行っているあいだは、list[cur] とちがう
-  let renderedId: string | null = null;
+  // 録音中。話しはじめたときの案件のもの。click：ボタンで始めた（Space を押している間ではない）
+  let rec: { id: string; click: boolean; timer: number } | null = null;
   // 右のパネル（成果物）
   let paneIdx: number | null = null;
   let paneArts: Of<OpenKind>[] = [];
@@ -192,9 +215,13 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
 
   // いま出している案件。次の中身を待っているあいだは、何も決めさせないように undefined
   const item = (): ItemSummary | undefined =>
-    renderedId !== null && list[cur] === renderedId && store.detail(renderedId)
+    renderedId !== null && wanted === renderedId && store.detail(renderedId)
       ? store.item(renderedId)
       : undefined;
+  // まだ決められるか。開いているあいだに、よそで片づくことがある
+  const waits = (x: ItemSummary | undefined): boolean => x?.state === "needs_decision";
+  // いま前後に動ける並び。片づいたものは飛ばす（見ている案件だけは、移るまで残す）
+  const order = (): string[] => list.filter((id) => id === wanted || waits(store.item(id)));
   const detail = (x: ItemSummary): ItemDetail => must(store.detail(x.id), "item detail");
   const choices = (x: ItemSummary): [Choice, ...Choice[]] => {
     const [first, ...more] = (detail(x).proposal?.options ?? []).map((o): Choice => ({
@@ -546,8 +573,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
   }
 
   // ---------- 描く ----------
-  // 下書きの、まだ残していない直し
-  const edits = new Map<string, string>();
+  // 下書きの直しは、すぐ窓に残し（shell/edits）、少し待ってから裏に残す
   let draftTimer = 0;
   function editDraft(id: string, body: string): void {
     edits.set(id, body);
@@ -561,13 +587,20 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
     clearTimeout(draftTimer);
     await store.call("save_draft", { item_id: id, body });
     if (store.detail(id)) await store.load(id);
-    if (edits.get(id) === body) edits.delete(id);
+    edits.drop(id, body);
   }
+  // 前に閉じたとき、裏に残せていなかった直し。もう片づいたものは捨てる
+  for (const id of edits.ids())
+    if (waits(store.item(id))) void saveDraft(id).catch(() => {});
+    else edits.drop(id);
 
   function draftHtml(x: ItemSummary, d: ItemDetail): string {
+    drawnDraft = null;
     if (!d.draft) return "";
     const { to, body, engine, send_label } = d.draft;
-    return `<div class="itm-draft"><div class="to">To ${esc(to)}</div><div class="tx" contenteditable="true" spellcheck="false" data-draft>${esc(edits.get(x.id) ?? body)}</div><div class="df">${engine ? `${sourceMark(engine)}<span>Drafted by ${engineName(engine)}</span>` : ""}<span class="grow"></span><span class="sendgrp">${d.sending ? `<span class="snd-host">${sendChip(d.sending)}</span>` : ""}<button type="button" class="itm-sendb" data-opt="0">${esc(send_label)} <kbd>⌘↵</kbd></button></span></div></div>`;
+    drawnDraft = body;
+    const open = waits(x);
+    return `<div class="itm-draft"><div class="to">To ${esc(to)}</div><div class="tx" ${open ? 'contenteditable="true" ' : ""}spellcheck="false" data-draft>${esc(edits.get(x.id) ?? body)}</div><div class="df">${engine ? `${sourceMark(engine)}<span>Drafted by ${engineName(engine)}</span>` : ""}<span class="grow"></span>${open ? `<span class="sendgrp">${d.sending ? `<span class="snd-host">${sendChip(d.sending)}</span>` : ""}<button type="button" class="itm-sendb" data-opt="0">${esc(send_label)} <kbd>⌘↵</kbd></button></span>` : ""}</div></div>`;
   }
   function docHtml(x: ItemSummary): string {
     const d = detail(x);
@@ -587,15 +620,34 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
   }
   function redrawDoc(): void {
     const x = item();
-    if (x) repaint(docEl, docHtml(x));
+    if (!x) return;
+    repaint(docEl, docHtml(x));
+    // カーソルのある下書きは描き直さない（書いている途中の文を壊さないため）。まだ直していないなら、新しい文にする
+    const t = draftEl(),
+      body = draftOn(x);
+    if (t && body !== null && !edits.has(x.id) && textIn(t) !== body.trimEnd()) t.textContent = body;
+  }
+  // 下書きに書いてある文（書いているあいだの改行は、部品に分かれている）
+  const textIn = (t: HTMLElement): string => t.innerText.trimEnd();
+  const draftEl = (): HTMLElement | null => docEl.querySelector<HTMLElement>("[data-draft]");
+  // 画面に出ている下書きの文。裏のもの（detail）は、描き直す前に新しくなっていることがある
+  let drawnDraft: string | null = null;
+  const draftOn = (x: ItemSummary): string | null => edits.get(x.id) ?? drawnDraft;
+  function flashDraft(): void {
+    const t = draftEl();
+    t?.classList.add("is-flash");
+    setTimeout(() => t?.classList.remove("is-flash"), 900);
   }
   function chrome(x: ItemSummary): void {
+    const ids = order(),
+      at = ids.indexOf(x.id);
     onChrome({
       title: x.title,
-      pos: cur + 1,
-      total: list.length,
-      canPrev: cur > 0,
-      canNext: cur < list.length - 1
+      pos: at + 1,
+      total: ids.length,
+      canPrev: at > 0,
+      canNext: at < ids.length - 1,
+      waits: waits(x)
     });
   }
   // 出しているものを、次の案件のものに入れ替える前に、右のパネルを閉じる
@@ -630,21 +682,33 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
     if (askOpen) renderAsk();
     chrome(x);
   }
-  // list[cur] の案件の中身を取りに行って、出す。待っているあいだに動いたら、あとのほうだけを出す
-  async function show(): Promise<boolean> {
-    const id = list[cur];
-    if (!id) return false;
-    const before = renderedId;
+  // いま見ている案件から移りはじめるとき。その案件のためにしていたことを、ここで全部やめる
+  // （次の案件に、前の案件の返事や理由を送らないため）
+  function leave(): void {
+    closeWhy();
+    cancelVoice();
+    askPanel.leave();
+    replyMenu = replyTray = replyRec = false;
+  }
+  // 案件の中身を取りに行って、出す。待っているあいだにほかを頼まれたら、あとのほうだけを出す（late）
+  async function show(id: string): Promise<"shown" | "late" | "failed"> {
+    const before = renderedId,
+      mine = newTurn();
+    if (id !== before) leave();
+    wanted = id;
     try {
       await store.load(id);
     } catch (error) {
-      if (list[cur] === id) {
-        cur = Math.max(0, list.indexOf(before ?? ""));
-        failed(store.item(id)?.title ?? "")(error);
-      }
-      return false;
+      if (!mine()) return "late";
+      wanted = before;
+      update();
+      failed(store.item(id)?.title ?? "")(error);
+      return "failed";
     }
-    if (list[cur] !== id) return false;
+    if (!mine()) {
+      if (wanted !== id && renderedId !== id) store.release(id);
+      return "late";
+    }
     if (before !== id) {
       if (before) {
         void saveDraft(before).catch(() => {});
@@ -653,7 +717,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
       renderedId = id;
       reset();
     }
-    return true;
+    return "shown";
   }
   // 成果物を変えたあと。できごとでも届くが、待たずに取り直して出す
   async function refetch(id: string): Promise<void> {
@@ -666,7 +730,8 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
   function update(): void {
     whenTyped(() => {
       const x = item();
-      if (!isOpen() || !x || acting === x.id || mode === "voice") return;
+      if (!isOpen() || !x || acting === x.id) return;
+      if (!waits(x)) cancelVoice();
       redrawDoc();
       if (menu === "metapri" && !root.querySelector(".itm-prihost .ak-menu")) renderMenu();
       if (!paneEl.querySelector(".dif-cm")) renderPane(true);
@@ -772,6 +837,14 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
     if (!quiet) hideTip();
     if (target !== dockEl) paint(dockEl, "");
     else paneEl.querySelector(".pane-dock")?.replaceChildren();
+    // よそで片づいた。選ぶものの代わりに、どうなったかを出す
+    if (!waits(x)) {
+      mode = "pill";
+      draw(
+        `<div class="itm-pill is-settled">${ICON.done}<span>${esc(x.ai_line ?? (x.state === "in_progress" ? "In progress" : "Done"))}</span></div>`
+      );
+      return;
+    }
     if (mode === "reply") {
       syncReplyPicker(x);
       const prev = captureSegs(target);
@@ -1051,11 +1124,10 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
     const x = item();
     if (!x) return;
     if (toDraft) {
-      const t = docEl.querySelector<HTMLElement>("[data-draft]");
+      const t = draftEl();
       if (t) {
         t.textContent = text;
-        t.classList.add("is-flash");
-        setTimeout(() => t.classList.remove("is-flash"), 900);
+        flashDraft();
         editDraft(x.id, text);
         saveDraft(x.id).catch(failed(x.title));
       }
@@ -1100,8 +1172,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
         <button type="button" class="ak-mi" role="menuitem" data-mm="pri">${priBars(x.priority)}<span class="tx">Change priority</span><span class="sub">${PRI_NAME[x.priority]}</span>${ICON.chevR}</button>
         <button type="button" class="ak-mi" role="menuitem" data-mm="proj">${projMark(store.project(x.project_id))}<span class="tx">Move to project</span><span class="sub">${esc(store.project(x.project_id)?.name ?? "")}</span>${ICON.chevR}</button>
         <button type="button" class="ak-mi" role="menuitem" data-mm="open">${ICON.out}<span class="tx">Open in ${SOURCES[x.source].name}</span></button>
-        <div class="hr"></div>
-        <button type="button" class="ak-mi" role="menuitem" data-mm="hide">${ICON.hideMi}<span class="tx">Hide</span></button>
+        ${waits(x) ? `<div class="hr"></div><button type="button" class="ak-mi" role="menuitem" data-mm="hide">${ICON.hideMi}<span class="tx">Hide</span></button>` : ""}
       </div>`;
   }
   const closeMenu = (): boolean => {
@@ -1119,7 +1190,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
       (out) => {
         if (!out) return;
         redrawDoc();
-        toast(x.title, `Priority: ${PRI_NAME[to]}${out.learned ? " · rule learned" : ""}`);
+        notify(x.title, `Priority: ${PRI_NAME[to]}${out.learned ? " · rule learned" : ""}`);
       },
       failed(x.title)
     );
@@ -1133,7 +1204,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
       (out) => {
         if (!out) return;
         redrawDoc();
-        toast(x.title, `Moved to ${store.project(id)?.name ?? ""}`);
+        notify(x.title, `Moved to ${store.project(id)?.name ?? ""}`);
       },
       failed(x.title)
     );
@@ -1149,16 +1220,17 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
         return renderMenu(true);
       }
       closeMenu();
-      if (k === "unread")
-        return void once(`item:${x.id}`, () => store.call("mark_unread", { item_id: x.id })).then(
-          (out) => out && exit(),
-          failed(x.title)
-        );
+      if (k === "unread") {
+        const done = onePress();
+        return void once(`item:${x.id}`, () => store.call("mark_unread", { item_id: x.id }))
+          .then((out) => out && item()?.id === x.id && exit(), failed(x.title))
+          .finally(done);
+      }
       if (k === "open") {
         const at = SOURCES[x.source].name;
         return void store
           .call("open_in_source", { item_id: x.id })
-          .then(() => toast(x.title, `Opened in ${at}`), failed(x.title, { at }));
+          .then(() => void notify(x.title, `Opened in ${at}`), failed(x.title, { at }));
       }
       if (k === "hide") return openWhy();
     }
@@ -1219,7 +1291,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
   root.addEventListener("input", (e) => {
     const t = near(e, "[data-draft]"),
       x = item();
-    if (t && x) editDraft(x.id, t.innerText.trimEnd());
+    if (t && x) editDraft(x.id, textIn(t));
   });
   root.addEventListener("focusout", (e) => {
     const x = item();
@@ -1268,54 +1340,53 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
 
   type Settled = OpOutput<"mark_done">;
   // 裏が受けてから、次の案件へ移る。断られたら、案件はそのまま残し、理由だけを出す
+  // x：押したときに見ていた案件。終わるまでにほかへ移っても、効くのはこの案件だけ
+  // work が null を返したら、決めるのをやめた（送る前に、下書きが変わっていた）
   // before：押したのが見えるように、少し待つ時間
   async function settle(
-    work: (x: ItemSummary) => Promise<Settled>,
+    x: ItemSummary | undefined,
+    work: (x: ItemSummary) => Promise<Settled | null>,
     aim: Aim = {},
     before = 0
   ): Promise<void> {
-    const x = item();
-    if (!x || acting) return;
+    if (!x || acting || !waits(store.item(x.id))) return;
     acting = x.id;
+    const done = onePress();
     try {
-      if (before) await new Promise((done) => setTimeout(done, before));
+      if (before) await new Promise((next) => setTimeout(next, before));
       await saveDraft(x.id).catch(() => {}); // 残せなくても、送る文は一緒に渡す
-      await moveOn(x, await work(x));
+      const out = await work(x);
+      if (out) await moveOn(x, out);
     } catch (error) {
       if (item()?.id === x.id) renderDock();
       failed(x.title, aim)(error);
     } finally {
       acting = null;
+      done();
       update();
     }
   }
   async function moveOn(x: ItemSummary, out: Settled): Promise<void> {
-    const at = list.indexOf(x.id);
-    if (out.undo) {
-      const l = (last = { undo_id: out.undo.id, id: x.id, title: x.title, at, list: [...list] });
-      setTimeout(() => {
-        if (last === l) last = null;
-      }, TOAST_MS);
-    }
-    if (at >= 0) list.splice(at, 1);
-    // 待っているあいだにほかの案件へ移っていたら、そのまま
-    const moved = cur !== at;
-    if (moved) cur -= at >= 0 && at < cur ? 1 : 0;
-    else cur = Math.min(at, list.length - 1);
-    const status = out.item.ai_line ?? "";
-    if (moved || !isOpen()) return toast(x.title, status, !!out.undo);
-    const next = list.length > 0 && (await show());
+    const ids = order(),
+      at = ids.indexOf(x.id);
+    list = ids.filter((id) => id !== x.id);
+    const tell = (): void => toast(x, out.item.ai_line ?? "", out.undo?.id, ids);
+    // 待っているあいだにほかの案件へ移ったか、閉じていたら、そのまま
+    if (wanted !== x.id || !isOpen()) return tell();
+    const next = list[Math.min(Math.max(at, 0), list.length - 1)];
+    const shown = next === undefined ? "failed" : await show(next);
+    if (shown === "late") return tell();
     mode = "pill";
     closeAsk();
-    toast(x.title, status, !!out.undo);
-    if (next) render(true);
+    tell();
+    if (shown === "shown") render(true);
     else exit();
   }
 
   // 選択肢を選ぶ（まだ決めない）。下のボタンが選んだものに変わり、↵ で決まる
   function choose(i: number): void {
     const x = item();
-    if (!x || !choices(x)[i]) return;
+    if (!x || !waits(x) || !choices(x)[i]) return;
     chosen[x.id] = i;
     root
       .querySelectorAll<HTMLElement>("[data-oi]")
@@ -1343,7 +1414,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
   function decide(i: number): void {
     const x = item(),
       o = x && choices(x)[i];
-    if (!x || !o || acting) return;
+    if (!x || !o || acting || !waits(x)) return;
     if (o.needsReply) {
       // 「自分で書く」などは、返答の欄を開く
       mode = "reply";
@@ -1354,52 +1425,57 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
     const { request } = detail(x),
       option_id = o.id,
       item_id = x.id;
-    // 下書きを送るときは、直した文も渡す
-    const draft_body = o.sends
-      ? docEl.querySelector<HTMLElement>("[data-draft]")?.innerText.trim() || null
-      : null;
+    // 送るのは、押したときに画面に出ていた文だけ
+    const mine = edits.has(x.id),
+      shown = o.sends ? draftOn(x) : null;
     void settle(
-      () =>
-        option_id === null
-          ? store.call("mark_done", { item_id })
-          : request && request.answers.some((a) => a.option_id === option_id)
-            ? store.call("answer_request", { item_id, request_id: request.id, option_id })
-            : store.call("decide", { item_id, option_id, draft_body }),
+      x,
+      async () => {
+        if (option_id === null) return store.call("mark_done", { item_id });
+        if (request && request.answers.some((a) => a.option_id === option_id))
+          return store.call("answer_request", { item_id, request_id: request.id, option_id });
+        // 見ているあいだに下書きが変わっていたら、送らずに新しい文を見せる。自分で直した文は、そのまま送る
+        if (o.sends && !mine && ((await store.load(item_id)).draft?.body ?? null) !== shown) {
+          if (item()?.id === item_id) {
+            redrawDoc();
+            renderDock();
+            flashDraft();
+          }
+          return null;
+        }
+        // 全部消した下書きを、残っている前の文で送らない
+        if (o.sends && mine && !shown?.trim()) throw new Error("empty draft");
+        return store.call("decide", { item_id, option_id, draft_body: shown?.trim() || null });
+      },
       { to: replyTo(x), engine: detail(x).run?.choice.engine },
       160
     );
   }
 
-  function undo(): void {
-    const l = last;
-    if (!l) return;
-    void once(`undo:${l.undo_id}`, () => store.call("undo", { undo_id: l.undo_id })).then(async (out) => {
-      if (!out) return;
-      last = null;
-      clearToast();
-      list = l.list;
-      cur = l.at;
-      if (!(await show())) return;
-      root.hidden = false;
-      onChrome({ show: true });
-      render(true);
-    }, undoFailed(l.title));
+  // 決めたあとの知らせ。Z と O は、この案件へ戻る（ids：戻ったときに前後に動く並び）
+  function toast(x: ItemSummary, status: string, undo_id: string | undefined, ids: string[]): void {
+    if (undo_id === undefined) return void notify(x.title, status);
+    const undo = (): void => {
+      const mine = newTurn();
+      void once(`undo:${undo_id}`, () => store.call("undo", { undo_id })).then((out) => {
+        if (!out) return;
+        shown.close();
+        if (mine()) onReopen(x.id, ids);
+      }, undoFailed(x.title));
+    };
+    const shown = notify(x.title, status, {
+      button:
+        '<button type="button" data-undo><kbd>O</kbd>Open</button><button type="button" data-undo><kbd>Z</kbd>Undo</button>',
+      line: true,
+      undo,
+      open: undo
+    });
   }
 
-  const toast = (title: string, status: string, canUndo = false): void =>
-    notify(title, status, {
-      button: canUndo
-        ? '<button type="button" data-undo><kbd>O</kbd>Open</button><button type="button" data-undo><kbd>Z</kbd>Undo</button>'
-        : "",
-      line: canUndo
-    });
-
   function openWhy(): void {
-    showToast(
-      `<div class="itm-why"><b>Why didn’t this need you?</b><input data-whyin placeholder="Optional" autocomplete="off"><div class="wr"><button type="button" data-whycancel>Cancel <kbd>esc</kbd></button><button type="button" class="pri" data-whyok>Hide <kbd>↵</kbd></button></div></div>`,
-      0
-    );
-    requestAnimationFrame(() => layer.querySelector<HTMLElement>("[data-whyin]")?.focus());
+    const x = item();
+    if (x && waits(x))
+      askWhy(x.id, "why", (reason) => void settle(x, () => store.call("hide", { item_id: x.id, reason })));
   }
 
   // 返答をやめて、元の選択肢に戻る（書きかけは残す）
@@ -1418,29 +1494,39 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
   // 本文側のマイク（下のトークボタンと Space）。相談のマイクとは別。相談が録音中なら、そちらはやめてから始める
   // Space は、相談のパネルにフォーカスがあるときだけ相談の録音になる
   function startVoice(click = false): void {
-    if (rec || !item()) return;
+    const x = item();
+    if (rec || !x) return;
     if (!click && askOpen && document.activeElement?.closest?.(".itm-ask"))
       return askPanel.startRec({ hold: true });
+    if (!waits(x)) return;
     if (askPanel.isRecording()) askPanel.stopRec(false);
     const t0 = Date.now();
-    rec = { t0, click, timer: 0 };
     mode = "voice";
-    renderDock();
-    rec.timer = window.setInterval(() => {
+    const timer = window.setInterval(() => {
       const s = Math.floor((Date.now() - t0) / 1000);
       root.querySelectorAll<HTMLElement>("[data-vtime]").forEach((el) => {
         el.textContent = `0:${String(s).padStart(2, "0")}`;
       });
     }, 250);
+    rec = { id: x.id, click, timer };
+    renderDock();
   }
-  function stopVoice(send: boolean): void {
+  // やめるだけ。何も送らない
+  function cancelVoice(): void {
     if (!rec) return;
     clearInterval(rec.timer);
     rec = null;
     mode = "pill";
-    if (!send) return renderDock();
+  }
+  function stopVoice(send: boolean): void {
+    if (!rec) return;
+    const { id } = rec,
+      x = item();
+    cancelVoice();
+    // 話しはじめた案件を、まだ見ているときだけ送る
+    if (!send || x?.id !== id) return renderDock();
     // 文字にする仕組みができるまでは、いつも見本の文を送る
-    void settle((x) => store.call("reply_by_voice", { item_id: x.id, body: HEARD.reply }), replyAim());
+    void settle(x, () => store.call("reply_by_voice", { item_id: id, body: HEARD.reply }), replyAim());
   }
   // 録音を止めて、聞き取った文を返信の欄に入れる（書きかけがあれば、その後ろに足す）。直してから送る
   const eat = new Set<string>(); // Space と R を押したまま欄に移っても、離すまで文字を入れない
@@ -1448,8 +1534,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
     const x = item();
     if (!rec || !x) return;
     if (!rec.click) eat.add(" ");
-    clearInterval(rec.timer);
-    rec = null;
+    cancelVoice();
     const v = replyText(x).trimEnd();
     setDraft(replyKey(x), { text: v ? `${v} ${HEARD.reply}` : HEARD.reply });
     mode = "reply";
@@ -1460,24 +1545,27 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
   // ---------- 開く・閉じる ----------
   function open(id: string, ids: string[]): void {
     if (!store.item(id)) return;
-    list = ids.filter((i) => store.item(i)?.state === "needs_decision");
-    if (!list.includes(id)) list.unshift(id);
-    cur = list.indexOf(id);
-    void show().then((ok) => {
-      if (!ok) return;
-      reset();
-      askOpen = false;
-      root.hidden = false;
-      onChrome({ show: true });
-      render(true);
-      store.call("mark_read", { item_id: id }).catch(() => {}); // 既読にできなくても、読むのには困らない
-    });
+    // 開いた同じ押し方が、開いた案件を決めないように
+    const done = onePress();
+    list = ids.includes(id) ? ids : [id, ...ids];
+    void show(id)
+      .then((shown) => {
+        if (shown !== "shown") return;
+        reset();
+        askOpen = false;
+        root.hidden = false;
+        onChrome({ show: true });
+        render(true);
+        store.call("mark_read", { item_id: id }).catch(() => {}); // 既読にできなくても、読むのには困らない
+      })
+      .finally(done);
   }
   function exit(): void {
     // 進む（→）で戻れるように、まだ判断待ちなら、いまの案件と並びを渡す
     const x = item();
-    const was = x && x.state === "needs_decision" ? { id: x.id, ids: [...list] } : null;
+    const was = x && waits(x) ? { id: x.id, ids: [...list] } : null;
     if (x) saveDraft(x.id).catch(failed(x.title));
+    leave();
     closeMenu();
     closeAsk();
     closeZoom();
@@ -1487,17 +1575,19 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
     layout();
     root.hidden = true;
     // 取りに行っている途中の答えで、もう一度開かないように
+    newTurn();
     list = [];
-    cur = 0;
+    wanted = null;
     if (renderedId) store.release(renderedId);
     renderedId = null;
     onExit(was);
   }
   function go(delta: number): void {
-    const n = cur + delta;
-    if (acting || n < 0 || n >= list.length) return;
-    cur = n;
-    void show().then((ok) => ok && render(true));
+    const ids = order(),
+      to = ids[ids.indexOf(wanted ?? "") + delta];
+    if (acting || !to) return;
+    list = ids;
+    void show(to).then((shown) => shown === "shown" && render(true));
   }
   // 返信の相手とエンジン（送れなかったときの文に使う）
   const replyAim = (): Aim => {
@@ -1656,7 +1746,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
         if (!f.delete(k)) f.add(k);
         return renderPane();
       }
-      if (t.closest("[data-ext]")) return toast("GitHub", "Opens in your browser");
+      if (t.closest("[data-ext]")) return void notify("GitHub", "Opens in your browser");
       // 差分の行にコメント：そのままエンジンへの指示になる
       const da = t.closest<HTMLElement>("[data-difcm]");
       if (da) {
@@ -1684,7 +1774,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
           (out) => {
             if (!out) return;
             box.outerHTML = `<div class="dif-cmt"><span class="nt-me"></span><p>${esc(body)}</p></div>`;
-            toast(x.title, `Sent to ${agentName(x)}`);
+            notify(x.title, `Sent to ${agentName(x)}`);
           },
           failed(x.title, { engine: engineOf(x.source) })
         );
@@ -1771,6 +1861,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
     if (t.closest("[data-ask]")) return askOpen ? closeAsk() : openAsk();
     if (t.closest("[data-closeask]")) return closeAsk();
     if (t.closest("[data-reply]")) {
+      if (!waits(item())) return;
       mode = "reply";
       return renderDock();
     }
@@ -1783,17 +1874,21 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
       syncReplyPicker(x);
       const choice = isAgent(x) ? replyPicker.choice() : null;
       // 人への返事は送ったら Done。エンジンへの返事は、作業が続くので In progress（別のエンジンなら、新しいスレッド）
-      return void settle(async () => {
-        const out = await store.call("reply", {
-          item_id: x.id,
-          body,
-          attachments: refs.map(toAttachment),
-          choice
-        });
-        dropDraft(replyKey(x));
-        replyRec = replyTray = replyMenu = false;
-        return out;
-      }, replyAim());
+      return void settle(
+        x,
+        async () => {
+          const out = await store.call("reply", {
+            item_id: x.id,
+            body,
+            attachments: refs.map(toAttachment),
+            choice
+          });
+          dropDraft(replyKey(x));
+          replyRec = replyTray = replyMenu = false;
+          return out;
+        },
+        replyAim()
+      );
     }
     if (t.closest("[data-mic]")) return rec ? stopVoice(true) : startVoice(true);
     // 相談のマイクを押したら、本文側の録音はやめる（同時に2つは録らない）
@@ -1832,31 +1927,26 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
     }
   });
 
-  layer.addEventListener("click", (e) => {
-    if (near(e, "[data-undo]")) return undo();
-    if (near(e, "[data-whyok]")) {
-      const reason = layer.querySelector<HTMLInputElement>("[data-whyin]")?.value.trim() || null;
-      clearToast();
-      void settle((x) => store.call("hide", { item_id: x.id, reason }));
-    }
-  });
-  layer.addEventListener("click", (e) => {
-    if (near(e, "[data-whycancel]")) clearToast();
-  });
-  const done = (): void => void settle((x) => store.call("mark_done", { item_id: x.id }));
+  const done = (): void => void settle(item(), (x) => store.call("mark_done", { item_id: x.id }));
 
   // ---------- キー ----------
   document.addEventListener("keydown", (e) => {
     if (!isOpen() || e.isComposing || e.keyCode === 229) return;
-    if (document.querySelector<HTMLElement>(".search-scrim:not([hidden])")) return;
+    if (covered()) return;
     const typing = hits(e, "input, textarea, [contenteditable='true']");
     if (e.repeat && eat.has(e.key)) return e.preventDefault();
 
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-      e.preventDefault();
+      // 送るキーは、書いている欄のもの。下書きを送るのは、下書きの中か、どの欄にもいないときだけ
       const x = item();
-      if (hits(e, "[data-replyin]"))
-        root.querySelector<HTMLElement>(".itm-replywrap [data-ak-send]")?.click();
+      const send = hits(e, "[data-replyin]")
+        ? root.querySelector<HTMLElement>(".itm-replywrap [data-ak-send]")
+        : hits(e, "[data-difin]")
+          ? near(e, ".dif-cm")?.querySelector<HTMLElement>("[data-difsend]")
+          : null;
+      if (typing && !send && !near(e, "[data-draft]")) return;
+      e.preventDefault();
+      if (send) send.click();
       else if (x && detail(x).draft)
         decide(
           Math.max(
@@ -1877,14 +1967,6 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
       if (e.key === "Escape") {
         b?.previousElementSibling?.classList.remove("is-cm");
         b?.remove();
-      }
-      return;
-    }
-    if (hits(e, "[data-whyin]")) {
-      if (e.key === "Escape") clearToast();
-      if (e.key === "Enter") {
-        e.preventDefault();
-        layer.querySelector<HTMLElement>("[data-whyok]")?.click();
       }
       return;
     }
@@ -1985,6 +2067,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
         break;
       case "r":
         e.preventDefault();
+        if (!waits(item())) break;
         mode = "reply";
         renderDock();
         break;
@@ -2011,10 +2094,6 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
         if (x && choices(x)[n]) choose(n);
         break;
       }
-      case "z":
-      case "o":
-        undo();
-        break;
       default:
         return;
     }
@@ -2038,7 +2117,6 @@ export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions
     go,
     isOpen,
     done,
-    undo,
     current: () => (isOpen() ? renderedId : null),
     update,
     refresh: () => {

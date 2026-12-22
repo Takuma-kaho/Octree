@@ -29,7 +29,7 @@ import {
   streamIn,
   haltBtn
 } from "../shell/agent-ui";
-import { draftOf, setDraft } from "../shell/drafts";
+import { draftOf, dropSent, setDraft } from "../shell/drafts";
 import { copyText, esc, fieldAt, hits, inputAt, near, need, targetOf } from "../shell/dom";
 import { failed } from "../shell/failure";
 import { paint, repaint, whenTyped } from "../shell/paint";
@@ -84,6 +84,8 @@ export interface AskPanel {
   isHolding: () => boolean;
   addRef: (r: Ref) => void;
   closeMenu: () => boolean;
+  // ほかの案件へ移るとき。聞き取りとメニューをやめる（書きかけは残す）
+  leave: () => void;
 }
 // 1往復ぶんの、見せ方の途中
 interface Play {
@@ -483,7 +485,8 @@ export function initAsk({
     ).then(
       (out) => {
         if (!out) return;
-        if (!again) setDraft(key(x), { text: "", refs: [] });
+        // 待っているあいだに書きはじめた次の問いは、欄に残す
+        if (!again) dropSent(key(x), { text, refs });
         menu = null;
         rec = null;
         const p = plays.get(out.turn.id);
@@ -725,6 +728,10 @@ export function initAsk({
       menu = null;
       render();
       return true;
+    },
+    leave() {
+      rec = null;
+      menu = null;
     }
   };
 }

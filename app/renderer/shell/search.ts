@@ -241,6 +241,9 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
   // 開いているあいだは、ポップアップの外へフォーカスを出さない
   scrim.addEventListener("keydown", (e) => {
     if (e.isComposing || e.keyCode === 229) return;
+    if (!["Tab", "ArrowDown", "ArrowUp", "Enter"].includes(e.key)) return;
+    // ↵ で閉じたあと、同じ ↵ が後ろの画面に届いて何かを決めないように、ここで止める
+    e.stopPropagation();
     if (e.key === "Tab") {
       e.preventDefault();
       input.focus();

@@ -27,12 +27,12 @@ export function failText(error: unknown, { to, engine, at }: Aim = {}): string {
 export const failed =
   (title: string, aim?: Aim) =>
   (error: unknown): void =>
-    toast(title, failText(error, aim));
+    void toast(title, failText(error, aim));
 // 取り消せる時間を過ぎていた
 export const undoFailed =
   (title: string) =>
   (error: unknown): void =>
-    toast(
+    void toast(
       title,
       error instanceof OpError && (error.code === "timeout" || error.code === "not_found")
         ? "Too late to undo"
