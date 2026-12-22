@@ -9,6 +9,7 @@ import {
   enterInbox,
   expect,
   get,
+  hurry,
   launch,
   openSettings,
   row,
@@ -338,11 +339,13 @@ test("裏のできごとは、開いているメニュー、書いている文�
   await expect(page.locator('[data-st-pick="notify|off"]')).toBeVisible();
 });
 
-test("相談の答えを途中で止めると、見えていたところまでが残り、続きから出る", async ({ page }) => {
+test("相談の答えを途中で止めると、見えていたところまでが残り、続きから出る", async ({ page, dataDir }) => {
   await enterInbox(page);
   await row(page, "itm_D11").click();
   await page.keyboard.press("a");
   await page.locator("[data-ak-chip]").nth(1).click();
+  await page.locator(".itm-ask .ak-think").waitFor();
+  hurry(dataDir);
   await expect(page.locator(".ak-md .t-stream-w.is-in").nth(8)).toBeVisible({ timeout: 10_000 });
   await page.locator("[data-ak-halt]").click();
   await expect(page.locator(".ak-cut")).toBeVisible();

@@ -32,10 +32,7 @@ async function nothing(page: Page, keys = MOVES): Promise<void> {
       document.querySelector(".ibx-row.is-sel")?.getAttribute("data-id") ?? null
     ]);
   const before = [await look(), await waiting(page)];
-  for (const key of keys) {
-    await page.keyboard.press(key);
-    await page.waitForTimeout(20);
-  }
+  for (const key of keys) await page.keyboard.press(key);
   // 決めるときの間（0.16秒）を過ぎてから見る
   await page.waitForTimeout(250);
   expect([await look(), await waiting(page)]).toEqual(before);

@@ -7,6 +7,7 @@ import {
   enterInbox,
   expect,
   get,
+  hurry,
   itemsOf,
   openSettings,
   row,
@@ -115,7 +116,8 @@ test("送ったあとに画面を新しくできなくても、送れなかっ�
 
 test("答えが届かなくて送り直しても、2回は送られない。続けて同じ文を送れば、別に送られる", async ({
   app,
-  page
+  page,
+  dataDir
 }) => {
   await enterInbox(page);
   const toast = page.locator(".itm-toast", { hasText: "うまくいきませんでした" });
@@ -155,6 +157,7 @@ test("答えが届かなくて送り直しても、2回は送られない。続�
   await page.locator("[data-askin]").fill("電話番号はなぜ要る？");
   await page.keyboard.press("Enter");
   await expect(toast).toBeVisible();
+  hurry(dataDir);
   await expect(page.locator("[data-ak-use]")).toBeVisible({ timeout: 10_000 });
   await expect(page.locator("[data-askin]")).toHaveValue("電話番号はなぜ要る？");
   await page.locator("[data-askin]").press("Enter");
