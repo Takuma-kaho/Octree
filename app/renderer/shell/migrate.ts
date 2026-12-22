@@ -5,7 +5,7 @@ try {
     const k = localStorage.key(i);
     if (!k?.startsWith("newapp2.")) continue;
     const nk = `octree.${k.slice(8)}`;
-    if (localStorage.getItem(nk) === null) localStorage.setItem(nk, localStorage.getItem(k));
+    if (localStorage.getItem(nk) === null) localStorage.setItem(nk, localStorage.getItem(k) ?? "");
     localStorage.removeItem(k);
   }
 } catch {

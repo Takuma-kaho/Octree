@@ -2,12 +2,24 @@
 // - 引っぱっている間は、1コマに1回だけ onMove を呼ぶ
 // - どこにいてもカーソルを col-resize にして、文字を選ばせない
 // - ダブルクリックで onReset、矢印キーなどは onKey（扱ったら true を返す）
-export function bindSash(el, { onStart, onMove, onEnd, onReset, onKey }) {
-  let drag = null;
+type Drag<S> = S & { id: number; startX: number };
+// S：引っぱりはじめに onStart が返して、onMove で書きかえていくもの
+export interface SashOptions<S extends object> {
+  onStart: (e: PointerEvent) => S;
+  onMove: (x: number, drag: Drag<S>) => void;
+  onEnd?: (drag: Drag<S>) => void;
+  onReset?: () => void;
+  onKey?: (e: KeyboardEvent) => boolean;
+}
+export function bindSash<S extends object>(
+  el: HTMLElement,
+  { onStart, onMove, onEnd, onReset, onKey }: SashOptions<S>
+): { isDragging: () => boolean } {
+  let drag: Drag<S> | null = null;
   let frame = 0;
   let lastX = 0;
 
-  const flush = () => {
+  const flush = (): void => {
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
     if (drag) onMove(lastX, drag);
@@ -17,9 +29,9 @@ export function bindSash(el, { onStart, onMove, onEnd, onReset, onKey }) {
     if (e.button !== 0) return;
     e.preventDefault();
     lastX = e.clientX;
-    drag = { id: e.pointerId, startX: e.clientX, ...(onStart?.(e) || {}) };
+    drag = { id: e.pointerId, startX: e.clientX, ...onStart(e) };
     try {
-      el.setPointerCapture?.(e.pointerId);
+      el.setPointerCapture(e.pointerId);
     } catch {
       // つかめなくても、document で動きを追える
     }
@@ -37,10 +49,10 @@ export function bindSash(el, { onStart, onMove, onEnd, onReset, onKey }) {
     });
   });
 
-  const end = (e) => {
+  const end = (e?: PointerEvent): void => {
     if (!drag || (e && e.pointerId !== drag.id)) return;
     flush();
-    if (el.hasPointerCapture?.(drag.id)) el.releasePointerCapture(drag.id);
+    if (el.hasPointerCapture(drag.id)) el.releasePointerCapture(drag.id);
     const d = drag;
     drag = null;
     document.documentElement.classList.remove("is-col-resizing");
@@ -66,8 +78,11 @@ export function bindSash(el, { onStart, onMove, onEnd, onReset, onKey }) {
 }
 
 // 幅を覚えておく（保存できなくても、いまの操作は続ける）
-export function readWidth(key, { DEFAULT, MIN, MAX }) {
-  let v;
+export function readWidth(
+  key: string,
+  { DEFAULT, MIN, MAX }: { DEFAULT: number; MIN: number; MAX: number }
+): number {
+  let v: number;
   try {
     v = Number(localStorage.getItem(key));
   } catch {
@@ -75,7 +90,7 @@ export function readWidth(key, { DEFAULT, MIN, MAX }) {
   }
   return Number.isFinite(v) && v > 0 ? Math.round(Math.min(MAX, Math.max(MIN, v))) : DEFAULT;
 }
-export function writeWidth(key, value) {
+export function writeWidth(key: string, value: number): void {
   try {
     localStorage.setItem(key, String(value));
   } catch {

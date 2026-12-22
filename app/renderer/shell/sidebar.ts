@@ -4,17 +4,17 @@ export const SIDEBAR = {
   MIN: 210,
   MAX: 420,
   CLOSE_DRAG: 110, // 最小幅からさらにこれだけ左へ引くと閉じる。閉じたあと右へこれだけ引くと開く
-  STEP: 10,        // 矢印キー1回で変わる幅
+  STEP: 10, // 矢印キー1回で変わる幅
   ANIMATE_MS: 240
 };
 
 const KEY_WIDTH = "octree.sidebar-width.v1";
 const KEY_OPEN = "octree.sidebar-open.v1";
 
-const clamp = (v) =>
+const clamp = (v: number): number =>
   Number.isFinite(v) ? Math.round(Math.min(SIDEBAR.MAX, Math.max(SIDEBAR.MIN, v))) : SIDEBAR.DEFAULT;
 
-function read(key, fallback) {
+function read(key: string, fallback: string): string {
   try {
     const v = localStorage.getItem(key);
     return v === null ? fallback : v;
@@ -23,7 +23,7 @@ function read(key, fallback) {
   }
 }
 
-function write(key, value) {
+function write(key: string, value: string | number | boolean): void {
   try {
     localStorage.setItem(key, String(value));
   } catch {
@@ -32,27 +32,36 @@ function write(key, value) {
 }
 
 // root：幅と開け閉めの印を付ける要素（上の帯とサイドバーの両方を含む .app）
-export function initSidebar({ root, sidebar, handle, edge, toggle }) {
+export interface SidebarOptions {
+  root: HTMLElement;
+  sidebar: HTMLElement;
+  handle: HTMLElement;
+  edge: HTMLElement;
+  toggle: HTMLElement;
+}
+// closed：閉じた状態から引いている
+type DragMode = "split" | "closed";
+export function initSidebar({ root, sidebar, handle, edge, toggle }: SidebarOptions): void {
   const shell = root;
-  let width = clamp(Number(read(KEY_WIDTH, SIDEBAR.DEFAULT)));
+  let width = clamp(Number(read(KEY_WIDTH, String(SIDEBAR.DEFAULT))));
   let open = read(KEY_OPEN, "true") !== "false";
-  let drag = null;
+  let drag: { el: HTMLElement; id: number; startX: number; startWidth: number; mode: DragMode } | null = null;
   let frame = 0;
-  let pending;
+  let pending: number | undefined;
   let animTimer = 0;
 
-  const animate = () => {
+  const animate = (): void => {
     shell.classList.add("is-animating");
     clearTimeout(animTimer);
-    animTimer = setTimeout(() => shell.classList.remove("is-animating"), SIDEBAR.ANIMATE_MS);
+    animTimer = window.setTimeout(() => shell.classList.remove("is-animating"), SIDEBAR.ANIMATE_MS);
   };
 
-  function applyWidth() {
+  function applyWidth(): void {
     shell.style.setProperty("--sidebar-w", `${width}px`);
     handle.setAttribute("aria-valuenow", String(width));
   }
 
-  function applyOpen() {
+  function applyOpen(): void {
     shell.classList.toggle("is-collapsed", !open);
     // 引っぱっている途中は、つまみを持ったままにする
     sidebar.inert = !open && !drag;
@@ -64,7 +73,7 @@ export function initSidebar({ root, sidebar, handle, edge, toggle }) {
     toggle.title = label;
   }
 
-  function setOpen(next) {
+  function setOpen(next: boolean): void {
     if (open === next) return;
     open = next;
     write(KEY_OPEN, open);
@@ -72,7 +81,7 @@ export function initSidebar({ root, sidebar, handle, edge, toggle }) {
     applyOpen();
   }
 
-  function setWidth(next, { smooth = false } = {}) {
+  function setWidth(next: number, { smooth = false }: { smooth?: boolean } = {}): void {
     width = clamp(next);
     if (smooth) animate();
     applyWidth();
@@ -80,7 +89,7 @@ export function initSidebar({ root, sidebar, handle, edge, toggle }) {
   }
 
   // 引っぱっている間は、1コマに1回だけ幅を変える
-  function queueWidth(next) {
+  function queueWidth(next: number): void {
     pending = clamp(next);
     if (frame) return;
     frame = requestAnimationFrame(() => {
@@ -92,7 +101,7 @@ export function initSidebar({ root, sidebar, handle, edge, toggle }) {
     });
   }
 
-  function flushWidth() {
+  function flushWidth(): void {
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
     if (pending !== undefined) {
@@ -102,23 +111,23 @@ export function initSidebar({ root, sidebar, handle, edge, toggle }) {
     }
   }
 
-  function startDrag(event, mode) {
+  function startDrag(event: PointerEvent, el: HTMLElement, mode: DragMode): void {
     if (event.button !== 0) return;
     event.preventDefault();
     drag = {
-      el: event.currentTarget,
+      el,
       id: event.pointerId,
       startX: event.clientX,
       startWidth: mode === "closed" ? SIDEBAR.MIN : width,
       mode
     };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    el.setPointerCapture(event.pointerId);
     document.documentElement.classList.add("is-col-resizing");
     handle.classList.add("is-resizing");
     edge.classList.add("is-resizing");
   }
 
-  function onMove(event) {
+  function onMove(event: PointerEvent): void {
     if (!drag || event.pointerId !== drag.id) return;
 
     if (drag.mode === "closed") {
@@ -145,9 +154,9 @@ export function initSidebar({ root, sidebar, handle, edge, toggle }) {
     queueWidth(next);
   }
 
-  function endDrag(event) {
+  function endDrag(event?: PointerEvent): void {
     if (!drag || (event && event.pointerId !== drag.id)) return;
-    if (drag.el.hasPointerCapture?.(drag.id)) drag.el.releasePointerCapture(drag.id);
+    if (drag.el.hasPointerCapture(drag.id)) drag.el.releasePointerCapture(drag.id);
     drag = null;
     flushWidth();
     write(KEY_WIDTH, width);
@@ -157,8 +166,8 @@ export function initSidebar({ root, sidebar, handle, edge, toggle }) {
     applyOpen();
   }
 
-  handle.addEventListener("pointerdown", (e) => startDrag(e, "split"));
-  edge.addEventListener("pointerdown", (e) => startDrag(e, "closed"));
+  handle.addEventListener("pointerdown", (e) => startDrag(e, handle, "split"));
+  edge.addEventListener("pointerdown", (e) => startDrag(e, edge, "closed"));
   document.addEventListener("pointermove", onMove);
   document.addEventListener("pointerup", endDrag);
   document.addEventListener("pointercancel", endDrag);

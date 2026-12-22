@@ -1,0 +1,48 @@
+// 画面の部品とできごとを扱う、みんなで使う小さな道具
+
+const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+// 画面に出す文字は、innerHTML に入れる前に必ずこれを通す（コーディング規約 4-1）
+export const esc = (s: string | number): string => String(s).replace(/[&<>"]/g, (c) => ENTITIES[c] ?? c);
+
+// できごとが起きた部品。document や窓が相手なら null
+export const targetOf = (e: Event): Element | null => (e.target instanceof Element ? e.target : null);
+// 起きた部品から外へたどって、はじめに当たるもの
+export const near = (e: Event, selector: string): HTMLElement | null =>
+  targetOf(e)?.closest<HTMLElement>(selector) ?? null;
+// 起きた部品そのものが当たるか
+export const hits = (e: Event, selector: string): boolean => targetOf(e)?.matches(selector) ?? false;
+// 起きた部品が入力欄で、当たるときだけ返す
+export const inputAt = (e: Event, selector: string): HTMLInputElement | null => {
+  const t = targetOf(e);
+  return t instanceof HTMLInputElement && t.matches(selector) ? t : null;
+};
+export const fieldAt = (e: Event, selector: string): HTMLInputElement | HTMLTextAreaElement | null => {
+  const t = targetOf(e);
+  return (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) && t.matches(selector)
+    ? t
+    : null;
+};
+// 入力をやめる
+export const blurActive = (): void => {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+};
+// 写せなくても、画面の操作は続ける
+export const copyText = (text: string): void => {
+  navigator.clipboard?.writeText(text).catch(() => {});
+};
+
+// 必ずあるはずのもの。なければ組み立てのまちがいなので、そこで止める
+export function must<T>(v: T | null | undefined, what: string): T {
+  if (v === null || v === undefined) throw new Error(`${what} is missing`);
+  return v;
+}
+// root の中に必ずある部品
+export const need = <E extends HTMLElement = HTMLElement>(root: ParentNode, selector: string): E =>
+  must(root.querySelector<E>(selector), selector);
+
+// 部品に書いておいた文字（data-*）を、決まった値に戻す。ちがう文字なら undefined
+export const oneOf = <T extends string>(list: readonly T[], v: string | undefined): T | undefined =>
+  list.find((x) => x === v);
+// 表のキーの並び（Object.keys は、ただの文字の並びになるため）
+export const keysOf = <K extends string>(table: Partial<Record<K, unknown>>): K[] =>
+  Object.keys(table) as K[];
