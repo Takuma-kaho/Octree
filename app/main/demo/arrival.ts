@@ -96,7 +96,7 @@ export function arrive(ctx: Context, sourceId: string) {
   const route = authorize(db, caller, "reply", input, ctx.review ?? demoReview);
   if (route.result === "grace" || route.result === "direct") {
     const result = decide({ ...ctx, caller, route, opId: ctx.opId }, { name: "reply", input });
-    record(db, ctx.opId, caller, route, "reply", input, OPS.reply.output.parse(result), now, true);
+    record(db, ctx.opId, caller, route, "reply", input, OPS.reply.output.parse(result), now, false);
   } else {
     changed(ctx, key, true);
     update(db, "runs", runId, { state: "waiting_user" });

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, session } from "electron";
 import { join } from "node:path";
 import { IPC_CALL, IPC_EVENT } from "@shared/ipc";
 import { Language } from "@shared/model/settings";
@@ -28,20 +28,31 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
     let win: BrowserWindow | undefined;
     const devUrl = app.isPackaged ? undefined : process.env["ELECTRON_RENDERER_URL"];
-    const backend = createBackend({
-      path: dataPath("app.db"),
-      language: Language.catch("en").parse(
-        app
-          .getLocale()
-          .replace(/^zh-(CN|SG)$/, "zh-Hans")
-          .replace(/^zh-(TW|HK)$/, "zh-Hant")
-          .replace(/^([a-z]{2})-[A-Z]{2}$/, "$1")
-      ),
-      emit: (event) => {
-        if (win && !win.isDestroyed() && isOwnOrigin(win.webContents.getURL(), devUrl))
-          win.webContents.send(IPC_EVENT, event);
-      }
-    });
+    let backend: ReturnType<typeof createBackend>;
+    try {
+      backend = createBackend({
+        path: dataPath("app.db"),
+        language: Language.catch("en").parse(
+          app
+            .getLocale()
+            .replace(/^zh-(CN|SG)$/, "zh-Hans")
+            .replace(/^zh-(TW|HK)$/, "zh-Hant")
+            .replace(/^([a-z]{2})-[A-Z]{2}$/, "$1")
+        ),
+        emit: (event) => {
+          if (win && !win.isDestroyed() && isOwnOrigin(win.webContents.getURL(), devUrl))
+            win.webContents.send(IPC_EVENT, event);
+        }
+      });
+    } catch {
+      // 例外には個人のパスが含まれ得る。窓がなくても終了して次回の起動を妨げない。
+      dialog.showErrorBox(
+        "Octree couldn't start",
+        "Octree couldn't open its database. Check that the data folder is writable and has free space, then reopen Octree."
+      );
+      app.quit();
+      return;
+    }
     ipcMain.handle(IPC_CALL, (event, name: unknown, input: unknown, opId?: unknown) => {
       if (
         !win ||

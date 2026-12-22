@@ -1,8 +1,13 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { OPS, type OpName } from "@shared/ops";
 import { id, insert, one, type Db } from ".";
 import type { Caller, Route } from "../policy";
 
+// 入力検査後の引数で比べる。照合のために本文を複製しない。
+export function inputHash(input: Record<string, unknown>) {
+  return createHash("sha256").update(JSON.stringify(input)).digest("hex");
+}
 export function receipt(db: Db, key: string) {
   return one(db, "SELECT * FROM op_receipts WHERE op_id=?", key);
 }
@@ -17,10 +22,11 @@ export function record(
   now: number,
   retryable: boolean
 ) {
-  // 読み取りの本文を毎回複製しない。再試行の識別子を渡した場合は結果を保存する。
-  if (retryable || OPS[name].effect !== "read")
+  if (OPS[name].effect === "read") return;
+  if (retryable)
     insert(db, "op_receipts", {
       op_id: key,
+      input_hash: inputHash(input),
       op: name,
       actor: caller.actor,
       caller_id: "id" in caller ? caller.id : null,

@@ -1,4 +1,4 @@
-import { receipt, record } from "../db/receipts";
+import { inputHash, receipt, record } from "../db/receipts";
 import type { OctreeEvent } from "@shared/events";
 import type { Language } from "@shared/model/settings";
 import { OPS, isOpName, type OpReply, type OpName } from "@shared/ops";
@@ -104,9 +104,14 @@ export function createBackend(options: Options = {}) {
         if (route.result === "deny") fail(route.code, "Ask the user to review this operation.");
         const actor = caller.actor,
           callerId = "id" in caller ? caller.id : null;
-        const prior = receipt(db, key);
+        const prior = opId && receipt(db, key);
         if (prior) {
-          if (prior.op !== name || prior.actor !== actor || prior.caller_id !== callerId)
+          if (
+            prior.op !== name ||
+            prior.actor !== actor ||
+            prior.caller_id !== callerId ||
+            prior.input_hash !== inputHash(input)
+          )
             fail("duplicate", "Use a new operation ID.");
           return json(prior.result);
         }

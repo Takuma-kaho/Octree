@@ -197,7 +197,7 @@
 | `settings` | `key`、`value`（json）、`updated_at` |
 | `sync_state` | `connector_id`、`cursor`（どこまで取り込んだか）、`state`、`retry_at`、`last_error` |
 | `search_index` | FTS5（`trigram`。日本語は言葉の切れ目がないため、3文字ずつで索引を作る）。大文字・全角・半角カナ・カタカナの違いをそろえた文で（濁点の付いた半角カナは、2文字を1文字に合わせてから）作る。`item_id`、`title`、`body`、`sender`、`project`。2文字までの言葉は `LIKE` で探す |
-| `op_receipts` | `op_id`（一意）、`op`、`actor`、`accepted_at`、`status`、`result`（json）、`error` |
+| `op_receipts` | `op_id`（一意）、`op`、`actor`、`caller_id`、`input_hash`、`accepted_at`、`status`、`result`（json）、`error` |
 | `effect_outbox` | `id`、`op_id`、`run_id`（作業に結びつくとき）、`kind`（`send_outbound`・`answer_request`・`prompt_engine`・`remove_copy` など）、`payload`（json）、`status`（`pending`・`running`・`succeeded`・`failed`・`cancelled`）、`attempts`、`available_at`、`lease_owner`、`lease_expires_at`、`last_error`、`created_at`、`completed_at` |
 | `run_events` | `seq`（増える番号）、`run_id`、`event_type`、`payload`（json）、`at` |
 
@@ -223,11 +223,11 @@
 
 ## 6. 段階1の保存項目
 
-- 版は SQLite の `user_version`。既存ファイルは更新前に `VACUUM INTO` で WAL の内容を含めて同じフォルダにコピーし、更新全体を1回のトランザクションで行う。
+- 版は SQLite の `user_version`。既存ファイルは更新前に `VACUUM INTO` で WAL の内容を含めて同じフォルダにコピーし、更新全体を1回のトランザクションで行う。コピーが完成してから、このデータベースの古い更新前コピーを消し、最新の1つだけを残す。
 - `items.source` は一覧の印、`current_from_seq` は経緯をたたむ境目（1始まり）、`opened_order` は最近開いた順。画面の選択位置は画面で持つ。下書きは `messages` の `draft` に置き、`send_label` と編集前の `original_body` を持つ。外部に送る選択肢のアカウントは `options.connector_id`。
 - `runs.waiting_for` は待つ理由。`ask_turns.engine`・`format` は回答の表示用。`rules.origin` は元の文。`automations.engine` は使うエンジン。`agents` に enabled、account、models、efforts、usage、install_command を持つ。`mcp_servers.found_in` は未追加なら検出元の配列。
 - `undo_changes` は取り消しのID、item_id、op_id、期限 until、元の値 previous（JSON）、undone_at。判断には判断IDを使う。30秒待ちの取り消しは `undo_id` に outbound_id も指定できる。人が決めた送信は4秒、任せた送信は待ち時間だけ取り消せる。
 - `learning_counts` は分類と条件の組をJSONにした key と count。優先度は相手と高さ、未編集の連続送信はアカウント・相手・種類で分ける。
-- `op_receipts.caller_id` で同じ主体からの再試行かを確かめる。操作のログの op は操作名、送信結果はコード定義書15章の値。引数や結果はログに入れない。
+- `op_receipts` は `op_id` を指定した変更だけに残す。`caller_id` と主体、操作名、検査後の引数の SHA-256（`input_hash`）を照合する。3版より前の受け付け記録は引数を照合できないため、結果を消して同じIDでの再実行を断る。操作のログの op は操作名、送信結果はコード定義書15章の値。引数や結果はログに入れない。
 - デモ専用の `demo_deliveries` は送信先の受領記録の代わり。送信の鍵と外部IDだけを、送信結果の記録とは別に確定する。`effect_outbox` の `demo_arrival` は本人の判断から6秒後に1度だけ届くメール。見立てを通すのはこの固定の例文だけ。実サービスへの送信や鍵の発行は行わない。
 - `policies.target_address` は設定時に同じアカウントで確認できた本人のアドレスまたはチャンネル。表示名に対して1つに定まらない場合、元の相手と一致しない場合は自動返信しない。2版より前の名指し許可は再設定が必要。設定値の列もキーごとの CHECK で確認する。

@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from "node:sqlite";
 import { initial } from "./migrations/001-initial";
-
 import { sending } from "./migrations/002-sending";
+import { receipts } from "./migrations/003-receipts";
 
 export type Db = DatabaseSync;
 export type Row = Record<string, SQLOutputValue>;
@@ -20,7 +21,25 @@ export function transaction<T>(db: Db, work: () => T): T {
   }
 }
 
-export function openDatabase(path = ":memory:", migrations = [initial, sending]): Db {
+function copyBeforeMigration(db: Db, path: string, version: number) {
+  const dir = dirname(path);
+  const prefix = basename(path) + ".v";
+  const latest = prefix + version + "." + randomUUID() + ".bak";
+  // WAL を含むコピーが完成してから、このDBの自動コピーだけを片付ける。
+  db.prepare("VACUUM INTO ?").run(join(dir, latest));
+  const backup = /^\d+\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.bak$/;
+  for (const file of readdirSync(dir, { withFileTypes: true })) {
+    if (
+      file.isFile() &&
+      file.name !== latest &&
+      file.name.startsWith(prefix) &&
+      backup.test(file.name.slice(prefix.length))
+    )
+      unlinkSync(join(dir, file.name));
+  }
+}
+
+export function openDatabase(path = ":memory:", migrations = [initial, sending, receipts]): Db {
   const existing = path !== ":memory:" && existsSync(path) && statSync(path).size > 0;
   const db = new DatabaseSync(path);
   try {
@@ -31,8 +50,7 @@ export function openDatabase(path = ":memory:", migrations = [initial, sending])
     const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
     if (version > migrations.length) throw Error("このデータには新しい版が必要です");
     if (version < migrations.length) {
-      // WAL に残っている変更も含む、一貫したコピーを作る。
-      if (existing) db.prepare("VACUUM INTO ?").run(path + ".v" + version + "." + randomUUID() + ".bak");
+      if (existing) copyBeforeMigration(db, path, version);
       transaction(db, () =>
         migrations.slice(version).forEach((sql, i) => {
           db.exec(sql);
