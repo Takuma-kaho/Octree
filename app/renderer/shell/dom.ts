@@ -46,3 +46,6 @@ export const oneOf = <T extends string>(list: readonly T[], v: string | undefine
 // 表のキーの並び（Object.keys は、ただの文字の並びになるため）
 export const keysOf = <K extends string>(table: Partial<Record<K, unknown>>): K[] =>
   Object.keys(table) as K[];
+
+// 文を少しずつ出すときの1つ分。日本語は2文字ずつ、英数字は単語ごと
+export const STREAM_UNIT = /[A-Za-z0-9_.,%¥$+\-−/]+|[぀-ヿ㐀-鿿＀-￯]{1,2}|\s+|[\s\S]/gu;

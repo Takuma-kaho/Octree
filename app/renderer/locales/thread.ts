@@ -59,6 +59,7 @@ export const THREAD: readonly StringRow[] = [
   ["When it comes in", "来たとき", "进来时", "進來時", "들어올 때", "Al llegar", "Quando chegar", "À l’arrivée", "Bei Eingang"],
   ["{dd} at {t}", "{dd} {t}", "{dd} {t}", "{dd} {t}", "{dd} {t}", "{dd} a las {t}", "{dd} às {t}", "{dd} à {t}", "{dd} um {t}"],
   ["Next {d} {t}", "次回 {d} {t}", "下次 {d} {t}", "下次 {d} {t}", "다음 {d} {t}", "Próxima: {d} {t}", "Próxima: {d} {t}", "Prochaine : {d} {t}", "Nächste: {d} {t}"],
+  ["today", "今日", "今天", "今天", "오늘", "hoy", "hoje", "aujourd’hui", "heute"],
   ["tomorrow", "明日", "明天", "明天", "내일", "mañana", "amanhã", "demain", "morgen"],
   ["weekday", "平日", "工作日", "平日", "평일", "día laborable", "dia útil", "en semaine", "Werktag"],
   ["Reference", "参照", "引用", "引用", "참조", "Referencia", "Referência", "Référence", "Verweis"],

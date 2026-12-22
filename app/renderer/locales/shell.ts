@@ -156,5 +156,14 @@ export const SHELL: readonly StringRow[] = [
   ["Color and icon…", "色とアイコン…", "颜色和图标…", "顏色和圖示…", "색상 및 아이콘…", "Color e icono…", "Cor e ícone…", "Couleur et icône…", "Farbe und Symbol …"],
   ["Folder…", "フォルダ…", "文件夹…", "資料夾…", "폴더…", "Carpeta…", "Pasta…", "Dossier…", "Ordner …"],
   ["Archived {x}", "{x} をアーカイブしました", "已归档 {x}", "已封存 {x}", "{x} 보관됨", "{x} archivado", "{x} arquivado", "{x} archivé", "{x} archiviert"],
-  ["Restore it in Settings › Projects", "設定 › プロジェクト から戻せます", "可在“设置 › 项目”中恢复", "可在「設定 › 專案」中還原", "설정 › 프로젝트에서 복원할 수 있습니다", "Restáuralo en Ajustes › Proyectos", "Restaure em Configurações › Projetos", "Restaurez-le dans Réglages › Projets", "Wiederherstellen unter Einstellungen › Projekte"]
+  ["Restore it in Settings › Projects", "設定 › プロジェクト から戻せます", "可在“设置 › 项目”中恢复", "可在「設定 › 專案」中還原", "설정 › 프로젝트에서 복원할 수 있습니다", "Restáuralo en Ajustes › Proyectos", "Restaure em Configurações › Projetos", "Restaurez-le dans Réglages › Projets", "Wiederherstellen unter Einstellungen › Projekte"],
+  // 操作がうまくいかなかったとき（メッセージ一覧 6章）
+  ["Couldn’t send to {x}", "{x} に送れませんでした", "无法发送给 {x}", "無法傳送給 {x}", "{x}에게 보내지 못했습니다", "No se pudo enviar a {x}", "Não foi possível enviar para {x}", "Envoi à {x} impossible", "Senden an {x} nicht möglich"],
+  ["{x} isn’t signed in", "{x} にサインインしていません", "{x} 尚未登录", "{x} 尚未登入", "{x}에 로그인되어 있지 않습니다", "{x} no tiene la sesión iniciada", "{x} não está conectado", "{x} n’est pas connecté", "{x} ist nicht angemeldet"],
+  ["{x} plan ran out", "{x} の使える量を使い切りました", "{x} 的用量已用完", "{x} 的用量已用完", "{x} 사용량을 모두 썼습니다", "Se agotó el plan de {x}", "O plano de {x} acabou", "Forfait {x} épuisé", "Kontingent von {x} aufgebraucht"],
+  ["Couldn’t create the folder", "フォルダを作れませんでした", "无法创建文件夹", "無法建立資料夾", "폴더를 만들지 못했습니다", "No se pudo crear la carpeta", "Não foi possível criar a pasta", "Impossible de créer le dossier", "Ordner konnte nicht erstellt werden"],
+  ["Couldn’t reach {x}", "{x} につながりません", "无法连接 {x}", "無法連線到 {x}", "{x}에 연결할 수 없습니다", "No se pudo conectar con {x}", "Não foi possível conectar a {x}", "Impossible de joindre {x}", "{x} ist nicht erreichbar"],
+  ["That didn’t work. Try again.", "うまくいきませんでした。もう一度試してください。", "操作未成功，请重试。", "操作未成功，請再試一次。", "실패했습니다. 다시 시도하세요.", "No funcionó. Inténtalo de nuevo.", "Não funcionou. Tente de novo.", "Cela n’a pas marché. Réessayez.", "Das hat nicht geklappt. Bitte noch einmal versuchen."],
+  ["Too late to undo", "もう取り消せません", "已无法撤销", "已無法復原", "이제 취소할 수 없습니다", "Ya no se puede deshacer", "Não dá mais para desfazer", "Trop tard pour annuler", "Kann nicht mehr rückgängig gemacht werden"],
+  ["Files can be up to 10 MB", "ファイルは 10 MB までです", "文件最大 10 MB", "檔案上限為 10 MB", "파일은 10MB까지 가능합니다", "Los archivos pueden pesar hasta 10 MB", "Arquivos de até 10 MB", "Fichiers de 10 Mo maximum", "Dateien bis 10 MB"]
 ];
