@@ -6,27 +6,27 @@
 //   作業の記録は、右パネルの答えと同じく流れて出る。考え中もドットと入れ替わる一言
 // - 下の真ん中の「Reply…」で、同じ入力欄が出て、続けて頼める
 // - 動きと部品は shell/agent-ui.ts（右パネルと共通）
-import type { Mode } from "@shared/codes";
-import { ITEMS, priOf, PROJECTS, SOURCES, type PriKey } from "../data/demo";
-import { DETAILS } from "../data/demo-detail";
-import {
-  SUGGESTIONS,
-  guessProject,
-  guessPriority,
-  WORK_LOG,
-  THINK_STATES,
-  REPLY_ANSWER,
-  HEARD,
-  HISTORY,
-  type HistoryEntry,
-  type WorkEntry
-} from "../data/demo-thread";
+// - スレッドの中身（1通ずつ）は裏が持つ。ここが持つのは、書きかけと、箱の下で選んでいる途中のものだけ
+import type { Engine, Mode, Priority, Source } from "@shared/codes";
+import type { ItemDetail, ItemSummary, Message, ModelChoice } from "@shared/model/item";
+import { HEARD, SUGGESTIONS, THINK_STATES } from "../data/labels";
+import { once, store } from "../store";
 import { sourceMark } from "../shell/sidebar-nav";
 import { captureSegs, playSegs } from "../shell/seg";
 import { PRI_NAME, PRI_ORDER, priBars, type PriChoice } from "../shell/pri-menu";
-import { composerHtml as composer, trayHtml as tray, type FileRef, type ImageRef } from "../shell/composer";
+import {
+  composerHtml as composer,
+  readFiles,
+  toAttachment,
+  trayHtml as tray,
+  viewHtml,
+  type FileRef
+} from "../shell/composer";
+import { draftOf, dropDraft, setDraft } from "../shell/drafts";
+import { failed } from "../shell/failure";
+import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
 import { mountScene } from "../shell/pixel-scene";
-import { isSendKey, prefs, timeLabel } from "../shell/prefs";
+import { isSendKey, minutesAgo, prefs, timeLabel } from "../shell/prefs";
 import {
   REPEAT,
   DAYS,
@@ -37,31 +37,27 @@ import {
   freshRepeat,
   repeatLabel,
   repeatShort,
-  nextRun,
   dateShort,
   everyName,
   toggleDay,
+  trimRepeat,
   timeFromKeys,
   centerCurrent,
-  type Repeat,
   type RepeatDraft
 } from "../shell/repeat";
-import { AUTOMATIONS } from "../data/demo-settings";
 import {
   ic,
   IC as BASE_IC,
   av,
-  PROVIDERS,
   createModelPicker,
+  engineName,
+  engineOf,
   pickByNumber,
   sendHtml,
   haltBtn,
   bindMotionCleanup,
   thinkHtml,
-  swapThinkText,
-  wait,
-  type Model,
-  type ProviderKey
+  swapThinkText
 } from "../shell/agent-ui";
 import { esc, fieldAt, hits, inputAt, must, near, need, oneOf, targetOf } from "../shell/dom";
 import { projMark } from "../shell/project-mark";
@@ -116,33 +112,22 @@ const MODES: ModeInfo[] = [
     icon: ic('<path d="M12.8 9.9A5.2 5.2 0 1 1 6.1 3.2a4.2 4.2 0 0 0 6.7 6.7Z"/>')
   }
 ];
-const PRI = PRI_ORDER.map((k): [PriKey, string] => [k, PRI_NAME[k]]);
+const PRI = PRI_ORDER.map((k): [Priority, string] => [k, PRI_NAME[k]]);
 
-// 作業の記録の見本を、スレッドの1つに直す
-const workEntry = (w: WorkEntry): Entry =>
-  w[0] === "cmd" ? { k: "cmd", text: w[1], res: w[2], out: w[3] } : { k: w[0], text: w[1] };
-// 頼んだ文から、短い題を作る（デモ）
-function titleOf(text: string): string {
-  const s = (text.trim().split(/\n/)[0] ?? "")
-    .replace(/[。．.!！]+$/, "")
-    .replace(/(してください|して欲しい|してほしい|して)$/, "する");
-  const cut = s.split(/[、,]/)[0] ?? "";
-  return (cut.length >= 6 ? cut : s).slice(0, 26) || "New thread";
-}
-
-// onChrome({ view, title })：上の帯を合わせる。onExit(view)：Inbox に戻る。onChange()：件数が変わった
+// onChrome({ view, title })：上の帯を合わせる。onExit(view)：Inbox に戻る
 // onOpenSettings(page)：設定を開く（任せ方のメニューの「Automations ↗」と、スレッドの 🔁 のタグ）
 export type ThreadView = "new" | "thread";
 export interface NewThreadOptions {
   root: HTMLElement;
   onChrome: (o: { view: ThreadView; title: string; done: boolean }) => void;
   onExit: (from: ThreadView, id: string | null, tab: "done" | "progress") => void;
-  onChange: () => void;
   onOpenSettings: (page: "automations") => void;
 }
 export interface NewThread {
   open: (o?: { proj?: string | undefined }) => void;
   openThread: (id: string) => void;
+  // 裏からできごとが届いたとき。変わったところだけを直す
+  update: () => void;
   exit: () => void;
   isOpen: () => boolean;
   focus: () => void;
@@ -151,45 +136,118 @@ export interface NewThread {
   refresh: () => void;
 }
 
-type Attached = ImageRef | FileRef;
-// スレッドに並ぶ1つ。demo-thread の HISTORY と同じ形で、頭にはモデルの名前まで持つ
+// スレッドに並ぶ1つ。裏の1通（Message）を、見せる形に直したもの
 type Entry =
-  | Exclude<HistoryEntry, { k: "head" | "you" }>
-  | { k: "you"; text: string; min?: number; auto?: boolean; refs?: Attached[] }
-  | { k: "head"; model: Model; min?: number };
+  | { k: "you"; text: string; at: number; auto: boolean; refs: Message["attachments"] }
+  | { k: "head"; engine: Engine; model: string; at: number }
+  | { k: "p" | "s"; text: string }
+  | { k: "cmd"; text: string; res: string; out: string; bad: boolean }
+  // 相手からのメッセージと、あなたが送った返事
+  | { k: "from"; who: string; src: Source; text: string; at: number }
+  | { k: "sent"; to: string; text: string; at: number }
+  // 終わったときの一行と、順番待ちの理由
+  | { k: "done"; text: string; at: number }
+  | { k: "wait"; text: string };
+type TextEntry = Extract<Entry, { k: "p" | "s" }>;
 type HeadEntry = Extract<Entry, { k: "head" }>;
 // エンジンの1回分（名前の行から、次のあなたの頼みまで）
 interface Segment {
   head: HeadEntry;
-  list: Entry[];
+  list: (TextEntry | Extract<Entry, { k: "cmd" }>)[];
 }
-// 箱の下の設定。proj の auto と pri の agent は、送るときに書いた文から決める
-interface ThreadSettings {
+// 裏の1通を、並べる形に直す。エンジンの名前の行は、話し手が変わったところに足す
+function entries(messages: Message[], x: ItemSummary): Entry[] {
+  const out: Entry[] = [];
+  let speaking = false;
+  for (const m of messages) {
+    if (m.kind === "draft") continue;
+    const text = [m.headline, m.body].filter(Boolean).join("\n\n");
+    if (m.author_kind === "agent") {
+      // 本文のない報告は、名前の行だけ（これから書きはじめる）
+      if (!speaking || !text)
+        out.push({
+          k: "head",
+          engine: m.engine ?? engineOf(x.source) ?? "claude_code",
+          model: m.model ?? "",
+          at: m.at
+        });
+      speaking = true;
+      if (m.command)
+        out.push({
+          k: "cmd",
+          text: m.command.line,
+          res: m.command.summary,
+          out: m.command.output,
+          bad: !!m.command.exit_code
+        });
+      else if (text) out.push({ k: m.kind === "work_log" ? "s" : "p", text });
+      continue;
+    }
+    speaking = false;
+    if (m.kind === "outcome") out.push({ k: "done", text, at: m.at });
+    else if (m.author_kind === "person")
+      out.push({ k: "from", who: m.author_name ?? "", src: x.source, text, at: m.at });
+    else if (m.author_kind === "user")
+      out.push(
+        m.to
+          ? { k: "sent", to: m.to, text, at: m.at }
+          : { k: "you", text, at: m.at, auto: m.label === "Automation", refs: m.attachments }
+      );
+    else if (text) out.push({ k: "s", text });
+  }
+  return out;
+}
+// 開いた案件のスレッド。この画面で決めた案件なら、「問い → 決めたこと → そのあと」を並べる
+function threadOf(d: ItemDetail): Entry[] {
+  const { item: x, messages, decision, run } = d;
+  const waits: Entry[] =
+    x.work_state === "queued" && run?.waiting_for ? [{ k: "wait", text: run.waiting_for }] : [];
+  if (!decision || messages.some((m) => m.kind === "outcome")) return [...entries(messages, x), ...waits];
+  const person = !engineOf(x.source);
+  const asked = messages.filter((m) => m.kind !== "draft" && m.at < decision.at);
+  const after = messages.filter((m) => m.kind !== "draft" && m.at >= decision.at);
+  const last = asked.findLast((m) => (person ? m.author_kind === "person" : m.author_kind === "agent"));
+  // 返信は、エンジンへ頼んだものなら1通として残っている（付けたものも一緒に）
+  const said = after.find((m) => m.author_kind === "user" && m.body === (decision.reply_text ?? ""));
+  const question: Entry[] = person
+    ? [{ k: "from", who: x.sender ?? "", src: x.source, text: last?.body ?? x.title, at: x.arrived_at }]
+    : last
+      ? entries([{ ...last, body: last.headline ?? last.body, headline: null }], x)
+      : [];
+  const answer: Entry[] = said
+    ? entries([said], x)
+    : decision.reply_text
+      ? person
+        ? [
+            {
+              k: "sent",
+              to: d.draft?.to || x.sender || "",
+              text: decision.reply_text,
+              at: decision.at
+            }
+          ]
+        : [{ k: "you", text: decision.reply_text, at: decision.at, auto: false, refs: [] }]
+      : decision.chosen_label
+        ? [{ k: "you", text: decision.chosen_label, at: decision.at, auto: false, refs: [] }]
+        : [];
+  const later = after.filter((m) => m !== said);
+  // 決めた結果の一行。続きを頼んだあとは、案件の一言が変わっているので出さない
+  const result: Entry[] =
+    x.state === "done"
+      ? [{ k: "done", text: x.ai_line ?? "Marked done", at: x.state_changed_at }]
+      : later.length
+        ? []
+        : [{ k: "s", text: x.ai_line ?? "Working" }];
+  return [...question, ...answer, ...result, ...entries(later, x), ...waits];
+}
+
+// 箱の下の設定。proj の auto と pri の agent_decides は、送ったあとに裏が、書いた文から決める
+interface HeroSettings {
   proj: string;
   pri: PriChoice;
   mode: Mode;
-  folder?: number | "all";
-  copy?: boolean;
-}
-interface Thread extends ThreadSettings {
-  id: string;
-  title: string;
-  pri: PriKey;
-  repeat: Repeat | null;
-  model: Model;
-  // 人とのやり取り
-  person: boolean;
-  items: Entry[];
-  working: boolean;
-  // 考え中の一言の番号
-  ti: number;
-  running: boolean;
-  queue: { entry: Entry; delay: number }[];
-  // 終わるまで見せずにためているもの（Show the work が When it’s finished のとき）
-  held: Entry[];
-}
-interface HeroSettings extends ThreadSettings {
-  folder: number | "all";
+  // プロジェクトのフォルダの id。null は、はじめのフォルダ
+  folder: string | null;
   copy: boolean;
   repeat: RepeatDraft | null;
 }
@@ -199,30 +257,33 @@ const BUTTON_MENUS: ButtonMenu[] = ["proj", "pri", "mode", "folder"];
 type RepeatPage = "freq" | "time" | "date" | "every";
 const REPEAT_PAGES: RepeatPage[] = ["freq", "time", "date", "every"];
 
-export function initNewThread({
-  root,
-  onChrome,
-  onExit,
-  onChange,
-  onOpenSettings
-}: NewThreadOptions): NewThread {
+export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThreadOptions): NewThread {
   const picker = createModelPicker();
-  const threads: Record<string, Thread> = {}; // 始めたスレッド（id ごと）
-  let seq = 0;
   let view: ThreadView = "new";
   let cur: string | null = null; // 見ているスレッドの id
   // 箱の下の設定。はじめの優先度と任せ方は、設定の Threads から（優先度ははじめ Agent decides）
   const freshSet = (): HeroSettings => ({
     proj: "auto",
-    pri: prefs.pri || "agent",
-    mode: prefs.defMode || "ask_first",
-    folder: 0,
+    pri: prefs().default_priority,
+    mode: prefs().default_mode,
+    folder: null,
     copy: true,
     repeat: null
   });
   let set = freshSet();
-  let draft = "";
-  let refs: Attached[] = []; // つけたもの（画像・ファイル）
+  let keptSet = false; // 送らずに閉じたので、次に開いたときは続きから
+  // 書きかけ。真ん中の箱は閉じても残す（閉じる前に画面が消えても残るように、窓に覚えておく）
+  const boxKey = "new";
+  let reply: { text: string; refs: FileRef[] } = { text: "", refs: [] };
+  const box = (): { text: string; refs: FileRef[] } => {
+    if (view === "thread") return reply;
+    const d = draftOf(boxKey);
+    return { text: d.text, refs: d.refs.filter((r) => r.kind === "image" || r.kind === "file") };
+  };
+  const setBox = (change: Partial<typeof reply>): void => {
+    if (view === "thread") reply = { ...reply, ...change };
+    else setDraft(boxKey, change);
+  };
   let rec = false;
   let menu: MenuKey | null = null;
   let shownMenu: MenuKey | null = null;
@@ -231,12 +292,12 @@ export function initNewThread({
   let dockOpen = false;
   let dockFresh = false;
   let thinkTimer = 0;
-  let heroKeep: { draft: string; refs: Attached[]; set: HeroSettings } | null = null; // 送らずに閉じた箱の中身（もう一度開いたら戻す）
+  let ti = 0; // 考え中の一言の番号
+  let sending = false; // 裏に渡しているところ。答えが来るまで、もう一度は送らない
   // 続けてやる（Automate tasks like this）：任せ方のメニューの中で頻度を選ぶ。決めると箱の下に 🔁 の印。送ると今すぐ1回目が動いて、Automations に入る
   let repStep = false; // 任せ方のメニューが「頻度を選ぶ」中身になっている
   let repDraft: RepeatDraft = freshRepeat(); // 選んでいる途中の頻度
   let repPage: RepeatPage | null = null; // 頻度の小窓で、同じ場所に切り替えて出している一覧
-  let autoSeq = 900;
 
   const isOpen = (): boolean => !root.hidden;
   // 新しく頼む画面の飾り（ドット絵の景色）。描き直しで消えないよう、画面の外側に置く
@@ -245,11 +306,27 @@ export function initNewThread({
   sceneHost.hidden = true;
   root.before(sceneHost);
   const scene = mountScene(sceneHost, "forest");
-  const syncScene = (): void => scene.show(isOpen() && view === "new" && prefs.scenery);
+  const syncScene = (): void => scene.show(isOpen() && view === "new" && prefs().scenery);
   new MutationObserver(syncScene).observe(root, { attributes: true, attributeFilter: ["hidden"] });
-  const current = (): Thread | undefined => (cur === null ? undefined : threads[cur]);
-  const T = (): Thread => must(current(), "current thread");
-  const opts = (): HeroSettings | Thread => (view === "new" ? set : T());
+  // 開いているスレッド
+  const thread = (): ItemDetail | undefined => (cur === null ? undefined : store.detail(cur));
+  const T = (): ItemDetail => must(thread(), "current thread");
+  const working = (d: ItemDetail): boolean =>
+    d.item.state === "in_progress" && d.item.work_state === "working";
+  // 人やサービスとのやり取り。終わったら、ここからは続けない
+  const isPerson = (x: ItemSummary): boolean => !engineOf(x.source);
+  // メニューで選んでいるもの
+  const opts = (): Pick<HeroSettings, "proj" | "pri" | "mode" | "folder" | "copy"> => {
+    if (view === "new") return set;
+    const x = T().item;
+    return {
+      proj: x.project_id ?? "",
+      pri: x.priority,
+      mode: x.mode ?? "ask_first",
+      folder: null,
+      copy: false
+    };
+  };
 
   // ---------- 部品 ----------
   const trayHtml = (anim: boolean): string =>
@@ -257,10 +334,11 @@ export function initNewThread({
 
   // 入力欄（右パネルと同じ部品）。hero は真ん中の大きい形、dock はスレッドの下に出る形
   function composerHtml(kind: "hero" | "dock", anim: boolean): string {
+    const { text, refs } = box();
     return composer({
       cls: `nt-cmp is-${kind}${kind === "dock" && dockFresh ? " is-in" : ""}`,
       input: "data-ntin",
-      text: draft,
+      text,
       placeholder: kind === "hero" ? "Describe the task…" : "Reply…",
       aria: kind === "hero" ? "What do you need done?" : "Reply",
       refs,
@@ -277,17 +355,17 @@ export function initNewThread({
   }
 
   const projLabel = (p: string): string =>
-    p === "auto" ? `${IC.folder}Auto` : `${projMark(PROJECTS[p])}${esc(PROJECTS[p]?.name ?? "")}`;
+    p === "auto" ? `${IC.folder}Auto` : `${projMark(store.project(p))}${esc(store.project(p)?.name ?? "")}`;
   const check = (on: boolean): string => (on ? '<span class="chk">✓</span>' : "");
   function menuHtml(kind: ButtonMenu, anim: boolean, right: boolean): string {
     const o = opts();
     const cls = `ak-menu${right ? " is-right" : ""}${anim ? " is-new" : ""}`;
     if (kind === "proj") {
-      return `<div class="${cls}" role="menu"><h5>Project</h5>${Object.entries(PROJECTS)
-        .filter(([, p]) => !p.archived)
+      return `<div class="${cls}" role="menu"><h5>Project</h5>${store.data.projects
+        .filter((p) => !p.archived)
         .map(
-          ([k, p]) =>
-            `<button type="button" class="ak-mi" data-ntset="proj|${k}">${projMark(p)}<span class="tx">${esc(p.name)}</span>${check(o.proj === k)}</button>`
+          ({ id: k, ...p }) =>
+            `<button type="button" class="ak-mi" data-ntset="proj|${esc(k)}">${projMark(p)}<span class="tx">${esc(p.name)}</span>${check(o.proj === k)}</button>`
         )
         .join(
           ""
@@ -295,12 +373,13 @@ export function initNewThread({
     }
     if (kind === "pri") {
       // 送る前だけ「Agent decides」（送ると、書いた文から決まった優先度になる）
-      return `<div class="${cls}" style="min-width:220px" role="menu"><h5>Priority</h5>${PRI.map(([k, n]) => `<button type="button" class="ak-mi" data-ntset="pri|${k}">${priBars(k)}<span class="tx">${n}</span>${check(o.pri === k)}</button>`).join("")}${view === "new" ? `<div class="hr"></div><button type="button" class="ak-mi" data-ntset="pri|agent">${priBars("agent")}<span class="tx">Agent decides<small>Set from what you write</small></span>${check(o.pri === "agent")}</button>` : ""}</div>`;
+      return `<div class="${cls}" style="min-width:220px" role="menu"><h5>Priority</h5>${PRI.map(([k, n]) => `<button type="button" class="ak-mi" data-ntset="pri|${k}">${priBars(k)}<span class="tx">${n}</span>${check(o.pri === k)}</button>`).join("")}${view === "new" ? `<div class="hr"></div><button type="button" class="ak-mi" data-ntset="pri|agent_decides">${priBars("agent_decides")}<span class="tx">Agent decides<small>Set from what you write</small></span>${check(o.pri === "agent_decides")}</button>` : ""}</div>`;
     }
     // 作業するフォルダ（プロジェクトにいくつかあるとき）と、別のコピーで作業するか
     if (kind === "folder") {
-      const F = PROJECTS[o.proj]?.folders || [];
-      return `<div class="${cls} is-wide" role="menu"><h5>Folder</h5>${F.map((f, i) => `<button type="button" class="ak-mi" data-ntset="folder|${i}">${IC.folder}<span class="tx nt-mono">${esc(f)}</span>${check(o.folder === i)}</button>`).join("")}${F.length > 1 ? `<button type="button" class="ak-mi" data-ntset="folder|all">${IC.folders}<span class="tx">All folders<small>The agent can read and change each of them</small></span>${check(o.folder === "all")}</button>` : ""}<div class="hr"></div><button type="button" class="ak-mi" role="menuitemcheckbox" aria-checked="${!!o.copy}" data-ntset="copy|toggle">${IC.copy}<span class="tx">Work in a separate copy<small>Threads running at the same time won’t step on each other</small></span>${check(!!o.copy)}</button></div>`;
+      const F = store.project(o.proj)?.folders ?? [];
+      const at = o.folder ?? F[0]?.id;
+      return `<div class="${cls} is-wide" role="menu"><h5>Folder</h5>${F.map((f) => `<button type="button" class="ak-mi" data-ntset="folder|${esc(f.id)}">${IC.folder}<span class="tx nt-mono">${esc(f.path)}</span>${check(at === f.id)}</button>`).join("")}${F.length > 1 ? `<button type="button" class="ak-mi" data-ntset="folder|all">${IC.folders}<span class="tx">All folders<small>The agent can read and change each of them</small></span>${check(at === "all")}</button>` : ""}<div class="hr"></div><button type="button" class="ak-mi" role="menuitemcheckbox" aria-checked="${!!o.copy}" data-ntset="copy|toggle">${IC.copy}<span class="tx">Work in a separate copy<small>Threads running at the same time won’t step on each other</small></span>${check(!!o.copy)}</button></div>`;
     }
     if (view === "new" && repStep) return repeatMenuHtml(cls);
     const link =
@@ -320,9 +399,9 @@ export function initNewThread({
     // 行を押すと、同じ場所で一覧に切り替わる（メニューの決まり）。選ぶと戻る
     const list = (
       title: string,
-      items: [value: string, name: string][],
+      items: [value: string | number, name: string][],
       attr: string,
-      cur: string,
+      cur: string | number,
       scroll = false
     ): string =>
       `<div class="${cls} nt-rep-menu" role="menu"><h5 class="nt-mh">${back}${title}</h5><div class="nt-rep-list${scroll ? " is-scroll" : ""}" data-ntlist>${items.map(([v, n]) => `<button type="button" class="ak-mi${cur === v ? " is-cur" : ""}" ${attr}="${v}"><span class="tx nt-num">${esc(n)}</span>${check(cur === v)}</button>`).join("")}</div></div>`;
@@ -331,7 +410,7 @@ export function initNewThread({
         "Repeat",
         REPEAT.map(([k, n]) => [k, n]),
         "data-ntrepf",
-        r.freq
+        r.kind
       );
     if (repPage === "time")
       return list(
@@ -360,11 +439,11 @@ export function initNewThread({
       `<button type="button" class="nt-rep-row is-btn" data-ntreppage="${page}"><span>${label}</span><b>${esc(value)}</b><i class="nt-rep-go">${IC.chev}</i></button>`;
     const days = daysOf(r);
     return `<div class="${cls} nt-rep-menu" role="menu"><h5 class="nt-mh">${back}Keep doing this</h5>
-      ${row("Repeat", "freq", REPEAT.find((x) => x[0] === r.freq)?.[1] ?? "")}
-      ${r.freq === "week" ? `<div class="nt-rep-row"><span>Days</span><div class="nt-days">${DAYS.map(([k, n]) => `<button type="button" class="${days.includes(k) ? "is-on" : ""}" aria-pressed="${days.includes(k)}" data-ntrepd="${k}">${n}</button>`).join("")}</div></div>` : ""}
-      ${r.freq === "month" ? row("Date", "date", dateShort(r.date)) : ""}
-      ${r.freq === "hours" ? row("Interval", "every", everyName(r.every)) : ""}
-      ${r.freq !== "hours" && r.freq !== "like" ? row("Time", "time", r.time) : ""}
+      ${row("Repeat", "freq", REPEAT.find((x) => x[0] === r.kind)?.[1] ?? "")}
+      ${r.kind === "weekly" ? `<div class="nt-rep-row"><span>Days</span><div class="nt-days">${DAYS.map(([k, n]) => `<button type="button" class="${days.includes(k) ? "is-on" : ""}" aria-pressed="${days.includes(k)}" data-ntrepd="${k}">${n}</button>`).join("")}</div></div>` : ""}
+      ${r.kind === "monthly" ? row("Date", "date", dateShort(r.date)) : ""}
+      ${r.kind === "hourly" ? row("Interval", "every", everyName(r.every)) : ""}
+      ${r.kind !== "hourly" && r.kind !== "similar" ? row("Time", "time", r.time) : ""}
       <div class="hr"></div>
       <div class="nt-rep-foot"><button type="button" class="nt-rep-set" data-ntrepset>Set</button></div>
     </div>`;
@@ -389,9 +468,11 @@ export function initNewThread({
     const p = PRI.find((x) => x[0] === o.pri);
     const btn = (kind: ButtonMenu, inner: string, title: string, right: boolean): string =>
       `<span class="nt-anc"><button type="button" class="${cls}${menu === kind ? " is-on" : ""}" data-ntmenu="${kind}" title="${title}" aria-expanded="${menu === kind}">${inner}</button>${menu === kind ? menuHtml(kind, anim, right) : ""}</span>`;
-    const F = o.proj !== "auto" ? PROJECTS[o.proj]?.folders || [] : [];
+    const F = store.project(o.proj)?.folders ?? [];
     const fname =
-      o.folder === "all" ? "All folders" : ((F[o.folder ?? 0] || F[0] || "").split("/").pop() ?? "");
+      o.folder === "all"
+        ? "All folders"
+        : ((F.find((f) => f.id === o.folder) ?? F[0])?.path.split("/").pop() ?? "");
     return {
       folder:
         view === "new" && F.length
@@ -411,46 +492,48 @@ export function initNewThread({
   // ---------- 画面 ----------
   function heroHtml(anim: boolean): string {
     const b = setBtns("nt-opt", anim, true);
-    const sug =
+    // 例は見本のプロジェクトの分だけ。自分で作ったプロジェクトでは、何も出さない
+    const sug: [string, string][] =
       set.proj === "auto"
-        ? Object.entries(SUGGESTIONS).map(([k, L]): [string, string] => [k, L[0] ?? ""])
-        : must(SUGGESTIONS[set.proj], "suggestions").map((t): [string, string] => [set.proj, t]);
+        ? Object.entries(SUGGESTIONS)
+            .filter(([k]) => store.project(k)?.archived === false)
+            .map(([k, L]) => [k, L[0] ?? ""])
+        : (SUGGESTIONS[set.proj] ?? []).map((t) => [set.proj, t]);
     return `<div class="nt-hero"><div class="in${entering ? " is-entering" : ""}">
       <h1>What do you need done?</h1>
       ${composerHtml("hero", anim)}
       <div class="nt-opts">${b.proj}${b.folder}${repChip()}<span class="grow"></span>${b.pri}${b.mode}</div>
-      <div class="nt-sugg${draft.trim() ? " is-hidden" : ""}">${sug.map(([k, t]) => `<button type="button" class="nt-sg" data-ntsug="${k}|${esc(t)}">${projMark(PROJECTS[k])}${esc(t)}${IC.arrow}</button>`).join("")}</div>
+      <div class="nt-sugg${box().text.trim() ? " is-hidden" : ""}">${sug.map(([k, t]) => `<button type="button" class="nt-sg" data-ntsug="${esc(k)}|${esc(t)}">${projMark(store.project(k))}${esc(t)}${IC.arrow}</button>`).join("")}</div>
     </div></div>`;
   }
 
-  // 何分前か（min がなければ「たった今」）
-  const ago = (min?: number): string =>
-    min === undefined || min < 1 ? "just now" : timeLabel(min, { suffix: " ago" });
+  const ago = (at: number): string => (minutesAgo(at) < 1 ? "just now" : timeLabel(at, { suffix: " ago" }));
   function entryHtml(e: Entry): string {
     // 相手からのメッセージ（Gmail・Slack など）と、あなたが送った返事
     if (e.k === "from")
-      return `<div class="nt-you is-from"><div class="nt-who">${sourceMark(e.src)}<b>${esc(e.who)}</b><span class="t">${ago(e.min)}</span></div><p>${esc(e.text)}</p></div>`;
+      return `<div class="nt-you is-from"><div class="nt-who">${sourceMark(e.src)}<b>${esc(e.who)}</b><span class="t">${ago(e.at)}</span></div><p>${esc(e.text)}</p></div>`;
     if (e.k === "sent")
-      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">To ${esc(e.to)} · ${ago(e.min)}</span></div><p>${esc(e.text)}</p></div>`;
+      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">To ${esc(e.to)} · ${ago(e.at)}</span></div><p>${esc(e.text)}</p></div>`;
     // 終わったときの一行（Merged・Replied など）と、順番待ちの理由
     if (e.k === "done")
-      return `<div class="nt-end is-done">${IC.check}<span>${esc(e.text)}</span><span class="t">${ago(e.min)}</span></div>`;
+      return `<div class="nt-end is-done">${IC.check}<span>${esc(e.text)}</span><span class="t">${ago(e.at)}</span></div>`;
     if (e.k === "wait") return `<div class="nt-end is-wait">${IC.clock}<span>${esc(e.text)}</span></div>`;
     if (e.k === "you")
-      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">${e.auto ? "Automation · " : ""}${ago(e.min)}</span></div>${e.refs?.length ? `<div class="ak-attrow">${e.refs.map((r) => (r.kind === "img" ? `<span class="ak-thumb" style="background-image:url('${r.url}')"></span>` : `<span class="ak-ref is-art">${IC.doc}${esc(r.name)}</span>`)).join("")}</div>` : ""}${e.text ? `<p>${esc(e.text)}</p>` : ""}</div>`;
+      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">${e.auto ? "Automation · " : ""}${ago(e.at)}</span></div>${e.refs.length ? `<div class="ak-attrow">${e.refs.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("")}</div>` : ""}${e.text ? `<p>${esc(e.text)}</p>` : ""}</div>`;
     if (e.k === "head")
-      return `<div class="nt-who is-agent">${av(e.model.p)}<b>${PROVIDERS[e.model.p].name}</b><span class="t">${esc(e.model.name)} · ${ago(e.min)}</span></div>`;
+      return `<div class="nt-who is-agent">${av(e.engine)}<b>${engineName(e.engine)}</b><span class="t">${esc(e.model)} · ${ago(e.at)}</span></div>`;
     if (e.k === "s") return `<div class="nt-step">${esc(e.text)}</div>`;
     // 実行したコマンド：1行で出し、押すと出力（読むだけ）
     if (e.k === "cmd")
       return `<details class="nt-cmd"><summary>${IC.term}<span class="tx">Ran</span><code>${esc(e.text)}</code><span class="res${e.bad ? " is-bad" : ""}">${esc(e.res)}</span>${IC.chev}</summary><pre class="nt-term" translate="no"><span class="pr">$</span> ${esc(e.text)}
-${e.out.map(esc).join("\n")}</pre></details>`;
+${esc(e.out)}</pre></details>`;
     return `<p class="nt-p">${esc(e.text)}</p>`;
   }
 
   // 作業の記録は流さない。エンジンの最新の一文だけを「いま」として出し、ほかの記録は1行にたたむ（押すと全部）
-  function logHtml(t: Thread, st: ThreadStatus): string {
-    const items = st === "done" ? t.items.filter((e) => e.k !== "done") : t.items;
+  function logHtml(d: ItemDetail, st: ThreadStatus): string {
+    const live = working(d);
+    const items = threadOf(d).filter((e) => st !== "done" || e.k !== "done");
     const parts: (Segment | { entry: Entry })[] = [];
     let seg: Segment | null = null;
     for (const e of items) {
@@ -469,29 +552,27 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     const end = parts.at(-1),
       lastSeg = end && "head" in end ? end : null;
     let html = parts
-      .map((x) => ("head" in x ? segHtml(x, t.working && x === lastSeg, t) : entryHtml(x.entry)))
+      .map((x) => ("head" in x ? segHtml(x, live && x === lastSeg) : entryHtml(x.entry)))
       .join("");
-    if (t.working && !lastSeg) html += `<div data-ntthink>${thinkHtml(THINK_STATES, t.ti)}</div>`;
+    if (live && !lastSeg) html += `<div data-ntthink>${thinkHtml(THINK_STATES, ti)}</div>`;
     return html;
   }
-  function segHtml(seg: Segment, live: boolean, t: Thread): string {
-    const ps = seg.list.filter((e) => e.k === "p");
+  function segHtml(seg: Segment, live: boolean): string {
+    const ps = seg.list.filter((e): e is TextEntry => e.k === "p");
     const now = ps[ps.length - 1];
     const rest = seg.list.filter((e) => e !== now);
     const steps = rest.filter((e) => e.k === "s" || e.k === "cmd");
     const sum = (steps.length ? steps : rest.slice(0, 1))
       .map((e) =>
-        e.k === "head"
-          ? ""
-          : e.k === "cmd"
-            ? `<span><code>${esc(e.text)}</code> <span class="res${e.bad ? " is-bad" : ""}">${esc(e.res)}</span></span>`
-            : `<span>${esc(e.text)}</span>`
+        e.k === "cmd"
+          ? `<span><code>${esc(e.text)}</code> <span class="res${e.bad ? " is-bad" : ""}">${esc(e.res)}</span></span>`
+          : `<span>${esc(e.text)}</span>`
       )
       .join("<i>·</i>");
     const nowHtml = now
       ? `<p class="nt-p nt-now${live ? " is-live" : ""}">${live ? '<span class="nt-pulse"></span>' : ""}<span>${esc(now.text)}</span></p>`
       : live
-        ? `<div data-ntthink>${thinkHtml(THINK_STATES, t.ti)}</div>`
+        ? `<div data-ntthink>${thinkHtml(THINK_STATES, ti)}</div>`
         : "";
     const restHtml = rest.length
       ? `<details class="nt-steps"><summary><span class="ln">${sum}</span>${IC.chev}</summary><div class="nt-steps-in">${rest.map(entryHtml).join("")}</div></details>`
@@ -500,34 +581,37 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
   }
 
   // 止める・続ける（動いている作業は、いつでもここで止められる）
-  const haltHtml = (t: Thread, cls = "nt-halt"): string => {
-    const s = statusOf(t.id);
-    return t.person || !(t.working || s === "stopped") ? "" : haltBtn(s === "stopped", cls, "data-nthalt");
+  const haltHtml = ({ item: x }: ItemDetail, cls = "nt-halt"): string => {
+    const s = statusOf(x.id);
+    return isPerson(x) || !(x.work_state === "working" || s === "stopped")
+      ? ""
+      : haltBtn(s === "stopped", cls, "data-nthalt");
   };
 
   function threadHtml(anim: boolean): string {
-    const t = T();
+    const t = T(),
+      x = t.item,
+      person = isPerson(x);
     const b = setBtns("nt-tag", anim, false);
-    const st = statusOf(t.id);
-    // 人とのやり取りで終わったもの（返事を送った・完了にした）は、ここからは続けない
-    const dock =
-      t.person && st === "done"
-        ? ""
-        : dockOpen
-          ? composerHtml("dock", anim)
-          : `<button type="button" class="nt-replypill${dockFresh ? " is-in" : ""}" data-ntdock>Reply…</button>${haltHtml(t)}`;
-    const endE = st === "done" ? t.items.find((e) => e.k === "done") : null;
+    const st = statusOf(x.id);
+    const auto = store.automation(t.automation_id);
+    // 人やサービスとのやり取りは、ここからは続けない
+    const dock = person
+      ? ""
+      : dockOpen
+        ? composerHtml("dock", anim)
+        : `<button type="button" class="nt-replypill${dockFresh ? " is-in" : ""}" data-ntdock>Reply…</button>${haltHtml(t)}`;
     const tag =
       st === "done"
-        ? `<span class="nt-tag is-done">${IC.check}${esc(endE?.text || "Done")}</span>`
+        ? `<span class="nt-tag is-done">${IC.check}${esc(x.ai_line || "Done")}</span>`
         : st === "queued"
           ? `<span class="nt-tag is-queued">${IC.clock}Queued</span>`
           : st === "stopped"
             ? '<span class="nt-tag is-stopped">Stopped</span>'
             : '<span class="nt-tag is-status">In progress</span>';
     return `<div class="nt-scroll"><div class="nt-doc${entering ? " is-entering" : ""}">
-        <h1 class="nt-title">${esc(t.title)}</h1>
-        <div class="nt-tags">${tag}${b.pri}${b.proj}${t.person ? "" : b.mode}${t.repeat ? `<button type="button" class="nt-tag is-repeat" data-ntautolink title="${esc(repeatLabel(t.repeat))} · Open in Automations">${IC.repeat}${esc(repeatShort(t.repeat))}</button>` : ""}</div>
+        <h1 class="nt-title">${esc(x.title)}</h1>
+        <div class="nt-tags">${tag}${b.pri}${b.proj}${person ? "" : b.mode}${auto ? `<button type="button" class="nt-tag is-repeat" data-ntautolink title="${esc(repeatLabel(auto.repeat))} · Open in Automations">${IC.repeat}${esc(repeatShort(auto.repeat))}</button>` : ""}</div>
         <div class="nt-log">${logHtml(t, st)}</div>
       </div></div>
       <div class="nt-dock">${dock}</div>`;
@@ -560,7 +644,8 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     shownMenu = menu;
     if (menu !== "model") picker.close();
     const prev = captureSegs(root);
-    root.innerHTML = view === "new" ? heroHtml(anim) : threadHtml(anim);
+    if (view === "thread" && !thread()) return;
+    paint(root, view === "new" ? heroHtml(anim) : threadHtml(anim));
     playSegs(root, prev);
     picker.afterRender(root);
     centerCurrent(root.querySelector<HTMLElement>("[data-ntlist].is-scroll"));
@@ -580,13 +665,35 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
         ta.setSelectionRange(c, c);
       }
     }
-    onChrome({
-      view,
-      title: view === "thread" ? T().title : "",
-      done: view === "thread" && statusOf(cur) === "done"
-    });
+    chrome();
     syncScene();
     syncThink();
+  }
+  function chrome(): void {
+    onChrome({
+      view,
+      title: view === "thread" ? T().item.title : "",
+      done: view === "thread" && statusOf(cur) === "done"
+    });
+  }
+  // できごとが届いたとき。書いている返事、開いているたたみ、スクロールの位置は、そのまま残す
+  function update(): void {
+    whenTyped(() => {
+      if (!isOpen() || sending || (view === "thread" && !thread())) return;
+      const sc = root.querySelector<HTMLElement>(".nt-scroll");
+      const near = !!sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 200;
+      const prev = captureSegs(root);
+      const before = root.querySelectorAll(".nt-p, .nt-step, .nt-cmd, .nt-you, .nt-who").length;
+      keepFocus(root, () => repaint(root, view === "new" ? heroHtml(false) : threadHtml(false)));
+      playSegs(root, prev);
+      const ta = root.querySelector<HTMLTextAreaElement>("[data-ntin]");
+      if (ta) fit(ta);
+      if (view === "thread") chrome();
+      syncThink();
+      // 下の近くを見ているときだけ、新しいものに合わせて下へ送る
+      const after = root.querySelectorAll(".nt-p, .nt-step, .nt-cmd, .nt-you, .nt-who").length;
+      if (near && after !== before) scrollEnd();
+    });
   }
   function fit(t: HTMLElement): void {
     t.style.height = "auto";
@@ -597,16 +704,16 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     if (s) s.scrollTop = s.scrollHeight;
   };
 
-  // ---------- 作業が流れる（右パネルの答えと同じ出方） ----------
+  // ---------- 考え中（入れ替わる一言） ----------
   function syncThink(): void {
-    const on = isOpen() && view === "thread" && current()?.working;
+    const t = thread();
+    const on = isOpen() && view === "thread" && !!t && working(t);
     if (on && !thinkTimer) {
       thinkTimer = window.setInterval(() => {
-        const t = current();
         const box = root.querySelector<HTMLElement>("[data-ntthink] .t-think");
-        if (!t || !box) return;
-        t.ti = (t.ti + 1) % THINK_STATES.length;
-        swapThinkText(box, THINK_STATES[t.ti] ?? "");
+        if (!box) return;
+        ti = (ti + 1) % THINK_STATES.length;
+        swapThinkText(box, THINK_STATES[ti] ?? "");
       }, 1300);
     }
     if (!on && thinkTimer) {
@@ -614,191 +721,111 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
       thinkTimer = 0;
     }
   }
-  async function pump(t: Thread): Promise<void> {
-    if (t.running) return;
-    t.running = true;
-    for (let q = t.queue[0]; q && statusOf(t.id) !== "stopped"; q = t.queue[0]) {
-      const { entry: e, delay } = q;
-      await wait(delay);
-      if (statusOf(t.id) === "stopped") break; // 止めたら、続けるまで先へ進まない
-      t.queue.shift();
-      // 設定の Show the work が When it’s finished なら、終わるまでためておく（考え中だけ出す）
-      if (prefs.stream === "done") {
-        t.held.push(e);
-        continue;
-      }
-      t.items.push(e);
-      if (!(isOpen() && view === "thread" && cur === t.id)) continue;
-      const sc = root.querySelector<HTMLElement>(".nt-scroll");
-      const near = sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 200;
-      const opened = [...root.querySelectorAll<HTMLDetailsElement>(".nt-steps")].map((d) => d.open);
-      render();
-      root.querySelectorAll<HTMLDetailsElement>(".nt-steps").forEach((d, i) => {
-        if (opened[i]) d.open = true;
-      });
-      if (near) scrollEnd();
-    }
-    t.running = false;
-    if (t.held.length) {
-      t.items.push(...t.held);
-      t.held = [];
-      if (isOpen() && view === "thread" && cur === t.id) {
-        render();
-        scrollEnd();
-      }
-    }
-  }
 
   // ---------- 送る ----------
-  function send(): void {
-    const text = draft.trim();
-    if (!text && !refs.length) return;
-    const model = { ...picker.model };
-    const sentRefs = refs;
-    const sent: Entry = { k: "you", text, refs: sentRefs };
-    draft = "";
-    refs = [];
-    menu = null;
-    rec = false;
-    if (view === "thread") {
-      const t = T();
-      // Done から続きを頼んだら、In progress に戻す
-      const x = ITEMS.find((y) => y.id === t.id);
-      if (x?.work === "Stopped") {
-        x.work = "Working";
-        t.working = true;
-        onChange();
-      } // 返事を送ったら、続きから動く
-      if (x && x.state !== "progress") {
-        x.state = "progress";
-        x.work = "Working";
-        x.ai = text.slice(0, 40) || x.ai;
-        t.working = true;
-        onChange();
+  // 裏が受けてから、書いた文を消して画面を変える。断られたら、書いた文も選んだものもそのまま残る
+  async function send(): Promise<void> {
+    const { text, refs } = box();
+    if (sending || (!text.trim() && !refs.length)) return;
+    const choice = picker.choice(),
+      attachments = refs.map(toAttachment);
+    sending = true;
+    try {
+      if (view === "thread") {
+        const id = T().item.id;
+        await store.call("reply_thread", { item_id: id, body: text.trim(), attachments, choice });
+        // 送っているあいだに、ほかのスレッドへ移っていたら、そのまま
+        if (cur !== id) return;
+        await store.load(id);
+        if (cur !== id) return;
+        setBox({ text: "", refs: [] });
+        menu = null;
+        rec = false;
+        dockOpen = false;
+        dockFresh = true;
+        render();
+        [...root.querySelectorAll(".nt-you")].at(-1)?.classList.add("is-new");
+        scrollEnd();
+        return;
       }
-      if (x?.work === "Queued") t.working = false;
-      t.items.push(sent);
-      t.queue.push(
-        { entry: { k: "head", model }, delay: 900 },
-        { entry: { k: "p", text: REPLY_ANSWER }, delay: 1500 }
-      );
-      dockOpen = false;
-      dockFresh = true;
-      render();
-      const you = [...root.querySelectorAll(".nt-you")];
-      you.at(-1)?.classList.add("is-new");
-      scrollEnd();
-      void pump(t);
-      return;
-    }
-    const proj = set.proj === "auto" ? guessProject(text) : set.proj;
-    const pri = set.pri === "agent" ? guessPriority(text) : set.pri;
-    const id = `T${String(++seq).padStart(2, "0")}`;
-    const title = titleOf(text || sentRefs[0]?.name || "");
-    heroKeep = null;
-    const t: Thread = {
-      id,
-      title,
-      proj,
-      pri,
-      mode: set.mode,
-      repeat: set.repeat,
-      model,
-      person: false,
-      items: [sent],
-      working: true,
-      ti: 0,
-      running: false,
-      held: [],
-      queue: [
-        { entry: { k: "head", model }, delay: 500 },
-        ...WORK_LOG.map((w, i) => ({ entry: workEntry(w), delay: i === 0 ? 1500 : 1300 }))
-      ]
-    };
-    threads[id] = t;
-    // Inbox の In progress に入る
-    ITEMS.push({
-      id,
-      state: "progress",
-      src: model.p === "claude" ? "cc" : "codex",
-      proj,
-      title,
-      work: "Working",
-      min: 0,
-      pri,
-      mode: set.mode,
-      thread: true
-    });
-    // 今の1回目はこのスレッド。次からは自動で始まる（設定の Automations に並ぶ）
-    if (set.repeat) {
-      const r = set.repeat;
-      AUTOMATIONS.unshift({
-        id: ++autoSeq,
-        text: text || title,
-        kind: r.freq === "like" ? "like" : "sched",
-        repeat: r,
-        when: repeatLabel(r),
-        status: ["Last ran just now", nextRun(r)].filter(Boolean).join(" · "),
+      const { item } = await store.call("start_thread", {
+        text: text.trim(),
+        attachments,
+        project_id: set.proj === "auto" ? null : set.proj,
+        folder_id: set.proj === "auto" ? null : set.folder,
+        separate_copy: set.copy,
+        priority: set.pri === "agent_decides" ? null : set.pri,
         mode: set.mode,
-        refs: sentRefs,
-        engine: picker.snapshot(),
-        on: true,
-        thread: id
+        choice,
+        repeat: set.repeat && trimRepeat(set.repeat),
+        match_text: null
       });
+      dropDraft(boxKey);
+      keptSet = false;
+      menu = null;
+      rec = false;
+      if (!isOpen() || view !== "new") return;
+      await store.load(item.id);
+      show(item.id);
+    } catch (error) {
+      failed(view === "thread" ? (thread()?.item.title ?? "") : "New thread", { engine: choice.engine })(
+        error
+      );
+    } finally {
+      sending = false;
+      update();
     }
-    onChange();
-    cur = id;
-    view = "thread";
-    entering = true;
-    dockOpen = false;
-    render();
-    void pump(t);
   }
 
-  // 設定を変える（スレッドでは、Inbox の行にも反映）
+  // 設定を変える。スレッドでは、すぐ裏に伝える
   function setOpt(key: string, val: string): void {
-    const o = opts();
-    const x = view === "thread" ? ITEMS.find((y) => y.id === cur) : undefined;
-    if (key === "copy") o.copy = !o.copy;
-    else if (key === "folder") o.folder = val === "all" ? "all" : Number(val);
-    else if (key === "proj") {
-      o.folder = 0;
-      o.proj = val;
-      if (x) x.proj = val;
-    } else if (key === "pri") {
-      const pri = oneOf(PRI_ORDER, val);
-      if (pri) o.pri = pri;
-      else if (view === "new") set.pri = "agent";
-      if (x && pri) x.pri = pri;
-    } else if (key === "mode") {
-      o.mode =
-        oneOf(
-          MODES.map((m) => m.id),
-          val
-        ) ?? o.mode;
-      if (x) x.mode = o.mode;
+    const pri = oneOf(PRI_ORDER, val),
+      mode = oneOf(
+        MODES.map((m) => m.id),
+        val
+      );
+    if (view === "new") {
+      if (key === "copy") set.copy = !set.copy;
+      else if (key === "folder") set.folder = val;
+      else if (key === "proj") Object.assign(set, { proj: val, folder: null });
+      else if (key === "pri") set.pri = pri ?? "agent_decides";
+      else if (key === "mode") set.mode = mode ?? set.mode;
+      return;
     }
-    if (x) onChange();
+    const { id: item_id, title } = T().item;
+    const done =
+      key === "proj"
+        ? store.call("move_to_project", { item_id, project_id: val })
+        : key === "pri" && pri
+          ? store.call("set_priority", { item_id, priority: pri })
+          : key === "mode" && mode
+            ? store.call("set_mode", { item_id, mode })
+            : null;
+    done?.catch(failed(title));
   }
 
   // ---------- つけるもの ----------
-  function addFiles(files: Iterable<File>, kind?: string): void {
-    [...files].forEach((f) => {
-      if (f.type.startsWith("image/"))
-        refs.push({ kind: "img", url: URL.createObjectURL(f), name: f.name || "image.png" });
-      else if (kind !== "image") refs.push({ kind: "file", name: f.name });
-    });
+  async function addFiles(files: Iterable<File> | null | undefined, kind?: string): Promise<void> {
+    const at = cur;
+    const add = await readFiles(files, { imagesOnly: kind === "image" });
+    if (!add.length || at !== cur) return;
+    setBox({ refs: [...box().refs, ...add] });
+    render(true);
   }
 
   // ---------- 開く・閉じる ----------
   // proj：プロジェクトの右クリック（New thread here）から来たとき、そのプロジェクトを選んでおく
   function open({ proj }: { proj?: string | undefined } = {}): void {
+    asked++;
+    if (isOpen() && view === "new") keep();
+    leave();
     view = "new";
-    cur = null;
-    set = heroKeep?.set || freshSet();
-    if (proj) set = { ...set, proj };
-    draft = heroKeep?.draft || "";
-    refs = heroKeep?.refs || [];
+    if (!keptSet) {
+      set = freshSet();
+      // 設定の「新しいスレッドのモデル」から始める
+      picker.start(prefs().default_model);
+    } else if (keptChoice) picker.restore(keptChoice);
+    if (proj) Object.assign(set, { proj, folder: null });
     rec = false;
     menu = null;
     dockOpen = false;
@@ -806,95 +833,75 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     root.hidden = false;
     render(true);
   }
-  // In progress・Done の行から開くとき、その案件からスレッドの形を作る
-  // HISTORY にあればそれを、この画面で決めた案件なら「問い → 決めたこと → そのあと」を並べる
+  // 見ていたスレッドの中身を手放す
+  function leave(): void {
+    if (cur !== null) store.release(cur);
+    cur = null;
+  }
   type ThreadStatus = "done" | "queued" | "stopped" | "progress";
   function statusOf(id: string | null): ThreadStatus {
-    const x = ITEMS.find((y) => y.id === id);
+    const x = store.item(id);
     return x?.state === "done"
       ? "done"
-      : x?.work === "Queued"
+      : x?.work_state === "queued"
         ? "queued"
-        : x?.work === "Stopped"
+        : x?.work_state === "stopped"
           ? "stopped"
           : "progress";
   }
-  function fromItem(id: string): Thread | null {
-    const x = ITEMS.find((y) => y.id === id);
-    if (!x || (x.state !== "progress" && x.state !== "done")) return null;
-    const p = x.src === "codex" ? "codex" : "claude";
-    const person = !(x.src === "cc" || x.src === "codex");
-    const modelOf = (q: ProviderKey): Model => ({ p: q, name: PROVIDERS[q].models[0], effort: "Medium" });
-    const model = modelOf(p);
-    const who = x.who || SOURCES[x.src].name;
-    const items = (HISTORY[id] || []).map((e): Entry =>
-      e.k === "head" ? { k: "head", min: e.min, model: modelOf(e.p) } : { ...e }
-    );
-    if (!items.length) {
-      const turn = DETAILS[id]?.turns?.slice(-1)[0];
-      if (person) items.push({ k: "from", who, src: x.src, text: turn?.text || x.title, min: x.min });
-      else items.push({ k: "head", min: x.min, model }, { k: "p", text: turn?.q || x.title });
-      if (x.reply)
-        items.push(
-          person
-            ? { k: "sent", to: DETAILS[id]?.draft?.to || who, text: x.reply }
-            : { k: "you", text: x.reply }
-        );
-      else if (x.chose) items.push({ k: "you", text: x.chose });
-      items.push(
-        x.state === "done"
-          ? { k: "done", text: x.result || "Marked done" }
-          : { k: "s", text: x.result || "Working" }
-      );
-    }
-    return {
-      id,
-      title: x.title,
-      proj: x.proj,
-      pri: priOf(x),
-      mode: x.mode || "ask_first",
-      repeat: null,
-      model,
-      person,
-      items,
-      working: x.state === "progress" && x.work === "Working",
-      ti: 0,
-      running: false,
-      queue: [],
-      held: []
-    };
-  }
+  // 続けて開いたときは、あとから頼んだほうだけを出す
+  let asked = 0;
   function openThread(id: string): void {
-    const t = threads[id] ?? fromItem(id);
-    if (!t) return;
-    threads[id] = t;
-    // 一覧で止めた・続けたあとに開いたとき
-    {
-      const x = ITEMS.find((y) => y.id === id);
-      if (x?.state === "progress") t.working = x.work === "Working";
-    }
-    // 続けて頼むときのモデルは、そのスレッドを動かしているもの
-    if (!t.person) picker.model = { ...t.model };
+    const mine = ++asked;
+    store.load(id).then(
+      () => {
+        if (mine !== asked) return;
+        show(id);
+        scrollEnd();
+        store.call("mark_read", { item_id: id }).catch(() => {}); // 既読にできなくても、読むのには困らない
+      },
+      (error: unknown) => {
+        if (mine === asked) failed(store.item(id)?.title ?? "")(error);
+      }
+    );
+  }
+  function show(id: string): void {
+    if (cur !== id) leave();
+    // 真ん中の箱を閉じるときは、選んだものも残す
+    if (isOpen() && view === "new") keep();
     view = "thread";
     cur = id;
-    draft = "";
-    refs = [];
+    ti = 0;
+    reply = { text: "", refs: [] };
+    // 続けて頼むときのモデルは、そのスレッドを動かしているもの
+    const choice = thread()?.run?.choice;
+    if (choice) picker.restore(choice);
     rec = false;
     menu = null;
     dockOpen = false;
     entering = true;
     root.hidden = false;
     render();
-    scrollEnd();
+  }
+  // 書きかけがあれば、箱の下で選んだものとモデルも一緒に残す
+  let keptChoice: ModelChoice | null = null;
+  function keep(): void {
+    const { text, refs } = box();
+    keptSet = !!text.trim() || refs.length > 0;
+    keptChoice = keptSet ? picker.choice() : null;
   }
   function exit(): void {
     const from = view;
-    if (view === "new") heroKeep = draft.trim() || refs.length ? { draft, refs, set } : null;
+    const id = cur,
+      done = statusOf(cur) === "done";
+    asked++;
+    if (view === "new") keep();
     menu = null;
     rec = false;
     root.hidden = true;
     syncThink();
-    onExit(from, cur, from === "thread" && statusOf(cur) === "done" ? "done" : "progress");
+    leave();
+    onExit(from, id, from === "thread" && done ? "done" : "progress");
   }
 
   // ---------- 操作 ----------
@@ -917,7 +924,7 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     if (t.closest("[data-ntrep]")) {
       repStep = true;
       repPage = null;
-      repDraft = { ...freshRepeat(), ...set.repeat };
+      repDraft = freshRepeat(set.repeat);
       shownMenu = null;
       return render();
     }
@@ -937,23 +944,23 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     }
     const rdt = t.closest<HTMLElement>("[data-ntrepdt]");
     if (rdt) {
-      repDraft.date = rdt.dataset.ntrepdt ?? repDraft.date;
+      repDraft.date = DATES.find((d) => String(d) === rdt.dataset.ntrepdt) ?? repDraft.date;
       repPage = null;
       return render();
     }
     const rev = t.closest<HTMLElement>("[data-ntrepe]");
     if (rev) {
-      repDraft.every = rev.dataset.ntrepe ?? repDraft.every;
+      repDraft.every = EVERY.find((n) => String(n) === rev.dataset.ntrepe) ?? repDraft.every;
       repPage = null;
       return render();
     }
     const rf = t.closest<HTMLElement>("[data-ntrepf]");
     if (rf) {
-      repDraft.freq =
+      repDraft.kind =
         oneOf(
           REPEAT.map(([k]) => k),
           rf.dataset.ntrepf
-        ) ?? repDraft.freq;
+        ) ?? repDraft.kind;
       repPage = null;
       return render();
     }
@@ -981,7 +988,7 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     if (t.closest("[data-ntrepedit]")) {
       menu = "mode";
       repStep = true;
-      repDraft = { ...freshRepeat(), ...set.repeat };
+      repDraft = freshRepeat(set.repeat);
       return render();
     }
     if (t.closest("[data-ntrepx]")) {
@@ -1005,11 +1012,11 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     const sg = t.closest<HTMLElement>("[data-ntsug]");
     if (sg) {
       const [k = "", s = ""] = (sg.dataset.ntsug ?? "").split("|");
-      draft = s;
-      set.proj = k;
+      setBox({ text: s });
+      Object.assign(set, { proj: k, folder: null });
       return render(true);
     }
-    if (t.closest("[data-ak-send]")) return send();
+    if (t.closest("[data-ak-send]")) return void send();
     if (t.closest("[data-ak-mic]")) {
       if (!rec) {
         rec = true;
@@ -1018,7 +1025,8 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
       }
       rec = false;
       const heard = view === "new" ? HEARD.hero : HEARD.reply;
-      draft = draft ? `${draft.trimEnd()} ${heard}` : heard;
+      const { text } = box();
+      setBox({ text: text ? `${text.trimEnd()} ${heard}` : heard });
       popin = true;
       return render(true);
     }
@@ -1037,24 +1045,19 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     }
     const ur = t.closest<HTMLElement>("[data-ntunref]");
     if (ur) {
-      refs.splice(Number(ur.dataset.ntunref), 1);
+      setBox({ refs: box().refs.filter((_, i) => i !== Number(ur.dataset.ntunref)) });
       return render(true);
     }
     if (t.closest("[data-nthalt]")) {
-      const th = T(),
-        x = ITEMS.find((y) => y.id === th.id);
-      if (!x) return;
-      x.work = x.work === "Stopped" ? "Working" : "Stopped";
-      th.working = x.work === "Working";
-      onChange();
-      render();
-      if (th.working) void pump(th);
-      return;
+      const x = T().item;
+      return void once(`run:${x.id}`, () =>
+        store.call(x.work_state === "stopped" ? "resume_run" : "stop_run", { item_id: x.id })
+      ).catch(failed(x.title, { engine: engineOf(x.source) }));
     }
     if (t.closest("[data-ntdock]")) {
       dockOpen = true;
       dockFresh = true;
-      draft = "";
+      setBox({ text: "", refs: [] });
       return render(true);
     }
     if (menu && !t.closest(".ak-menu, .ak-pop, .ak-tray")) {
@@ -1078,28 +1081,27 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
   root.addEventListener("input", (e) => {
     const t = fieldAt(e, "input, textarea");
     if (!t || picker.input(t, root) || !t.matches("[data-ntin]")) return;
-    draft = t.value;
+    setBox({ text: t.value });
     fit(t);
+    const { text, refs } = box();
     const s = root.querySelector<HTMLButtonElement>("[data-ak-send], .ak-tool [data-nthalt]");
-    const halt = view === "thread" && !draft.trim() && !refs.length ? haltHtml(T(), "ak-send") : "";
+    const halt = view === "thread" && !text.trim() && !refs.length ? haltHtml(T(), "ak-send") : "";
     if (s && (halt || s.matches("[data-nthalt]"))) s.outerHTML = halt || sendHtml(true);
-    else if (s) s.disabled = !draft.trim() && !refs.length;
-    root.querySelector(".nt-sugg")?.classList.toggle("is-hidden", !!draft.trim());
+    else if (s) s.disabled = !text.trim() && !refs.length;
+    root.querySelector(".nt-sugg")?.classList.toggle("is-hidden", !!text.trim());
   });
 
   root.addEventListener("change", (e) => {
     const t = inputAt(e, "[data-ntfile]");
     if (!t) return;
-    addFiles(t.files ?? [], t.dataset.kind);
-    render(true);
+    void addFiles(t.files, t.dataset.kind);
   });
   root.addEventListener("paste", (e) => {
     if (!hits(e, "[data-ntin]")) return;
     const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
     if (!files.length) return;
     e.preventDefault();
-    addFiles(files, "image");
-    render(true);
+    void addFiles(files, "image");
   });
   root.addEventListener("dragover", (e) => {
     const c = near(e, "[data-ak-comp]");
@@ -1111,8 +1113,7 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
   root.addEventListener("drop", (e) => {
     if (!near(e, "[data-ak-comp]")) return;
     e.preventDefault();
-    addFiles(e.dataTransfer?.files ?? []);
-    render(true);
+    void addFiles(e.dataTransfer?.files);
   });
   bindMotionCleanup(root);
 
@@ -1141,7 +1142,7 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     if (hits(e, "[data-ntin]")) {
       if (isSendKey(e)) {
         e.preventDefault();
-        send();
+        void send();
         return;
       }
       if (e.key !== "Escape") return;
@@ -1163,7 +1164,7 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
       } else if (dockOpen) {
         dockOpen = false;
         dockFresh = true;
-        draft = "";
+        setBox({ text: "", refs: [] });
         render();
       } else exit();
       return;
@@ -1172,7 +1173,7 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
       e.preventDefault();
       dockOpen = true;
       dockFresh = true;
-      draft = "";
+      setBox({ text: "", refs: [] });
       render(true);
     }
   });
@@ -1180,6 +1181,7 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
   return {
     open,
     openThread,
+    update,
     exit,
     isOpen,
     focus: () => root.querySelector<HTMLElement>("[data-ntin]")?.focus(),
