@@ -382,7 +382,7 @@ it("作業IDのないマージも停止で判断待ちに戻り、送られな�
   advance(30000);
   expect(call("get_item", key)).toMatchObject({
     decision: null,
-    item: { state: "needs_decision", outcome: null, work_state: "stopped" },
+    item: { state: "needs_decision", outcome: null, work_state: null },
     proposal: { id: "prp_D01" }
   });
   expect(one(db, "SELECT count(*) n FROM demo_deliveries")?.n).toBe(0);

@@ -394,3 +394,21 @@ it("本人が始めた作業でも、ほかのアプリから返信を受ける�
   call("reply_thread", { ...follow, item_id });
   expect(trust()).toBe("external_untrusted");
 });
+it("マージを決めてすぐ止めると、判断待ちに戻り、もう一度決められる", () => {
+  const { call, advance } = fixture();
+  const key = { item_id: "itm_D01" };
+  const merge = () =>
+    call("decide", {
+      ...key,
+      option_id: call("get_item", key).proposal?.options[0]?.id ?? "",
+      draft_body: null
+    });
+  merge();
+  advance(1000);
+  expect(call("stop_run", key).item).toMatchObject({ state: "needs_decision", work_state: null });
+  advance(10000);
+  expect(call("get_item", key).item.state).toBe("needs_decision");
+  merge();
+  advance(5000);
+  expect(call("get_item", key).item).toMatchObject({ state: "done", outcome: "merged" });
+});

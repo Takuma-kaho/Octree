@@ -211,7 +211,9 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
       session.id,
       item_id
     );
-    update(db, "items", item_id, { work_state: "stopped", state_changed_at: now });
+    // 送る前だったものは、上で判断待ちに戻っている。作業の状態を持つのは進行中だけ（コード定義書 3章）
+    const waiting = getItem(db, item_id).state !== "in_progress";
+    update(db, "items", item_id, { work_state: waiting ? null : "stopped", state_changed_at: now });
     services(db).engine.cancel(session.id, now);
     return { item: changed(ctx, item_id, true) };
   },
