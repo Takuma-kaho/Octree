@@ -1,3 +1,5 @@
+import { POST_LOOKS } from "./looks";
+
 // デモデータ仕様書。日時は初回起動から何分前かで持つ。
 export const items = [
   {
@@ -1682,7 +1684,7 @@ export const artifacts = [
       account_name: "メモアプリ",
       account: "@memo_app_jp",
       text: "今週の更新：iPhoneとMacの同期がずれる問題を直しました。ダークモードも見やすくなっています。",
-      images: ["demo:0", "demo:1", "demo:2"],
+      images: POST_LOOKS.slice(0, 3).map((name, i) => ({ name, src: "demo:" + i })),
       chosen_image: 0
     }
   },

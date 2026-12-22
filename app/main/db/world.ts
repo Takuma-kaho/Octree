@@ -91,7 +91,7 @@ export function automations(db: Db) {
 export function waitingSends(db: Db) {
   return all(
     db,
-    `SELECT id outbound_id,item_id,"to",json_extract(payload,'$.body') body,send_after send_at FROM outbound WHERE state='waiting' AND level='grace' ORDER BY send_after`
+    `SELECT id outbound_id,id undo_id,item_id,"to",json_extract(payload,'$.body') body,send_after send_at FROM outbound WHERE state='waiting' AND level='grace' ORDER BY send_after`
   ).map((r) => WaitingSend.parse(r));
 }
 export function mcpLists(db: Db) {

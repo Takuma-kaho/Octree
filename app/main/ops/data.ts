@@ -2,9 +2,14 @@ import { seed } from "../demo/seed";
 import { exportData } from "../files/export";
 import { services, type Operations } from "./services";
 
-export const dataOps: Operations<"export_data" | "get_storage" | "delete_all"> = {
+export const dataOps: Operations<"check_app_update" | "export_data" | "get_storage" | "delete_all"> = {
   get_storage({ db }) {
-    return { bytes: services(db).storage.bytes() };
+    return services(db).storage.sizes();
+  },
+  // 新しい版を探しに行くのは段階6から。それまでは、いまの版が最新
+  check_app_update({ db }) {
+    const { version } = services(db);
+    return { version, latest: version };
   },
   export_data({ db, now }) {
     const { dialogs, storage, version } = services(db);

@@ -11,7 +11,7 @@ import { guessPriority, guessProject, titleOf } from "../demo/content";
 import { weakest } from "../policy";
 import { attach } from "./attachments";
 import { changed, fail, getItem, required, type Context } from "./context";
-import { writeMessage } from "./messages";
+import { withFiles, writeMessage } from "./messages";
 import { available } from "./providers";
 import { services, type Operations } from "./services";
 import { notifyJobs, removeJob, saveJob } from "./automations";
@@ -100,8 +100,9 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
     folder_id: folder?.id ?? null,
     copy_path: input.separate_copy ? "copies/" + key : null
   });
-  const message = writeMessage(ctx, key, { kind: "message", body: text, author_kind: "user", trust });
-  const refs = files.map((a) => attach(db, key, a, message.id));
+  const written = writeMessage(ctx, key, { kind: "message", body: text, author_kind: "user", trust });
+  const refs = files.map((a) => attach(db, key, a, written.id));
+  const message = withFiles(ctx, written, refs);
   let automation: Automation | null = null;
   if (repeat) {
     const saved = refs.map((a) => {
@@ -117,7 +118,7 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
         repeat,
         text: text || title,
         mode,
-        match_text: null,
+        match_text: input.match_text,
         attachments: [],
         keep_attachments: [],
         enabled: true
@@ -167,13 +168,17 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
         ? { state_changed_at: now, ai_line: body.trim().slice(0, 40) || item.ai_line }
         : {})
     });
-    const message = writeMessage(ctx, item_id, {
+    const written = writeMessage(ctx, item_id, {
       kind: "message",
       body: body.trim(),
       author_kind: "user",
       trust: source(ctx)
     });
-    for (const a of attachments) attach(db, item_id, a, message.id);
+    const message = withFiles(
+      ctx,
+      written,
+      attachments.map((a) => attach(db, item_id, a, written.id))
+    );
     services(db).engine.prompt({ runId: session.id, choice, message, now });
     return { item: changed(ctx, item_id, true), message };
   },
@@ -236,6 +241,7 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
         separate_copy: true,
         priority: null,
         repeat: null,
+        match_text: null,
         folder_id: null
       },
       job

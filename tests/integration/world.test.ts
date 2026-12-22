@@ -12,7 +12,7 @@ const invalid = { error: { code: "invalid_request" } };
 const gmail = {
   service: "gmail",
   method: "app_password",
-  fields: { email: "me@example.org", password: "valid" }
+  fields: { email: "me@example.org", app_password: "valid" }
 } as const;
 const mcp = {
   id: null,
@@ -24,7 +24,7 @@ const mcp = {
 };
 it("2つ目の接続、範囲、再接続通知、切断を反映する", () => {
   const { call, invoke, db } = fixture();
-  expect(invoke("connect", { ...gmail, fields: { password: "123" } })).toMatchObject({
+  expect(invoke("connect", { ...gmail, fields: { ...gmail.fields, app_password: "123" } })).toMatchObject({
     error: { code: "auth_expired" }
   });
   expect(invoke("connect", { ...gmail, fields: {} })).toMatchObject(invalid);
@@ -58,7 +58,7 @@ it("鍵をDB・WAL・通知・エラー・受領記録に残さない", () => {
   const b = createBackend({ path: join(dir, "app.db"), emit: (e) => events.push(e) });
   const secret = "unique-secret-that-must-not-survive";
   try {
-    const a = b.call("connect", { ...gmail, fields: { password: secret } }),
+    const a = b.call("connect", { ...gmail, fields: { ...gmail.fields, app_password: secret } }),
       m = b.call("save_mcp", { ...mcp, secret });
     const problem = b.call("save_mcp", { ...mcp, secret });
     expect([a.ok, m.ok, problem.ok]).toEqual([true, true, false]);

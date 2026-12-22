@@ -33,11 +33,11 @@ it("画像の形式を確認し、失敗した操作の添付は残さない", (
   const invalid = { error: { code: "invalid_request" } };
   for (const data of [Buffer.from("<svg/>").toString("base64"), "not base64", "A".repeat(14 * 1024 * 1024)])
     expect(invoke("ask", { ...ask, attachments: [file, { ...image, data }] })).toMatchObject(invalid);
-  expect(call("get_storage", {}).bytes).toBe(0);
+  expect(call("get_storage", {}).items).toBe(0);
   db.exec("CREATE TRIGGER reject_file BEFORE INSERT ON logs BEGIN SELECT RAISE(ABORT,'no'); END");
   expect(invoke("ask", ask)).toMatchObject({ error: { code: "busy" } });
   db.exec("DROP TRIGGER reject_file");
-  expect(call("get_storage", {}).bytes).toBe(0);
+  expect(call("get_storage", {}).items).toBe(0);
   const { turn } = call("ask", ask);
   expect(turn.attachments[0]?.src).toMatch(/^file:itm_D11\/art_[a-z0-9-]+\.png$/);
   expect(turn.attachments[0]?.name).toBe("hidden.svg");

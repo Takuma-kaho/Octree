@@ -1,3 +1,4 @@
+import { CONNECT_FIELDS } from "@shared/model/connect";
 import type { Feed, Service } from "@shared/codes";
 import { id, insert, one, run, update } from "../db";
 import { connectors, notices, mcpLists } from "../db/world";
@@ -34,18 +35,19 @@ function change(ctx: Context, key: string, values: Record<string, unknown>) {
   reviewWaiting(ctx);
   return { connector: required(notify(ctx).find((c) => c.id === key)) };
 }
+const keyFields: Partial<Record<Service, readonly { name: string }[]>> = CONNECT_FIELDS;
 export const connectionOps: Operations<
   "connect" | "reconnect" | "save_connector" | "disconnect" | "check_connector"
 > = {
   connect(ctx, { service, method, fields }) {
     const { db, now } = ctx;
     // 認証の成否だけを模擬し、入力値は表示名にも転用しない。
-    const values = Object.entries(fields)
-      .filter(([key]) => !/^e-?mail$/i.test(key))
-      .map(([, v]) => v.trim());
-    if (["app_password", "api_key"].includes(method) && !values.length)
-      fail("invalid_request", "Enter the required key.");
-    if (values.some((v) => v.length < 4)) fail("auth_expired", "Check the key and try again.");
+    if (method === "app_password" || method === "api_key") {
+      const values = (keyFields[service] ?? []).map(({ name }) => fields[name]?.trim() ?? "");
+      if (!values.length || values.includes("")) fail("invalid_request", "Enter the required key.");
+      // 見本では、最後の欄が4文字より短いとつながらない
+      if (values.at(-1)!.length < 4) fail("auth_expired", "Check the key and try again.");
+    }
     const key = id("con"),
       app = catalog[service],
       first = sample.find((c) => c.service === service);

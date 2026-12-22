@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Engine } from "@shared/codes";
 import type { EngineInfo } from "@shared/model/world";
-import { id, insert, one, update, type Db } from "../db";
+import { id, insert, one, run, update, type Db } from "../db";
 import { clientApps, engines } from "../db/world";
 import { fail, required, type Context } from "./context";
 import type { Operations } from "./services";
@@ -27,8 +27,11 @@ function save(ctx: Context, e: EngineInfo, values: Record<string, unknown>) {
 export const providerOps: Operations<
   "check_engines" | "save_engine" | "update_engine" | "sign_in_engine" | "sign_out_engine"
 > = {
-  check_engines({ db }) {
-    return { engines: engines(db) };
+  check_engines({ db, now, events }) {
+    run(db, "UPDATE agents SET checked_at=?", now);
+    const list = engines(db);
+    events.push({ type: "world.changed", lists: { engines: list } });
+    return { engines: list };
   },
   save_engine(ctx, { engine_id, enabled, hidden_models, default_permission }) {
     const e = engineInfo(ctx, engine_id);
@@ -75,6 +78,8 @@ function edit(ctx: Context, key: string, changes: Record<string, unknown>) {
   reviewWaiting(ctx);
   return clients(ctx).find((c) => c.id === key);
 }
+// 受け付け口は段階5で開く。番号が使われていたら、開いた番号に変える（外部インターフェース設計 4章）
+const ENDPOINT = "http://127.0.0.1:7425/mcp";
 export const appOps: Operations<"connect_app" | "pause_app" | "remove_app" | "set_app_level"> = {
   connect_app(ctx, { kind, level }) {
     const appId = id("cli"),
@@ -90,7 +95,7 @@ export const appOps: Operations<"connect_app" | "pause_app" | "remove_app" | "se
       enabled: true,
       sort: one(ctx.db, "SELECT coalesce(min(sort),0)-1 n FROM client_apps")!.n
     });
-    return { app: required(clients(ctx).find((c) => c.id === appId)), key, expires_at };
+    return { app: required(clients(ctx).find((c) => c.id === appId)), key, expires_at, endpoint: ENDPOINT };
   },
   set_app_level(ctx, { app_id, level }) {
     return { app: required(edit(ctx, app_id, { level })) };

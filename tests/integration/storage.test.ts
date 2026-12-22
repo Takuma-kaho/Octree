@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { createBackend } from "../../app/main/ops/entry";
 import { one } from "../../app/main/db";
+import { getSettings } from "../../app/main/db/settings";
 import { attachmentResponse } from "../../app/main/files/storage";
 
 it("保存先を選んで書き出し、すべて消したらデモに戻る", () => {
@@ -41,8 +42,11 @@ it("保存先を選んで書き出し、すべて消したらデモに戻る", (
     const body = data.subarray(41, 41 + data.readUInt32LE(18)).toString();
     expect(JSON.parse(body)).toMatchObject({ format: 1, settings: { sound: false } });
     expect(body).not.toMatch(/itm_P02|token_hash|secret_ref|@minato-cafe.jp|@gmail.com/);
-    const bytes = readdirSync(dir).reduce((sum, f) => sum + statSync(join(dir, f)).size, 0);
-    expect(b.call("get_storage", {})).toEqual({ ok: true, value: { bytes } });
+    // 同じフォルダに書き出した ZIP は、アプリのデータとして数えない
+    const bytes = readdirSync(dir)
+      .filter((f) => f.startsWith("app.db"))
+      .reduce((sum, f) => sum + statSync(join(dir, f)).size, 0);
+    expect(b.call("get_storage", {})).toEqual({ ok: true, value: { items: bytes, logs: 0, settings: 0 } });
     const files = join(dir, "files");
     mkdirSync(files);
     writeFileSync(join(files, "before"), "old");
@@ -53,7 +57,7 @@ it("保存先を選んで書き出し、すべて消したらデモに戻る", (
     expect(b.call("delete_all", {})).toEqual({ ok: true, value: {} });
     expect(existsSync(files)).toBe(false);
     expect(events.at(-1)).toBe("data.deleted");
-    expect(one(b.db, "SELECT value FROM settings WHERE key='sound'")?.value).toBe("true");
+    expect(getSettings(b.db).sound).toBe(true);
     expect(one(b.db, "PRAGMA foreign_key_check")).toBeUndefined();
   } finally {
     b.close();

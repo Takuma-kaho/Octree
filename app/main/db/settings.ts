@@ -1,10 +1,12 @@
-import { Settings } from "@shared/model/settings";
+import { SETTING_DEFAULTS, Settings } from "@shared/model/settings";
 import { all, json, run, type Db } from ".";
 
 export function getSettings(db: Db) {
-  return Settings.parse(
-    Object.fromEntries(all(db, "SELECT * FROM settings").map((r) => [String(r.key), json(r.value)]))
-  );
+  // あとから増えた設定は、前の版のデータにはない。はじめの値で補う
+  return Settings.parse({
+    ...SETTING_DEFAULTS,
+    ...Object.fromEntries(all(db, "SELECT * FROM settings").map((r) => [String(r.key), json(r.value)]))
+  });
 }
 export function changeSettings(db: Db, changes: Partial<Settings>, now: number) {
   for (const [key, value] of Object.entries(changes))

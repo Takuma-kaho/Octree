@@ -5,6 +5,7 @@ import { all, id, insert, one, run, update, type Db } from "../db";
 import { artifact, currentRun } from "../db/items";
 import { enqueue } from "../db/effects";
 import { promote, answerFor } from "../demo/content";
+import { POST_LOOKS } from "../demo/looks";
 import { attach } from "./attachments";
 import { changed, fail, getItem, required, type Context } from "./context";
 import { getTurn, notifyTurn, writeMessage } from "./messages";
@@ -176,7 +177,9 @@ export const askHandlers: Operations<keyof typeof askOps> = {
     const a = getArtifact(ctx.db, artifact_id);
     if (a.content.kind !== "post") fail("not_found");
     available(ctx.db, required(currentRun(ctx.db, a.item_id)).choice.engine);
-    if (a.content.images.length < 4) a.content.images.push("demo:" + a.content.images.length);
+    const n = a.content.images.length,
+      name = POST_LOOKS[n];
+    if (name) a.content.images.push({ name, src: "demo:" + n });
     return choose(ctx, a, a.content.images.length - 1);
   }
 };

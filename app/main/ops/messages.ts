@@ -1,5 +1,5 @@
-import { AskTurn, type Message } from "@shared/model/item";
-import { json, one, type Db } from "../db";
+import { AskTurn, type AttachmentView, type Message } from "@shared/model/item";
+import { json, one, update, type Db } from "../db";
 import { appendMessage } from "../db/items";
 import { required, type Context } from "./context";
 export function getTurn(db: Db, key: string) {
@@ -41,4 +41,13 @@ export function writeMessage(
   });
   events.push({ type: "thread.message", item_id, message });
   return message;
+}
+// 付けたものは1通のIDを使って保存するので、1通を書いたあとに付け、流すできごとの中身も入れ替える
+export function withFiles({ db, events }: Context, message: Message, attachments: AttachmentView[]): Message {
+  if (!attachments.length) return message;
+  const value = { ...message, attachments };
+  update(db, "messages", message.id, { attachments });
+  for (const event of events)
+    if (event.type === "thread.message" && event.message.id === message.id) event.message = value;
+  return value;
 }

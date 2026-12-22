@@ -1,4 +1,4 @@
-import { SETTING_DEFAULTS, type Language } from "@shared/model/settings";
+import type { Language } from "@shared/model/settings";
 import { insert, one, transaction, type Db } from "../db";
 import { changeSettings } from "../db/settings";
 import { setCount, streakKey } from "../db/learning";
@@ -18,7 +18,8 @@ export function seed(db: Db, now: number, language: Language) {
   const ago = (minutes: number) => now - minutes * 60000;
   const populate = () => {
     if (one(db, "SELECT 1 FROM settings UNION ALL SELECT 1 FROM items LIMIT 1")) return;
-    changeSettings(db, { ...SETTING_DEFAULTS, language }, now);
+    // ほかの設定は、変えたものだけを残す（はじめの値は getSettings が補う）
+    changeSettings(db, { language }, now);
     for (const { folders, ...p } of projects) {
       insert(db, "projects", p);
       folders.forEach((path, seq) =>

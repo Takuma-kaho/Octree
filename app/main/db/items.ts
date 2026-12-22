@@ -13,12 +13,19 @@ export function itemRow(db: Db, key: string) {
 }
 export function messages(db: Db, key: string) {
   return all(db, "SELECT * FROM messages WHERE item_id=? ORDER BY seq", key).map((m) =>
-    Message.parse({ ...m, failed: !!m.failed, command: json(m.command), work: json(m.work) })
+    Message.parse({
+      ...m,
+      failed: !!m.failed,
+      command: json(m.command),
+      work: json(m.work),
+      attachments: json(m.attachments)
+    })
   );
 }
-export function appendMessage(db: Db, itemId: string, message: Omit<Message, "id" | "seq">) {
+type NewMessage = Omit<Message, "id" | "seq" | "attachments"> & Partial<Pick<Message, "attachments">>;
+export function appendMessage(db: Db, itemId: string, message: NewMessage): Message {
   const seq = Number(one(db, "SELECT coalesce(max(seq),0)+1 n FROM messages WHERE item_id=?", itemId)?.n);
-  const value = { ...message, seq, id: id("msg") };
+  const value = { attachments: [], ...message, seq, id: id("msg") };
   insert(db, "messages", { ...value, item_id: itemId });
   return value;
 }
@@ -113,6 +120,7 @@ export function detail(db: Db, row: Row) {
         key
       ) ?? null,
     run: currentRun(db, key),
+    automation_id: row.automation_id ?? null,
     pins: all(db, "SELECT * FROM pins WHERE item_id=? ORDER BY n", key).map((p) => ({
       ...p,
       sent: !!p.sent

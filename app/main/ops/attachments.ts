@@ -71,3 +71,19 @@ export function replyAttachments(db: Db, item: string, files: Attachment[]): Att
     return a;
   });
 }
+// 返信の1通に出す形。画像とファイルは、成果物の中身から場所を取る
+export function replyViews(db: Db, item: string, files: Attachment[]): AttachmentView[] {
+  return files.flatMap((a): AttachmentView[] => {
+    if (a.kind === "pin") {
+      const pin = one(db, "SELECT n FROM pins WHERE item_id=? AND id=?", item, a.pin_id);
+      return pin ? [{ kind: "pin", name: "Pin " + String(pin.n), src: a.pin_id }] : [];
+    }
+    if (a.kind !== "artifact") return [];
+    const row = one(db, "SELECT * FROM artifacts WHERE item_id=? AND id=?", item, a.artifact_id);
+    if (!row) return [];
+    const name = String(row.name || row.kind);
+    return row.file_path && (row.kind === "image" || row.kind === "file")
+      ? [{ kind: row.kind, name, src: "file:" + String(row.file_path) }]
+      : [{ kind: "artifact", name, src: a.artifact_id }];
+  });
+}

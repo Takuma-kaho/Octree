@@ -142,7 +142,7 @@ export const worldOps = {
     input: Empty,
     output: z.object({ engines: z.array(EngineInfo) }),
     callers: { human: true, ai: false, auto: true },
-    effect: "read",
+    effect: "reversible",
     errors: ["timeout"]
   }),
   save_engine: defineOp({

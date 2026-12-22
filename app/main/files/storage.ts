@@ -79,6 +79,9 @@ function size(path: string): number {
   return stat.isFile() ? stat.size : 0;
 }
 
+// 同じフォルダには、窓の部品（Chromium）が使うものも入る。数えるのは自分で作ったものだけ
+const OWN_SETTINGS = new Set(["window.json", "secrets"]);
+
 export class Storage {
   private readonly temporary: boolean;
   readonly dir: string;
@@ -91,8 +94,15 @@ export class Storage {
   get root() {
     return join(this.dir, "files");
   }
-  bytes() {
-    return size(this.dir);
+  // 設定の Data に出す内訳。items は案件（データベース、成果物、作業用の写し）、settings は残りの小さなファイル
+  sizes() {
+    const of = (match: (name: string) => boolean) =>
+      readdirSync(this.dir)
+        .filter(match)
+        .reduce((sum, name) => sum + size(join(this.dir, name)), 0);
+    const items = (name: string) => name.startsWith("app.db") || name === "files" || name === "copies";
+    const logs = (name: string) => name === "logs";
+    return { items: of(items), logs: of(logs), settings: of((n) => OWN_SETTINGS.has(n)) };
   }
   close() {
     if (this.temporary) rmSync(this.dir, { recursive: true, force: true });

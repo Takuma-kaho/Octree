@@ -24,6 +24,7 @@ const start: OpInput<"start_thread"> = {
   separate_copy: true,
   priority: null,
   repeat: null,
+  match_text: null,
   mode: "ask_first",
   attachments: []
 };

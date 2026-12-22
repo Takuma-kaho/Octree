@@ -9,6 +9,7 @@ import { sendingChoice } from "../db/policies";
 import { waitingSends, engines } from "../db/world";
 import { enqueue } from "../db/effects";
 import { learnAnswer, learnHide, recordSend, learnPriority } from "./learning";
+import { replyViews } from "./attachments";
 import { saveUndo, type Change } from "./undo";
 import { changed, fail, getItem, required, type Context } from "./context";
 
@@ -239,7 +240,8 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
       work: null,
       command: null,
       trust: ctx.caller.actor === "user" ? "user" : trust,
-      at: now
+      at: now,
+      attachments: op.name === "reply" ? replyViews(db, item.id, op.input.attachments) : []
     });
     prev.message = message.id;
     ctx.events.push({ type: "thread.message", item_id: key, message });

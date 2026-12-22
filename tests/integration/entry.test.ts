@@ -16,7 +16,7 @@ it("入口は入力と呼び出し元を検査し、不正な操作を断る", (
     ok: false,
     error: { code: "invalid_request" }
   });
-  expect(invoke("get_storage", {})).toMatchObject({ ok: true, value: { bytes: 0 } });
+  expect(invoke("get_storage", {})).toMatchObject({ ok: true, value: { items: 0, logs: 0, settings: 0 } });
   expect(
     invoke(
       "set_policy",

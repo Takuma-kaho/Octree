@@ -105,7 +105,7 @@ it("差分コメントを作業に渡し、画像案を選択・追加する", (
   expect(call("pick_variant", { ...post, index: 1 }).artifact.content).toMatchObject({ chosen_image: 1 });
   expect(call("make_another", post).artifact.content).toMatchObject({
     chosen_image: 3,
-    images: ["demo:0", "demo:1", "demo:2", "demo:3"]
+    images: ["Gradient", "Light", "Dark", "Simple"].map((name, i) => ({ name, src: `demo:${i}` }))
   });
   expect(call("get_artifact", post).content).toMatchObject({ chosen_image: 3 });
 });
