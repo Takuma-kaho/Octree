@@ -113,7 +113,11 @@ function prepare(ctx: Context, owner: string) {
   if (!effect) return null;
   const key = String(effect.id);
   const payload = z
-    .object({ item_id: z.string().optional(), outbound_id: z.string().optional() })
+    .object({
+      item_id: z.string().optional(),
+      outbound_id: z.string().optional(),
+      stopped: z.literal(1).optional()
+    })
     .parse(json(effect.payload));
   if (effect.kind === "demo_arrival") {
     if (one(db, "SELECT 1 FROM outbound WHERE id=? AND state='sent'", required(payload.outbound_id)))
@@ -153,7 +157,7 @@ function prepare(ctx: Context, owner: string) {
     return true;
   }
   update(db, "outbound", String(send.id), { state: "sending" });
-  return { key, send };
+  return { key, send, stopped: payload.stopped };
 }
 
 // 処理ロジック5-2。送信の前後でコミットを分け、期限切れの担当者には結果を書かせない。
@@ -168,7 +172,7 @@ export function processOne(ctx: Context, sender: Sender) {
   try {
     if (send.state === "sending") external = sender.lookup(token);
     if (external === null) {
-      if (send.state === "sending" && !allowed(ctx, send)) {
+      if (send.state === "sending" && (task.stopped || !allowed(ctx, send))) {
         transaction(db, () => {
           if (!complete(db, key, owner, "cancelled", now)) return;
           update(db, "outbound", String(send.id), { state: "waiting" });

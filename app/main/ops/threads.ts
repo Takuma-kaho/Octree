@@ -1,14 +1,14 @@
 import type { threadOps } from "@shared/ops/threads";
 import type { OpParsed } from "@shared/ops";
 import type { ModelChoice } from "@shared/model/item";
-import type { Trust } from "@shared/codes";
+import { undo } from "./undo";
 import type { Automation } from "@shared/model/world";
 import { all, id, insert, one, run, update } from "../db";
 import { itemTrust } from "../db/access";
 import { currentRun } from "../db/items";
 import { projects, automations } from "../db/world";
 import { guessPriority, guessProject, titleOf } from "../demo/content";
-import { weakest } from "../policy";
+import { weakest, callerTrust, automationChoice } from "../policy";
 import { attach } from "./attachments";
 import { changed, fail, getItem, required, type Context } from "./context";
 import { withFiles, writeMessage } from "./messages";
@@ -17,14 +17,6 @@ import { services, type Operations } from "./services";
 import { notifyJobs, removeJob, saveJob } from "./automations";
 import { nextRun } from "./schedule";
 
-function source(ctx: Context): Trust {
-  const { caller } = ctx;
-  return caller.actor === "agent"
-    ? caller.trust
-    : caller.actor === "other_app"
-      ? "external_untrusted"
-      : "user";
-}
 function runValues(ctx: Context, choice: ModelChoice) {
   const { engine, ...config } = choice;
   const provider = available(ctx.db, engine);
@@ -32,7 +24,8 @@ function runValues(ctx: Context, choice: ModelChoice) {
 }
 function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) {
   const { db, now, caller } = ctx;
-  const { choice, repeat, mode } = input;
+  const { repeat, mode } = input;
+  const choice = automationChoice(input.choice, job?.repeat ?? repeat);
   const text = input.text.trim(),
     config = runValues(ctx, choice);
   const choices = projects(db);
@@ -56,7 +49,9 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
     job && caller.actor === "system"
       ? one(db, "SELECT item_id FROM demo_matches WHERE id=? AND automation_id=?", ctx.opId, job.id)
       : null;
-  const trust = match ? "external_untrusted" : source(ctx);
+  const trust = match
+    ? "external_untrusted"
+    : weakest(callerTrust(caller), job?.first_item_id ? itemTrust(db, job.first_item_id) : "user");
   if (match) run(db, "DELETE FROM demo_matches WHERE id=?", ctx.opId);
   insert(db, "items", {
     id: key,
@@ -101,7 +96,7 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
     copy_path: input.separate_copy ? "copies/" + key : null
   });
   const written = writeMessage(ctx, key, { kind: "message", body: text, author_kind: "user", trust });
-  const refs = files.map((a) => attach(db, key, a, written.id));
+  const refs = files.map((a) => attach(db, key, a, written.id, trust));
   const message = withFiles(ctx, written, refs);
   let automation: Automation | null = null;
   if (repeat) {
@@ -152,7 +147,7 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
     const config = runValues(ctx, choice);
     if (session.state === "stopped") resume(ctx, item_id, session.id);
     const queued = item.work_state === "queued";
-    const trust = weakest(source(ctx), itemTrust(db, item_id));
+    const trust = weakest(callerTrust(ctx.caller), itemTrust(db, item_id));
     update(db, "runs", session.id, {
       ...config,
       state: queued ? "queued" : "working",
@@ -172,49 +167,51 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
       kind: "message",
       body: body.trim(),
       author_kind: "user",
-      trust: source(ctx)
+      trust: callerTrust(ctx.caller)
     });
     const message = withFiles(
       ctx,
       written,
-      attachments.map((a) => attach(db, item_id, a, written.id))
+      attachments.map((a) => attach(db, item_id, a, written.id, callerTrust(ctx.caller)))
     );
     services(db).engine.prompt({ runId: session.id, choice, message, now });
     return { item: changed(ctx, item_id, true), message };
   },
   stop_run(ctx, { item_id }) {
-    const { db, now, events } = ctx;
+    const { db, now } = ctx;
     const item = getItem(db, item_id),
       session = required(currentRun(db, item_id));
     if (session.state === "stopped") return { item };
     if (!["working", "queued", "waiting_user"].includes(session.state)) fail("not_found");
     // 処理ロジック3-3。送信担当が拾えない状態にしてからエンジンを止める。
     update(db, "runs", session.id, { state: "stopped", stopped_at: now });
-    update(db, "items", item_id, { work_state: "stopped", state_changed_at: now });
-    const stopped = all(
+    for (const send of all(
       db,
-      `UPDATE outbound SET state='cancelled' WHERE state='waiting' AND (run_id=? OR item_id=?) RETURNING id,item_id`,
+      "SELECT id FROM outbound WHERE state='waiting' AND (run_id=? OR item_id=?)",
+      session.id,
+      item_id
+    ))
+      undo(ctx, String(send.id), true);
+    // 受領が不明なものは照合だけ残す。再開しても送り直さない。
+    run(
+      db,
+      `UPDATE effect_outbox SET payload=json_set(payload,'$.stopped',1)
+      WHERE kind='send_outbound' AND json_extract(payload,'$.outbound_id') IN
+        (SELECT id FROM outbound WHERE state='sending' AND (run_id=? OR item_id=?))`,
       session.id,
       item_id
     );
-    for (const s of stopped)
-      events.push({
-        type: "send.ended",
-        outbound_id: String(s.id),
-        item_id: String(s.item_id),
-        result: "returned"
-      });
+    // 本人の答えと差分コメントは再開まで保留する（処理ロジック3-3）。
     run(
       db,
       `UPDATE effect_outbox SET status='cancelled',completed_at=? WHERE status='pending'
-      AND (run_id=? OR json_extract(payload,'$.item_id')=? OR json_extract(payload,'$.outbound_id') IN
-       (SELECT id FROM outbound WHERE state='cancelled' AND (run_id=? OR item_id=?)))`,
+      AND kind NOT IN ('answer_request','send_outbound') AND json_extract(payload,'$.artifact_id') IS NULL
+      AND (run_id=? OR json_extract(payload,'$.item_id')=?)`,
       now,
-      session.id,
-      item_id,
       session.id,
       item_id
     );
+    update(db, "items", item_id, { work_state: "stopped", state_changed_at: now });
     services(db).engine.cancel(session.id, now);
     return { item: changed(ctx, item_id, true) };
   },

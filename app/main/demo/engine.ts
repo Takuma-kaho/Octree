@@ -100,11 +100,11 @@ export function demoEngine(db: Db, random = Math.random): EnginePort {
     stream(ctx) {
       const { now } = ctx;
       const hold = getSettings(db).show_work === "when_done";
-      // 停止中の行には残り時間を入れているため、作業中のものだけを時刻と比べる。
+      // 停止中の行には残り時間を入れているため、作業中と順番待ちへの返信だけを時刻と比べる。
       const due = all(
         db,
         `SELECT q.rowid,q.message,r.item_id,r.trust FROM demo_messages q JOIN runs r ON r.id=q.run_id JOIN items i ON i.id=r.item_id
-        WHERE r.state='working' AND i.work_state='working' AND i.deleted_at IS NULL AND q.due_at<=?
+        WHERE r.state IN ('working','queued') AND i.work_state=r.state AND i.deleted_at IS NULL AND q.due_at<=?
         AND (?=0 OR NOT EXISTS (SELECT 1 FROM demo_messages tail WHERE tail.run_id=q.run_id AND tail.due_at>?))
         ORDER BY q.due_at,q.rowid`,
         now,

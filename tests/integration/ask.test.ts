@@ -155,3 +155,16 @@ it("考え中の再開は同じ速度と考える量で頼む", () => {
   call("resume_ask", { turn_id: turn.id });
   expect(spy.mock.calls[1]?.[2]).toEqual({ ...choice, permission: "ask", effort: "high", speed: "fast" });
 });
+
+it("停止中に残した差分コメントは再開してから渡す", () => {
+  const { call, advance, db } = fixture();
+  const key = { item_id: "itm_D01" };
+  call("stop_run", key);
+  call("comment_on_diff", comment);
+  advance(5000);
+  const delivered = () => one(db, "SELECT event_type FROM run_events WHERE run_id='run_D01'");
+  expect(delivered()).toBeUndefined();
+  call("resume_run", key);
+  advance(0);
+  expect(delivered()?.event_type).toBe("prompt_engine");
+});

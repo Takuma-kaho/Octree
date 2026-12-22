@@ -106,7 +106,8 @@ it("停止と同じ書き込みで行列と送信待ちを取り消し、次の�
     detail = () => call("get_item", key);
   advance(2000);
   const runId = detail().run!.id;
-  run(db, "UPDATE outbound SET state='waiting',run_id=? WHERE id='out_01'", runId);
+  call("decide", { item_id: "itm_D04", option_id: "opt_D04_1", draft_body: null });
+  run(db, "UPDATE outbound SET run_id=? WHERE item_id='itm_D04'", runId);
   run(
     db,
     `INSERT INTO effect_outbox(id,op_id,run_id,kind,payload,status,available_at,created_at) VALUES ('eff','op',?,'prompt_engine','{}','pending',0,0)`,
@@ -116,8 +117,9 @@ it("停止と同じ書き込みで行列と送信待ちを取り消し、次の�
   const n = events.length;
   advance(50000);
   expect(events.length).toBe(n);
-  expect(one(db, "SELECT state FROM outbound WHERE id='out_01'")?.state).toBe("cancelled");
+  expect(one(db, "SELECT state FROM outbound WHERE item_id='itm_D04'")?.state).toBe("cancelled");
   expect(one(db, "SELECT status FROM effect_outbox WHERE id='eff'")?.status).toBe("cancelled");
+  expect(call("get_item", { item_id: "itm_D04" }).item.state).toBe("needs_decision");
   expect(detail().messages).toHaveLength(3);
   call("resume_run", key);
   advance(1300);
@@ -147,7 +149,8 @@ it("まとめて表示する設定と、完了・順番待ちへの返信", () =
   expect(call("get_item", done).messages.at(-1)?.body).toBe("続けて");
   advance(1);
   expect(call("get_item", done).messages.at(-1)?.body).toContain("わかりました");
-  expect(call("get_item", queued).messages.at(-1)?.body).toBe("続けて");
+  expect(call("get_item", queued).messages.at(-1)?.body).toBe("わかりました。いまの作業に入れて進めます。");
+  expect(call("get_item", queued).item.work_state).toBe("queued");
 });
 it("実DBを開き直しても重複せず、残った行だけを届ける", () => {
   const dir = mkdtempSync(join(tmpdir(), "octree-thread-"));
@@ -267,4 +270,127 @@ it("似たものが届いたときのデモは条件に合った作業だけを�
     )?.trust
   ).toBe("external_untrusted");
   expect(one(db, "SELECT count(*) n FROM demo_matches")?.n).toBe(0);
+});
+
+const callers = [
+  { actor: "agent", id: "run_P01" },
+  { actor: "other_app", id: "cli_02" }
+] as const;
+it.each(callers)("停止からの再開と繰り返しの作成は本人だけ（$actor）", (caller) => {
+  const { call, invoke } = fixture();
+  const key = { item_id: call("start_thread", start).item.id };
+  call("stop_run", key);
+  const denied = { error: { code: "human_only" } };
+  expect.soft(invoke("reply_thread", { ...key, ...follow }, caller)).toMatchObject(denied);
+  expect.soft(invoke("start_thread", { ...start, repeat }, caller)).toMatchObject(denied);
+  expect(call("get_item", key).run?.state).toBe("stopped");
+});
+it.each(callers)("依頼と返信、付けたファイルは呼び出し元の印を保つ（$actor）", (caller) => {
+  const { call, invoke, db } = fixture();
+  const attachments = [{ kind: "file", name: "a.txt", mime: "text/plain", data: "YQ==" }];
+  const result = invoke("start_thread", { ...start, attachments }, caller);
+  if (!result.ok) throw Error(result.error.code);
+  const item_id = OPS.start_thread.output.parse(result.value).item.id;
+  const trust = caller.actor === "agent" ? "local_workspace" : "external_untrusted";
+  expect(invoke("reply_thread", { ...follow, item_id, attachments }, caller).ok).toBe(true);
+  const d = call("get_item", { item_id });
+  expect(d.messages.map((m) => m.trust)).toEqual([trust, trust]);
+  expect(one(db, "SELECT trust FROM runs WHERE item_id=?", item_id)?.trust).toBe(trust);
+  expect(d.artifacts.map((a) => one(db, "SELECT trust FROM artifacts WHERE id=?", a.id)?.trust)).toEqual([
+    trust,
+    trust
+  ]);
+});
+it("旧版で外部の依頼から作った自動の作業を時計が本人の依頼に変えない", () => {
+  const { call, db, advance } = fixture();
+  const { item, automation } = call("start_thread", { ...start, repeat: job.repeat });
+  run(db, "UPDATE runs SET trust='external_untrusted' WHERE item_id=?", item.id);
+  advance(86400000);
+  expect(
+    one(
+      db,
+      "SELECT r.trust FROM runs r JOIN items i ON i.id=r.item_id WHERE i.automation_id=? AND i.id<>?",
+      automation!.id,
+      item.id
+    )?.trust
+  ).toBe("external_untrusted");
+});
+it("届いた文をきっかけにする作業の許可は保存時と実行時の両方で自動まで", () => {
+  const { call, db, advance } = fixture();
+  const choiceFull = { ...choice, permission: "full" } as const;
+  const input = { repeat: { ...job.repeat, kind: "similar" as const, time: null }, choice: choiceFull };
+  const { item, automation } = call("start_thread", { ...start, ...input });
+  expect.soft(automation?.choice.permission).toBe("auto");
+  expect.soft(call("get_item", { item_id: item.id }).run?.choice.permission).toBe("auto");
+  const saved = call("save_automation", { ...job, ...input }).automation;
+  expect.soft(saved.choice.permission).toBe("auto");
+  run(db, "UPDATE automations SET permission='full' WHERE id=?", saved.id);
+  run(db, "INSERT INTO demo_matches(id,item_id,automation_id) VALUES ('m','itm_D04',?)", saved.id);
+  advance(0);
+  expect(
+    one(
+      db,
+      "SELECT r.permission FROM runs r JOIN items i ON i.id=r.item_id WHERE i.automation_id=?",
+      saved.id
+    )?.permission
+  ).toBe("auto");
+  expect(call("save_automation", { ...job, choice: choiceFull }).automation.choice.permission).toBe("full");
+});
+it("受信をきっかけにする作業が始められないときは30秒、60秒と待つ", () => {
+  const { call, db, advance } = fixture();
+  call("sign_out_engine", { engine_id: "agt_01" });
+  db.exec("INSERT INTO demo_matches(id,item_id,automation_id) VALUES ('m','itm_D04','aut_01')");
+  advance(0);
+  advance(250);
+  advance(29750);
+  call("sign_in_engine", { engine_id: "agt_01" });
+  advance(59999);
+  expect(one(db, "SELECT id FROM demo_matches WHERE id='m'")).toBeDefined();
+  advance(1);
+  expect(one(db, "SELECT id FROM demo_matches WHERE id='m'")).toBeUndefined();
+});
+it("地域の変更後は新しい現地の朝9時に動く", () => {
+  const old = process.env.TZ;
+  try {
+    process.env.TZ = "Asia/Tokyo";
+    const { call, advance } = fixture();
+    const { automation } = call("save_automation", job);
+    advance(0);
+    process.env.TZ = "America/New_York";
+    advance(60000);
+    const next = call("get_overview", {}).automations.find((a) => a.id === automation.id)!.next_run_at!;
+    expect(next).not.toBe(automation.next_run_at);
+    expect(new Date(next).getHours()).toBe(9);
+  } finally {
+    if (old === undefined) delete process.env.TZ;
+    else process.env.TZ = old;
+  }
+});
+it("本人の答えは停止中には渡さず、再開後に一度だけ渡す", () => {
+  const { call, db, advance } = fixture();
+  const key = { item_id: "itm_D03" };
+  call("answer_request", { ...key, request_id: "req_01", option_id: "opt_D03_1" });
+  call("stop_run", key);
+  advance(5000);
+  const answers = () =>
+    one(
+      db,
+      "SELECT count(*) n FROM run_events WHERE event_type='answer_request' AND json_extract(payload,'$.answer')='allow_once'"
+    )?.n;
+  expect(answers()).toBe(0);
+  call("resume_run", key);
+  advance(0);
+  advance(5000);
+  expect(answers()).toBe(1);
+});
+
+it("本人が始めた作業でも、ほかのアプリから返信を受けると作業の印が下がる", () => {
+  const { call, invoke, db } = fixture();
+  const item_id = call("start_thread", start).item.id;
+  const trust = () => one(db, "SELECT trust FROM runs WHERE item_id=?", item_id)?.trust;
+  expect(trust()).toBe("user");
+  expect(invoke("reply_thread", { ...follow, item_id }, { actor: "other_app", id: "cli_02" }).ok).toBe(true);
+  expect(trust()).toBe("external_untrusted");
+  call("reply_thread", { ...follow, item_id });
+  expect(trust()).toBe("external_untrusted");
 });

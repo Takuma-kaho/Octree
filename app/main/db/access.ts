@@ -99,7 +99,13 @@ export function authorize(
     ctx.permission = choice.permission;
     const def = one(db, "SELECT default_permission FROM agents WHERE engine=?", choice.engine);
     ctx.default_permission = C.Permission.parse(def?.default_permission ?? "ask");
-    const thread = one(db, "SELECT permission FROM runs WHERE item_id=? ORDER BY rowid DESC LIMIT 1", key);
+    const thread = one(
+      db,
+      "SELECT permission,state FROM runs WHERE item_id=? ORDER BY rowid DESC LIMIT 1",
+      key
+    );
+    ctx.creates_automation = op === "start_thread" && input.repeat != null;
+    ctx.resumes_work = op === "reply_thread" && thread?.state === "stopped";
     if (thread) ctx.thread_permission = C.Permission.parse(thread.permission);
   }
   if ((op === "reply" || op === "decide") && item && key) {

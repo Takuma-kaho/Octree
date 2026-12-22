@@ -1,3 +1,4 @@
+import type { Trust } from "@shared/codes";
 import type { Attachment, AttachmentView } from "@shared/model/item";
 import type { Automation } from "@shared/model/world";
 import { id, insert, one, update, type Db } from "../db";
@@ -15,7 +16,7 @@ function decode(data: string) {
     fail("invalid_request", "Check the file and its size.");
   return bytes;
 }
-function save(db: Db, owner: string, a: Upload | Saved, message?: string | null) {
+function save(db: Db, owner: string, a: Upload | Saved, message?: string | null, trust: Trust = "user") {
   const storage = services(db).storage;
   const name = a.name.split(/[/\\]/).at(-1)?.replaceAll("\0", "") || "file";
   const bytes = "data" in a ? decode(a.data) : readAttachment(storage.root, a.src.slice(5));
@@ -39,7 +40,7 @@ function save(db: Db, owner: string, a: Upload | Saved, message?: string | null)
       name,
       data,
       file_path: path,
-      trust: "user"
+      trust
     });
   }
   return { key, view: { kind: a.kind, name, src } };
@@ -50,7 +51,13 @@ export function automationFiles(db: Db, owner: string, files: Attachment[]): Sav
     return save(db, owner, a).view;
   });
 }
-export function attach(db: Db, item: string, a: Attachment | Saved, message?: string | null): AttachmentView {
+export function attach(
+  db: Db,
+  item: string,
+  a: Attachment | Saved,
+  message?: string | null,
+  trust: Trust = "user"
+): AttachmentView {
   if (a.kind === "pin") {
     const pin = required(one(db, "SELECT * FROM pins WHERE item_id=? AND id=?", item, a.pin_id));
     update(db, "pins", a.pin_id, { sent: true });
@@ -60,13 +67,13 @@ export function attach(db: Db, item: string, a: Attachment | Saved, message?: st
     const art = required(one(db, "SELECT * FROM artifacts WHERE item_id=? AND id=?", item, a.artifact_id));
     return { kind: a.kind, name: String(art.name || art.kind), src: a.artifact_id };
   }
-  return save(db, item, a, message).view;
+  return save(db, item, a, message, trust).view;
 }
 // 既存の判断の行列には、ファイル本体の代わりに参照だけを渡す。
-export function replyAttachments(db: Db, item: string, files: Attachment[]): Attachment[] {
+export function replyAttachments(db: Db, item: string, files: Attachment[], trust: Trust): Attachment[] {
   if (files.length) getItem(db, item);
   return files.map((a) => {
-    if ("data" in a) return { kind: "artifact", artifact_id: save(db, item, a, null).key };
+    if ("data" in a) return { kind: "artifact", artifact_id: save(db, item, a, null, trust).key };
     attach(db, item, a);
     return a;
   });

@@ -10,7 +10,7 @@ const AutomationId = z.object({ automation_id: z.string() });
 export const threadOps = {
   start_thread: defineOp({
     about:
-      "Start new work with an agent. Say what to do and how to know it is finished. The permission cannot be stronger than your own.",
+      "Start new work with an agent. Say what to do and how to know it is finished. Stay within your permission. Only the user can set repeat. Otherwise pass null.",
     input: z
       .object({
         text: z.string(),
@@ -36,7 +36,7 @@ export const threadOps = {
   }),
   reply_thread: defineOp({
     about:
-      "Ask a thread to continue, change direction, or do more. A stopped or finished thread starts working again.",
+      "Ask a thread to continue, change direction, or do more. Only the user can resume stopped work. Wait for them to restart it.",
     input: ItemId.extend({ body: z.string(), attachments: z.array(Attachment), choice: ModelChoice }),
     output: z.object({ item: ItemSummary, message: Message }),
     callers: { human: true, ai: "work", auto: false },

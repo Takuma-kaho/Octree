@@ -5,7 +5,8 @@ import { askHandlers } from "./ask";
 import { replyAttachments } from "./attachments";
 import type { OctreeEvent } from "@shared/events";
 import type { OpReply, OpName } from "@shared/ops";
-import { all, type Db } from "../db";
+import { callerTrust } from "../policy";
+import { all, update, type Db } from "../db";
 import type { Identity } from "../db/access";
 import { demoDialogs, Storage, type Dialogs } from "../files/storage";
 import { install, type Operations } from "./services";
@@ -14,6 +15,9 @@ import { dataOps } from "./data";
 import { appOps, providerOps } from "./providers";
 import { connectionOps, mcpOps } from "./connections";
 import { projectOps, ruleOps } from "./projects";
+import { automations } from "../db/world";
+import { refreshTimeZone } from "./automations";
+import { publish } from "../events";
 import { deliver } from "../demo/driver";
 
 export const handlers: Readonly<Record<string, Operations<OpName>[OpName]>> = {
@@ -23,7 +27,7 @@ export const handlers: Readonly<Record<string, Operations<OpName>[OpName]>> = {
   reply(ctx, input) {
     return inbox.reply(ctx, {
       ...input,
-      attachments: replyAttachments(ctx.db, input.item_id, input.attachments)
+      attachments: replyAttachments(ctx.db, input.item_id, input.attachments, callerTrust(ctx.caller))
     });
   },
   ...dataOps,
@@ -72,12 +76,28 @@ export function register(
     deliver(core.db, now, options.emit);
     for (const row of all(
       core.db,
-      `SELECT m.* FROM demo_matches m JOIN automations a ON a.id=m.automation_id WHERE a.enabled AND a.trigger='similar'`
+      `SELECT m.* FROM demo_matches m JOIN automations a ON a.id=m.automation_id WHERE a.enabled AND a.trigger='similar' AND m.retry_at<=?`,
+      now
     )) {
-      api.call("run_automation", { automation_id: row.automation_id }, { actor: "system" }, String(row.id));
+      const reply = api.call(
+        "run_automation",
+        { automation_id: row.automation_id },
+        { actor: "system" },
+        String(row.id)
+      );
+      if (!reply.ok) {
+        // 内部設計7章。再起動を挟んでも、利用できないエンジンを毎回呼ばない。
+        const attempts = Number(row.attempts);
+        update(core.db, "demo_matches", String(row.id), {
+          attempts: attempts + 1,
+          retry_at: now + Math.min(1800000, 30000 * 2 ** attempts)
+        });
+      }
     }
     if (now < checkAt) return;
     checkAt = now + 60000;
+    if (refreshTimeZone(core.db, now))
+      publish([{ type: "world.changed", lists: { automations: automations(core.db) } }], options.emit);
     for (const row of all(core.db, "SELECT id FROM automations WHERE enabled AND next_run_at<=?", now)) {
       api.call("run_automation", { automation_id: row.id }, { actor: "system" });
     }

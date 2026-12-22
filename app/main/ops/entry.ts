@@ -1,3 +1,4 @@
+import { refreshTimeZone } from "./automations";
 import { inputHash, receipt, record } from "../db/receipts";
 import type { OctreeEvent } from "@shared/events";
 import type { Language } from "@shared/model/settings";
@@ -76,6 +77,7 @@ export function createBackend(options: Options = {}) {
     const now = clock();
     seed(db, now, options.language ?? "en");
     restartGrace(db, now);
+    refreshTimeZone(db, now);
   } catch (error) {
     db.close();
     throw error;

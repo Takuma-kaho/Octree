@@ -52,6 +52,7 @@ export function seed(db: Db, now: number, language: Language) {
         permission: "auto",
         files: [],
         last_run_at: minutes ? ago(minutes) : null,
+        time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         next_run_at: minutes ? null : friday(now)
       });
     for (const { minutes, ...r } of rules)

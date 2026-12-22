@@ -1,3 +1,5 @@
+import type { ModelChoice } from "@shared/model/item";
+import type { Repeat } from "@shared/model/world";
 import { z } from "zod";
 import * as C from "@shared/codes";
 import type { OpDef } from "@shared/ops/define";
@@ -34,6 +36,8 @@ export interface Context {
   caller: Caller;
   definition: Pick<OpDef, "effect" | "callers">;
   engine_request?: boolean;
+  creates_automation?: boolean;
+  resumes_work?: boolean;
   permission?: C.Permission;
   thread_permission?: C.Permission;
   default_permission?: C.Permission;
@@ -88,6 +92,13 @@ export function weakest(...values: C.Trust[]): C.Trust {
       : "user";
 }
 
+// 承認制御設計4-5。古い設定からの実行でも、受信をきっかけに全権を渡さない。
+export function automationChoice(choice: ModelChoice, repeat?: Repeat | null): ModelChoice {
+  return repeat?.kind === "similar" && choice.permission === "full"
+    ? { ...choice, permission: "auto" }
+    : choice;
+}
+
 // 処理ロジック5-0。見立てには、決まった規則を通ったものだけ渡す。
 export function route(context: Context, review?: Review): Route {
   try {
@@ -99,7 +110,8 @@ export function route(context: Context, review?: Review): Route {
       action
     } = context;
     if (caller.actor === "user") return callers.human ? { result: "allow" } : deny("not_allowed");
-    if (effect === "root" || engine_request) return deny("human_only");
+    if (effect === "root" || engine_request || context.creates_automation || context.resumes_work)
+      return deny("human_only");
     if (caller.actor === "system") {
       if (!callers.auto) return deny("not_allowed");
     } else {
