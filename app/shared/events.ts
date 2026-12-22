@@ -1,0 +1,37 @@
+import type { AskTurn, ItemSummary, Message } from "./model/item";
+import type { Settings } from "./model/settings";
+import type { Overview, WaitingSend } from "./model/world";
+
+// 一覧ごと入れ替えて届くもの。どれも数が少ないので、1つずつの差分は送らない
+export type WorldLists = Pick<
+  Overview,
+  | "recent"
+  | "projects"
+  | "connectors"
+  | "notices"
+  | "policies"
+  | "engines"
+  | "mcp_servers"
+  | "found_mcp_servers"
+  | "client_apps"
+  | "rules"
+  | "automations"
+>;
+
+// 裏から画面へのできごと（内部設計書 3-2）。データベースへの書き込みが終わったあとに流す
+export type OctreeEvent =
+  // 案件が増えた・変わった
+  | { type: "item.changed"; item: ItemSummary }
+  // 中身（提案、下書き、成果物など）が変わった。開いていたら get_item で取り直す
+  | { type: "item.detail_changed"; item_id: string }
+  // スレッドに1通増えた、または書きかけの1通が伸びた（同じ id なら入れ替える）
+  | { type: "thread.message"; item_id: string; message: Message }
+  // 相談の答えが伸びた、終わった、止まった。answer はいつも全文
+  | { type: "ask.changed"; item_id: string; turn: AskTurn }
+  // 30秒待って送るものができた・終わった
+  | { type: "send.waiting"; send: WaitingSend }
+  | { type: "send.ended"; outbound_id: string; item_id: string; result: "sent" | "returned" | "failed" }
+  | { type: "settings.changed"; settings: Settings }
+  | { type: "world.changed"; lists: Partial<WorldLists> }
+  // すべて消した。はじめから開き直す
+  | { type: "data.deleted" };

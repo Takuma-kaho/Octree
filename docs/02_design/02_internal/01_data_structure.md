@@ -82,6 +82,8 @@
 | `work_state` | text | | `working`・`queued`・`stopped`（進行中のとき） |
 | `outcome` | text | | 結果の一行のコード |
 | `unread` | bool | 必 | |
+| `ask_reads` | text | | 相談役が読むもの（相談のパネルの上に出す） |
+| `ask_suggestions` | json | | すぐ聞ける質問 |
 | `arrived_at` | int | 必 | 届いた日時 |
 | `state_changed_at` | int | 必 | |
 | `deleted_at` | int | | |
@@ -95,8 +97,14 @@
 | `seq` | int | 必 | 案件の中の順番 |
 | `author_kind` | text | 必 | `person`・`agent`・`user`・`system` |
 | `author_name` | text | | |
+| `author_address` | text | | 相手のアドレス、チャンネルなど（名前の横に小さく出す） |
+| `author_color` | text | | 相手の印の色。はじめて届いたときに、使っていない色から順に決める |
+| `engine`・`model` | text | | エンジンが書いたとき |
+| `label` | text | | 名前の横の小さな文字（「wants to run a command」など） |
+| `headline` | text | | 大きく出す一文（問い） |
+| `failed` | bool | 必 | 失敗を知らせる1通か |
 | `kind` | text | 必 | 1通の種類（コード定義書 4章） |
-| `body` | text | | 本文 |
+| `body` | text | | 本文。段落は空行で分ける |
 | `to` | text | | 下書き・送った返事の宛先 |
 | `command` | json | | 実行したコマンド：コマンド、結果の要約、出力、終わり方 |
 | `work` | json | | 作業の記録：種類、数 |
@@ -172,7 +180,7 @@
 |---|---|
 | `projects` | `id`、`name`、`color`、`icon`、`state`（`active`・`archived`）、`sort` |
 | `project_folders` | `id`、`project_id`、`path`、`seq`、`created_by_app`（bool）、`github_repo` |
-| `connectors` | `id`、`service`、`account_label`、`state`、`enabled`（bool）、`feed`、`agents_allowed`（bool）、`checked_at`、`connect_method`（`cli_login`・`browser_login`・`app_password`・`api_key`）、`secret_ref`（`secrets/` のファイルの名前） |
+| `connectors` | `id`、`service`、`account_label`、`state`、`enabled`（bool）、`feed`、`agents_allowed`（bool）、`checked_at`、`connect_method`（`cli_login`・`browser_login`・`app_password`・`api_key`）、`secret_ref`（`secrets/` のファイルの名前）、`notice_dismissed_at`（Inbox の上の知らせを閉じた日時。状態が変わったら空にする） |
 | `connector_scopes` | `connector_id`、`scope`、`selected`（bool） |
 | `agents` | `id`、`engine`、`version`、`latest_version`、`state`、`plan_label`、`hidden_models`（json）、`default_permission`（`ask`・`edits`・`auto`・`full`。はじめは `auto`）、`checked_at` |
 | `mcp_servers` | `id`、`name`、`url`、`command`（json）、`local`（bool）、`state`、`enabled`（bool）、`found_in`、`secret_ref` |
