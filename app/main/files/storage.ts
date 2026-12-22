@@ -1,17 +1,16 @@
 import {
-  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
-  renameSync,
+  rmdirSync,
   rmSync,
   writeFileSync
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { randomUUID } from "node:crypto";
+import { afterTransaction, all, one, type Db } from "../db";
 import { resolveInside } from "../safe-path";
 
 export interface Dialogs {
@@ -82,12 +81,18 @@ function size(path: string): number {
 // 同じフォルダには、窓の部品（Chromium）が使うものも入る。数えるのは自分で作ったものだけ
 const OWN_SETTINGS = new Set(["window.json", "secrets"]);
 
+// 最初のスレッドと自動の作業が同じファイルを参照する場合がある。
+const references = `SELECT file_path path FROM artifacts WHERE file_path IS NOT NULL
+  UNION SELECT substr(json_extract(f.value,'$.src'),6) FROM automations a,json_each(a.files) f
+  UNION SELECT substr(json_extract(f.value,'$.src'),6) FROM ask_turns t,json_each(t.refs) f
+  UNION SELECT substr(json_extract(f.value,'$.src'),6) FROM messages m,json_each(m.attachments) f`;
 export class Storage {
   private readonly temporary: boolean;
   readonly dir: string;
-  private readonly rollback: (() => void)[] = [];
-  private readonly cleanup: (() => void)[] = [];
-  constructor(path?: string) {
+  constructor(
+    private readonly db: Db,
+    path?: string
+  ) {
     this.temporary = !path || path === ":memory:";
     this.dir = this.temporary ? mkdtempSync(join(tmpdir(), "octree-files-")) : dirname(resolve(path!));
   }
@@ -110,41 +115,83 @@ export class Storage {
   write(owner: string, key: string, ext: string, data: Buffer) {
     if (!/^[a-zA-Z0-9_-]+$/.test(owner) || !/^art_[a-zA-Z0-9_-]+$/.test(key) || !/^[a-z0-9]{1,12}$/.test(ext))
       throw Error("保存先が不正です");
-    mkdirSync(this.root, { recursive: true, mode: 0o700 });
+    // 全消去の片付けが失敗したまま保存すると、次の起動で新しい添付まで消えてしまう。
+    if (one(this.db, "SELECT 1 FROM pending_reset")) throw Error("全消去の片付けが未完了です");
+    const createdRoot = mkdirSync(this.root, { recursive: true, mode: 0o700 });
     if (!lstatSync(this.root).isDirectory()) throw Error("保存先が不正です");
-    mkdirSync(join(this.root, owner), { recursive: true, mode: 0o700 });
+    const dir = join(this.root, owner);
+    const created = mkdirSync(dir, { recursive: true, mode: 0o700 });
     const name = key + "." + ext,
       file = join(folder(this.root, owner), name);
+    let written = false;
+    afterTransaction(this.db, (committed) => {
+      if (committed) return;
+      if (written) rmSync(file, { force: true });
+      if (created && !readdirSync(dir).length) rmdirSync(dir);
+      if (createdRoot && !readdirSync(this.root).length) rmdirSync(this.root);
+    });
     writeFileSync(file, data, { flag: "wx", mode: 0o600 });
-    this.rollback.push(() => rmSync(file, { force: true }));
+    written = true;
     return owner + "/" + name;
   }
-  // DB の書き込みが失敗したら元のフォルダを戻せるよう、確定前は名前だけを変える。
-  clear() {
-    for (const name of [
-      "files",
-      "copies",
-      "secrets",
-      ...readdirSync(this.dir).filter((n) =>
-        /^app\.db\.v\d+\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.bak$/.test(n)
+  remove(path: string) {
+    const match = /^([a-zA-Z0-9_-]+)\/(art_[a-zA-Z0-9_-]+\.[a-z0-9]{1,12})$/.exec(path);
+    if (!match) throw Error("添付の場所が不正です");
+    afterTransaction(this.db, (committed) => {
+      if (!committed || one(this.db, `SELECT 1 FROM (${references}) WHERE path=?`, path)) return;
+      const dir = join(this.root, match[1]!);
+      if (
+        !lstatSync(this.root, { throwIfNoEntry: false })?.isDirectory() ||
+        !lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()
       )
-    ]) {
-      const from = join(this.dir, name);
-      if (!existsSync(from)) continue;
-      const to = join(this.dir, ".delete-" + randomUUID());
-      renameSync(from, to);
-      this.rollback.push(() => renameSync(to, from));
-      this.cleanup.push(() => rmSync(to, { recursive: true, force: true }));
-    }
+        return;
+      rmSync(join(dir, match[2]!), { force: true });
+      if (!readdirSync(dir).length) rmdirSync(dir);
+    });
   }
-  // 通知を受けて再度操作が呼ばれても、外側の書き込みを巻き戻さない。
-  begin() {
-    const start = this.rollback.length,
-      end = this.cleanup.length;
-    return (committed: boolean) => {
-      const rollback = this.rollback.splice(start);
-      const cleanup = this.cleanup.splice(end);
-      for (const action of committed ? cleanup : rollback.reverse()) action();
-    };
+  // 片付け中に終了しても、確定済みの全消去だけを再開する（処理ロジック10章）。
+  clear() {
+    this.db.exec("INSERT OR IGNORE INTO pending_reset VALUES(1)");
+    afterTransaction(this.db, (committed) => {
+      if (committed) this.finishReset();
+    });
+  }
+  finishReset() {
+    const names = readdirSync(this.dir).filter((n) =>
+      /^app\.db\.v\d+\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.bak$/.test(n)
+    );
+    for (const name of ["files", "copies", "secrets", "logs", ...names])
+      rmSync(join(this.dir, name), { recursive: true, force: true });
+    // 古い本文が空き領域にも書き込み履歴にも残らないよう、確定後に作り直す。
+    this.db.exec("VACUUM");
+    if (one(this.db, "PRAGMA wal_checkpoint(TRUNCATE)")?.busy) throw Error("データベースを使用中です");
+    this.db.exec("DELETE FROM pending_reset; PRAGMA wal_checkpoint(TRUNCATE)");
+  }
+  recover() {
+    if (one(this.db, "SELECT 1 FROM pending_reset")) this.finishReset();
+    for (const entry of readdirSync(this.dir, { withFileTypes: true }))
+      if (entry.name.startsWith(".delete-"))
+        rmSync(join(this.dir, entry.name), { recursive: true, force: true });
+    if (!lstatSync(this.root, { throwIfNoEntry: false })?.isDirectory()) return;
+    const live = new Set(all(this.db, references).map((row) => row.path));
+    for (const entry of readdirSync(this.root, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const dir = join(this.root, entry.name);
+      if (
+        !one(
+          this.db,
+          "SELECT 1 FROM items WHERE id=? UNION ALL SELECT 1 FROM automations WHERE id=?",
+          entry.name,
+          entry.name
+        )
+      ) {
+        rmSync(dir, { recursive: true, force: true });
+        continue;
+      }
+      for (const file of readdirSync(dir, { withFileTypes: true }))
+        if (file.isFile() && file.name.startsWith("art_") && !live.has(entry.name + "/" + file.name))
+          rmSync(join(dir, file.name));
+      if (!readdirSync(dir).length) rmdirSync(dir);
+    }
   }
 }

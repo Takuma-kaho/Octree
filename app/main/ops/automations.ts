@@ -1,3 +1,4 @@
+import { services } from "./services";
 import type { Automation } from "@shared/model/world";
 import type { OpParsed } from "@shared/ops";
 import { transaction, all, type Db, id, insert, one, run, update } from "../db";
@@ -54,6 +55,8 @@ export function saveJob(
     if (!enabled || !unchanged || old.match_text !== input.match_text)
       run(db, "DELETE FROM demo_matches WHERE automation_id=?", key);
     update(db, "automations", key, values);
+    for (const file of old.attachments)
+      if (!files.some((f) => f.src === file.src)) services(db).storage.remove(file.src.slice(5));
   } else
     insert(db, "automations", {
       ...values,
@@ -65,6 +68,8 @@ export function saveJob(
   return { automation: required(notifyJobs(ctx).find((a) => a.id === key)) };
 }
 export function removeJob(ctx: Context, key: string) {
+  const job = required(automations(ctx.db).find((a) => a.id === key));
+  for (const file of job.attachments) services(ctx.db).storage.remove(file.src.slice(5));
   run(ctx.db, "UPDATE items SET automation_id=NULL WHERE automation_id=?", key);
   if (!run(ctx.db, "DELETE FROM automations WHERE id=?", key).changes) fail("not_found");
   notifyJobs(ctx);

@@ -1,3 +1,4 @@
+import { services } from "./services";
 import type { ItemSummary } from "@shared/model/item";
 import { id as newId, insert, update, one, json, run, type Row } from "../db";
 import { setCount } from "../db/learning";
@@ -14,6 +15,7 @@ export interface Change extends Learning {
   new_run?: string;
   child?: string;
   message?: string;
+  uploaded?: string[];
 }
 export function saveUndo(
   { db, opId, now }: Context,
@@ -91,6 +93,10 @@ export function undo(ctx: Context, key: string, returning = false, failed = fals
   if (prev.new_run) {
     run(db, "UPDATE effect_outbox SET run_id=NULL WHERE run_id=? AND status='cancelled'", prev.new_run);
     run(db, "DELETE FROM runs WHERE id=?", prev.new_run);
+  }
+  for (const key of prev.uploaded ?? []) {
+    const file = one(db, "DELETE FROM artifacts WHERE id=? AND item_id=? RETURNING file_path", key, itemId);
+    if (typeof file?.file_path === "string") services(db).storage.remove(file.file_path);
   }
   if (prev.message) run(db, "DELETE FROM messages WHERE id=?", prev.message);
   if (prev.child) {

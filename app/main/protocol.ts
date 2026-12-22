@@ -11,7 +11,7 @@ export const APP_ORIGIN = "app://octree";
 // 画面が読めるのは、アプリに入っているものだけ。外への通信は全部止める（セキュリティ設計書 5-3）
 const CSP = [
   "default-src 'none'",
-  "script-src 'self'",
+  "script-src app://octree/assets/",
   // 部品の位置や色を style="…" で書いているので、書き込みの style だけ許す
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",

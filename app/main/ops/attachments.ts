@@ -23,7 +23,8 @@ function save(db: Db, owner: string, a: Upload | Saved, message?: string | null,
   const type = imageType(bytes);
   if (a.kind === "image" && !type) fail("invalid_request", "Choose a PNG, JPEG or WebP image.");
   const key = id("art");
-  const ext = type ?? /\.([a-z0-9]{1,12})$/i.exec(name)?.[1]?.toLowerCase() ?? "bin";
+  // 元の拡張子で Chromium がスクリプトと判断しないよう、表示名はDBだけに置く。
+  const ext = type ?? "bin";
   const path = storage.write(owner, key, ext, bytes);
   const src = "file:" + path;
   // 相談と自動の作業の添付は、元の案件の成果物に混ぜない。
@@ -70,10 +71,20 @@ export function attach(
   return save(db, item, a, message, trust).view;
 }
 // 既存の判断の行列には、ファイル本体の代わりに参照だけを渡す。
-export function replyAttachments(db: Db, item: string, files: Attachment[], trust: Trust): Attachment[] {
+export function replyAttachments(
+  db: Db,
+  item: string,
+  files: Attachment[],
+  trust: Trust,
+  uploaded: string[]
+): Attachment[] {
   if (files.length) getItem(db, item);
   return files.map((a) => {
-    if ("data" in a) return { kind: "artifact", artifact_id: save(db, item, a, null, trust).key };
+    if ("data" in a) {
+      const artifact_id = save(db, item, a, null, trust).key;
+      uploaded.push(artifact_id);
+      return { kind: "artifact", artifact_id };
+    }
     attach(db, item, a);
     return a;
   });

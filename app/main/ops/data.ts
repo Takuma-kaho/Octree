@@ -22,7 +22,7 @@ export const dataOps: Operations<"check_app_update" | "export_data" | "get_stora
   delete_all({ db, now, events }) {
     const { storage, language } = services(db);
     // 実行待ちを無効化し、相互参照している案件と自動の作業も同じ書き込みで消す。
-    db.exec(`PRAGMA secure_delete=ON; UPDATE runs SET state='stopped' WHERE state IN ('queued','working','waiting_user');
+    db.exec(`UPDATE runs SET state='stopped' WHERE state IN ('queued','working','waiting_user');
       PRAGMA defer_foreign_keys=ON;
       DELETE FROM demo_messages; DELETE FROM demo_answers; DELETE FROM demo_folders; DELETE FROM demo_matches;
       DELETE FROM demo_deliveries; DELETE FROM learning_counts; DELETE FROM effect_outbox;

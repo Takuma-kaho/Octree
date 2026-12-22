@@ -1,3 +1,4 @@
+import { services } from "../../app/main/ops/services";
 import {
   mkdtempSync,
   readFileSync,
@@ -11,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createBackend } from "../../app/main/ops/entry";
 import { one } from "../../app/main/db";
 import { getSettings } from "../../app/main/db/settings";
@@ -33,6 +34,9 @@ it("保存先を選んで書き出し、すべて消したらデモに戻る", (
     destination = join(dir, "missing", "export.zip");
     expect(b.call("export_data", {})).toMatchObject({ error: { code: "busy" } });
     destination = zip;
+    expect(b.call("save_draft", { item_id: "itm_D04", body: "private: contact+octree@example.org" }).ok).toBe(
+      true
+    );
     b.call("set_setting", { changes: { sound: false } });
     b.db.exec("UPDATE items SET deleted_at=1 WHERE id='itm_P02'");
     expect(b.call("export_data", {})).toEqual({ ok: true, value: { path: zip } });
@@ -41,6 +45,8 @@ it("保存先を選んで書き出し、すべて消したらデモに戻る", (
     expect(data.readUInt32LE(data.length - 22)).toBe(0x06054b50);
     const body = data.subarray(41, 41 + data.readUInt32LE(18)).toString();
     expect(JSON.parse(body)).toMatchObject({ format: 1, settings: { sound: false } });
+    expect(body).toContain("private: [redacted]");
+    expect(body).not.toContain("contact+octree@example.org");
     expect(body).not.toMatch(/itm_P02|token_hash|secret_ref|@minato-cafe.jp|@gmail.com/);
     // 同じフォルダに書き出した ZIP は、アプリのデータとして数えない
     const bytes = readdirSync(dir)
@@ -77,5 +83,116 @@ it("添付をHTMLとして実行させず、リンクや範囲外を読まない
       expect(attachmentResponse(root, p).status).toBe(404);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("長い本文を短くしてから全消去しても、DB・履歴・更新前コピーに断片を残さない", () => {
+  const dir = mkdtempSync(join(tmpdir(), "octree-clear-"));
+  const path = join(dir, "app.db");
+  const b = createBackend({ path });
+  try {
+    const marker = "previous-private-text-547920";
+    const save = (body: string) => b.call("save_draft", { item_id: "itm_D04", body });
+    expect(save(marker.repeat(5000)).ok).toBe(true);
+    b.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    expect(readFileSync(path).includes(marker)).toBe(true);
+    // 旧版で短縮され、すでに空き領域に残っている本文も全消去の対象。
+    b.db.exec("PRAGMA secure_delete=OFF");
+    expect(save("短い").ok).toBe(true);
+    b.db.exec("PRAGMA secure_delete=ON; PRAGMA wal_checkpoint(TRUNCATE)");
+    expect(readFileSync(path).includes(marker)).toBe(true);
+    expect(b.call("set_setting", { changes: { sound: false } }, undefined, "op_before").ok).toBe(true);
+    const backup = path + ".v5.12345678-1234-4234-8234-123456789abc.bak";
+    writeFileSync(backup, marker);
+    for (const name of ["files", "secrets", "copies", "logs"]) {
+      mkdirSync(join(dir, name), { recursive: true });
+      writeFileSync(join(dir, name, "old"), marker);
+    }
+    // 確定前にファイルを移すと、この瞬間の強制終了で旧DBが添付を失う。
+    b.db.function("file_in_place", () => Number(existsSync(join(dir, "files", "old"))));
+    b.db.exec(
+      "CREATE TRIGGER intact BEFORE INSERT ON logs WHEN NEW.op='delete_all' AND file_in_place()=0 BEGIN SELECT RAISE(ABORT,'missing'); END"
+    );
+    expect(b.call("delete_all", {}).ok).toBe(true);
+    expect(one(b.db, "SELECT 1 FROM op_receipts")).toBeUndefined();
+    expect(one(b.db, "SELECT 1 FROM logs WHERE op!='delete_all'")).toBeUndefined();
+    expect(existsSync(backup)).toBe(false);
+    for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      if (entry.isFile())
+        expect(readFileSync(join(entry.parentPath, entry.name)).includes(marker), entry.name).toBe(false);
+    }
+    expect(statSync(path + "-wal").size).toBe(0);
+  } finally {
+    b.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+it("起動時は削除途中のフォルダと持ち主のない添付だけを片付ける", () => {
+  const dir = mkdtempSync(join(tmpdir(), "octree-orphans-"));
+  const path = join(dir, "app.db");
+  const b = createBackend({ path });
+  try {
+    expect(
+      b.call("reply", {
+        item_id: "itm_D04",
+        body: "返信",
+        choice: null,
+        attachments: [{ kind: "file", mime: "text/plain", name: "a.txt", data: "YQ==" }]
+      }).ok
+    ).toBe(true);
+    b.close();
+    for (const sub of [".delete-old", "files/itm_orphan", "files/aut_orphan"]) {
+      mkdirSync(join(dir, sub), { recursive: true });
+      writeFileSync(join(dir, sub, "art_old.bin"), "old");
+    }
+    const next = createBackend({ path });
+    try {
+      expect(existsSync(join(dir, ".delete-old"))).toBe(false);
+      expect(readdirSync(join(dir, "files"))).toEqual(["itm_D04"]);
+      expect(readdirSync(join(dir, "files", "itm_D04"))).toHaveLength(1);
+    } finally {
+      next.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("全消去の確定直後に終了しても、起動時にコピーとログを消す", () => {
+  const dir = mkdtempSync(join(tmpdir(), "octree-reset-"));
+  const path = join(dir, "app.db");
+  const backup = path + ".v5.12345678-1234-4234-8234-123456789abc.bak";
+  try {
+    const b = createBackend({ path });
+    try {
+      writeFileSync(backup, "private");
+      mkdirSync(join(dir, "logs"));
+      // 確定後の片付けだけを中断し、次の起動で再開できるか確かめる。
+      vi.spyOn(services(b.db).storage, "finishReset").mockImplementation(() => {
+        throw Error("中断");
+      });
+      expect(b.call("delete_all", {}).ok).toBe(false);
+      expect(existsSync(backup)).toBe(true);
+      // 復旧時に消えてしまう新しい添付を、保存済みと伝えない。
+      expect(
+        b.call("reply", {
+          item_id: "itm_D04",
+          body: "次の返信",
+          choice: null,
+          attachments: [{ kind: "file", mime: "text/plain", name: "next.txt", data: "YQ==" }]
+        })
+      ).toMatchObject({ error: { code: "busy" } });
+    } finally {
+      b.close();
+    }
+    const next = createBackend({ path });
+    try {
+      expect(existsSync(backup)).toBe(false);
+      expect(existsSync(join(dir, "logs"))).toBe(false);
+    } finally {
+      next.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

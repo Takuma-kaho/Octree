@@ -7,21 +7,35 @@ import { sending } from "./migrations/002-sending";
 import { receipts } from "./migrations/003-receipts";
 import { work } from "./migrations/004-work";
 import { messageFiles } from "./migrations/005-message-files";
-
 import { postImages } from "./migrations/006-post-images";
 
 export type Db = DatabaseSync;
 export type Row = Record<string, SQLOutputValue>;
 export const id = (prefix: string) => prefix + "_" + randomUUID();
+// 操作と送信担当のどちらが取り消しても、対応する書き込みが確定してからファイルを消す。
+type Finish = (committed: boolean) => void;
+const pending = new WeakMap<Db, Finish[]>();
+export function afterTransaction(db: Db, action: Finish) {
+  const actions = pending.get(db);
+  if (!actions) throw Error("書き込みの外です");
+  actions.push(action);
+}
 export function transaction<T>(db: Db, work: () => T): T {
   db.exec("BEGIN IMMEDIATE");
+  const actions: Finish[] = [];
+  pending.set(db, actions);
+  let committed = false;
   try {
     const value = work();
     db.exec("COMMIT");
+    committed = true;
     return value;
   } catch (error) {
-    db.exec("ROLLBACK");
+    if (db.isTransaction) db.exec("ROLLBACK");
     throw error;
+  } finally {
+    pending.delete(db);
+    for (const action of committed ? actions : actions.reverse()) action(committed);
   }
 }
 
@@ -52,7 +66,7 @@ export function openDatabase(
   try {
     if (!existing) db.exec("PRAGMA auto_vacuum=INCREMENTAL");
     db.exec(
-      "PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL"
+      "PRAGMA secure_delete=ON; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL"
     );
     const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
     if (version > migrations.length) throw Error("このデータには新しい版が必要です");

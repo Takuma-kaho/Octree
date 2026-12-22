@@ -73,16 +73,17 @@ function dispatch(ctx: Context, name: OpName, input: Record<string, unknown>): u
 export function createBackend(options: Options = {}) {
   const { clock = Date.now, review, emit } = options;
   const db = openDatabase(options.path);
+  const sender = options.sender ?? fakeSender(db);
   try {
     const now = clock();
     seed(db, now, options.language ?? "en");
     restartGrace(db, now);
     refreshTimeZone(db, now);
+    return register({ db, call, tick, close: () => db.close() }, options);
   } catch (error) {
     db.close();
     throw error;
   }
-  const sender = options.sender ?? fakeSender(db);
   function call(name: string, raw: unknown, identity: Identity = { actor: "user" }, opId?: string): OpReply {
     const events: OctreeEvent[] = [];
     try {
@@ -152,5 +153,4 @@ export function createBackend(options: Options = {}) {
       publish(events, emit);
     }
   }
-  return register({ db, call, tick, close: () => db.close() }, options);
 }

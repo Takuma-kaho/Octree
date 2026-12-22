@@ -209,7 +209,7 @@
 | 1回の判断で変えるもの | `decisions` を足し、`items`・`proposals`・`requests`・`outbound` を1回の書き込みで変える |
 | 出どころの印 | 弱い順に `external_untrusted` ＜ `local_workspace` ＜ `user`。いくつかのものから作ったら、いちばん弱い印を引き継ぐ。印を強くする操作は作らない |
 | 任せる範囲 | 当たる行がなければ `human_first`。相手を決めた行は `connector_id` を必ず持ち、ほかのアカウントには当てない。いくつも当たったら、相手 → 種類 → プロジェクト → コネクターの順に、細かく決めたものを使う。同じ細かさなら、きつい方 |
-| 止める | `runs.state` と `items.work_state` を `stopped` にし、その `run_id` に結びつく、まだ始まっていない `effect_outbox` と `outbound` を `cancelled` にする。1回の書き込みで行う |
+| 止める | `runs.state` と `items.work_state` を `stopped` にし、その作業・案件の送信待ちを判断ごと取り消す。エンジンへの返答と差分コメントは再開まで保留する。1回の書き込みで行う |
 | 取り消し | `decisions.undone_at` を入れ、変えたものを元に戻す。`outbound` と、まだ始まっていない `effect_outbox` は `cancelled` にする |
 | ピンの番号 | 送っていないピンを消したら、同じ成果物の送っていないピンの `n` を詰める |
 | 設定の値 | 中の値はコード定義書 13章の値。画面の短い書き方は使わない。`settings` には変えたものだけを残し、ほかは読むときに、今のはじめの値で補う（あとから設定が増えても、前のデータのまま開ける） |
@@ -235,4 +235,4 @@
 
 - 段階1では、未配信の作業記録を `demo_messages`、相談の回答を `demo_answers` に配信予定時刻とともに持つ。受信時に条件の合った作業は `demo_matches` に置き、開始と同時に消す。作成を模擬したフォルダは `demo_folders` に置く。`automations` と `client_apps` の `sort` は新しいものを先頭に追加するために使う。接続鍵は再送しないので `connect_app` の受領記録には結果を残さない。
 - 添付ファイルの参照は `file:<案件ID>/<成果物ID>.<拡張子>`。未実行の自動の作業は案件IDの代わりに自動の作業のIDで保存し、実行ごとに新しい案件にコピーする。画面は `app://octree/files/` 以下で開く。画像以外はダウンロード専用。
-- 6版で投稿の画像を参照文字列から `{name, src}` に移す。相談を同じ条件で再開するため `ask_turns.effort` と `speed` を残す（旧版は medium・standard）。`demo_matches.attempts` と `retry_at` は再試行回数と次に試せる日時、`automations.time_zone` は次回日時の計算に使った地域。
+- 全消去の片付けが終わるまで `pending_reset` に1行残す。6版で投稿の画像を参照文字列から `{name, src}` に移す。相談を同じ条件で再開するため `ask_turns.effort` と `speed` を残す（旧版は medium・standard）。`demo_matches.attempts` と `retry_at` は再試行回数と次に試せる日時、`automations.time_zone` は次回日時の計算に使った地域。

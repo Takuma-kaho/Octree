@@ -1,3 +1,6 @@
+import { crc32 } from "node:zlib";
+import { existsSync } from "node:fs";
+import { services } from "../../app/main/ops/services";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -119,4 +122,115 @@ it.each(["", "画像を確認"])("画像付きの相談を添付の再指定な�
   expect(retry.turn.attachments).toEqual(turn.attachments);
   advance(3000);
   expect(call("get_item", { item_id: ask.item_id }).ask.turns[0]?.answer).toContain("画像も見ました");
+});
+
+it.each(["js", "mjs"])("添付の%sを実行可能な名前や形式で配信しない", (ext) => {
+  const { call, db } = fixture();
+  const name = "script." + ext;
+  const { turn } = call("ask", {
+    ...ask,
+    attachments: [{ ...file, name, data: Buffer.from("window.ran=true").toString("base64") }]
+  });
+  const path = turn.attachments[0]!.src!.slice(5);
+  expect(turn.attachments[0]?.name).toBe(name);
+  expect(path).toMatch(/\.bin$/);
+  const response = attachmentResponse(services(db).storage.root, path);
+  expect(response.headers.get("content-type")).toBe("application/octet-stream");
+  expect(response.headers.get("content-disposition")).toBe("attachment");
+  expect(response.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+  expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+});
+it.each(["image", "file"] as const)("正しい形式の%sも復号後10MiBが上限", (kind) => {
+  const { invoke } = fixture();
+  const limit = 10 * 1024 * 1024;
+  function data(size: number) {
+    if (kind === "file") return Buffer.alloc(size, 65).toString("base64");
+    // 有効なPNGの終端の前に、長さと検査値を持つ補助チャンクを足す。
+    const png = Buffer.from(image.data, "base64");
+    const chunk = Buffer.alloc(size - png.length, 65);
+    chunk.writeUInt32BE(chunk.length - 12);
+    chunk.write("tEXtMemo\0", 4);
+    chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+    return Buffer.concat([png.subarray(0, -12), chunk, png.subarray(-12)]).toString("base64");
+  }
+  const upload =
+    kind === "image"
+      ? { ...image, name: "image.png", mime: "image/png" }
+      : { ...file, name: "text.txt", mime: "text/plain" };
+  const send = (size: number) => invoke("ask", { ...ask, attachments: [{ ...upload, data: data(size) }] });
+  expect(send(limit).ok).toBe(true);
+  expect(send(limit + 1)).toMatchObject({ error: { code: "invalid_request" } });
+});
+it("失敗したスレッドの添付フォルダを残さない", () => {
+  const { invoke, db } = fixture();
+  const root = services(db).storage.root;
+  db.exec("CREATE TRIGGER reject_start BEFORE INSERT ON logs BEGIN SELECT RAISE(ABORT,'no'); END");
+  expect(
+    invoke("start_thread", {
+      text: "作業",
+      choice,
+      folder_id: null,
+      project_id: null,
+      separate_copy: true,
+      priority: null,
+      repeat: null,
+      match_text: null,
+      mode: "ask_first",
+      attachments: [file]
+    })
+  ).toMatchObject({ error: { code: "busy" } });
+  expect(existsSync(root) ? readdirSync(root) : []).toEqual([]);
+});
+it("返信の取り消しは新規の添付だけを確定後に消し、再送で増やさない", () => {
+  const { call, invoke, db } = fixture();
+  const input = { item_id: "itm_D04", body: "返信", choice: null, attachments: [file] };
+  const dir = join(services(db).storage.root, input.item_id);
+  const before = call("get_item", { item_id: input.item_id }).artifacts;
+  const result = call("reply", input);
+  if (!("undo" in result)) throw Error("取り消しなし");
+  const undo = { undo_id: result.undo!.id };
+  db.exec("CREATE TRIGGER reject_undo BEFORE INSERT ON logs BEGIN SELECT RAISE(ABORT,'no'); END");
+  expect(invoke("undo", undo).ok).toBe(false);
+  expect(readdirSync(dir)).toHaveLength(1);
+  db.exec("DROP TRIGGER reject_undo");
+  call("undo", undo);
+  expect(call("get_item", { item_id: input.item_id }).artifacts).toEqual(before);
+  expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
+  call("reply", input);
+  expect(readdirSync(dir)).toHaveLength(1);
+});
+it("自動の作業から外した添付と削除した作業の添付を消し、スレッドの表示を保つ", () => {
+  const { call, db } = fixture();
+  const root = services(db).storage.root;
+  const base = {
+    text: "作業",
+    mode: "ask_first" as const,
+    choice,
+    repeat: { kind: "daily" as const, days: [], time: "9:00", date: null, every: null },
+    match_text: null,
+    project_id: null
+  };
+  const input = { ...base, id: null, enabled: true, attachments: [file, image], keep_attachments: [] };
+  const { automation: a } = call("save_automation", input);
+  const { item } = call("run_automation", { automation_id: a.id });
+  const [first, second] = a.attachments.map((f) => f.src);
+  const exists = (src: string) => existsSync(join(root, src.slice(5)));
+  call("save_automation", { ...input, id: a.id, attachments: [], keep_attachments: [second!] });
+  expect(exists(first!)).toBe(false);
+  expect(exists(second!)).toBe(true);
+  call("delete_automation", { automation_id: a.id });
+  expect(exists(second!)).toBe(false);
+  const started = call("start_thread", {
+    ...base,
+    attachments: [file],
+    folder_id: null,
+    priority: null,
+    separate_copy: true
+  });
+  call("delete_automation", { automation_id: started.automation!.id });
+  for (const id of [started.item.id, item.id]) {
+    const files = call("get_item", { item_id: id }).messages[0]!.attachments;
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) expect(exists(f.src!)).toBe(true);
+  }
 });
