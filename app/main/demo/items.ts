@@ -745,7 +745,7 @@ export const messages = [
     minutes: 180,
     kind: "question",
     author_kind: "agent",
-    engine: "codex",
+    engine: "claude_code",
     headline: "原因を調べて、Issueにコメントしておく？"
   },
   {

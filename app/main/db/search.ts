@@ -50,7 +50,8 @@ export const sourceName = (item: ItemSummary) => names[item.source];
 function lines(db: Db, key: string) {
   return all(
     db,
-    `SELECT headline,body FROM messages WHERE item_id=? AND kind NOT IN ('work_log','command','outcome') ORDER BY seq`,
+    `SELECT headline,body FROM messages WHERE item_id=? AND kind NOT IN ('work_log','command','outcome') UNION ALL SELECT NULL,reply_text FROM decisions WHERE item_id=? AND kind IN ('reply','instruct') AND undone_at IS NULL`,
+    key,
     key
   )
     .flatMap((m) => [m.headline, m.body])

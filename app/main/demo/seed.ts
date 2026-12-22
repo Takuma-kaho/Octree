@@ -76,6 +76,7 @@ export function seed(db: Db, now: number, language: Language) {
         insert(db, "messages", {
           failed: false,
           ...m,
+          model: m.engine ? (m.engine === "codex" ? "GPT-5.5" : "Opus 5.5") : null,
           trust: m.author_kind === "user" ? "user" : trust,
           at: ago(minutes)
         });

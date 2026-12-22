@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  Notice,
   Connector,
   EngineInfo,
   Project,
@@ -53,7 +54,7 @@ export function notices(db: Db) {
   return all(
     db,
     "SELECT id,id connector_id,service FROM connectors WHERE state='expired' AND notice_dismissed_at IS NULL AND enabled=1"
-  );
+  ).map((r) => Notice.parse(r));
 }
 export function engines(db: Db) {
   return all(db, "SELECT * FROM agents ORDER BY rowid").map((a) => {
