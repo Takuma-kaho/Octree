@@ -151,4 +151,16 @@ export const ITEM = [
   ["Week", "週", "周", "週", "주", "Semana", "Semana", "Semaine", "Woche"],
   ["vs usual", "いつもとの差", "与平时相比", "與平時相比", "평소 대비", "vs. lo habitual", "vs. o normal", "vs. d’habitude", "vs. üblich"],
   ["Usual {n}", "いつも {n}", "平时 {n}", "平時 {n}", "평소 {n}", "Habitual {n}", "Normal {n}", "Habituel {n}", "Üblich {n}"],
+
+  // 外へ送るものを、どこまで任せるか
+  ["Ask me first", "先に聞く", "先问我", "先問我", "먼저 묻기", "Preguntarme antes", "Perguntar antes", "Me demander d’abord", "Erst fragen"],
+  ["Send after 30s", "30秒後に送る", "30 秒后发送", "30 秒後傳送", "30초 뒤 보내기", "Enviar en 30 s", "Enviar em 30 s", "Envoyer après 30 s", "Nach 30 s senden"],
+  ["Send right away", "すぐに送る", "立即发送", "立即傳送", "바로 보내기", "Enviar al momento", "Enviar na hora", "Envoyer aussitôt", "Sofort senden"],
+  ["Waits in To decide", "判断待ちに入ります", "放进“待决定”", "放進「待決定」", "결정 대기에 들어갑니다", "Espera en Por decidir", "Espera em A decidir", "Attend dans À décider", "Wartet unter Zu entscheiden"],
+  ["You can undo until then", "それまでは取り消せます", "在此之前可以撤销", "在此之前可以復原", "그 전까지 취소할 수 있습니다", "Puedes deshacer hasta entonces", "Dá para desfazer até lá", "Annulable jusque-là", "Bis dahin widerrufbar"],
+  ["Only shows up in Done", "完了にだけ残ります", "只出现在“已完成”", "只出現在「已完成」", "완료에만 남습니다", "Solo aparece en Hecho", "Só aparece em Concluído", "Visible seulement dans Terminé", "Nur unter Erledigt sichtbar"],
+  ["Last {n} went out unchanged", "直近の{n}通は、直さずに送りました", "最近 {n} 封都未修改就发送了", "最近 {n} 封都未修改就傳送了", "최근 {n}통은 수정 없이 보냈습니다", "Los últimos {n} salieron sin cambios", "Os últimos {n} saíram sem mudanças", "Les {n} derniers envoyés tels quels", "Die letzten {n} gingen unverändert raus"],
+  ["Next replies to {x}", "{x} への次からの返信", "以后给 {x} 的回复", "之後給 {x} 的回覆", "다음부터 {x} 님께 보내는 답장", "Próximas respuestas a {x}", "Próximas respostas a {x}", "Prochaines réponses à {x}", "Nächste Antworten an {x}"],
+  ["Replied for you", "代わりに返信しました", "已替你回复", "已替你回覆", "대신 답장했습니다", "Respondido por ti", "Respondido por você", "Répondu pour vous", "Für dich beantwortet"],
+  ["Sending in", "送信まで", "发送倒计时", "傳送倒數", "보내기까지", "Se envía en", "Envia em", "Envoi dans", "Senden in"]
 ];

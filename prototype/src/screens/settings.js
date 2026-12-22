@@ -6,7 +6,7 @@
 // - つながる先は Connections（Apps・MCP servers・Other apps）。つないだものは、どのエンジンでも使える
 // - メニュー・考え中・モデルのポップアップ・切り替えの下じきは shell/agent-ui.js と seg.js（右パネルと共通）
 import { CONNECTIONS, NOTICES, PROJECTS, SOURCES } from "../data/demo.js";
-import { APP_CATALOG, ENGINES, MCP_SERVERS, FOUND_MCP, OUTSIDE, AUTOMATIONS, AUTOMATION_EXAMPLES, RULES, NEWS, LICENSES } from "../data/demo-settings.js";
+import { APP_CATALOG, APP_KEYS, ENGINES, MCP_SERVERS, FOUND_MCP, OUTSIDE, DELEGATED, AUTOMATIONS, AUTOMATION_EXAMPLES, RULES, NEWS, LICENSES } from "../data/demo-settings.js";
 import { sourceMark } from "../shell/sidebar-nav.js";
 import { logo } from "../shell/brand.js";
 import { prefs, PREF_DEFAULTS, savePrefs } from "../shell/prefs.js";
@@ -17,6 +17,7 @@ import { LANGS, t as tr } from "../shell/i18n.js";
 import { projMark } from "../shell/project-mark.js";
 import { esc, ic, IC as BASE_IC, av, PROVIDERS, createModelPicker, bindMotionCleanup, matrix, PERMS, PERM_DEFAULT, keepInside } from "../shell/agent-ui.js";
 import { priBars, priItems } from "../shell/pri-menu.js";
+import { SEND_LEVELS, sendLevel, setSendLevel } from "../shell/sending.js";
 import { composerHtml as composer, trayHtml as tray, fitInput, imageRefs } from "../shell/composer.js";
 import { HEARD } from "../data/demo-thread.js";
 
@@ -66,10 +67,10 @@ const TOC = [
   ["Connections", [["apps", "Apps", IC.apps], ["mcp", "MCP servers", IC.mcp], ["other", "Other apps", IC.inbox]]],
   [null, [["data", "Data", IC.data], ["about", "About", IC.info]]]
 ];
-const NAME = Object.fromEntries(TOC.flatMap((g) => g[1]).map(([id, n]) => [id, n]));
+export const NAME = Object.fromEntries(TOC.flatMap((g) => g[1]).map(([id, n]) => [id, n]));
 
 // 設定の検索（ページ・行・言いかえ）
-const INDEX = [
+export const INDEX = [
   ["general", "Notify me about", "notification alert 通知"], ["general", "Quiet hours", "night do not disturb 夜"], ["general", "Morning summary", "digest 朝 まとめ"],
   ["general", "Send with", "enter keyboard 送信"], ["general", "Open at login", "startup 起動"], ["appearance", "Time format", "clock relative 時刻"], ["general", "Language", "english 日本語 中文 한국어 español português français deutsch 言語"],
   ["appearance", "Color scheme", "theme dark light テーマ"], ["appearance", "Text size", "font 文字"], ["appearance", "Inbox rows", "density compact 行"], ["appearance", "Reduce motion", "animation 動き"], ["appearance", "Forest on New thread", "scenery pixel 森 ドット絵 飾り"],
@@ -123,7 +124,8 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
   let copied = null;
   let toastHtml = "";
   let toastTimer = 0;
-  let dlg = null; // null | addApp | addMcp
+  let keyFor = null; // 鍵を入れているアプリ { src, v: [], bad, only }。only：はじめての画面から来た
+  let dlg = null; // null | addApp | appKey | addMcp
   let form = { name: "", how: "url", where: "", auth: "auto" };
   let appSel = CONNECTIONS[0]?.id;
   let provSel = ENGINES[0].id;
@@ -363,7 +365,12 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
         <div class="st-drow"><div class="tx"><div class="st-tt">Bring into Inbox</div><div class="st-ds">What lands in To decide</div></div><div class="ctl">${dd("feed-" + c.id, A.feeds, c.feed, anim)}</div></div>
         ${A.scope ? `<div class="st-drow"><div class="tx"><div class="st-tt">From</div><div class="st-ds">Only these ${A.scope[0].toLowerCase()}</div></div><div class="ctl">${multi("scope-" + c.id, A.scope[0], A.scope[1], c.scope || A.scope[1], anim)}</div></div>` : ""}
       </div>
-      <div class="st-dsec"><h3>Agents</h3><div class="st-drow"><div class="tx"><div class="st-tt">Agents can use it</div><div class="st-ds">${esc(A.can)}. Sending waits for your OK.</div>${usedBy()}</div><div class="ctl">${sw("ag-" + c.id, c.agents, "Agents can use it")}</div></div></div>
+      <div class="st-dsec"><h3>Agents</h3><div class="st-drow"><div class="tx"><div class="st-tt">Agents can use it</div><div class="st-ds">${esc(A.can)}</div>${usedBy()}</div><div class="ctl">${sw("ag-" + c.id, c.agents, "Agents can use it")}</div></div></div>
+      <div class="st-dsec"><h3>Sending</h3>
+        ${A.own ? `<div class="st-drow is-inline"><div class="tx"><div class="st-tt">${A.own}</div></div><div class="ctl">${dd(`snd-${c.source}|${A.own}`, SEND_LEVELS, sendLevel(c.source, A.own), anim, { sm: true, wide: true })}</div></div>` : ""}
+        ${DELEGATED.filter((d) => d.src === c.source && d.who !== A.own).map((d) => `<div class="st-drow is-inline" data-st-row="snd-${esc(d.who)}"><div class="tx"><div class="st-tt">${esc(d.who)}</div><div class="st-ds">${d.kind}</div></div><div class="ctl">${dd(`snd-${c.source}|${d.who}`, SEND_LEVELS, d.level, anim, { sm: true, wide: true })}</div></div>`).join("")}
+        <div class="st-drow is-inline"><div class="tx"><div class="st-tt">${DELEGATED.some((d) => d.src === c.source && d.who !== A.own) ? "Everyone else" : "Everyone"}</div><div class="st-ds">Replies</div></div><div class="ctl"><span class="st-ds" style="margin:0">Ask me first</span></div></div>
+      </div>
       <div class="st-dsec"><h3>Account</h3><div class="st-drow"><div class="tx"><div class="st-tt">${mail("app-" + c.id, c.account)}</div><div class="st-ds">Kept in your Mac’s Keychain</div></div><div class="ctl">${A.alt && !CONNECTIONS.some((x) => x.source === c.source && x.account === A.alt) ? `<button type="button" class="st-btn is-sm" data-st-another="${c.source}">${IC.plus}Another account</button>` : ""}<button type="button" class="st-btn is-sm is-ghost is-danger" data-st-off="${c.id}">Disconnect</button></div></div></div>`;
     return sec("Apps", `<div class="st-md${mdDetail ? " show-detail" : ""}"><div class="st-md-list">${list}</div><div class="st-md-detail${detailCls("app:" + c.id)}">${det}</div></div>`, { card: false, p: "Bring things into Inbox, and let agents use them.", fill: true });
   }
@@ -403,7 +410,7 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
       row({ t: "On this computer", d: "Items 31 MB · Logs 15 MB · Settings 2 MB", c: '<span class="st-bar"><i style="width:46%;background:var(--fg);opacity:.7"></i><i style="width:22%;background:var(--fg);opacity:.35"></i><i style="width:4%;background:var(--accent)"></i></span><span class="st-ds" style="margin:0">48 MB</span>' })
       + row({ id: "keep", t: "Keep done items", d: "Older ones are removed from Done.", k: "keep", c: ddv("keep", [["30", "30 days"], ["90", "90 days"], ["forever", "Forever"]], anim) })
       + row({ id: "export", t: "Export", d: "Items, decisions, rules, and settings as one file.", c: `<button type="button" class="st-btn is-sm" data-st-export>${IC.out}Export…</button>` }))
-      + sec("Danger zone", row({ id: "delete", t: "Delete all data", d: confirmDel ? "Delete everything? This can’t be undone." : "Removes items, decisions, and learned rules from this computer.", c: confirmDel ? '<button type="button" class="st-btn is-sm" data-st-delno>Cancel</button><button type="button" class="st-btn is-sm is-pri is-danger" data-st-delno>Delete</button>' : '<button type="button" class="st-btn is-sm is-danger" data-st-del>Delete…</button>' }), { cls: "is-danger" });
+      + sec("Danger zone", row({ id: "delete", t: "Delete all data", d: confirmDel ? "Delete everything? This can’t be undone." : "Removes items, decisions, and learned rules from this computer.", c: confirmDel ? '<button type="button" class="st-btn is-sm" data-st-delno>Cancel</button><button type="button" class="st-btn is-sm is-pri is-danger" data-st-delyes>Delete</button>' : '<button type="button" class="st-btn is-sm is-danger" data-st-del>Delete…</button>' }), { cls: "is-danger" });
   }
   function about() {
     const logo = appMark(30);
@@ -427,6 +434,14 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
       return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="Add an app"><div class="st-dlg-h"><b>Add an app</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div>
         <div class="st-dlg-b"><h4>Brings things into Inbox, and agents can use it</h4><div class="st-tiles">${tiles}</div>
         <h4>Something else?</h4><div class="st-tiles"><button type="button" class="st-tile" style="grid-column:1/-1" data-st-dlg="addMcp"><span class="st-mark">${IC.mcp}</span><span class="tx"><b>Custom MCP server</b><small>Agents only. A URL, or a command that runs on this Mac</small></span>${IC.fwd}</button></div></div></div></div>`;
+    }
+    if (dlg === "appKey") {
+      const K = APP_KEYS[keyFor.src], name = SOURCES[keyFor.src].name, ok = K.fields.every((_, i) => keyFor.v[i]?.trim()), wait = busy === "add-" + keyFor.src;
+      return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg is-key" role="dialog" aria-label="Connect ${name}"><div class="st-dlg-h">${mark(keyFor.src)}<b>Connect ${name}</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div><div class="st-form">
+        ${K.fields.map(([n, ph, secret], i) => `<label>${n}<input class="st-inp${secret ? " st-mono" : ""}" type="${secret ? "password" : "text"}" data-st-key="${i}" placeholder="${ph}" value="${esc(keyFor.v[i] || "")}" autocomplete="off"${keyFor.bad ? ' aria-invalid="true"' : ""}></label>`).join("")}
+        ${keyFor.bad ? `<div class="st-err">Couldn’t sign in to ${name}. Check the key and try again.</div>` : ""}
+        <button type="button" class="st-link" data-st-keylink>${K.link}${IC.open}</button>
+      </div><div class="st-dlg-f"><small>${K.note || ""}</small>${wait ? think("Checking") : `<button type="button" class="st-btn is-sm" data-st-keyback>${keyFor.only ? "Cancel" : "Back"}</button><button type="button" class="st-btn is-sm is-pri" data-st-keyok${ok ? "" : " disabled"}>Connect</button>`}</div></div></div>`;
     }
     if (dlg === "addMcp") {
       const ok = form.name.trim() && form.where.trim();
@@ -637,6 +652,25 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
     setTimeout(() => { copied = null; if (isOpen()) render(); }, 1500);
   }
 
+  // アプリをつなぐ。鍵が要るもの（Gmail・X など）は、先に鍵の欄を出す
+  function connect(src) {
+    const A = APP_CATALOG[src], mine = CONNECTIONS.some((c) => c.source === src);
+    return later("add-" + src, () => {
+      const id = `con_${++seq}`, only = keyFor?.only;
+      CONNECTIONS.push({ id, source: src, account: mine ? A.alt : A.account, state: "connected", on: true, feed: A.feeds[0][0], scope: A.scope ? [...A.scope[1]] : undefined, agents: true, checked: "just now" });
+      dlg = null; keyFor = null; page = "apps"; appSel = id; flash = null;
+      fixed();
+      if (only) return close();
+      toast(`<b>${esc(SOURCES[src].name)} connected</b><div class="tr">${mine ? "Another account added" : "Things start coming into Inbox"}</div>`);
+    });
+  }
+  // デモ：4文字より短い鍵は、つなげなかったことにする
+  function tryKey() {
+    const { src, v: vals } = keyFor;
+    if (vals.at(-1).trim().length >= 4) return connect(src);
+    return later("add-" + src, () => { keyFor.bad = true; }, 900);
+  }
+
   // ---------- 操作 ----------
   root.addEventListener("click", (e) => {
     const t = e.target, at = (s) => t.closest(s);
@@ -656,15 +690,11 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
       const cpy = at("[data-st-copy]"); if (cpy) return copyIt(cpy.dataset.stCopy);
       const cn = at("[data-st-connect]");
       if (cn && !cn.disabled) {
-        const src = cn.dataset.stConnect, A = APP_CATALOG[src], mine = CONNECTIONS.some((c) => c.source === src);
-        return later("add-" + src, () => {
-          const id = `con_${++seq}`;
-          CONNECTIONS.push({ id, source: src, account: mine ? A.alt : A.account, state: "connected", on: true, feed: A.feeds[0][0], scope: A.scope ? [...A.scope[1]] : undefined, agents: true, checked: "just now" });
-          dlg = null; page = "apps"; appSel = id; flash = null;
-          toast(`<b>${esc(SOURCES[src].name)} connected</b><div class="tr">${mine ? "Another account added" : "Things start coming into Inbox"}</div>`);
-          fixed();
-        });
+        if (APP_KEYS[cn.dataset.stConnect]) { keyFor = { src: cn.dataset.stConnect, v: [] }; dlg = "appKey"; render(); return root.querySelector("[data-st-key]")?.focus(); }
+        return connect(cn.dataset.stConnect);
       }
+      if (at("[data-st-keyback]")) { if (keyFor.only) { dlg = null; return close(); } dlg = "addApp"; return render(); }
+      if (at("[data-st-keyok]")) return tryKey();
       if (at("[data-st-addmcp]")) {
         const m = { id: form.name.trim(), where: form.how === "url" ? form.where.trim() : "Runs on this Mac", local: form.how === "cmd", state: form.how === "cmd" ? "local" : form.auth === "key" ? "signed" : "need", on: true };
         if (form.edit) { const i = MCP_SERVERS.findIndex((x) => x.id === form.edit); if (i >= 0) MCP_SERVERS[i] = m; }
@@ -750,7 +780,7 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
     const mn = at("[data-st-menu]"); if (mn) { menu = menu === mn.dataset.stMenu ? null : mn.dataset.stMenu; return render(); }
     const pk = at("[data-st-pick]");
     if (pk) {
-      const [id, val] = pk.dataset.stPick.split("|");
+      const parts = pk.dataset.stPick.split("|"), val = parts.pop(), id = parts.join("|");
       if (id in v) setPref(id, val);
       else if (id.startsWith("feed-")) CONNECTIONS.find((c) => c.id === id.slice(5)).feed = val;
       else if (id.startsWith("am")) AUTOMATIONS.find((a) => a.id === +id.slice(2)).mode = val;
@@ -760,6 +790,7 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
       else if (id === "ed-time") newAuto.repeat.time = val;
       else if (id === "ed-mode") newAuto.mode = val;
       else if (id.startsWith("perm-")) PERM_DEFAULT[id.slice(5)] = val;
+      else if (id.startsWith("snd-")) { const [src, who] = id.slice(4).split("|"); setSendLevel(src, who, val, who === APP_CATALOG[src].own ? who : "Replies"); }
       else if (id.startsWith("lv-")) OUTSIDE.clients.find((c) => c.id === id.slice(3)).level = val;
       menu = null;
       return render();
@@ -826,6 +857,11 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
     if (at("[data-st-addrule]")) return saveRule();
     if (at("[data-st-export]")) { toast('<b>Exported</b><div class="tr">octree-export.json</div>'); return render(); }
     if (at("[data-st-del]")) { confirmDel = true; return render(); }
+    // すべて消す：はじめの状態で開き直す（はじめて開いたときの画面から）
+    if (at("[data-st-delyes]")) {
+      try { Object.keys(localStorage).filter((k) => k.startsWith("octree.")).forEach((k) => localStorage.removeItem(k)); } catch { /* 消せなくても開き直す */ }
+      return location.reload();
+    }
     if (at("[data-st-delno]")) { confirmDel = false; return render(); }
     if (at("[data-st-checkupd]")) { updateState = "busy"; render(); setTimeout(() => { updateState = "done"; if (isOpen()) render(); }, 1400); }
   });
@@ -834,6 +870,7 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
     const t = e.target;
     if (t.matches("[data-st-q]")) { if (e.isComposing) return; q = t.value; return render(); }
     if (t.dataset.stF) { form[t.dataset.stF] = t.value; const b = root.querySelector("[data-st-addmcp]"); if (b) b.disabled = !(form.name.trim() && form.where.trim()); return; }
+    if (t.matches("[data-st-key]")) { keyFor.v[+t.dataset.stKey] = t.value; keyFor.bad = false; root.querySelector(".st-err")?.remove(); t.removeAttribute("aria-invalid"); const b = root.querySelector("[data-st-keyok]"); if (b) b.disabled = !APP_KEYS[keyFor.src].fields.every((_, i) => keyFor.v[i]?.trim()); return; }
     if (t.matches("[data-st-rulein]")) { ruleForm.text = t.value; fitInput(t, 160); const b = root.querySelector("[data-st-addrule]"); if (b) b.disabled = !t.value.trim(); return; }
     if (t.matches("[data-st-autoin]")) { newAuto.text = t.value; fitInput(t, 300); const b = root.querySelector("[data-st-autosave]"); if (b) b.disabled = !newAuto.text.trim() && !newAuto.refs.length; return; }
     P().input(t, root);
@@ -868,6 +905,7 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
     }
     if (e.key !== "Enter") return;
     if (t.matches?.("[data-st-q]")) { e.preventDefault(); root.querySelector(".st-res [data-st-page]")?.click(); }
+    else if (t.matches?.("[data-st-key]")) { e.preventDefault(); root.querySelector("[data-st-keyok]:not([disabled])")?.click(); }
     else if (t.matches?.("[data-st-rulein]") && !e.shiftKey) { e.preventDefault(); saveRule(); }
   }, true);
 
@@ -882,6 +920,14 @@ export function initSettings({ root, onChange, onOpenThread, onEditProject, onPr
       if (!isOpen()) { root.hidden = false; mount(); }
       render();
       el.modal.focus({ preventScroll: true });
+    },
+    // はじめての画面から：そのアプリをつなぐ小窓だけを出す
+    connectApp(src) {
+      this.open({ page: "apps" });
+      keyFor = { src, v: [], only: true };
+      dlg = APP_KEYS[src] ? "appKey" : "addApp";
+      render();
+      if (APP_KEYS[src]) root.querySelector("[data-st-key]")?.focus(); else connect(src);
     },
     close,
     isOpen,

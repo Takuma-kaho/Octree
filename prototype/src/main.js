@@ -10,19 +10,22 @@ import "./styles/ask.css";
 import "./styles/new-thread.css";
 import "./styles/settings.css";
 import "./styles/search.css";
+import "./styles/welcome.css";
 import { initSidebar } from "./shell/sidebar.js";
 import { initSidebarNav } from "./shell/sidebar-nav.js";
 import { initSearch } from "./shell/search.js";
+import { initSending } from "./shell/sending.js";
 import { initKeys } from "./shell/keys.js";
 import { initProjectEditor } from "./shell/project-edit.js";
 import { initInbox } from "./screens/inbox.js";
 import { initItem } from "./screens/item.js";
 import { initNewThread } from "./screens/new-thread.js";
-import { initSettings } from "./screens/settings.js";
+import { initSettings, INDEX, NAME } from "./screens/settings.js";
+import { initWelcome } from "./screens/welcome.js";
 import { ITEMS, PROJECTS } from "./data/demo.js";
 import { prefs, applyLook } from "./shell/prefs.js";
 import { startI18n, setLang } from "./shell/i18n.js";
-import { projMark } from "./shell/project-mark.js";
+import { projMark, PROJ_COLORS } from "./shell/project-mark.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -132,6 +135,7 @@ const item = initItem({
   root: $("item"),
   layer: $("toastLayer"),
   moreBtn: $("itemMore"),
+  onSent: (x) => sending.sent(x),
   onChrome: setItemChrome,
   onChange: () => {
     nav.renderCounts();
@@ -170,28 +174,32 @@ const settings = initSettings({
   onChange: () => {
     nav.renderCounts();
     inbox.refresh();
+    welcome.refresh();
   }
 });
+
+// サイドバーと検索から、案件・プロジェクト・設定を開く
+function navTo({ type, id }) {
+  if (type === "settings") return settings.open();
+  if (type === "inbox" || type === "project") {
+    if (itemOpen()) item.exit();
+    if (threadOpen()) thread.exit();
+    setFwd(null);
+    inbox.setProject(type === "project" ? id : null);
+  } else if (type === "item") {
+    const x = ITEMS.find((y) => y.id === id);
+    if (x?.state === "decide" && threadOpen()) thread.exit();
+    if (x?.state === "decide") item.open(id, ITEMS.filter((y) => y.state === "decide").map((y) => y.id));
+    // もう決めた案件（In progress・Done）は、やり取りと作業の記録の画面で開く
+    else if (x && x.state !== "hidden") { if (itemOpen()) item.exit(); thread.openThread(id); }
+  }
+}
 
 const nav = initSidebarNav({
   root: $("sidebar"),
   onEditProject: (id, anchor) => projectEditor.open({ id, anchor }),
   onProjectMenu: (id, anchor, x, y) => projectEditor.openMenu({ id, anchor, x, y }),
-  onSelect({ type, id }) {
-    if (type === "settings") return settings.open();
-    if (type === "inbox" || type === "project") {
-      if (itemOpen()) item.exit();
-      if (threadOpen()) thread.exit();
-      setFwd(null);
-      inbox.setProject(type === "project" ? id : null);
-    } else if (type === "item") {
-      const x = ITEMS.find((y) => y.id === id);
-      if (x?.state === "decide" && threadOpen()) thread.exit();
-      if (x?.state === "decide") item.open(id, ITEMS.filter((y) => y.state === "decide").map((y) => y.id));
-      // もう決めた案件（In progress・Done）は、やり取りと作業の記録の画面で開く
-      else if (x && x.state !== "hidden") { if (itemOpen()) item.exit(); thread.openThread(id); }
-    }
-  }
+  onSelect: navTo
 });
 
 // 進む：戻る（← ・パンくず・Esc）で閉じた案件やスレッドを、もう一度開く。ほかの画面を開いたら消える
@@ -251,8 +259,13 @@ initSearch({
   trigger: $("searchOpen"),
   scrim: $("search"),
   input: $("searchInput"),
-  body: $("searchBody")
+  body: $("searchBody"),
+  settings: INDEX.map(([page, name, keys]) => [page, name, keys, NAME[page]]),
+  onOpen: ({ type, id }) => (type === "settings" ? settings.open({ page: id }) : (type === "project" && nav.setCurrent("project", id), navTo({ type, id })))
 });
+
+// 任せた相手から次が届いたとき（デモ）
+const sending = initSending({ layer: $("toastLayer"), onChange: () => { nav.renderCounts(); inbox.refresh(); }, onOpen: (id) => navTo({ type: "item", id }) });
 
 // キー一覧（? か サイドバー下の ⌨）。はじめてだけ右上で教える
 const keys = initKeys({
@@ -262,7 +275,21 @@ const keys = initKeys({
   screen: () => (itemOpen() ? "item" : threadOpen() ? "thread" : "inbox"),
   blocked: () => settings.isOpen() || !!document.querySelector(".search-scrim:not([hidden])")
 });
-setTimeout(() => keys.showTip(), 1200);
+
+// はじめて開いたとき。1回だけ出す（設定の Data ですべて消すと、また出る）
+const WELCOME_KEY = "octree.welcome.v1";
+const welcome = initWelcome({ root: $("welcome"), onConnect: (src) => settings.connectApp(src), onDone: (folders) => {
+  // まだどのプロジェクトにもないフォルダだけ、フォルダの名前で新しく作る
+  folders.filter((f) => !Object.values(PROJECTS).some((p) => p.folders?.includes(f))).forEach((f) => {
+    PROJECTS[`w${Object.keys(PROJECTS).length}`] = { name: f.split("/").pop(), color: PROJ_COLORS[Object.keys(PROJECTS).length % PROJ_COLORS.length], folders: [f] };
+  });
+  nav.renderCounts();
+  try { localStorage.setItem(WELCOME_KEY, "1"); } catch { /* 残せなくても続ける */ }
+  keys.showTip();
+} });
+try { if (!localStorage.getItem(WELCOME_KEY)) welcome.open(); } catch { /* 残せない環境では出さない */ }
+
+setTimeout(() => { if (!welcome.isOpen()) keys.showTip(); }, 1200);
 
 // ---------- 設定を画面に効かせる ----------
 // 文字の大きさ・動き・時刻・Inbox の行・送るキー。言語は全部の画面を描き直す
