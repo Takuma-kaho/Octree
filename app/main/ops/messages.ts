@@ -1,3 +1,4 @@
+import { Effort, Speed } from "@shared/codes";
 import { AskTurn, type AttachmentView, type Message } from "@shared/model/item";
 import { json, one, update, type Db } from "../db";
 import { appendMessage } from "../db/items";
@@ -11,7 +12,12 @@ export function getTurn(db: Db, key: string) {
       key
     )
   );
-  return { item_id: String(row.item_id), turn: AskTurn.parse({ ...row, attachments: json(row.refs) }) };
+  return {
+    item_id: String(row.item_id),
+    effort: Effort.parse(row.effort),
+    speed: Speed.parse(row.speed),
+    turn: AskTurn.parse({ ...row, attachments: json(row.refs) })
+  };
 }
 export function notifyTurn(ctx: Context, key: string) {
   const value = getTurn(ctx.db, key);

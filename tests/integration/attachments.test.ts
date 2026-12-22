@@ -111,3 +111,12 @@ it("添付を独立したファイルとして表示・書き出しし、判断�
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it.each(["", "画像を確認"])("画像付きの相談を添付の再指定なしでやり直す（%s）", (question) => {
+  const { call, advance } = fixture();
+  const { turn } = call("ask", { ...ask, question });
+  const retry = call("ask", { ...ask, question, replace_turn_id: turn.id, attachments: [] });
+  expect(retry.turn.attachments).toEqual(turn.attachments);
+  advance(3000);
+  expect(call("get_item", { item_id: ask.item_id }).ask.turns[0]?.answer).toContain("画像も見ました");
+});

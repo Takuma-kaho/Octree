@@ -1,4 +1,5 @@
-import { expect, it } from "vitest";
+import { services } from "../../app/main/ops/services";
+import { expect, it, vi } from "vitest";
 import { one } from "../../app/main/db";
 import { fixture } from "./fixture";
 
@@ -136,4 +137,21 @@ it("見つからない相談・成果物と利用できないエンジンを断�
     ["comment_on_diff", comment]
   ] as const)
     expect(invoke(op, input)).toMatchObject({ error: { code: "agent_unavailable" } });
+});
+
+it("表示途中の回答に差し込まれたHTMLを実行可能な形で保存しない", () => {
+  const { call } = fixture();
+  const { turn } = call("ask", ask);
+  call("stop_ask", { turn_id: turn.id, shown_answer: '<img src=x onerror="alert(1)">' });
+  expect(call("get_item", { item_id: ask.item_id }).ask.turns[0]?.answer).toBe(
+    '&lt;img src=x onerror="alert(1)">'
+  );
+});
+it("考え中の再開は同じ速度と考える量で頼む", () => {
+  const { call, db } = fixture();
+  const spy = vi.spyOn(services(db).engine, "ask");
+  const { turn } = call("ask", { ...ask, choice: { ...choice, effort: "high", speed: "fast" } });
+  call("stop_ask", { turn_id: turn.id, shown_answer: "" });
+  call("resume_ask", { turn_id: turn.id });
+  expect(spy.mock.calls[1]?.[2]).toEqual({ ...choice, permission: "ask", effort: "high", speed: "fast" });
 });

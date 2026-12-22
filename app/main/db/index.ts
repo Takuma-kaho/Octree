@@ -8,6 +8,8 @@ import { receipts } from "./migrations/003-receipts";
 import { work } from "./migrations/004-work";
 import { messageFiles } from "./migrations/005-message-files";
 
+import { postImages } from "./migrations/006-post-images";
+
 export type Db = DatabaseSync;
 export type Row = Record<string, SQLOutputValue>;
 export const id = (prefix: string) => prefix + "_" + randomUUID();
@@ -43,7 +45,7 @@ function copyBeforeMigration(db: Db, path: string, version: number) {
 
 export function openDatabase(
   path = ":memory:",
-  migrations = [initial, sending, receipts, work, messageFiles]
+  migrations = [initial, sending, receipts, work, messageFiles, postImages]
 ): Db {
   const existing = path !== ":memory:" && existsSync(path) && statSync(path).size > 0;
   const db = new DatabaseSync(path);

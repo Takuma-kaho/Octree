@@ -45,15 +45,19 @@ export const askHandlers: Operations<keyof typeof askOps> = {
     const previous = replace_turn_id === null ? null : getTurn(db, replace_turn_id);
     if (previous && previous.item_id !== item_id) fail("not_found");
     const text = question.trim();
-    if (!text && !attachments.length) fail("invalid_request", "Ask a question or attach something.");
+    const retained = previous && !attachments.length ? previous.turn.attachments : null;
+    if (!text && !attachments.length && !retained?.length)
+      fail("invalid_request", "Ask a question or attach something.");
     available(db, choice.engine);
-    const refs = attachments.map((a) => attach(db, item_id, a));
+    const refs = retained ?? attachments.map((a) => attach(db, item_id, a));
     const key = previous?.turn.id ?? id("ask");
     const values = {
       question: text,
       refs,
       engine: choice.engine,
       model: choice.model,
+      effort: choice.effort,
+      speed: choice.speed,
       at: now,
       format: "demo_html",
       state: "answering",
@@ -84,7 +88,7 @@ export const askHandlers: Operations<keyof typeof askOps> = {
   },
   resume_ask(ctx, { turn_id }) {
     const { db } = ctx;
-    const { turn, item_id } = getTurn(db, turn_id);
+    const { turn, item_id, effort, speed } = getTurn(db, turn_id);
     if (turn.state !== "stopped") return { turn };
     available(db, turn.engine, false);
     // すでに表示を始めた回答は、考え直さずに残りをすぐ返す。
@@ -97,7 +101,7 @@ export const askHandlers: Operations<keyof typeof askOps> = {
     services(db).engine.ask(
       item_id,
       result.turn,
-      { engine: turn.engine, model: turn.model, effort: "medium", speed: "standard", permission: "ask" },
+      { engine: turn.engine, model: turn.model, effort, speed, permission: "ask" },
       ctx.now
     );
     return result;

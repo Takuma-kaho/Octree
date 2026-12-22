@@ -235,3 +235,4 @@
 
 - 段階1では、未配信の作業記録を `demo_messages`、相談の回答を `demo_answers` に配信予定時刻とともに持つ。受信時に条件の合った作業は `demo_matches` に置き、開始と同時に消す。作成を模擬したフォルダは `demo_folders` に置く。`automations` と `client_apps` の `sort` は新しいものを先頭に追加するために使う。接続鍵は再送しないので `connect_app` の受領記録には結果を残さない。
 - 添付ファイルの参照は `file:<案件ID>/<成果物ID>.<拡張子>`。未実行の自動の作業は案件IDの代わりに自動の作業のIDで保存し、実行ごとに新しい案件にコピーする。画面は `app://octree/files/` 以下で開く。画像以外はダウンロード専用。
+- 6版で投稿の画像を参照文字列から `{name, src}` に移す。相談を同じ条件で再開するため `ask_turns.effort` と `speed` を残す（旧版は medium・standard）。`demo_matches.attempts` と `retry_at` は再試行回数と次に試せる日時、`automations.time_zone` は次回日時の計算に使った地域。
