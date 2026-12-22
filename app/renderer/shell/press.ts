@@ -3,6 +3,7 @@
 // - 案件を閉じると、同じ場所に次の案件が来る。続けて押した2回目が、まだ見ていない案件に届かないよう、
 //   同じキー・同じボタンだけを、中身が入れ替わってから少しのあいだ受けない
 import { hits, near, targetOf } from "./dom";
+import { FIELD } from "./front";
 import { isSendKey } from "./prefs";
 
 // 中身が入れ替わってから、同じものを受けない時間。
@@ -31,8 +32,6 @@ type Press = { key: string } | { button: Element | null; x: number; y: number };
 let last: Press | null = null;
 // いま受けないもの
 const shut = new Set<Press>();
-
-const FIELD = "input, textarea, [contenteditable='true'], [contenteditable='']";
 
 // 押したままで続けてよいか
 function mayRepeat(e: KeyboardEvent): boolean {

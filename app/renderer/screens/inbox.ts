@@ -12,8 +12,9 @@ import { captureSegs, playSegs } from "../shell/seg";
 import { projMark } from "../shell/project-mark";
 import { PRI, PRI_NAME, PRI_ORDER, priMenu } from "../shell/pri-menu";
 import { engineOf, haltBtn } from "../shell/agent-ui";
-import { covered, esc, keysOf, must, near, need, oneOf, targetOf } from "../shell/dom";
+import { esc, keysOf, must, near, need, oneOf, targetOf } from "../shell/dom";
 import { failed, undoFailed } from "../shell/failure";
+import { FIELD, onKeys } from "../shell/front";
 import { paint, repaint } from "../shell/paint";
 import { onePress } from "../shell/press";
 import { WORK_NAME } from "../shell/search";
@@ -547,19 +548,11 @@ export function initInbox({
   });
 
   // J/K か上下の矢印で行を選び、Enter で開く
-  document.addEventListener("keydown", (e) => {
-    if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === "Escape" && (closePri() || closeView())) {
-      e.preventDefault();
-      return;
-    }
-    if (
-      root.hidden ||
-      root.closest("[hidden]") ||
-      covered() ||
-      near(e, "input, textarea, [contenteditable], [role=dialog]")
-    )
-      return;
+  onKeys("menu", (e) => {
+    if (e.key === "Escape" && (closePri() || closeView())) e.preventDefault();
+  });
+  onKeys("screen", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || root.hidden || near(e, FIELD)) return;
     const n = listEl.querySelectorAll(".ibx-row").length;
     if (!n) return;
     if (e.key === "Enter" && sel >= 0) {

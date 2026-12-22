@@ -16,6 +16,7 @@ import { timeLabel } from "./prefs";
 import { t as tr } from "./i18n";
 import { esc, near } from "./dom";
 import { failText } from "./failure";
+import { onKeys } from "./front";
 
 const GEAR =
   '<svg viewBox="0 0 16 16"><path d="M2.5 5H9M12 5h1.5M2.5 11H4M7 11h6.5"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg>';
@@ -144,7 +145,7 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
   // いちばん新しい言葉の答えだけを出す
   let asked = 0,
     shown = 0;
-  // 答えが届く前に ↵ を押した。届いたら1件目を開く
+  // 答えが届く前に選んだ。届いたら1件目を開く
   let eager = false;
   function search(query: string): void {
     const mine = ++asked;
@@ -193,6 +194,11 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
     if (sel === 0) body.scrollTop = 0;
     else r?.scrollIntoView({ block: "nearest" });
   }
+  // ↵ でもクリックでも同じ。並んでいるのが前の言葉の結果なら、いまの言葉の答えを待つ
+  function pick(n: number): void {
+    if (shown === asked) go(n);
+    else eager = true;
+  }
   function go(n: number): void {
     const h = hits[n];
     if (!h) return;
@@ -230,7 +236,7 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
   });
   body.addEventListener("click", (e) => {
     const r = near(e, "[data-sr]");
-    if (r) go(Number(r.dataset.sr));
+    if (r) pick(Number(r.dataset.sr));
   });
 
   // 外側を押したら閉じる
@@ -238,37 +244,21 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
     if (e.target === scrim) close();
   });
 
-  // 開いているあいだは、ポップアップの外へフォーカスを出さない
-  scrim.addEventListener("keydown", (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
-    if (!["Tab", "ArrowDown", "ArrowUp", "Enter"].includes(e.key)) return;
-    // ↵ で閉じたあと、同じ ↵ が後ろの画面に届いて何かを決めないように、ここで止める
-    e.stopPropagation();
-    if (e.key === "Tab") {
-      e.preventDefault();
-      input.focus();
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      mark(sel + (e.key === "ArrowDown" ? 1 : -1), true);
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      if (shown === asked) go(sel);
-      else eager = true;
-    }
+  const isK = (e: KeyboardEvent): boolean =>
+    (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k";
+  onKeys("search", (e) => {
+    if (e.key === "Escape" || isK(e)) close();
+    // 開いているあいだは、ポップアップの外へフォーカスを出さない
+    else if (e.key === "Tab") input.focus();
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") mark(sel + (e.key === "ArrowDown" ? 1 : -1), true);
+    else if (e.key === "Enter") pick(sel);
+    else return;
+    e.preventDefault();
   });
-
-  document.addEventListener("keydown", (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
-      e.preventDefault();
-      if (isOpen()) close();
-      else open();
-      return;
-    }
-    if (isOpen() && e.key === "Escape") {
-      e.preventDefault();
-      close();
-    }
+  onKeys("screen", (e) => {
+    if (!isK(e)) return;
+    e.preventDefault();
+    open();
   });
 
   return { open, close };

@@ -4,6 +4,7 @@
 // - 文は locales/tour.ts。[↵] のような印は、キーの形にして出す
 import type { Source } from "@shared/codes";
 import { blurActive, near, need, targetOf } from "../shell/dom";
+import { onKeys } from "../shell/front";
 import { sourceMark } from "../shell/sidebar-nav";
 import { appMark, APP_NAME } from "../shell/app-mark";
 import { esc, ic, IC, av, haltBtn } from "../shell/agent-ui";
@@ -293,60 +294,54 @@ export function initTour({ root, onDone }: { root: HTMLElement; onDone: () => vo
   });
   // 開いているあいだのキーは、全部ここで受ける（後ろの画面に効かせない）
   const ENTER = new Set<PageKey>(["open", "stop", "top", "why", "talk", "ask"]);
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (root.hidden || e.isComposing || e.keyCode === 229) return;
-      e.stopImmediatePropagation();
-      const k = key(),
-        typing = near(e, "input, [contenteditable='true']"),
-        K = e.key;
-      if ((e.metaKey || e.ctrlKey) && K === "Enter") {
-        if (k === "send") {
-          e.preventDefault();
-          act("next");
-        }
-        return;
-      }
-      if (e.metaKey || e.ctrlKey || e.altKey || K === "Tab") return;
-      if (typing) {
-        if (K === "Enter" && k === "why") {
-          e.preventDefault();
-          act("next");
-        } else if (K === "Escape") blurActive();
-        return;
-      }
-      if (near(e, "button") && (K === "Enter" || K === " ") && k !== "talk") return;
-      if (K === " ") {
+  onKeys("tour", (e) => {
+    const k = key(),
+      typing = near(e, "input, [contenteditable='true']"),
+      K = e.key;
+    if ((e.metaKey || e.ctrlKey) && K === "Enter") {
+      if (k === "send") {
         e.preventDefault();
-        if (k === "talk" && !e.repeat && !st.rec && !st.said) talk("hold");
-        return;
+        act("next");
       }
-      if (e.repeat) return;
-      if (k === "decide") {
-        if (K === "1" || K === "2") {
-          st.sel = Number(K) - 1;
-          return render();
-        }
-        if (K === "ArrowDown" || K === "ArrowUp") {
-          e.preventDefault();
-          st.sel = st.sel ? 0 : 1;
-          return render();
-        }
-        if (K === "Enter" && !busy) return pick();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey || K === "Tab") return;
+    if (typing) {
+      if (K === "Enter" && k === "why") {
+        e.preventDefault();
+        act("next");
+      } else if (K === "Escape") blurActive();
+      return;
+    }
+    if (near(e, "button") && K === " " && k !== "talk") return;
+    if (K === " ") {
+      e.preventDefault();
+      if (k === "talk" && !e.repeat && !st.rec && !st.said) talk("hold");
+      return;
+    }
+    if (e.repeat) return;
+    if (k === "decide") {
+      if (K === "1" || K === "2") {
+        st.sel = Number(K) - 1;
+        return render();
       }
-      if (K === "Enter" && k === "end") return close();
-      if (K === "Enter" && ENTER.has(k) && root.querySelector<HTMLElement>('.tr-card [data-tr="next"]'))
-        return act("next");
-      if (K.toLowerCase() === "x" && k === "hide") return act("hide");
-      if (K.toLowerCase() === "a" && k === "ask" && !st.asked) return act("ask");
-      if (K === "Escape" && st.menu) {
-        st.menu = false;
-        render();
+      if (K === "ArrowDown" || K === "ArrowUp") {
+        e.preventDefault();
+        st.sel = st.sel ? 0 : 1;
+        return render();
       }
-    },
-    true
-  );
+      if (K === "Enter" && !busy) return pick();
+    }
+    if (K === "Enter" && k === "end") return close();
+    if (K === "Enter" && ENTER.has(k) && root.querySelector<HTMLElement>('.tr-card [data-tr="next"]'))
+      return act("next");
+    if (K.toLowerCase() === "x" && k === "hide") return act("hide");
+    if (K.toLowerCase() === "a" && k === "ask" && !st.asked) return act("ask");
+    if (K === "Escape" && st.menu) {
+      st.menu = false;
+      render();
+    }
+  });
   document.addEventListener(
     "keyup",
     (e) => {

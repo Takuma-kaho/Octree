@@ -5,6 +5,7 @@
 import { once, store } from "../store";
 import { esc, inputAt, near, need, targetOf } from "./dom";
 import { failed } from "./failure";
+import { onKeys } from "./front";
 import { PROJ_COLORS, PROJ_ICONS, projMark, safeColor } from "./project-mark";
 import { toast } from "./toast";
 
@@ -287,48 +288,18 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
     const b = layer.querySelector<HTMLButtonElement>("[data-pe-save]");
     if (b) b.disabled = !st.name.trim();
   });
-  // 開いているあいだの Esc・Enter はここで受ける（後ろの画面や設定には渡さない）
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (ctx) {
-        // メニュー：↑↓ で選び、↵ で決める、Esc で閉じる
-        if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          close();
-          return;
-        }
-        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-          e.preventDefault();
-          e.stopPropagation();
-          const L = [...layer.querySelectorAll<HTMLElement>("[data-pe-act]:not(:disabled)")];
-          const i = L.findIndex((b) => b === document.activeElement);
-          L[(i + (e.key === "ArrowDown" ? 1 : -1) + L.length) % L.length]?.focus();
-          return;
-        }
-        const act =
-          document.activeElement instanceof HTMLElement ? document.activeElement.dataset.peAct : undefined;
-        if (e.key === "Enter" && act) {
-          e.preventDefault();
-          e.stopPropagation();
-          menuAct(act);
-        } else e.stopPropagation();
-        return;
-      }
-      if (!st || e.isComposing || e.keyCode === 229) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        close();
-      } else if (e.key === "Enter" && inputAt(e, "[data-pe-name]")) {
-        e.preventDefault();
-        e.stopPropagation();
-        saveOnce();
-      }
-    },
-    true
-  );
+  // 開いているあいだの Esc・Enter はここで受ける
+  onKeys("project", (e) => {
+    if (e.key === "Escape") close();
+    else if (ctx && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      // メニュー：↑↓ で選び、↵ で決める（フォーカスのあるボタンを押す）
+      const L = [...layer.querySelectorAll<HTMLElement>("[data-pe-act]:not(:disabled)")];
+      const i = L.findIndex((b) => b === document.activeElement);
+      L[(i + (e.key === "ArrowDown" ? 1 : -1) + L.length) % L.length]?.focus();
+    } else if (st && e.key === "Enter" && inputAt(e, "[data-pe-name]")) saveOnce();
+    else return;
+    e.preventDefault();
+  });
   // 外を押すと、やめる
   document.addEventListener("pointerdown", (e) => {
     if (isOpen() && !layer.contains(targetOf(e)) && !(st && anchor?.contains(targetOf(e)))) close();

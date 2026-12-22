@@ -1,12 +1,13 @@
 // 非表示にする理由を聞く小窓（C01）。Inbox と案件の画面で同じものを使う
 // 開いたときの案件のもので、ほかへ移ったり、よそで片づいたりしたら閉じる（隠すのは、いつも聞いた案件だけ）
 import { store } from "../store";
-import { hits, near, need } from "./dom";
+import { hits, near, need, targetOf } from "./dom";
+import { FIELD, onKeys } from "./front";
 import { clearToast } from "./toast";
 
 // mark：部品につける印（data-why… か data-iwhy…）
 type Mark = "why" | "iwhy";
-let now: { id: string; el: HTMLElement } | null = null;
+let now: { id: string; el: HTMLElement; ok: () => void } | null = null;
 
 export function closeWhy(): void {
   now?.el.remove();
@@ -30,19 +31,20 @@ export function askWhy(id: string, mark: Mark, onHide: (reason: string | null) =
     if (near(e, `[data-${mark}ok]`)) ok();
     else if (near(e, `[data-${mark}cancel]`)) closeWhy();
   });
-  // 欄で押した決めるキーは、この小窓だけのもの
-  el.addEventListener("keydown", (e) => {
-    if (!hits(e, "input") || e.isComposing || e.keyCode === 229) return;
-    if (e.key !== "Enter" && e.key !== "Escape") return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.key === "Enter") ok();
-    else closeWhy();
-  });
   need(document, "#toastLayer").prepend(el);
-  now = { id, el };
+  now = { id, el, ok };
   requestAnimationFrame(() => input.focus());
 }
+onKeys("why", (e) => {
+  if (e.key === "Escape") closeWhy();
+  else if (e.key === "Enter" && hits(e, "input")) now?.ok();
+  else return;
+  e.preventDefault();
+});
+// ほかの欄に書きはじめたら、もう理由は聞かない（小窓が残っていると、その欄にキーが届かない）
+document.addEventListener("focusin", (e) => {
+  if (now && near(e, FIELD) && !now.el.contains(targetOf(e))) closeWhy();
+});
 store.on(() => {
   if (now && store.item(now.id)?.state !== "needs_decision") closeWhy();
 });

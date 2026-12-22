@@ -32,7 +32,8 @@ import {
 import { draftOf, dropSent, setDraft } from "../shell/drafts";
 import { copyText, esc, fieldAt, hits, inputAt, near, need, targetOf } from "../shell/dom";
 import { failed } from "../shell/failure";
-import { paint, repaint, whenTyped } from "../shell/paint";
+import { frontOf, onKeys } from "../shell/front";
+import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
 import { isSendKey } from "../shell/prefs";
 import {
   composerHtml as composer,
@@ -635,7 +636,7 @@ export function initAsk({
   });
 
   // モデルのポップアップを開いているとき：⌘1〜3 で一覧の上から選ぶ
-  document.addEventListener("keydown", (e) => {
+  onKeys("menu", (e) => {
     if (menu === "model") pickByNumber(e, el);
   });
 
@@ -649,8 +650,14 @@ export function initAsk({
       syncSend(x);
       if (e instanceof InputEvent && e.inputType === "insertText" && e.data === "@") {
         menu = "tray";
-        render();
+        return render();
       }
+      // 「@」を文字として書き続けたら、トレイは要らない（開いているあいだは送れないので、閉じておく）
+      if (menu === "tray")
+        whenTyped(() => {
+          menu = null;
+          keepFocus(el, () => render(true));
+        });
       return;
     }
     picker.input(t, el);
@@ -688,9 +695,11 @@ export function initAsk({
   });
 
   el.addEventListener("keydown", (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
+    const at = frontOf(e);
+    if (at !== "screen" && at !== "menu") return;
     if (hits(e, "[data-ak-mq]") && e.key === "Escape") {
       e.preventDefault();
+      e.stopPropagation();
       menu = null;
       render();
       focus();
@@ -700,12 +709,13 @@ export function initAsk({
     if (!t) return;
     if (e.key === "Escape") {
       e.preventDefault();
+      e.stopPropagation();
       if (rec) stopRec(false);
       else if (menu) {
         menu = null;
         render();
       } else onClose();
-    } else if (isSendKey(e)) {
+    } else if (at === "screen" && isSendKey(e)) {
       e.preventDefault();
       send(t.value);
     }

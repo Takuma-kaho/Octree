@@ -25,6 +25,7 @@ import {
 } from "../shell/composer";
 import { draftOf, dropSent, setDraft } from "../shell/drafts";
 import { failed } from "../shell/failure";
+import { onKeys } from "../shell/front";
 import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
 import { mountScene } from "../shell/pixel-scene";
 import { isSendKey, minutesAgo, prefs, timeLabel } from "../shell/prefs";
@@ -62,7 +63,7 @@ import {
   thinkHtml,
   swapThinkText
 } from "../shell/agent-ui";
-import { covered, esc, fieldAt, hits, inputAt, must, near, need, oneOf, targetOf } from "../shell/dom";
+import { esc, fieldAt, hits, inputAt, must, near, need, oneOf, targetOf } from "../shell/dom";
 import { projMark } from "../shell/project-mark";
 
 const IC = {
@@ -1110,9 +1111,8 @@ ${esc(e.out)}</pre></details>`;
   bindMotionCleanup(root);
 
   // ---------- キー ----------
-  document.addEventListener("keydown", (e) => {
-    if (!isOpen() || e.isComposing || e.keyCode === 229) return;
-    if (covered()) return;
+  onKeys("menu", (e) => {
+    if (!isOpen()) return;
     if (menu === "model" && pickByNumber(e, root)) return;
     if (repPage === "time" && /^\d$/.test(e.key)) {
       const tm = timeFromKeys(e.key),
@@ -1125,12 +1125,22 @@ ${esc(e.out)}</pre></details>`;
       }
       return;
     }
-    if (hits(e, "[data-ak-mq]") && e.key === "Escape") {
-      e.preventDefault();
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    if (hits(e, "[data-ak-mq]")) {
       menu = null;
       render(true);
-      return;
+    } else if (menu && repStep) {
+      repStep = false;
+      shownMenu = null;
+      render();
+    } else if (menu) {
+      menu = null;
+      render(view === "new" || hits(e, "[data-ntin]"));
     }
+  });
+  onKeys("screen", (e) => {
+    if (!isOpen()) return;
     if (hits(e, "[data-ntin]")) {
       if (isSendKey(e)) {
         e.preventDefault();
@@ -1140,19 +1150,12 @@ ${esc(e.out)}</pre></details>`;
       if (e.key !== "Escape") return;
     } else if (hits(e, "input, textarea, [contenteditable='true']")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    // Esc は内側から順に閉じる：聞き取り → メニュー → 返事の欄 → Inbox へ戻る
+    // Esc は内側から順に閉じる：（メニュー →）聞き取り → 返事の欄 → Inbox へ戻る
     if (e.key === "Escape") {
       e.preventDefault();
       if (rec) {
         rec = false;
         render(true);
-      } else if (menu && repStep) {
-        repStep = false;
-        shownMenu = null;
-        render();
-      } else if (menu) {
-        menu = null;
-        render(view === "new");
       } else if (dockOpen) {
         dockOpen = false;
         dockFresh = true;

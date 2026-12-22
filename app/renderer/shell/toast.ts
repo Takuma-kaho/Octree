@@ -1,7 +1,8 @@
 // 右上の知らせ。出るのは1つだけで、新しいものが前のものと入れ替わる（画面詳細設計 2-5）
 // - 出す場所は1つなので、消すまでの時計も1つだけ持つ（前の知らせの時計が、次の知らせを消さないように）
 // - 取り消せるのも、いま出ている知らせのものだけ。Z と O は、どの画面にいても、見えている知らせに効く
-import { covered, esc, near, need } from "./dom";
+import { esc, near, need } from "./dom";
+import { FIELD, frontOf } from "./front";
 
 export const TOAST_MS = 4000;
 export interface Acts {
@@ -62,12 +63,12 @@ export function initToast(): void {
   document.addEventListener(
     "keydown",
     (e) => {
-      if (!now || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-      if (near(e, "input, textarea, [contenteditable='true'], [contenteditable='']")) return;
+      const at = frontOf(e);
+      if (!now || !at || e.metaKey || e.ctrlKey || e.altKey || near(e, FIELD)) return;
       const k = e.key.toLowerCase();
       const act = k === "z" ? now.acts.undo : k === "o" ? now.acts.open : undefined;
       // 重ねているものの後ろで、案件を開いたり戻したりしない
-      if (!act || (covered() && !(k === "z" && now.acts.waiting))) return;
+      if (!act || (at !== "screen" && !(k === "z" && now.acts.waiting))) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       act();

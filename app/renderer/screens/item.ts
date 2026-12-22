@@ -29,7 +29,7 @@ import { createModelPicker, DEFAULT_EFFORT, engineName, engineOf, keepInside } f
 import { dropDraft, draftOf, setDraft } from "../shell/drafts";
 import { edits } from "../shell/edits";
 import {
-  covered,
+  blurActive,
   esc,
   fieldAt,
   hits,
@@ -42,6 +42,7 @@ import {
   targetOf
 } from "../shell/dom";
 import { failed, undoFailed, type Aim } from "../shell/failure";
+import { FIELD, front, onKeys } from "../shell/front";
 import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
 import { onePress } from "../shell/press";
 import { toast as notify } from "../shell/toast";
@@ -1111,6 +1112,8 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   }
   function closeAsk(): void {
     askOpen = false;
+    // 隠れた欄にカーソルが残っていると、すぐ次に押したキーがそこへ入る
+    if (askEl.contains(document.activeElement)) blurActive();
     paneTab = "art";
     layout();
     if (item()) {
@@ -1317,6 +1320,12 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
         replyMenu = false;
         return renderDock();
       }
+      // 「@」を文字として書き続けたら、トレイは要らない（開いているあいだは送れないので、閉じておく）
+      if (replyTray)
+        whenTyped(() => {
+          replyTray = false;
+          renderDock(true);
+        });
     }
     if (replyMenu) replyPicker.input(t, root);
   });
@@ -1332,6 +1341,15 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     }
     if (replyRefs().length) return;
     if (!(replyInput()?.value || "").trim()) closeReply();
+  });
+  const closePageMenu = (): void => {
+    if (!pageMenu) return;
+    pageMenu = false;
+    renderPane();
+  };
+  // 外を押したら閉じる（描き直しで消えたボタンも、通り道で見分ける）。開いたままだと、画面のキーが効かない
+  document.addEventListener("click", (e) => {
+    if (!e.composedPath().some((x) => x instanceof Element && x.matches(".pane-pagewrap"))) closePageMenu();
   });
   document.addEventListener("pointerdown", (e) => {
     if (menu && !moreEl.contains(targetOf(e)) && !moreBtn.contains(targetOf(e)) && !near(e, ".itm-prihost"))
@@ -1930,10 +1948,21 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   const done = (): void => void settle(item(), (x) => store.call("mark_done", { item_id: x.id }));
 
   // ---------- キー ----------
-  document.addEventListener("keydown", (e) => {
-    if (!isOpen() || e.isComposing || e.keyCode === 229) return;
-    if (covered()) return;
-    const typing = hits(e, "input, textarea, [contenteditable='true']");
+  // メニューを開いているときは、内側のものから順に閉じるだけ
+  onKeys("menu", (e) => {
+    if (!isOpen() || e.key !== "Escape") return;
+    e.preventDefault();
+    if (replyMenu || replyTray) {
+      keepReply();
+      replyMenu = replyTray = false;
+      renderDock();
+    } else if (closeMenu()) return;
+    else if (root.querySelector(".snd-menu")) renderSend(false);
+    else if (!askPanel.closeMenu()) closePageMenu();
+  });
+  onKeys("screen", (e) => {
+    if (!isOpen()) return;
+    const typing = hits(e, FIELD);
     if (e.repeat && eat.has(e.key)) return e.preventDefault();
 
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
@@ -1970,23 +1999,12 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       }
       return;
     }
-    if (replyMenu && e.key === "Escape") {
-      e.preventDefault();
-      keepReply();
-      replyMenu = false;
-      renderDock();
-      return;
-    }
     if (hits(e, "[data-replyin]")) {
       if (e.key === "Escape") {
         e.preventDefault();
         if (replyRec) {
           keepReply();
           replyRec = false;
-          renderDock();
-        } else if (replyTray) {
-          keepReply();
-          replyTray = false;
           renderDock();
         } else closeReply();
       } else if (isSendKey(e)) {
@@ -2032,24 +2050,10 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       return;
     }
     switch (e.key) {
-      // Esc は内側から順に閉じる：メニュー → 全画面 → 相談 → 成果物 → Inbox へ戻る
+      // Esc は内側から順に閉じる：（メニュー →）大きく見る絵 → 全画面 → 相談 → 成果物 → Inbox へ戻る
       case "Escape":
-        if (closeMenu()) break;
-        if (root.querySelector<HTMLElement>(".snd-menu")) {
-          renderSend(false);
-          break;
-        }
-        if (askPanel.closeMenu()) break;
-        if (zoomIdx !== null) {
-          closeZoom();
-          break;
-        }
-        if (pageMenu) {
-          pageMenu = false;
-          renderPane();
-          break;
-        }
-        if (full) toggleFull();
+        if (zoomIdx !== null) closeZoom();
+        else if (full) toggleFull();
         else if (askOpen) closeAsk();
         else if (paneIdx !== null) closePane();
         else exit();
@@ -2101,12 +2105,14 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   document.addEventListener("keyup", (e) => {
     eat.delete(e.key);
     if (e.key !== " ") return;
+    // 押しているあいだに、検索などを重ねていたら、やめるだけにする
+    const here = front() === "screen";
     if (rec && !rec.click) {
       e.preventDefault();
-      stopVoice(true);
+      stopVoice(here);
     } else if (askPanel.isHolding()) {
       e.preventDefault();
-      askPanel.stopRec(true);
+      askPanel.stopRec(here);
     }
   });
 

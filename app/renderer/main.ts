@@ -18,6 +18,7 @@ import { initSidebarNav, type Place, type SidebarNav } from "./shell/sidebar-nav
 import { initSearch } from "./shell/search";
 import { initSending } from "./shell/sending";
 import { initKeys } from "./shell/keys";
+import { FIELD, initFront, onKeys } from "./shell/front";
 import { initPress } from "./shell/press";
 import { initToast } from "./shell/toast";
 import { newTurn } from "./shell/turn";
@@ -37,7 +38,7 @@ import { failed } from "./shell/failure";
 import { startI18n, setLang } from "./shell/i18n";
 import { projMark } from "./shell/project-mark";
 import { nextColor } from "./shell/project-edit";
-import { covered, esc, keysOf, must, near, need, oneOf } from "./shell/dom";
+import { esc, keysOf, must, near, need, oneOf } from "./shell/dom";
 
 const $ = (id: string): HTMLElement => must(document.getElementById(id), id);
 const button = (id: string): HTMLButtonElement => need<HTMLButtonElement>(document, `#${id}`);
@@ -61,6 +62,7 @@ pruneDrafts((key) => {
   return kind === "new" || state === "needs_decision";
 });
 initPress();
+initFront();
 initToast();
 
 // 画面の言語：英語で組み立てた画面を、その場で設定の言語に訳す（shell/i18n.ts）
@@ -263,20 +265,14 @@ $("itemPrev").addEventListener("click", () => item.go(-1));
 $("itemNext").addEventListener("click", () => item.go(1));
 $("itemDone").addEventListener("click", () => item.done());
 
-// N で New thread（入力中・検索中は除く）
-document.addEventListener("keydown", (e) => {
-  if (e.key !== "n" && e.key !== "N") return;
-  if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-  if (covered() || near(e, "input, textarea, [contenteditable], [role=dialog]")) return;
+// N で New thread（入力中は除く）、⌘, で設定
+onKeys("screen", (e) => {
+  if (e.altKey) return;
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key === ",") settings.open();
+  else if (!mod && e.key.toLowerCase() === "n" && !near(e, FIELD)) openNewThread();
+  else return;
   e.preventDefault();
-  openNewThread();
-});
-
-// ⌘, で設定（開いているあいだのキーは設定の中で受ける）
-document.addEventListener("keydown", (e) => {
-  if (e.key !== "," || !(e.metaKey || e.ctrlKey) || e.altKey || e.isComposing) return;
-  e.preventDefault();
-  settings.open();
 });
 
 initSearch({
@@ -303,8 +299,7 @@ const keys = initKeys({
   root: $("keys"),
   trigger: $("keysOpen"),
   toastLayer: $("toastLayer"),
-  screen: () => (itemOpen() ? "item" : threadOpen() ? "thread" : "inbox"),
-  blocked: () => settings.isOpen() || !!document.querySelector<HTMLElement>(".search-scrim:not([hidden])")
+  screen: () => (itemOpen() ? "item" : threadOpen() ? "thread" : "inbox")
 });
 
 // まだどのプロジェクトにもないフォルダだけ、フォルダの名前で新しく作る

@@ -1,43 +1,26 @@
-import type { ElectronApplication, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { call, closeSettings, enterInbox, expect, launch, openSettings, row, test } from "./app";
+import {
+  call,
+  closeSettings,
+  enterInbox,
+  expect,
+  get,
+  launch,
+  openSettings,
+  row,
+  shape,
+  stateOf,
+  test,
+  waiting
+} from "./app";
 
 // 押した1回は、押したときに見ていた案件だけに効く（画面詳細設計 2-3）
-type Detail = {
-  item: { state: string };
-  draft: { body: string } | null;
-  decision: { reply_text: string | null } | null;
-  proposal: { options: { id: string }[] } | null;
-  ask: { turns: { question: string }[] };
-};
-const get = (page: Page, item_id: string): Promise<Detail> => call<Detail>(page, "get_item", { item_id });
-const stateOf = async (page: Page, id: string): Promise<string> => (await get(page, id)).item.state;
 const title = (page: Page) => page.locator(".itm-title");
 const pager = (page: Page) => page.locator("#pager");
 const D08 = "メモが1万件を超えると検索が遅い";
 
-// 判断待ちの数。裏に聞くので、画面がまちがえていても分かる
-async function waiting(page: Page): Promise<number> {
-  const { items } = await call<{ items: { state: string }[] }>(page, "get_overview", {});
-  return items.filter((x) => x.state === "needs_decision").length;
-}
-// 答えが画面に届くのを遅らせる。答えは、頼まれたときに作る（そのあとの変わり方は入らない）
-async function slow(app: ElectronApplication, ops: Record<string, number>): Promise<void> {
-  await app.evaluate(({ ipcMain }, waits) => {
-    type Handler = (event: unknown, name: string, ...rest: unknown[]) => unknown;
-    const store = globalThis as unknown as { octreeCall?: Handler };
-    const { _invokeHandlers: map } = ipcMain as unknown as { _invokeHandlers: Map<string, Handler> };
-    const real = (store.octreeCall ??= map.get("octree:call"));
-    if (!real) throw new Error("octree:call");
-    ipcMain.removeHandler("octree:call");
-    ipcMain.handle("octree:call", async (event, name: string, ...rest: unknown[]) => {
-      const reply = await real(event, name, ...rest);
-      await new Promise((done) => setTimeout(done, waits[name] ?? 0));
-      return reply;
-    });
-  }, ops);
-}
 // 押したままにする（1回目のあとは、キーのリピートになる）
 async function hold(page: Page, key: string, ms: number): Promise<void> {
   for (let at = 0; at < ms; at += 40) {
@@ -183,7 +166,7 @@ test("送るのは画面に出ている下書きだけ。見ているあいだ�
   const draft = page.locator("[data-draft]");
   const outside = (body: string): Promise<unknown> => call(page, "save_draft", { item_id: "itm_D04", body });
   // 開いている途中で変わった
-  await slow(app, { get_item: 300 });
+  await shape(app, { get_item: { wait: 300 } });
   await row(page, "itm_D04").click();
   await outside("開いている途中で変わった文");
   await expect(draft).toHaveText("開いている途中で変わった文");
@@ -237,7 +220,7 @@ test("よそで片づいた案件は飛ばし、見ている案件はその場�
 
 test("開いている途中でほかを頼んだら、あとから頼んだ画面だけが出る", async ({ app, page }) => {
   await enterInbox(page);
-  await slow(app, { get_item: 250 });
+  await shape(app, { get_item: { wait: 250 } });
   await row(page, "itm_D08").click();
   await page.keyboard.press("n");
   await page.waitForTimeout(500);
@@ -258,7 +241,7 @@ test("前の問いが受けられるのを待つあいだに書いた次の問�
   await enterInbox(page);
   await row(page, "itm_D11").click();
   await page.keyboard.press("a");
-  await slow(app, { ask: 400 });
+  await shape(app, { ask: { wait: 400 } });
   const field = page.locator("[data-askin]");
   await field.fill("ひとつめ");
   await page.keyboard.press("Enter");

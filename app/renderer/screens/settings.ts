@@ -40,6 +40,7 @@ import { sourceMark } from "../shell/sidebar-nav";
 import { logo } from "../shell/brand";
 import { copyText, esc, fieldAt, inputAt, hits, keysOf, must, need, oneOf, targetOf } from "../shell/dom";
 import { failText } from "../shell/failure";
+import { onKeys } from "../shell/front";
 import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
 import { agoLabel, isPrefKey, prefs, PREF_CHOICES, PREF_DEFAULTS } from "../shell/prefs";
 import { APP_NAME, appMark } from "../shell/app-mark";
@@ -2558,54 +2559,48 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
   }
   bindMotionCleanup(root);
 
-  // 開いているあいだは、キーを全部ここで受ける（後ろの Inbox や案件のキーは動かさない）
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (!isOpen() || document.querySelector<HTMLElement>(".pe-layer > .pe")) return;
-      e.stopPropagation();
-      if (e.isComposing) return;
-      // 時刻の一覧を開いているとき：数字を打つと、その時刻へ（9 → 9:00、930 → 9:30）
-      if (menu && TIME_MENUS.has(menu) && /^\d$/.test(e.key) && !hits(e, "input, textarea")) {
-        const tm = timeFromKeys(e.key),
-          b = tm && root.querySelector<HTMLElement>(`[data-st-pick="${menu}|${tm}"]`);
-        if (b) {
-          e.preventDefault();
-          b.focus();
-          const L = must(b.closest(".ak-menu"), "time list");
-          L.scrollTop = b.offsetTop - L.clientHeight / 2;
-        }
+  // 開いているあいだのキーは、全部ここで受ける
+  onKeys("settings", (e) => {
+    if (closing) return;
+    // 時刻の一覧を開いているとき：数字を打つと、その時刻へ（9 → 9:00、930 → 9:30）
+    if (menu && TIME_MENUS.has(menu) && /^\d$/.test(e.key) && !hits(e, "input, textarea")) {
+      const tm = timeFromKeys(e.key),
+        b = tm && root.querySelector<HTMLElement>(`[data-st-pick="${menu}|${tm}"]`);
+      if (b) {
+        e.preventDefault();
+        b.focus();
+        const L = must(b.closest(".ak-menu"), "time list");
+        L.scrollTop = b.offsetTop - L.clientHeight / 2;
+      }
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (dlg && menu) menu = null;
+      else if (dlg) {
+        ruleForm = null;
+        dlg = null;
+      } else if (navOpen) {
+        setNav(false);
         return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        if (dlg && menu) menu = null;
-        else if (dlg) {
-          ruleForm = null;
-          dlg = null;
-        } else if (navOpen) {
-          setNav(false);
-          return;
-        } else if (menu) menu = null;
-        else if (q) q = "";
-        else if (newAuto) closeAuto(true);
-        else return close();
-        return render();
-      }
-      if (e.key !== "Enter") return;
-      if (hits(e, "[data-st-q]")) {
-        e.preventDefault();
-        root.querySelector<HTMLElement>(".st-res [data-st-page]")?.click();
-      } else if (hits(e, "[data-st-key]")) {
-        e.preventDefault();
-        root.querySelector<HTMLElement>("[data-st-keyok]:not([disabled])")?.click();
-      } else if (hits(e, "[data-st-rulein]") && !e.shiftKey) {
-        e.preventDefault();
-        saveRule();
-      }
-    },
-    true
-  );
+      } else if (menu) menu = null;
+      else if (q) q = "";
+      else if (newAuto) closeAuto(true);
+      else return close();
+      return render();
+    }
+    if (e.key !== "Enter") return;
+    if (hits(e, "[data-st-q]")) {
+      e.preventDefault();
+      root.querySelector<HTMLElement>(".st-res [data-st-page]")?.click();
+    } else if (hits(e, "[data-st-key]")) {
+      e.preventDefault();
+      root.querySelector<HTMLElement>("[data-st-keyok]:not([disabled])")?.click();
+    } else if (hits(e, "[data-st-rulein]") && !e.shiftKey) {
+      e.preventDefault();
+      saveRule();
+    }
+  });
 
   // page：開くページ。app：Apps で選んでおくつながる先（Inbox の知らせの帯から）
   const open: SettingsScreen["open"] = ({ page: p = page, app } = {}) => {

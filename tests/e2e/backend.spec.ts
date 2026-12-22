@@ -1,18 +1,9 @@
 import type { Page } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { call, closeSettings, enterInbox, expect, launch, openSettings, row, test } from "./app";
+import { call, closeSettings, enterInbox, expect, get, launch, openSettings, row, test } from "./app";
 
 // 試作品にあった障害と、裏とつないだことで守りたいこと（画面詳細設計 1-2）
-type Turn = { answer: string; state: string };
-type Detail = {
-  item: { id: string; state: string };
-  run: { folder_path: string | null; separate_copy: boolean; choice: { model: string } } | null;
-  draft: { body: string } | null;
-  ask: { turns: Turn[] };
-};
-const get = (page: Page, item_id: string): Promise<Detail> => call<Detail>(page, "get_item", { item_id });
-
 async function setLevel(page: Page, level: string): Promise<void> {
   await row(page, "itm_D04").click();
   await page.locator(".snd-chip").click();

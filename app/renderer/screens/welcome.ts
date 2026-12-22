@@ -7,6 +7,7 @@ import { once, store } from "../store";
 import { ic, av, engineName } from "../shell/agent-ui";
 import { esc, near, need, oneOf } from "../shell/dom";
 import { failed } from "../shell/failure";
+import { onKeys } from "../shell/front";
 import { sourceMark } from "../shell/sidebar-nav";
 import { appMark } from "../shell/app-mark";
 import { mountScenery } from "../shell/scenery";
@@ -104,15 +105,8 @@ export function initWelcome({ root, onConnect, onDone }: WelcomeOptions): Welcom
     }
     if (at("[data-wl-go]")) close();
   });
-  document.addEventListener("keydown", (e) => {
-    if (
-      root.hidden ||
-      e.key !== "Enter" ||
-      e.isComposing ||
-      document.querySelector<HTMLElement>("#settings:not([hidden]), .search-scrim:not([hidden])") ||
-      near(e, "button")
-    )
-      return;
+  onKeys("welcome", (e) => {
+    if (e.key !== "Enter") return;
     e.preventDefault();
     close();
   });

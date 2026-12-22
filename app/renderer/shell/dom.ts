@@ -22,11 +22,6 @@ export const fieldAt = (e: Event, selector: string): HTMLInputElement | HTMLText
     ? t
     : null;
 };
-// 画面の上に何かを重ねているか（検索、設定、プロジェクトの小窓、キーの一覧、はじめての画面）。
-// 重ねているあいだは、後ろの画面にキーを渡さない（画面詳細設計 2-3）
-const OVER = ["#search", "#settings", "#keys", "#welcome", "#tour"];
-export const covered = (): boolean =>
-  !!document.querySelector([...OVER.map((id) => `${id}:not([hidden])`), ".pe-layer > *"].join());
 // 入力をやめる
 export const blurActive = (): void => {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
