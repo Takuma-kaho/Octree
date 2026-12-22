@@ -5,13 +5,14 @@
 // - コードの変更：本物の差分。行の番号と、色分け
 // - グラフ：1本の棒グラフ。目盛り、いつもの線、乗せると数字。表に切り替えられる
 // - 計画：日数の線表
-import type { BarsArt, DiffFile, MockKind, PlanArt } from "../data/demo-detail";
+import type { ArtifactContent } from "@shared/model/artifact";
 import { esc } from "../shell/dom";
 
 // ---------- 案の画面（設定画面の3つの案） ----------
 const tg = (on: boolean): string => `<span class="mk-tg${on ? " on" : ""}"></span>`;
 const ic = (c: string): string => `<span class="mk-ic" style="--c:${c}"></span>`;
-export function mockShot(kind: MockKind): string {
+export const MOCKS = ["list", "cards", "tabs"] as const;
+export function mockShot(kind: (typeof MOCKS)[number]): string {
   const bar = `<div class="mk-bar"><span class="dots"><i></i><i></i><i></i></span><b>設定</b></div>`;
   if (kind === "cards") {
     const cards = [
@@ -199,20 +200,31 @@ function hl(code: string): string {
   );
   return out.join("");
 }
-// files：[名前, 増えた行, 減った行, 中身]。中身：{ at: [前の行, 後の行], head, lines: [[" " | "+" | "-", 文]], more }
-export function diffHtml(files: DiffFile[], folded = new Set<number>()): string {
+type Content<K extends ArtifactContent["kind"]> = Extract<ArtifactContent, { kind: K }>;
+// comments：「ファイル:行」ごとの、自分のコメント
+export function diffHtml(
+  files: Content<"code_change">["files"],
+  folded: ReadonlySet<number>,
+  comments: ReadonlyMap<string, string[]>
+): string {
   return `<div class="dif">${files
-    .map(([f, add, del, h], fi) => {
+    .map(({ path, added, removed, hunk: h }, fi) => {
       const shut = folded.has(fi);
-      const head = `<button type="button" class="dif-fh" data-fold="${fi}" aria-expanded="${!shut}"><svg class="chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg><span class="nm">${esc(f)}</span><span class="add">+${add}</span><span class="del">${del ? `−${del}` : ""}</span></button>`;
+      const head = `<button type="button" class="dif-fh" data-fold="${fi}" aria-expanded="${!shut}"><svg class="chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg><span class="nm">${esc(path)}</span><span class="add">+${added}</span><span class="del">${removed ? `−${removed}` : ""}</span></button>`;
       if (shut || !h) return head;
-      let [o, n] = h.at;
+      let o = h.old_start,
+        n = h.new_start;
       const rows = h.lines
-        .map(([k, s]) => {
+        .map(({ sign: k, text: s }) => {
           const ol = k === "+" ? "" : o++;
           const nl = k === "-" ? "" : n++;
           const cls = k === "+" ? "a" : k === "-" ? "r" : "";
-          return `<div class="dif-ln ${cls}"><button type="button" class="dif-add" data-difcm tabindex="-1" aria-label="Comment">+</button><span class="no">${ol}</span><span class="no">${nl}</span><span class="sg">${k === " " ? "" : k === "-" ? "−" : "+"}</span><code>${hl(s)}</code></div>`;
+          // 消した行は、前のファイルの行の番号で指す
+          const line = nl === "" ? ol : nl;
+          const said = (k === "-" ? [] : (comments.get(`${path}:${line}`) ?? []))
+            .map((c) => `<div class="dif-cmt"><span class="nt-me"></span><p>${esc(c)}</p></div>`)
+            .join("");
+          return `<div class="dif-ln ${cls}${said ? " is-cm" : ""}"><button type="button" class="dif-add" data-difcm="${line}" data-difpath="${esc(path)}" tabindex="-1" aria-label="Comment">+</button><span class="no">${ol}</span><span class="no">${nl}</span><span class="sg">${k === " " ? "" : k === "-" ? "−" : "+"}</span><code>${hl(s)}</code></div>${said}`;
         })
         .join("");
       return `${head}${rows}${h.more ? `<button type="button" class="dif-more" data-difmore title="${h.more} more lines" aria-label="${h.more} more lines"><svg viewBox="0 0 16 16"><path d="M5 6.5 8 3.5l3 3M5 9.5l3 3 3-3"/></svg></button>` : ""}`;
@@ -223,15 +235,16 @@ export function diffHtml(files: DiffFile[], folded = new Set<number>()): string 
 // ---------- グラフ（1本の棒）と表 ----------
 // values：数。labels：棒の下の名前。base：いつもの値（点線）
 export type ChartView = "chart" | "table";
-export function barsHtml(a: BarsArt, view: ChartView = "chart"): string {
+type Bars = Extract<Content<"chart">["shape"], { form: "bars" }>;
+export function barsHtml(title: string, note: string, a: Bars, view: ChartView = "chart"): string {
   const max = Math.max(...a.values, a.base || 0);
   const top = Math.ceil(max / 20) * 20;
   const ticks = [0, top / 2, top];
   const avgPct = a.base ? (a.base / top) * 100 : null;
   const seg = `<span class="ch-seg ch-icseg"><button type="button" class="${view === "chart" ? "is-on" : ""}" data-chartview="chart" title="Chart" aria-label="Chart"><svg viewBox="0 0 16 16"><path d="M3 13V8M8 13V3.5M13 13V6.5"/></svg></button><button type="button" class="${view === "table" ? "is-on" : ""}" data-chartview="table" title="Table" aria-label="Table"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6.5h12M2 9.8h12M6.5 6.5V13"/></svg></button></span>`;
-  const head = `<div class="itm-art-h"><b>${esc(a.title)}</b><span class="r">${esc(a.note)}</span>${seg}</div>`;
+  const head = `<div class="itm-art-h"><b>${esc(title)}</b><span class="r">${esc(note)}</span>${seg}</div>`;
   if (view === "table") {
-    return `<div class="itm-art itm-chart">${head}<table class="ch-tbl"><thead><tr><th>Week</th><th>${esc(a.title)}</th><th>vs usual</th></tr></thead><tbody>${a.values
+    return `<div class="itm-art itm-chart">${head}<table class="ch-tbl"><thead><tr><th>Week</th><th>${esc(title)}</th><th>vs usual</th></tr></thead><tbody>${a.values
       .map((v, i) => {
         const d = a.base ? Math.round(((v - a.base) / a.base) * 100) : 0;
         return `<tr class="${i === a.values.length - 1 ? "is-hl" : ""}"><td>${esc(a.labels[i] ?? "")}</td><td>${v}</td><td class="${d > 0 ? "up" : d < 0 ? "dn" : ""}">${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)}%</td></tr>`;
@@ -259,12 +272,12 @@ export function barsHtml(a: BarsArt, view: ChartView = "chart"): string {
 }
 
 // ---------- 計画（日数の線表） ----------
-export function planHtml(a: PlanArt): string {
-  const days = a.steps.map(([, , d]) => d || 1);
+export function planHtml(a: Content<"report">): string {
+  const days = a.steps.map((step) => step.weight || 1);
   const total = days.reduce((s, d) => s + d, 0);
   let at = 0;
   return `<div class="itm-art itm-plan"><div class="itm-art-h"><b>Plan</b><span class="r">${esc(a.total)}</span></div><div class="pl">${a.steps
-    .map(([s, t], i) => {
+    .map(({ name: s, estimate: t }, i) => {
       const left = (at / total) * 100;
       const w = ((days[i] ?? 0) / total) * 100;
       at += days[i] ?? 0;

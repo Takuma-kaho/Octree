@@ -11,59 +11,54 @@
 // - 幅：本文｜成果物のあいだと、相談の左はしは、引っぱって幅を変えられる（左サイドバーと同じ）
 //   本文を細くしすぎると全画面に、成果物を細くしすぎると閉じる。相談を細くしすぎると閉じる
 //   閉じたあとも、そのまま反対へ引けば戻る。右はしのつまみを左へ引くと相談が開く。ダブルクリックで元の幅
-import { ITEMS, priOf, PROJECTS, SOURCES, type Item, type ItemState, type PriKey } from "../data/demo";
-import {
-  DETAILS,
-  type Art,
-  type AskData,
-  type ChoicesArt,
-  type CompareArt,
-  type Detail,
-  type FormArt,
-  type OpenableArt,
-  type PhotosArt,
-  type PostArt,
-  type Turn
-} from "../data/demo-detail";
+// - 案件の中身も、決めたことも裏が持つ。ここが持つのは、開いているもの・選んでいるもの・書きかけだけ
+import type { Artifact } from "@shared/model/artifact";
+import type { ItemDetail, ItemSummary, Pin } from "@shared/model/item";
+import type { Priority } from "@shared/codes";
+import type { OpOutput } from "@shared/ops";
+import { HEARD, SOURCES } from "../data/labels";
+import { once, store } from "../store";
 import { sourceMark } from "../shell/sidebar-nav";
 import { initAsk, type AskPanel } from "./ask";
 import { bindSash, readWidth, writeWidth } from "../shell/sash";
 import { captureSegs, playSegs } from "../shell/seg";
 import { projMark } from "../shell/project-mark";
-import { learnFromHide, learnFromPriority } from "../data/demo-settings";
-import { isSendKey, timeLabel, prefs } from "../shell/prefs";
+import { isSendKey } from "../shell/prefs";
 import { PRI_NAME, PRI_ORDER, priBars, priMenu, projMenu } from "../shell/pri-menu";
-import {
-  createModelPicker,
-  PROVIDERS,
-  DEFAULT_EFFORT,
-  keepInside,
-  type ProviderKey
-} from "../shell/agent-ui";
+import { createModelPicker, DEFAULT_EFFORT, engineName, engineOf, keepInside } from "../shell/agent-ui";
+import { dropDraft, draftOf, setDraft } from "../shell/drafts";
 import { esc, fieldAt, hits, inputAt, keysOf, must, near, need, oneOf, targetOf } from "../shell/dom";
+import { failed, undoFailed, type Aim } from "../shell/failure";
+import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
+import { clearToast, showToast, toast as notify, TOAST_MS } from "../shell/toast";
 import {
   composerHtml as composer,
   trayHtml as tray,
   fitInput,
-  imageRefs,
+  readFiles,
+  toAttachment,
   type ArtRef,
   type PinRef,
   type Ref
 } from "../shell/composer";
-import { HEARD } from "../data/demo-thread";
-import { countSent, SEND_LEVELS, sendChip, sendMenu, setSendLevel } from "../shell/sending";
+import { SEND_LEVELS, sendChip, sendMenu } from "../shell/sending";
 import {
-  mockShot,
-  photo,
-  postImage,
-  POST_LOOKS,
-  diffHtml,
-  barsHtml,
-  planHtml,
-  type ChartView
-} from "./artifacts";
+  artName,
+  artState,
+  current,
+  DEVICE,
+  FORM_PAGES,
+  histHtml,
+  isKind,
+  paneCanvas,
+  shotHtml,
+  turnHtml,
+  type ArtContext,
+  type Device,
+  type Of,
+  type OpenKind
+} from "./item-view";
 
-const ago = (m: number): string => timeLabel(m, { suffix: " ago" });
 // 列の幅（px）。CLOSE_DRAG：最小幅からさらにこれだけ引くと、その列を閉じる（左サイドバーと同じ）
 const COLS = {
   DOC: { DEFAULT: 380, MIN: 320, MAX: 680 },
@@ -115,238 +110,15 @@ const vside = (attr: string, name: string, key: string, d: string): string =>
 const voiceBar = (click: boolean): string =>
   `<div class="voice-bar">${vside("data-vcancel", "Cancel", "esc", "M4 4l8 8M12 4l-8 8")}<button type="button" class="voice-rec" data-vsend>${wave()}<span class="lb">${click ? "Click to send" : "Release to send"}</span><span class="voice-time" data-vtime>0:00</span></button>${vside("data-vedit", "Edit", "R", "M11.2 2.8a1.4 1.4 0 0 1 2 2L6 12l-2.7.7.7-2.7Z")}</div>`;
 
-// ---------- 成果物（本文の中） ----------
-// 成果物ごとの見え方。view：グラフか表か。v：選んでいる画像の案。made：作った案の数。mode：写真の比べ方。folded：たたんだファイル
-interface ArtState {
-  id: number;
-  view: ChartView;
-  v: number;
-  made: number;
-  mode: "side" | "slide";
-  // 重ねてくらべるつまみの位置（%）
-  pos: number;
-  folded: Set<number>;
-  busy: boolean;
+// 選べるもの。needsReply：決めずに返信の欄を開く（「自分で書く」など）
+interface Choice {
+  label: string;
+  recommended: boolean;
+  needsReply: boolean;
+  // 下書きを送るもの
+  sends: boolean;
+  id: string | null;
 }
-const ART_STATE = new WeakMap<Art, ArtState>();
-const ART_LIST: Art[] = [];
-const artState = (a: Art): ArtState => {
-  let s = ART_STATE.get(a);
-  if (!s)
-    ART_STATE.set(
-      a,
-      (s = {
-        id: ART_LIST.push(a) - 1,
-        view: "chart",
-        v: 0,
-        made: 3,
-        mode: "side",
-        pos: 50,
-        folded: new Set(),
-        busy: false
-      })
-    );
-  return s;
-};
-const artOf = (el: Element): Art =>
-  must(ART_LIST[Number(el.closest<HTMLElement>("[data-aid]")?.dataset.aid)], "artifact");
-const stateOf = (el: Element): ArtState => artState(artOf(el));
-// 右に分けて開けるもの。名前は右のパネルの見出しになる
-const OPENABLE: Record<OpenableArt["type"], string> = {
-  code: "Code changes",
-  compare: "Options",
-  form: "予約フォーム",
-  photos: "Photos",
-  post: "Post on X"
-};
-const isOpenable = (a: Art): a is OpenableArt => a.type in OPENABLE;
-// 本文を描きながら、右で開けるものを集める。open：開いているもの、sel：選んでいる選択肢（どちらも番号）
-interface ArtContext {
-  arts: OpenableArt[];
-  open: number | null;
-  sel: number;
-}
-const CHECK = '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>';
-// 絵の選択肢。sel：いま選んでいる番号（0 から）。本文では押すと大きく見る（zoom）、右のパネルでは押すと選ぶ
-// 選んでいるものだけ細い枠と ✓。おすすめは名前の横の小さな文字だけ
-const optsHtml = (a: CompareArt, sel = 0, act: "zoom" | "choose" = "zoom"): string =>
-  `<div class="itm-opts n${a.options.length}">${a.options
-    .map(
-      ([k, name, kind, rec], i) =>
-        `<button type="button" class="itm-opt${i === sel ? " is-chosen" : ""}" data-oi="${i}" ${act === "zoom" ? `data-zoom="${i}" title="Click to enlarge"` : `data-choose="${i}"`}><div class="shot ${kind}">${mockShot(kind)}<span class="check">${CHECK}</span></div><div class="cap"><b>${k}</b><span class="nm">${esc(name)}</span>${rec ? '<span class="rec">Recommended</span>' : ""}</div></button>`
-    )
-    .join("")}</div>`;
-// 文章の選択肢（A・B・C）。押すと選ぶ
-const choicesHtml = (a: ChoicesArt, sel = 0): string =>
-  `<div class="itm-choices">${a.options
-    .map(
-      ([k, name, desc, rec], i) =>
-        `<button type="button" class="itm-choice${i === sel ? " is-chosen" : ""}" data-oi="${i}" data-choose="${i}"><span class="l">${k}</span><span class="tx"><b>${esc(name)}</b>${desc ? `<span>${esc(desc)}</span>` : ""}</span>${rec ? '<span class="rec">Recommended</span>' : ""}</button>`
-    )
-    .join("")}</div>`;
-// X の投稿の見本。本文は小さく、右のパネルは大きく。下に AI が作った画像の案（押して選ぶ・もう1枚作る）
-function postHtml(a: PostArt, big: boolean): string {
-  const s = artState(a);
-  const looks = Array.from(
-    { length: s.made },
-    (_, i) =>
-      `<button type="button" class="gen-pick${i === s.v ? " is-on" : ""}" data-postvar="${i}" aria-label="${POST_LOOKS[i] ?? ""}" title="${POST_LOOKS[i] ?? ""}">${postImage(i, true)}</button>`
-  ).join("");
-  const more =
-    s.made < POST_LOOKS.length
-      ? `<button type="button" class="gen-new" data-postnew title="Make another" aria-label="Make another"${s.busy ? " disabled" : ""}>${s.busy ? '<span class="gen-spin"></span>' : '<svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>'}</button>`
-      : "";
-  return `<div class="xp${big ? " is-big" : ""}" data-aid="${s.id}"><div class="xp-h"><span class="xp-av">メ</span><span class="xp-nm"><b>メモアプリ</b><small>@memo_app_jp</small></span></div><div class="xp-tx">${esc(a.text)}</div><div class="xp-img">${postImage(s.v)}</div><div class="gen-row">${looks}${more}</div></div>`;
-}
-// 写真をくらべる：並べる｜重ねてスライド
-function photosPane(a: PhotosArt): string {
-  const s = artState(a);
-  const seg = `<div class="pv-ph-bar" data-aid="${s.id}"><span class="ch-seg ch-icseg"><button type="button" class="${s.mode === "side" ? "is-on" : ""}" data-phmode="side" title="Side by side" aria-label="Side by side"><svg viewBox="0 0 16 16"><rect x="1.5" y="3.5" width="5.5" height="9" rx="1.2"/><rect x="9" y="3.5" width="5.5" height="9" rx="1.2"/></svg></button><button type="button" class="${s.mode === "slide" ? "is-on" : ""}" data-phmode="slide" title="Slider" aria-label="Slider"><svg viewBox="0 0 16 16"><rect x="1.5" y="3.5" width="13" height="9" rx="1.2"/><path d="M8 2v12"/></svg></button></span></div>`;
-  if (s.mode === "slide") {
-    return `${seg}<div class="pv-slide" data-aid="${s.id}" style="--pos:${s.pos}%"><div class="ly">${photo("a")}</div><div class="ly is-top">${photo("b")}</div><i class="hd"><span></span></i><span class="lb l">Current</span><span class="lb r">New</span><input type="range" min="0" max="100" value="${s.pos}" data-phpos aria-label="Compare"></div>`;
-  }
-  return `${seg}<div class="pv-photos"><figure><div class="img">${photo("a")}</div><figcaption>Current top photo</figcaption></figure><figure><div class="img">${photo("b")}</div><figcaption>New photo</figcaption></figure></div>`;
-}
-
-function openable(a: OpenableArt, i: number, isOpen: boolean, sel: number): string {
-  const cls = `itm-art is-openable${isOpen ? " is-open" : ""}`;
-  switch (a.type) {
-    case "code":
-      return `<div class="${cls}" data-pane="${i}" title="Open beside"><div class="itm-art-h">${a.pr ? sourceMark("github") : ""}<b>Code changes</b><span class="r">${esc(a.total)}</span></div><div>${a.files
-        .map(
-          ([f, add, del]) =>
-            `<div class="itm-file"><span>${esc(f)}</span><span class="add">+${add}</span><span class="del">${del ? `−${del}` : ""}</span></div>`
-        )
-        .join("")}</div></div>`;
-    case "compare":
-      return `<div class="itm-art is-options"><div class="itm-art-h"><b>Options</b><span class="r">${a.options.length} designs</span></div><div class="itm-art-pad">${optsHtml(a, sel)}</div></div>`;
-    case "form":
-      return `<div class="${cls}" data-pane="${i}" title="Open beside"><div class="itm-art-h"><b>予約フォーム</b><span class="r">Prototype</span></div><div class="itm-form">${a.fields
-        .map((f) => `<div class="fld">${esc(f)}<span></span></div>`)
-        .join("")}<div class="btn">${esc(a.button)}</div></div></div>`;
-    case "photos":
-      return `<div class="${cls}" style="max-width:360px" data-pane="${i}" title="Open beside"><div class="itm-art-h"><b>Photos</b><span class="r">${esc(a.caption)}</span></div><div class="itm-photos2"><div>${photo("a")}</div><div>${photo("b")}</div></div></div>`;
-    case "post":
-      return `<div class="${cls}" style="max-width:420px" data-pane="${i}" title="Open beside"><div class="itm-art-h">${sourceMark("x")}<b>Post on X</b></div><div class="itm-post-body"><div>${esc(a.text)}</div><div class="img">${postImage(artState(a).v)}</div></div></div>`;
-  }
-}
-
-function artifact(a: Art, ctx?: ArtContext): string {
-  if (isOpenable(a)) {
-    // 前のやり取りの中では出さない（右に開けるのは、いまの回のものだけ）
-    if (!ctx) return "";
-    const i = ctx.arts.push(a) - 1;
-    return openable(a, i, ctx.open === i, ctx.sel);
-  }
-  switch (a.type) {
-    case "choices":
-      return `<div class="itm-art is-options">${choicesHtml(a, ctx?.sel ?? 0)}</div>`;
-    case "command":
-      return `<div class="itm-code"><span class="dim">$</span> ${esc(a.line)}</div>`;
-    case "error":
-      return `<div class="itm-code"><span class="bad">${esc(a.line)}</span>   <span class="dim">${esc(a.note)}</span></div>`;
-    case "checks":
-      return `<div class="itm-art">${a.title ? `<div class="itm-art-h"><b>${esc(a.title)}</b><span class="r add">${esc(a.sum ?? "")}</span></div>` : ""}${a.rows
-        .map(([n, t]) => `<div class="itm-ok">${esc(n)}<span class="t">${esc(t)}</span></div>`)
-        .join("")}</div>`;
-    case "progress":
-      return `<div class="itm-art"><div class="itm-art-h"><b>${esc(a.title)}</b><span class="r">${a.done} / ${a.done + a.left}</span></div><div class="itm-bar"><i style="flex:${a.done};background:var(--working)"></i><i style="flex:${a.left};background:var(--accent)"></i></div><div class="itm-legend"><span style="--c:var(--working)">Done ${a.done}</span><span style="--c:var(--accent)">${esc(a.note)}</span></div></div>`;
-    case "plan":
-      return planHtml(a);
-    case "invoice":
-      return `<div class="itm-art"><div class="itm-art-h"><b>Invoice</b><span class="r">${esc(a.month)}</span></div><table class="itm-tbl">${a.rows
-        .map(([n, v]) => `<tr><td>${esc(n)}</td><td>${esc(v)}</td></tr>`)
-        .join("")}<tr class="total"><td>合計</td><td>${esc(a.total)}</td></tr></table></div>`;
-    case "bars":
-      return `<div data-aid="${artState(a).id}">${barsHtml(a, artState(a).view)}</div>`;
-  }
-}
-
-// ---------- 成果物（右のパネルで大きく） ----------
-type Device = "desk" | "tablet" | "phone";
-const DEVICE: Record<Device, string> = { desk: "560px", tablet: "400px", phone: "280px" };
-// 試作品のページ。右のパネルの「Page」で切り替える
-const FORM_PAGES = ["入力", "確認", "完了"];
-function formPage(a: FormArt, page: number): string {
-  if (page === 1) {
-    return `<div class="pv-form"><h3>内容の確認</h3><p class="sub">喫茶ミナト</p>${[
-      ["お名前", "中村 陽"],
-      ["日時", "3月8日（土）12:30"],
-      ["人数", "2名"],
-      ["電話番号", "090-0000-0000"]
-    ]
-      .map(([k, v]) => `<div class="pv-row"><span>${k}</span><b>${v}</b></div>`)
-      .join("")}<div class="btn">予約する</div><div class="btn is-ghost">戻って直す</div></div>`;
-  }
-  if (page === 2) {
-    return `<div class="pv-form is-done"><div class="pv-check">✓</div><h3>ご予約を受け付けました</h3><p class="sub">確認のメールをお送りしました。当日お待ちしています。</p><div class="btn is-ghost">トップへ戻る</div></div>`;
-  }
-  return `<div class="pv-form"><h3>ご予約</h3><p class="sub">喫茶ミナト</p>${a.fields.map((f) => `<div class="fld">${esc(f)}<span></span></div>`).join("")}<div class="btn">${esc(a.button)}</div></div>`;
-}
-function paneCanvas(a: OpenableArt, sel = 0, page = 0): string {
-  switch (a.type) {
-    case "form":
-      return formPage(a, page);
-    case "compare":
-      return `<div class="pv-compare">${optsHtml(a, sel, "choose")}</div>`;
-    case "code":
-      return `<div data-aid="${artState(a).id}">${a.files[0]?.[3] ? diffHtml(a.files, artState(a).folded) : diffHtml(a.files.map(([f, ad, dl]) => [f, ad, dl]))}</div>`;
-    case "photos":
-      return photosPane(a);
-    case "post":
-      return postHtml(a, true);
-  }
-}
-
-// ---------- 会話のカード ----------
-// 本文が長いときは3行でたたむ（下がうっすら消える）。押すと全部。文字のボタンは置かない
-function bodyHtml(ps: string[] = []): string {
-  const h = ps.map((p) => `<p class="itm-p">${esc(p)}</p>`).join("");
-  if (ps.join("").length < 140) return h;
-  return `<div class="itm-bodywrap"><div class="itm-body is-clamp" data-clamp>${h}</div><button type="button" class="itm-bodymore" data-clampbtn aria-label="Show all"><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></button></div>`;
-}
-// 1回のやり取りの中身だけ（名前の行なし）。前のやり取りを開いたときに使う
-function turnBody(t: Turn): string {
-  if (t.you || t.person)
-    return `<p class="itm-p">${esc(t.text ?? "")}</p>${(t.art || []).map((a) => artifact(a)).join("")}`;
-  return `${t.q ? `<p class="itm-p">${esc(t.q)}</p>` : ""}${(t.p || []).map((p) => `<p class="itm-p">${esc(p)}</p>`).join("")}${(t.art || []).map((a) => artifact(a)).join("")}${t.text ? `<p class="itm-p">${esc(t.text)}</p>` : ""}`;
-}
-// 前のやり取り：1回を1行に。最初に頼んだことと、最後の1回だけ見せて、あいだは「⋯」にたたむ。行を押すと、その回だけ全文
-function histHtml(list: Turn[], x: Item): string {
-  const agentKey = x.src === "cc" || x.src === "codex" ? x.src : "cc";
-  const line = (t: Turn): string => t.text || t.q || (t.p || [])[0] || "";
-  const mid = list.length > 2 ? list.length - 2 : 0;
-  const rows = list.map((t, i) => {
-    const mark = t.you
-      ? '<span class="itm-hme"></span>'
-      : t.person
-        ? `<span class="itm-hav" style="background:${t.color}">${esc(t.initial)}</span>`
-        : sourceMark(agentKey);
-    const hide = mid && i > 0 && i < list.length - 1;
-    return `<div class="itm-hrow${t.you ? " is-you" : ""}" data-hrow${hide ? " hidden" : ""}><button type="button" class="itm-hl" data-hl>${mark}<span class="tx">${esc(line(t))}</span><span class="t">${esc(t.time || "")}</span></button><div class="itm-hfull" hidden>${turnBody(t)}</div></div>`;
-  });
-  if (mid)
-    rows.splice(
-      1,
-      0,
-      `<button type="button" class="itm-hmore" data-hmore aria-label="Show ${mid} more"><span>⋯</span>${mid}</button>`
-    );
-  return `<div class="itm-hist">${rows.join("")}</div>`;
-}
-
-function turn(t: Turn, x: Item, ctx: ArtContext): string {
-  if (t.you) {
-    return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:#7a7a7a">中</span><b>You</b><span class="t">${esc(t.time)}</span></div><p class="itm-p">${esc(t.text)}</p></div>`;
-  }
-  if (t.person) {
-    return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:${t.color}">${esc(t.initial)}</span><b>${esc(t.person)}</b><span class="sub">${esc(t.sub || "")}</span><span class="t">${sourceMark(x.src)} ${ago(x.min)}</span></div><p class="itm-p">${esc(t.text)}</p>${(t.art || []).map((a) => artifact(a, ctx)).join("")}</div>`;
-  }
-  const agentKey = x.src === "cc" || x.src === "codex" ? x.src : "cc";
-  return `<div class="itm-turn${t.fail ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${sourceMark(agentKey)}</span><b>${esc(SOURCES[agentKey].name)}</b>${t.sub ? `<span class="sub">${esc(t.sub)}</span>` : ""}<span class="t">${t.time ? esc(t.time) : ago(x.min)}</span></div>${t.q ? `<p class="itm-q">${esc(t.q)}</p>` : ""}${bodyHtml(t.p)}${(t.art || []).map((a) => artifact(a, ctx)).join("")}${t.paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}${t.text ? `<p class="itm-p">${esc(t.text)}</p>` : ""}</div>`;
-}
-
-// 決めた中身：押したボタンの名前か、送った文
-type Decided = { chose?: string; reply?: string };
 // 上の帯に出すこと。show だけなら、案件の帯に切り替える
 export type ItemChrome =
   | { show: true }
@@ -357,9 +129,7 @@ export interface ItemOptions {
   moreBtn: HTMLElement;
   // was：まだ判断待ちなら、いまの案件と並び
   onExit: (was: { id: string; ids: string[] } | null) => void;
-  onChange: () => void;
   onChrome: (o: ItemChrome) => void;
-  onSent: (x: Item) => void;
 }
 export interface ItemScreen {
   open: (id: string, ids: string[]) => void;
@@ -370,48 +140,26 @@ export interface ItemScreen {
   undo: () => void;
   current: () => string | null;
   refresh: () => void;
+  // 裏からできごとが届いたとき。変わったところだけを直す
+  update: () => void;
 }
-interface Pin {
-  id: string;
-  n: number;
-  page: number;
-  path: number[] | null;
-  fx: number;
-  fy: number;
-  x: number;
-  y: number;
-  sent: boolean;
-}
-export function initItem({
-  root,
-  layer,
-  moreBtn,
-  onExit,
-  onChange,
-  onChrome,
-  onSent
-}: ItemOptions): ItemScreen {
+export function initItem({ root, layer, moreBtn, onExit, onChrome }: ItemOptions): ItemScreen {
+  // 前後に動く並び（開いたときの一覧の順）と、いまの場所
   let list: string[] = [];
   let cur = 0;
   let mode: "pill" | "reply" | "voice" = "pill";
   let askOpen = false;
-  let prefill = "";
-  const replyDrafts: Record<string, string> = {}; // 返答を閉じても、書きかけは案件ごとに残す
-  // 直前に決めたもの（取り消すため）
-  let last: {
-    id: string;
-    prev: ItemState;
-    at: number;
-    list: string[];
-    was: Pick<Item, "ai" | "work" | "result" | "chose" | "reply">;
-  } | null = null;
+  // 直前に決めたもの（取り消すため）。知らせが消えたら忘れる
+  let last: { undo_id: string; id: string; title: string; at: number; list: string[] } | null = null;
+  // 裏に頼んでいるところの案件。答えが来るまで、同じ案件をもう一度は決めない
+  let acting: string | null = null;
   // 録音中。click：ボタンで始めた（Space を押している間ではない）
   let rec: { t0: number; click: boolean; timer: number } | null = null;
-  let toastTimer = 0;
+  // 出している案件。次の案件の中身を取りに行っているあいだは、list[cur] とちがう
   let renderedId: string | null = null;
   // 右のパネル（成果物）
   let paneIdx: number | null = null;
-  let paneArts: OpenableArt[] = [];
+  let paneArts: Of<OpenKind>[] = [];
   let full = false;
   let commenting = false;
   let device: Device = "desk";
@@ -419,14 +167,6 @@ export function initItem({
   let page = 0; // 試作品のページ
   let pageMenu = false;
   let zoomIdx: number | null = null; // 大きく見ている選択肢の絵
-  // マークアップのピン：成果物ごと（キー＝案件:成果物）に [{ id, n, page, path, fx, fy, x, y, sent }]
-  // - page：付けたページ（試作品の入力・確認・完了）。ほかのページでは出さない
-  // - path・fx・fy：押した部品と、その中の位置。端末の切り替えで大きさが変わっても、同じところを指す
-  // - sent：相談で送ったか。送る前にチップを消したら、ピンも消す
-  // - 番号：送る前のピンは、消したら詰める。送ったピンは会話の「Pin 3」とずれないように、そのまま残す
-  //   （送った 1・2 があれば、新しいピンは 3 から。全部消して何も送っていなければ 1 に戻る）
-  const pins: Record<string, Pin[]> = {};
-  const pinSeq: Record<string, number> = {};
   const chosen: Record<string, number> = {}; // 案件ごとに、いま選んでいる選択肢（はじめはおすすめ＝0）
 
   root.innerHTML = `
@@ -450,16 +190,28 @@ export function initItem({
   const sashDoc = need(root, '[data-sash="doc"]');
   const sashAsk = need(root, '[data-sash="ask"]');
 
-  const byId = (id: string | undefined): Item | undefined => ITEMS.find((x) => x.id === id);
-  const item = (): Item | undefined => byId(list[cur]);
-  const detail = (x: Item): Detail =>
-    DETAILS[x.id] || {
-      reason: "decision",
-      turns: [{ agent: true, ...(x.ai !== undefined && { q: x.ai }) }],
-      opts: [["Got it", "Marked done", "done"]]
-    };
-  const agentName = (x: Item): string => (x.src === "codex" ? "Codex" : "Claude Code");
-  const replyTo = (x: Item): string => detail(x).draft?.to || x.who || agentName(x);
+  // いま出している案件。次の中身を待っているあいだは、何も決めさせないように undefined
+  const item = (): ItemSummary | undefined =>
+    renderedId !== null && list[cur] === renderedId && store.detail(renderedId)
+      ? store.item(renderedId)
+      : undefined;
+  const detail = (x: ItemSummary): ItemDetail => must(store.detail(x.id), "item detail");
+  const choices = (x: ItemSummary): [Choice, ...Choice[]] => {
+    const [first, ...more] = (detail(x).proposal?.options ?? []).map((o): Choice => ({
+      id: o.id,
+      label: o.label,
+      recommended: o.recommended,
+      needsReply: o.next_state === "needs_decision" || !o.result_text,
+      sends: o.next_kind === "send_reply"
+    }));
+    // 提案のない案件は、見たことにするだけ
+    return first
+      ? [first, ...more]
+      : [{ id: null, label: "Got it", recommended: true, needsReply: false, sends: false }];
+  };
+  const agentName = (x: ItemSummary): string => engineName(engineOf(x.source) ?? "claude_code");
+  const replyTo = (x: ItemSummary): string => detail(x).draft?.to || x.sender || agentName(x);
+  const replyKey = (x: ItemSummary): string => `reply:${x.id}`;
   const isOpen = (): boolean => !root.hidden;
   // いまの幅で、どう並べるか（fit で決める）
   let forceFull = false; // 本文と成果物が並ばないので、成果物を全画面にしている
@@ -468,32 +220,39 @@ export function initItem({
   const isFull = (): boolean => paneIdx !== null && (full || forceFull);
   // 全画面のときは、決める操作を成果物のパネルの右下に出す
   const dock = (): HTMLElement => (isFull() && paneEl.querySelector<HTMLElement>(".pane-dock")) || dockEl;
-  const openArt = (): OpenableArt | undefined => (paneIdx === null ? undefined : paneArts[paneIdx]);
-  const pinKey = (): string => `${item()?.id}:${paneIdx}`;
-  const pinPage = (a: OpenableArt): number => (a.type === "form" ? page : 0);
-  const pinLabel = (a: OpenableArt, pg: number): string =>
-    a.type === "form" ? `${OPENABLE[a.type]} · ${FORM_PAGES[pg] ?? ""}` : OPENABLE[a.type];
-  const findPin = (id: string): { key: string; p: Pin } | null => {
-    const key = id.split("#")[0] ?? "";
-    const p = (pins[key] || []).find((q) => q.id === id);
-    return p ? { key, p } : null;
+  const openArt = (): Of<OpenKind> | undefined => (paneIdx === null ? undefined : paneArts[paneIdx]);
+  // ピン（成果物に立てた印）
+  // - page：付けたページ（試作品の入力・確認・完了）。ほかのページでは出さない
+  // - path・fx・fy：押した部品と、その中の位置。端末の切り替えで大きさが変わっても、同じところを指す
+  // - 番号は裏が付ける。送る前のピンは、消したら詰める。送ったピンは会話の「Pin 3」とずれないように、そのまま残す
+  const pinsOf = (a: Artifact): Pin[] => {
+    const x = item();
+    return x ? detail(x).pins.filter((p) => p.artifact_id === a.id) : [];
   };
-  function dropPin(id: string): void {
-    const f = findPin(id);
-    if (!f) return;
-    pins[f.key] = (pins[f.key] || []).filter((q) => q.id !== id);
-    renumber(f.key);
-  }
-  // 送っていないピンを、送ったピンの次から順に振り直して、相談のチップの番号もそろえる
-  function renumber(key: string): void {
-    const L = pins[key] || [];
-    let n = L.reduce((m, q) => (q.sent ? Math.max(m, q.n) : m), 0);
-    L.forEach((q) => {
-      if (!q.sent) q.n = ++n;
+  const pinPage = (a: Artifact): number => (isKind(a, "prototype") ? page : 0);
+  const pinLabel = (a: Artifact, pg: number): string =>
+    isKind(a, "prototype") ? `${artName(a)} · ${FORM_PAGES[pg] ?? ""}` : artName(a);
+  const refLabel = (kind: "pin" | "artifact", id: string): string | undefined => {
+    const x = item();
+    if (!x) return undefined;
+    const p = kind === "pin" ? detail(x).pins.find((q) => q.id === id) : undefined;
+    const a = detail(x).artifacts.find((b) => b.id === (p?.artifact_id ?? id));
+    return a && (p ? pinLabel(a, p.page) : artName(a));
+  };
+  // 書きかけにつけたピンのうち、もうないものを外し、番号を今のものに合わせる
+  const freshRefs = (refs: Ref[]): Ref[] => {
+    const x = item();
+    if (!x) return refs;
+    const { pins, artifacts } = detail(x);
+    return refs.flatMap((r): Ref[] => {
+      if (r.kind === "pin") {
+        const p = pins.find((q) => q.id === r.id);
+        return p ? [{ ...r, n: p.n }] : [];
+      }
+      return r.kind !== "artifact" || artifacts.some((a) => a.id === r.id) ? [r] : [];
     });
-    askPanel.setPinNumbers(new Map(L.map((q) => [q.id, q.n])));
-  }
-  const selIdx = (x: Item): number => chosen[x.id] ?? 0;
+  };
+  const selIdx = (x: ItemSummary): number => chosen[x.id] ?? 0;
 
   function fit(): boolean {
     const W = root.clientWidth;
@@ -531,39 +290,29 @@ export function initItem({
     playSegs(root);
   }).observe(root);
 
-  function askData(x: Item): AskData {
-    const d = detail(x);
-    if (d.ask) return d.ask;
-    return {
-      read: "提案と、これまでのやり取り",
-      chips: ["くわしく説明して", "前提は合ってる？", "あなたならどうする？"],
-      answers: [
-        ["", `材料を見るかぎり、おすすめは「${d.opts[0][0]}」です。${d.turns.find((t) => t.p)?.p?.[0] || ""}`]
-      ],
-      promote: `${d.opts[0][0]} で進めて。`
-    };
-  }
-
   // 参照に選べるもの（ピン・成果物）。相談と返信の ＋ で同じものを使う
   const refOptions = (): (PinRef | ArtRef)[] => {
-    const out: (PinRef | ArtRef)[] = [];
     const a = openArt();
-    if (a)
-      (pins[pinKey()] || []).forEach((p) =>
-        out.push({ kind: "pin", id: p.id, n: p.n, label: pinLabel(a, p.page) })
-      );
-    paneArts.forEach((p) => out.push({ kind: "art", label: OPENABLE[p.type] }));
-    return out;
+    return [
+      ...(a ? pinsOf(a) : []).map((p): PinRef => ({
+        kind: "pin",
+        id: p.id,
+        n: p.n,
+        label: a ? pinLabel(a, p.page) : ""
+      })),
+      ...paneArts.map((p): ArtRef => ({ kind: "artifact", id: p.id, label: artName(p) }))
+    ];
   };
   // チップを押したら、そのピンの成果物とページを開いて光らせる
   const flashPin = (id: string): void => {
-    const f = findPin(id);
-    if (!f) return;
-    const [itemId, idx] = f.key.split(":");
-    if (itemId !== item()?.id) return;
-    if (paneIdx !== Number(idx)) openPane(Number(idx));
-    if (openArt()?.type === "form" && page !== f.p.page) {
-      page = f.p.page;
+    const x = item(),
+      p = x && detail(x).pins.find((q) => q.id === id);
+    const idx = paneArts.findIndex((a) => a.id === p?.artifact_id);
+    const art = paneArts[idx];
+    if (!p || !art) return;
+    if (paneIdx !== idx) openPane(idx);
+    if (isKind(art, "prototype") && page !== p.page) {
+      page = p.page;
       renderPane();
     }
     if (tabbed && paneTab !== "art") {
@@ -572,7 +321,7 @@ export function initItem({
       renderPane();
       renderAsk();
     }
-    const pin = paneEl.querySelector<HTMLElement>(`.pane-pin[data-pin="${CSS.escape(f.p.id)}"]`);
+    const pin = paneEl.querySelector<HTMLElement>(`.pane-pin[data-pin="${CSS.escape(id)}"]`);
     if (!pin) return;
     pin.classList.remove("is-flash");
     void pin.offsetWidth;
@@ -583,36 +332,27 @@ export function initItem({
   const askPanel: AskPanel = initAsk({
     el: askEl,
     item,
-    data: askData,
-    agentName,
     headExtra: () => (paneIdx !== null ? tabsHtml() : ""),
     refOptions,
+    refLabel,
+    freshRefs,
     isShown: () => isOpen() && askOpen && !(tabbed && paneTab !== "ask"),
     onClose: () => closeAsk(),
     onPromote: (text, toDraft) => promote(text, toDraft),
     onFlashPin: flashPin,
     // 送る前のチップを消したら、そのピンも消す
     onUnref: (r) => {
-      if (r.kind !== "pin") return;
-      const f = findPin(r.id);
-      if (!f || f.p.sent) return;
-      dropPin(r.id);
-      renderPane();
-    },
-    // 送ったら、そのピンは会話に残す
-    onSent: (refs) =>
-      refs.forEach((r) => {
-        if (r.kind === "pin") {
-          const f = findPin(r.id);
-          if (f) f.p.sent = true;
-        }
-      }),
-    // New conversation：その案件のピンを全部消す
-    onReset: (itemId) => {
-      Object.keys(pins).forEach((k) => {
-        if (k.startsWith(itemId + ":")) delete pins[k];
-      });
-      renderPane();
+      const x = item(),
+        p = x && r.kind === "pin" ? detail(x).pins.find((q) => q.id === r.id) : undefined;
+      if (!x || !p || p.sent) return;
+      store
+        .call("remove_pin", { pin_id: p.id })
+        .then(() => store.load(x.id))
+        .then(() => {
+          if (item()?.id !== x.id) return;
+          placePins();
+          if (askOpen) renderAsk();
+        }, failed(x.title));
     }
   });
 
@@ -806,46 +546,77 @@ export function initItem({
   }
 
   // ---------- 描く ----------
-  function redrawThread(): void {
-    const x = item();
-    if (!x) return;
+  // 下書きの、まだ残していない直し
+  const edits = new Map<string, string>();
+  let draftTimer = 0;
+  function editDraft(id: string, body: string): void {
+    edits.set(id, body);
+    clearTimeout(draftTimer);
+    draftTimer = window.setTimeout(() => void saveDraft(id).catch(() => {}), 400);
+  }
+  // 直した文は裏に残す。だめなら、直した文は画面に残ったままなので、次に触ったときにもう一度送る
+  async function saveDraft(id: string | null | undefined): Promise<void> {
+    const body = id ? edits.get(id) : undefined;
+    if (!id || body === undefined) return;
+    clearTimeout(draftTimer);
+    await store.call("save_draft", { item_id: id, body });
+    if (store.detail(id)) await store.load(id);
+    if (edits.get(id) === body) edits.delete(id);
+  }
+
+  function draftHtml(x: ItemSummary, d: ItemDetail): string {
+    if (!d.draft) return "";
+    const { to, body, engine, send_label } = d.draft;
+    return `<div class="itm-draft"><div class="to">To ${esc(to)}</div><div class="tx" contenteditable="true" spellcheck="false" data-draft>${esc(edits.get(x.id) ?? body)}</div><div class="df">${engine ? `${sourceMark(engine)}<span>Drafted by ${engineName(engine)}</span>` : ""}<span class="grow"></span><span class="sendgrp">${d.sending ? `<span class="snd-host">${sendChip(d.sending)}</span>` : ""}<button type="button" class="itm-sendb" data-opt="0">${esc(send_label)} <kbd>⌘↵</kbd></button></span></div></div>`;
+  }
+  function docHtml(x: ItemSummary): string {
+    const d = detail(x);
     const ctx: ArtContext = { arts: [], open: paneIdx, sel: selIdx(x) };
-    const th = docEl.querySelector<HTMLElement>(".itm-thread");
-    if (th)
-      th.innerHTML = detail(x)
-        .turns.map((t) => turn(t, x, ctx))
-        .join("");
+    const rule = d.proposal?.recommend_reason;
+    const html = `
+      <h1 class="itm-title">${esc(x.title)}</h1>
+      ${metaHtml(x)}
+      ${histHtml(d)}
+      <div class="itm-thread">${current(d)
+        .map((m) => turnHtml(m, d, ctx))
+        .join("")}</div>
+      ${rule ? `<div class="itm-rule">↺ ${esc(rule)}</div>` : ""}
+      ${draftHtml(x, d)}`;
     paneArts = ctx.arts;
+    return html;
+  }
+  function redrawDoc(): void {
+    const x = item();
+    if (x) repaint(docEl, docHtml(x));
+  }
+  function chrome(x: ItemSummary): void {
+    onChrome({
+      title: x.title,
+      pos: cur + 1,
+      total: list.length,
+      canPrev: cur > 0,
+      canNext: cur < list.length - 1
+    });
+  }
+  // 出しているものを、次の案件のものに入れ替える前に、右のパネルを閉じる
+  function reset(): void {
+    paneIdx = null;
+    full = false;
+    commenting = false;
+    paneTab = "art";
+    page = 0;
+    pageMenu = false;
+    closeZoom();
+    paint(paneEl, "");
   }
   function render(anim = false): void {
     const x = item();
-    if (!x) return exit();
-    if (x.id !== renderedId) {
-      // 別の案件に移ったら、右のパネルは閉じる
-      renderedId = x.id;
-      paneIdx = null;
-      full = false;
-      commenting = false;
-      paneTab = "art";
-      page = 0;
-      pageMenu = false;
-      closeZoom();
-      paneEl.innerHTML = "";
-    }
-    const d = detail(x);
-    const ctx: ArtContext = { arts: [], open: paneIdx, sel: selIdx(x) };
+    if (!x) return;
     if (menu) {
       menu = null;
       renderMenu();
     }
-    docEl.innerHTML = `
-      <h1 class="itm-title">${esc(x.title)}</h1>
-      ${metaHtml(x)}
-      ${d.earlier ? histHtml(d.earlier, x) : ""}
-      <div class="itm-thread">${d.turns.map((t) => turn(t, x, ctx)).join("")}</div>
-      ${d.rule ? `<div class="itm-rule">↺ ${esc(d.rule)}</div>` : ""}
-      ${d.draft ? `<div class="itm-draft"><div class="to">To ${esc(d.draft.to)}</div><div class="tx" contenteditable="true" spellcheck="false" data-draft>${esc(d.draft.text)}</div><div class="df">${sourceMark("cc")}<span>Drafted by Claude Code</span><span class="grow"></span><span class="sendgrp">${x.who ? `<span class="snd-host">${sendChip(x.src, x.who)}</span>` : ""}<button type="button" class="itm-sendb" data-opt="0">${esc(d.draft.send)} <kbd>⌘↵</kbd></button></span></div></div>` : ""}`;
-    paneArts = ctx.arts;
+    paint(docEl, docHtml(x));
     scrollEl.scrollTop = 0;
     if (anim) {
       docEl.classList.remove("is-entering");
@@ -857,23 +628,63 @@ export function initItem({
     renderPane();
     renderDock();
     if (askOpen) renderAsk();
-    onChrome({
-      title: x.title,
-      pos: cur + 1,
-      total: list.length,
-      canPrev: cur > 0,
-      canNext: cur < list.length - 1
+    chrome(x);
+  }
+  // list[cur] の案件の中身を取りに行って、出す。待っているあいだに動いたら、あとのほうだけを出す
+  async function show(): Promise<boolean> {
+    const id = list[cur];
+    if (!id) return false;
+    const before = renderedId;
+    try {
+      await store.load(id);
+    } catch (error) {
+      if (list[cur] === id) {
+        cur = Math.max(0, list.indexOf(before ?? ""));
+        failed(store.item(id)?.title ?? "")(error);
+      }
+      return false;
+    }
+    if (list[cur] !== id) return false;
+    if (before !== id) {
+      if (before) {
+        void saveDraft(before).catch(() => {});
+        store.release(before);
+      }
+      renderedId = id;
+      reset();
+    }
+    return true;
+  }
+  // 成果物を変えたあと。できごとでも届くが、待たずに取り直して出す
+  async function refetch(id: string): Promise<void> {
+    await store.load(id).catch(() => {});
+    if (item()?.id !== id) return;
+    redrawDoc();
+    renderPane();
+  }
+  // できごとが届いたとき。書いている途中の文、開いているメニュー、スクロールの位置は、そのまま残す
+  function update(): void {
+    whenTyped(() => {
+      const x = item();
+      if (!isOpen() || !x || acting === x.id || mode === "voice") return;
+      redrawDoc();
+      if (menu === "metapri" && !root.querySelector(".itm-prihost .ak-menu")) renderMenu();
+      if (!paneEl.querySelector(".dif-cm")) renderPane(true);
+      renderDock(true);
+      askPanel.update();
+      chrome(x);
     });
   }
 
   // 下の選択肢の行：絵や文章の選択肢があれば「A 一覧」、なければボタンの名前。おすすめに橙の点
-  function choiceRows(x: Item): { k: string; name: string; rec: boolean }[] {
-    const d = detail(x);
-    const art = d.turns.flatMap((t) => t.art || []).find((a) => a.type === "compare" || a.type === "choices");
-    return d.opts.map(([label], i) => {
-      const o = art?.options[i];
-      return o ? { k: o[0], name: o[1], rec: !!o[3] } : { k: "", name: label, rec: i === 0 };
-    });
+  function choiceRows(x: ItemSummary): { k: string; name: string; rec: boolean }[] {
+    const art = detail(x).artifacts.find((a) => isKind(a, "comparison") || isKind(a, "choices"));
+    const named = art && (isKind(art, "comparison") || isKind(art, "choices")) ? art.content.options : [];
+    return choices(x).map(({ label, recommended }, i) => ({
+      k: named[i]?.key ?? "",
+      name: named[i]?.name ?? label,
+      rec: recommended
+    }));
   }
   // マイク・返答と、乗せると伸びる 相談・完了・非表示（名前とキーは吹き出しで）
   const sideActs =
@@ -896,19 +707,29 @@ export function initItem({
   let replyTrayShown = false;
   let replyOpts: (PinRef | ArtRef)[] = [];
   let replyRec = false; // 返信欄のマイク（聞き取った文を入れる）
-  const replyRefsBy: Record<string, Ref[]> = {}; // 案件ごとの、つけたもの（書きかけと同じく残す）
   const replyRefs = (): Ref[] => {
     const x = item();
-    return x ? (replyRefsBy[x.id] ||= []) : [];
+    return x ? freshRefs(draftOf(replyKey(x)).refs) : [];
   };
-  const isAgent = (x: Item): boolean => x.src === "cc" || x.src === "codex";
-  const engineOf = (x: Item): ProviderKey => (x.src === "codex" ? "codex" : "claude");
-  function syncReplyPicker(x: Item): void {
+  const setReplyRefs = (refs: Ref[]): void => {
+    const x = item();
+    if (x) setDraft(replyKey(x), { refs });
+  };
+  const replyText = (x: ItemSummary): string => draftOf(replyKey(x)).text;
+  const isAgent = (x: ItemSummary): boolean => engineOf(x.source) !== undefined;
+  function syncReplyPicker(x: ItemSummary): void {
     if (replyPickFor === x.id) return;
     replyPickFor = x.id;
-    const p = engineOf(x);
-    replyPicker.model = { p, name: PROVIDERS[p].models[0], effort: DEFAULT_EFFORT };
-    replyPicker.fast = false;
+    const choice = detail(x).run?.choice,
+      engine = engineOf(x.source) ?? "claude_code";
+    if (choice) replyPicker.restore(choice);
+    else
+      replyPicker.start({
+        engine,
+        model: store.engine(engine)?.models[0]?.name ?? "",
+        effort: DEFAULT_EFFORT,
+        speed: "standard"
+      });
     replyMenu = false;
   }
   const replyInput = (): HTMLTextAreaElement | null =>
@@ -916,9 +737,9 @@ export function initItem({
   const keepReply = (): void => {
     const v = replyInput()?.value,
       x = item();
-    if (v !== undefined && x) replyDrafts[x.id] = v;
+    if (v !== undefined && x) setDraft(replyKey(x), { text: v });
   };
-  function replyHtml(x: Item): string {
+  function replyHtml(x: ItemSummary): string {
     const agent = isAgent(x);
     const anim = (replyMenu && !replyMenuShown) || (replyTray && !replyTrayShown);
     replyMenuShown = replyMenu;
@@ -929,7 +750,7 @@ export function initItem({
     return composer({
       cls: "itm-replywrap",
       input: "data-replyin",
-      text: prefill || replyDrafts[x.id] || "",
+      text: replyText(x),
       placeholder: `Reply to ${replyTo(x)}…`,
       refs: replyRefs(),
       rec: replyRec,
@@ -942,21 +763,23 @@ export function initItem({
     });
   }
 
-  function renderDock(): void {
+  // quiet：できごとで描き直すとき。変わったところだけを直し、カーソルは動かさない
+  function renderDock(quiet = false): void {
     const x = item();
     if (!x) return;
-    hideTip();
-    const d = detail(x);
+    const draw = (html: string): void => (quiet ? repaint : paint)(target, html);
     const target = dock();
-    if (target !== dockEl) dockEl.innerHTML = "";
+    if (!quiet) hideTip();
+    if (target !== dockEl) paint(dockEl, "");
     else paneEl.querySelector(".pane-dock")?.replaceChildren();
     if (mode === "reply") {
       syncReplyPicker(x);
       const prev = captureSegs(target);
-      target.innerHTML = replyHtml(x);
+      if (quiet) keepFocus(target, () => draw(replyHtml(x)));
+      else draw(replyHtml(x));
       playSegs(target, prev);
       replyPicker.afterRender(target);
-      prefill = "";
+      if (quiet) return;
       if (replyMenu) return;
       requestAnimationFrame(() => {
         const t = target.querySelector<HTMLTextAreaElement>("[data-replyin]");
@@ -969,7 +792,7 @@ export function initItem({
       return;
     }
     if (mode === "voice") {
-      target.innerHTML = voiceBar(!!rec?.click);
+      draw(voiceBar(!!rec?.click));
       // 訳したあとの幅で見て、入らなければ両脇をアイコンだけにする
       requestAnimationFrame(() => {
         const b = target.querySelector<HTMLElement>(".voice-bar");
@@ -977,14 +800,17 @@ export function initItem({
       });
       return;
     }
-    const sel = selIdx(x);
-    if (d.opts.length < 2) {
-      target.innerHTML = `<div class="itm-pill"><button type="button" class="itm-go" data-opt="0">${esc(d.opts[0][0])} <kbd>↵</kbd></button>${sideActs()}</div>`;
+    const sel = selIdx(x),
+      [first, ...more] = choices(x);
+    if (!more.length) {
+      draw(
+        `<div class="itm-pill"><button type="button" class="itm-go" data-opt="0">${esc(first.label)} <kbd>↵</kbd></button>${sideActs()}</div>`
+      );
       return;
     }
     // 選択肢とボタンがひと続きの形。選んだ行がそのまま「決める」ボタン（↵）。下じきが上下に滑る
     const prev = captureSegs(target);
-    target.innerHTML = `<div class="itm-stack">
+    draw(`<div class="itm-stack">
       <div class="itm-stack-opts" data-seg="dock" data-axis="y" role="listbox" aria-label="Choices">
         ${choiceRows(x)
           .map(
@@ -994,32 +820,32 @@ export function initItem({
           .join("")}
       </div>
       <div class="itm-stack-acts">${sideActs()}</div>
-    </div>`;
+    </div>`);
     playSegs(target, prev);
   }
 
   // ---------- 選択肢の絵を大きく見る ----------
-  function compareArt(): CompareArt | undefined {
-    return paneArts.find((a) => a.type === "compare");
+  function compareArt(): Of<"comparison"> | undefined {
+    return paneArts.find((a) => isKind(a, "comparison"));
   }
   function renderZoom(): void {
     const a = compareArt(),
       x = item(),
-      o = zoomIdx === null ? undefined : a?.options[zoomIdx];
+      o = zoomIdx === null ? undefined : a?.content.options[zoomIdx];
     if (!a || !x || !o) {
       zoomEl.hidden = true;
       return;
     }
-    const [k, name, kind, rec] = o;
     const chosenNow = selIdx(x) === zoomIdx;
     zoomEl.hidden = false;
-    zoomEl.innerHTML = `<div class="zh"><b>${esc(k)} ${esc(name)}</b>${rec ? '<span class="rec">Recommended</span>' : ""}${chosenNow ? '<span class="chosen">✓ Chosen</span>' : ""}<span class="grow"></span><span class="hint">← → to compare · 1–${a.options.length} to choose</span><button type="button" class="chrome-btn" data-zoomclose aria-label="Close" title="Close  Esc">${ICON.close}</button></div>
-      <div class="zb"><button type="button" class="nav" data-zoomstep="-1" aria-label="Previous">${ICON.chev}</button><div class="zf"><div class="shot ${kind}">${mockShot(kind)}</div></div><button type="button" class="nav is-next" data-zoomstep="1" aria-label="Next">${ICON.chev}</button></div>`;
+    zoomEl.innerHTML = `<div class="zh"><b>${esc(o.key)} ${esc(o.name)}</b>${o.recommended ? '<span class="rec">Recommended</span>' : ""}${chosenNow ? '<span class="chosen">✓ Chosen</span>' : ""}<span class="grow"></span><span class="hint">← → to compare · 1–${a.content.options.length} to choose</span><button type="button" class="chrome-btn" data-zoomclose aria-label="Close" title="Close  Esc">${ICON.close}</button></div>
+      <div class="zb"><button type="button" class="nav" data-zoomstep="-1" aria-label="Previous">${ICON.chev}</button><div class="zf">${shotHtml(o.image, o.name)}</div><button type="button" class="nav is-next" data-zoomstep="1" aria-label="Next">${ICON.chev}</button></div>`;
   }
   function openZoom(i: number): void {
     const a = compareArt();
     if (!a) return;
-    zoomIdx = (i + a.options.length) % a.options.length;
+    const n = a.content.options.length;
+    zoomIdx = (i + n) % n;
     renderZoom();
   }
   function closeZoom(): void {
@@ -1060,22 +886,22 @@ export function initItem({
   // ---------- 右のパネル：成果物 ----------
   const tabsHtml = (): string => {
     const a = openArt();
-    return `<div class="pane-tabs" data-seg="tabs"><button type="button" class="${paneTab === "art" ? "is-on" : ""}" data-tab="art">${esc(a ? OPENABLE[a.type] : "Artifact")}</button><button type="button" class="${paneTab === "ask" ? "is-on" : ""}" data-tab="ask"><span class="ask-dot"></span>Ask</button></div>`;
+    return `<div class="pane-tabs" data-seg="tabs"><button type="button" class="${paneTab === "art" ? "is-on" : ""}" data-tab="art">${esc(a ? artName(a) : "Artifact")}</button><button type="button" class="${paneTab === "ask" ? "is-on" : ""}" data-tab="ask"><span class="ask-dot"></span>Ask</button></div>`;
   };
 
-  function renderPane(): void {
+  function renderPane(quiet = false): void {
     const a = openArt(),
-      x = item();
-    if (!a || !x) {
-      paneEl.innerHTML = "";
-      return;
-    }
-    const isForm = a.type === "form";
+      x = item(),
+      draw = quiet ? repaint : paint;
+    if (!a || !x) return draw(paneEl, "");
+    const isForm = isKind(a, "prototype");
     const prevSegs = captureSegs(paneEl);
-    paneEl.innerHTML = `
+    draw(
+      paneEl,
+      `
       <div class="pane-h">
         ${tabsHtml()}
-        <b class="pane-title">${esc(OPENABLE[a.type])}</b>
+        <b class="pane-title">${esc(artName(a))}</b>
         ${
           isForm
             ? `<div class="pane-seg" data-seg="device">${keysOf(DEVICE)
@@ -1095,10 +921,11 @@ export function initItem({
         <button type="button" class="chrome-btn" data-closepane aria-label="Close" title="Close">${ICON.close}</button>
       </div>
       <div class="pane-body${commenting ? " is-commenting" : ""}">
-        <div class="pane-canvas" style="--fw:${isForm ? DEVICE[device] : "620px"}">${paneCanvas(a, selIdx(x), page)}</div>
+        <div class="pane-canvas" style="--fw:${isForm ? DEVICE[device] : "620px"}">${paneCanvas(a, detail(x), selIdx(x), page)}</div>
       </div>
       <div class="pane-foot"><div class="pane-seg is-round" data-seg="mode"><button type="button" class="${commenting ? "" : "is-on"}" data-comment="0">${ICON.pointer}Interact</button><button type="button" class="${commenting ? "is-on" : ""}" data-comment="1">${ICON.reply}Comment</button></div></div>
-      <div class="pane-dock"></div>`;
+      <div class="pane-dock"></div>`
+    );
     playSegs(paneEl, prevSegs);
     placePins();
   }
@@ -1114,10 +941,10 @@ export function initItem({
     }
     return el === canvas ? path : null;
   }
-  function elOf(path: number[] | null, canvas: Element): Element | null {
+  function elOf(path: string, canvas: Element): Element | null {
     let el = canvas;
-    for (const i of path || []) {
-      const next = el.children[i];
+    for (const i of path ? path.split("/") : []) {
+      const next = el.children[Number(i)];
       if (!next || next.classList.contains("pane-pin")) return null;
       el = next;
     }
@@ -1131,7 +958,7 @@ export function initItem({
     const pg = pinPage(a);
     const cr = canvas.getBoundingClientRect();
     if (!cr.width) return;
-    for (const p of pins[pinKey()] || []) {
+    for (const p of pinsOf(a)) {
       if (p.page !== pg) continue;
       const el = elOf(p.path, canvas);
       let x = p.x,
@@ -1221,17 +1048,21 @@ export function initItem({
 
   // 相談の結論を、返答の欄に入れる（下書きのある案件は、下書きを書きかえる）
   function promote(text: string, toDraft: boolean): void {
+    const x = item();
+    if (!x) return;
     if (toDraft) {
       const t = docEl.querySelector<HTMLElement>("[data-draft]");
       if (t) {
         t.textContent = text;
         t.classList.add("is-flash");
         setTimeout(() => t.classList.remove("is-flash"), 900);
+        editDraft(x.id, text);
+        saveDraft(x.id).catch(failed(x.title));
       }
       closeAsk();
       return;
     }
-    prefill = text;
+    setDraft(replyKey(x), { text });
     closeAsk();
     mode = "reply";
     renderDock();
@@ -1239,16 +1070,10 @@ export function initItem({
 
   // ---------- 決める・返答する（どちらもバトンを渡すので、次の案件へ） ----------
   // 題の下の行：プロジェクト · 優先度（押すと変えられる）
-  function metaHtml(x: Item): string {
-    const pj = PROJECTS[x.proj];
-    return `<div class="itm-meta">${projMark(pj)}${esc(pj?.name ?? "")}<span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${menu === "metapri" ? " is-on" : ""}" data-primenu aria-haspopup="menu" title="Change priority">${priBars(priOf(x))}${PRI_NAME[priOf(x)]}</button></span>${detail(x).learned ? '<span class="sep">·</span>learned' : ""}</div>`;
+  function metaHtml(x: ItemSummary): string {
+    const pj = store.project(x.project_id);
+    return `<div class="itm-meta">${projMark(pj)}${esc(pj?.name ?? "")}<span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${menu === "metapri" ? " is-on" : ""}" data-primenu aria-haspopup="menu" title="Change priority">${priBars(x.priority)}${PRI_NAME[x.priority]}</button></span>${x.priority_source === "learned" ? '<span class="sep">·</span>learned' : ""}</div>`;
   }
-  const renderMeta = (): void => {
-    const m = docEl.querySelector(".itm-meta"),
-      x = item();
-    if (m && x) m.outerHTML = metaHtml(x);
-  };
-
   // ---------- 右上の ⋯（その他）と、優先度・プロジェクトのメニュー ----------
   // menu：null | more | pri | proj（⋯ から） | metapri（題の下の優先度から）
   let menu: "more" | "pri" | "proj" | "metapri" | null = null;
@@ -1266,15 +1091,15 @@ export function initItem({
     if (!menu || !x) return;
     const cls = anim ? " is-new" : "";
     if (menu === "metapri")
-      return root.querySelector(".itm-prihost")?.insertAdjacentHTML("beforeend", priMenu(priOf(x), cls));
-    if (menu === "pri") moreEl.innerHTML = priMenu(priOf(x), "is-right" + cls);
-    else if (menu === "proj") moreEl.innerHTML = projMenu(x.proj, "is-right" + cls);
+      return root.querySelector(".itm-prihost")?.insertAdjacentHTML("beforeend", priMenu(x.priority, cls));
+    if (menu === "pri") moreEl.innerHTML = priMenu(x.priority, "is-right" + cls);
+    else if (menu === "proj") moreEl.innerHTML = projMenu(x.project_id, "is-right" + cls);
     else
       moreEl.innerHTML = `<div class="ak-menu is-right itm-mm${cls}" role="menu" aria-label="More">
         <button type="button" class="ak-mi" role="menuitem" data-mm="unread">${ICON.unread}<span class="tx">Mark as unread</span></button>
-        <button type="button" class="ak-mi" role="menuitem" data-mm="pri">${priBars(priOf(x))}<span class="tx">Change priority</span><span class="sub">${PRI_NAME[priOf(x)]}</span>${ICON.chevR}</button>
-        <button type="button" class="ak-mi" role="menuitem" data-mm="proj">${projMark(PROJECTS[x.proj])}<span class="tx">Move to project</span><span class="sub">${esc(PROJECTS[x.proj]?.name ?? "")}</span>${ICON.chevR}</button>
-        <button type="button" class="ak-mi" role="menuitem" data-mm="open">${ICON.out}<span class="tx">Open in ${SOURCES[x.src].name}</span></button>
+        <button type="button" class="ak-mi" role="menuitem" data-mm="pri">${priBars(x.priority)}<span class="tx">Change priority</span><span class="sub">${PRI_NAME[x.priority]}</span>${ICON.chevR}</button>
+        <button type="button" class="ak-mi" role="menuitem" data-mm="proj">${projMark(store.project(x.project_id))}<span class="tx">Move to project</span><span class="sub">${esc(store.project(x.project_id)?.name ?? "")}</span>${ICON.chevR}</button>
+        <button type="button" class="ak-mi" role="menuitem" data-mm="open">${ICON.out}<span class="tx">Open in ${SOURCES[x.source].name}</span></button>
         <div class="hr"></div>
         <button type="button" class="ak-mi" role="menuitem" data-mm="hide">${ICON.hideMi}<span class="tx">Hide</span></button>
       </div>`;
@@ -1285,26 +1110,33 @@ export function initItem({
     renderMenu();
     return true;
   };
-  function setPri(to: PriKey): void {
+  function setPri(to: Priority): void {
     const x = item();
     menu = null;
     renderMenu();
-    if (!x || x.pri === to) return;
-    x.pri = to;
-    const r = prefs.learn ? learnFromPriority(x.who || SOURCES[x.src].name, PRI_NAME[to]) : null;
-    renderMeta();
-    onChange();
-    toast(x.title, r ? `Priority: ${PRI_NAME[to]} · rule learned` : `Priority: ${PRI_NAME[to]}`);
+    if (!x || x.priority === to) return;
+    void once(`item:${x.id}`, () => store.call("set_priority", { item_id: x.id, priority: to })).then(
+      (out) => {
+        if (!out) return;
+        redrawDoc();
+        toast(x.title, `Priority: ${PRI_NAME[to]}${out.learned ? " · rule learned" : ""}`);
+      },
+      failed(x.title)
+    );
   }
   function setProj(id: string): void {
     const x = item();
     menu = null;
     renderMenu();
-    if (!x || x.proj === id) return;
-    x.proj = id;
-    renderMeta();
-    onChange();
-    toast(x.title, `Moved to ${PROJECTS[id]?.name ?? ""}`);
+    if (!x || x.project_id === id) return;
+    void once(`item:${x.id}`, () => store.call("move_to_project", { item_id: x.id, project_id: id })).then(
+      (out) => {
+        if (!out) return;
+        redrawDoc();
+        toast(x.title, `Moved to ${store.project(id)?.name ?? ""}`);
+      },
+      failed(x.title)
+    );
   }
   function onMenuClick(e: Event): void {
     const x = item();
@@ -1317,11 +1149,17 @@ export function initItem({
         return renderMenu(true);
       }
       closeMenu();
-      if (k === "unread") {
-        x.unread = true;
-        return exit();
+      if (k === "unread")
+        return void once(`item:${x.id}`, () => store.call("mark_unread", { item_id: x.id })).then(
+          (out) => out && exit(),
+          failed(x.title)
+        );
+      if (k === "open") {
+        const at = SOURCES[x.source].name;
+        return void store
+          .call("open_in_source", { item_id: x.id })
+          .then(() => toast(x.title, `Opened in ${at}`), failed(x.title, { at }));
       }
-      if (k === "open") return toast(x.title, `Opened in ${SOURCES[x.src].name}`);
       if (k === "hide") return openWhy();
     }
     const sp = near(e, "[data-setpri]");
@@ -1343,20 +1181,23 @@ export function initItem({
       renderDock();
     }
   });
-  const addReplyImages = (files: Iterable<File> | null | undefined): boolean => {
-    const add = imageRefs(files);
-    if (!add.length) return false;
+  async function addReplyImages(files: Iterable<File> | null | undefined): Promise<void> {
+    const x = item(),
+      add = await readFiles(files, { imagesOnly: true });
+    if (!x || !add.length || item()?.id !== x.id) return;
     keepReply();
-    replyRefs().push(...add);
+    setReplyRefs([...replyRefs(), ...add]);
     renderDock();
-    return true;
-  };
+  }
   root.addEventListener("change", (e) => {
     const t = inputAt(e, ".itm-replywrap [data-ak-file]");
-    if (t) addReplyImages(t.files);
+    if (t) void addReplyImages(t.files);
   });
   root.addEventListener("paste", (e) => {
-    if (hits(e, "[data-replyin]") && addReplyImages(e.clipboardData?.files)) e.preventDefault();
+    const images = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+    if (!images.length || !hits(e, "[data-replyin]")) return;
+    e.preventDefault();
+    void addReplyImages(images);
   });
   root.addEventListener("dragover", (e) => {
     const c = near(e, ".itm-replywrap [data-ak-comp]");
@@ -1371,8 +1212,18 @@ export function initItem({
   root.addEventListener("drop", (e) => {
     if (near(e, ".itm-replywrap [data-ak-comp]")) {
       e.preventDefault();
-      addReplyImages(e.dataTransfer?.files);
+      void addReplyImages(e.dataTransfer?.files);
     }
+  });
+  // 下書きを書きかえた。少し待ってから残し、欄を離れたらすぐ残す
+  root.addEventListener("input", (e) => {
+    const t = near(e, "[data-draft]"),
+      x = item();
+    if (t && x) editDraft(x.id, t.innerText.trimEnd());
+  });
+  root.addEventListener("focusout", (e) => {
+    const x = item();
+    if (x && near(e, "[data-draft]")) saveDraft(x.id).catch(failed(x.title));
   });
   root.addEventListener("input", (e) => {
     // 写真を重ねてくらべるつまみ
@@ -1380,16 +1231,16 @@ export function initItem({
     if (!t) return;
     if (t.matches("[data-phpos]")) {
       const box = must(t.closest<HTMLElement>(".pv-slide"), "photo slider");
-      stateOf(box).pos = Number(t.value);
+      artState(box.dataset.aid ?? "").pos = Number(t.value);
       box.style.setProperty("--pos", `${t.value}%`);
       return;
     }
     if (t.matches("[data-replyin]")) {
+      keepReply();
       const sb = root.querySelector<HTMLButtonElement>(".itm-replywrap [data-ak-send]");
       if (sb) sb.disabled = !t.value.trim() && !replyRefs().length;
       fitInput(t);
       if (e instanceof InputEvent && e.inputType === "insertText" && e.data === "@") {
-        keepReply();
         replyTray = true;
         replyMenu = false;
         return renderDock();
@@ -1415,42 +1266,56 @@ export function initItem({
       closeMenu();
   });
 
-  // 決めたら、次の案件へ。In progress・Done で開いたときに「何を決めたか」を見せるため、決めた中身も残す
-  // how：{ chose: 押したボタンの名前 } か { reply: 送った文 }
-  function handOff(status: string, nextState: ItemState, how: Decided = {}): void {
+  type Settled = OpOutput<"mark_done">;
+  // 裏が受けてから、次の案件へ移る。断られたら、案件はそのまま残し、理由だけを出す
+  // before：押したのが見えるように、少し待つ時間
+  async function settle(
+    work: (x: ItemSummary) => Promise<Settled>,
+    aim: Aim = {},
+    before = 0
+  ): Promise<void> {
     const x = item();
-    if (!x) return;
-    last = {
-      id: x.id,
-      prev: x.state,
-      at: cur,
-      list: [...list],
-      was: { ai: x.ai, work: x.work, result: x.result, chose: x.chose, reply: x.reply }
-    };
-    x.state = nextState;
-    x.unread = false;
-    x.result = status;
-    x.ai = status;
-    x.chose = how.chose;
-    x.reply = how.reply;
-    if (nextState === "progress") x.work = "Working";
-    askPanel.forget(x.id);
-    Object.keys(pins).forEach((k) => {
-      if (k.startsWith(x.id + ":")) delete pins[k];
-    });
+    if (!x || acting) return;
+    acting = x.id;
+    try {
+      if (before) await new Promise((done) => setTimeout(done, before));
+      await saveDraft(x.id).catch(() => {}); // 残せなくても、送る文は一緒に渡す
+      await moveOn(x, await work(x));
+    } catch (error) {
+      if (item()?.id === x.id) renderDock();
+      failed(x.title, aim)(error);
+    } finally {
+      acting = null;
+      update();
+    }
+  }
+  async function moveOn(x: ItemSummary, out: Settled): Promise<void> {
+    const at = list.indexOf(x.id);
+    if (out.undo) {
+      const l = (last = { undo_id: out.undo.id, id: x.id, title: x.title, at, list: [...list] });
+      setTimeout(() => {
+        if (last === l) last = null;
+      }, TOAST_MS);
+    }
+    if (at >= 0) list.splice(at, 1);
+    // 待っているあいだにほかの案件へ移っていたら、そのまま
+    const moved = cur !== at;
+    if (moved) cur -= at >= 0 && at < cur ? 1 : 0;
+    else cur = Math.min(at, list.length - 1);
+    const status = out.item.ai_line ?? "";
+    if (moved || !isOpen()) return toast(x.title, status, !!out.undo);
+    const next = list.length > 0 && (await show());
+    mode = "pill";
     closeAsk();
-    list.splice(cur, 1);
-    onChange();
-    toast(x.title, status, true);
-    if (!list.length) return exit();
-    cur = Math.min(cur, list.length - 1);
-    render(true);
+    toast(x.title, status, !!out.undo);
+    if (next) render(true);
+    else exit();
   }
 
   // 選択肢を選ぶ（まだ決めない）。下のボタンが選んだものに変わり、↵ で決まる
   function choose(i: number): void {
     const x = item();
-    if (!x || !detail(x).opts[i]) return;
+    if (!x || !choices(x)[i]) return;
     chosen[x.id] = i;
     root
       .querySelectorAll<HTMLElement>("[data-oi]")
@@ -1461,9 +1326,10 @@ export function initItem({
 
   function renderSend(open: boolean): void {
     const h = root.querySelector<HTMLElement>(".snd-host"),
-      x = item();
-    if (!h || !x?.who) return;
-    h.innerHTML = sendChip(x.src, x.who, open) + (open ? sendMenu(x.src, x.who, "is-new") : "");
+      x = item(),
+      s = x && detail(x).sending;
+    if (!h || !s) return;
+    h.innerHTML = sendChip(s, open) + (open ? sendMenu(s, "is-new") : "");
     // 訳したあとの幅で、横のはみ出しをずらす。上に入らなければ下に開く
     if (open)
       requestAnimationFrame(() => {
@@ -1476,65 +1342,71 @@ export function initItem({
 
   function decide(i: number): void {
     const x = item(),
-      opt = x && detail(x).opts[i];
-    if (!x || !opt) return;
-    const [name, msg, next] = opt;
-    if (!msg) {
+      o = x && choices(x)[i];
+    if (!x || !o || acting) return;
+    if (o.needsReply) {
       // 「自分で書く」などは、返答の欄を開く
       mode = "reply";
       renderDock();
       return;
     }
     dock().querySelector(`.itm-go[data-opt="${i}"], .itm-op[data-row="${i}"]`)?.classList.add("is-flash");
-    // 下書きを送るときは、直した文も残す
-    const d = detail(x).draft;
-    const how: Decided =
-      d && i === 0
-        ? { reply: docEl.querySelector<HTMLElement>("[data-draft]")?.innerText.trim() || d.text }
-        : { chose: name };
-    if (d && i === 0 && x.who) countSent(x.src, x.who, how.reply === d.text);
-    setTimeout(() => {
-      handOff(msg, next, how);
-      if (d && i === 0) onSent(x);
-    }, 160);
+    const { request } = detail(x),
+      option_id = o.id,
+      item_id = x.id;
+    // 下書きを送るときは、直した文も渡す
+    const draft_body = o.sends
+      ? docEl.querySelector<HTMLElement>("[data-draft]")?.innerText.trim() || null
+      : null;
+    void settle(
+      () =>
+        option_id === null
+          ? store.call("mark_done", { item_id })
+          : request && request.answers.some((a) => a.option_id === option_id)
+            ? store.call("answer_request", { item_id, request_id: request.id, option_id })
+            : store.call("decide", { item_id, option_id, draft_body }),
+      { to: replyTo(x), engine: detail(x).run?.choice.engine },
+      160
+    );
   }
 
   function undo(): void {
-    const x = last && byId(last.id);
-    if (!last || !x) return;
-    x.state = last.prev;
-    Object.assign(x, last.was);
-    list = last.list;
-    cur = last.at;
-    last = null;
-    layer.innerHTML = "";
-    onChange();
-    root.hidden = false;
-    onChrome({ show: true });
-    render(true);
+    const l = last;
+    if (!l) return;
+    void once(`undo:${l.undo_id}`, () => store.call("undo", { undo_id: l.undo_id })).then(async (out) => {
+      if (!out) return;
+      last = null;
+      clearToast();
+      list = l.list;
+      cur = l.at;
+      if (!(await show())) return;
+      root.hidden = false;
+      onChrome({ show: true });
+      render(true);
+    }, undoFailed(l.title));
   }
 
-  function toast(title: string, status: string, canUndo = false): void {
-    clearTimeout(toastTimer);
-    layer.innerHTML = `<div class="itm-toast"><b>${esc(title)}</b><div class="tr"><span>${esc(status)}</span><span class="grow"></span>${canUndo ? '<button type="button" data-undo><kbd>O</kbd>Open</button><button type="button" data-undo><kbd>Z</kbd>Undo</button>' : ""}</div>${canUndo ? '<span class="line"></span>' : ""}</div>`;
-    toastTimer = window.setTimeout(() => {
-      layer.innerHTML = "";
-    }, 4000);
-  }
+  const toast = (title: string, status: string, canUndo = false): void =>
+    notify(title, status, {
+      button: canUndo
+        ? '<button type="button" data-undo><kbd>O</kbd>Open</button><button type="button" data-undo><kbd>Z</kbd>Undo</button>'
+        : "",
+      line: canUndo
+    });
 
   function openWhy(): void {
-    layer.innerHTML = `<div class="itm-why"><b>Why didn’t this need you?</b><input data-whyin placeholder="Optional" autocomplete="off"><div class="wr"><button type="button" data-whycancel>Cancel <kbd>esc</kbd></button><button type="button" class="pri" data-whyok>Hide <kbd>↵</kbd></button></div></div>`;
+    showToast(
+      `<div class="itm-why"><b>Why didn’t this need you?</b><input data-whyin placeholder="Optional" autocomplete="off"><div class="wr"><button type="button" data-whycancel>Cancel <kbd>esc</kbd></button><button type="button" class="pri" data-whyok>Hide <kbd>↵</kbd></button></div></div>`,
+      0
+    );
     requestAnimationFrame(() => layer.querySelector<HTMLElement>("[data-whyin]")?.focus());
   }
 
   // 返答をやめて、元の選択肢に戻る（書きかけは残す）
   function closeReply(): void {
+    keepReply();
     const x = item();
-    const v = replyInput()?.value ?? "";
-    if (x) {
-      if (v.trim()) replyDrafts[x.id] = v;
-      else delete replyDrafts[x.id];
-    }
+    if (x && !replyText(x).trim()) setDraft(replyKey(x), { text: "" });
     replyMenu = false;
     replyTray = false;
     replyRec = false;
@@ -1566,8 +1438,9 @@ export function initItem({
     clearInterval(rec.timer);
     rec = null;
     mode = "pill";
-    if (send) handOff("Transcribing reply", "progress");
-    else renderDock();
+    if (!send) return renderDock();
+    // 文字にする仕組みができるまでは、いつも見本の文を送る
+    void settle((x) => store.call("reply_by_voice", { item_id: x.id, body: HEARD.reply }), replyAim());
   }
   // 録音を止めて、聞き取った文を返信の欄に入れる（書きかけがあれば、その後ろに足す）。直してから送る
   const eat = new Set<string>(); // Space と R を押したまま欄に移っても、離すまで文字を入れない
@@ -1577,8 +1450,8 @@ export function initItem({
     if (!rec.click) eat.add(" ");
     clearInterval(rec.timer);
     rec = null;
-    const v = (replyDrafts[x.id] || "").trimEnd();
-    replyDrafts[x.id] = v ? `${v} ${HEARD.reply}` : HEARD.reply;
+    const v = replyText(x).trimEnd();
+    setDraft(replyKey(x), { text: v ? `${v} ${HEARD.reply}` : HEARD.reply });
     mode = "reply";
     renderDock();
     root.querySelector("[data-replyin]")?.classList.add("is-popin");
@@ -1586,22 +1459,25 @@ export function initItem({
 
   // ---------- 開く・閉じる ----------
   function open(id: string, ids: string[]): void {
-    const x = byId(id);
-    if (!x) return;
-    list = ids.filter((i) => byId(i)?.state === "decide");
+    if (!store.item(id)) return;
+    list = ids.filter((i) => store.item(i)?.state === "needs_decision");
     if (!list.includes(id)) list.unshift(id);
     cur = list.indexOf(id);
-    x.unread = false;
-    root.hidden = false;
-    askOpen = false;
-    renderedId = null;
-    onChrome({ show: true });
-    render(true);
+    void show().then((ok) => {
+      if (!ok) return;
+      reset();
+      askOpen = false;
+      root.hidden = false;
+      onChrome({ show: true });
+      render(true);
+      store.call("mark_read", { item_id: id }).catch(() => {}); // 既読にできなくても、読むのには困らない
+    });
   }
   function exit(): void {
     // 進む（→）で戻れるように、まだ判断待ちなら、いまの案件と並びを渡す
     const x = item();
-    const was = x && x.state === "decide" ? { id: x.id, ids: [...list] } : null;
+    const was = x && x.state === "needs_decision" ? { id: x.id, ids: [...list] } : null;
+    if (x) saveDraft(x.id).catch(failed(x.title));
     closeMenu();
     closeAsk();
     closeZoom();
@@ -1610,14 +1486,27 @@ export function initItem({
     full = false;
     layout();
     root.hidden = true;
+    // 取りに行っている途中の答えで、もう一度開かないように
+    list = [];
+    cur = 0;
+    if (renderedId) store.release(renderedId);
+    renderedId = null;
     onExit(was);
   }
   function go(delta: number): void {
     const n = cur + delta;
-    if (n < 0 || n >= list.length) return;
+    if (acting || n < 0 || n >= list.length) return;
     cur = n;
-    render(true);
+    void show().then((ok) => ok && render(true));
   }
+  // 返信の相手とエンジン（送れなかったときの文に使う）
+  const replyAim = (): Aim => {
+    const x = item();
+    if (!x) return {};
+    return isAgent(x)
+      ? { engine: replyPickFor === x.id ? replyPicker.engine : engineOf(x.source) }
+      : { to: replyTo(x) };
+  };
 
   // ---------- クリック ----------
   root.addEventListener("click", (e) => {
@@ -1645,11 +1534,10 @@ export function initItem({
     if (rar) {
       keepReply();
       const r = replyOpts[Number(rar.dataset.akAddref)];
-      const x = item(),
-        v = x && replyDrafts[x.id];
-      if (x && v?.endsWith("@")) replyDrafts[x.id] = v.slice(0, -1);
-      if (r && !replyRefs().some((q) => q.kind === r.kind && q.label === r.label && q.id === r.id))
-        replyRefs().push(r);
+      const x = item();
+      if (x && replyText(x).endsWith("@")) setDraft(replyKey(x), { text: replyText(x).slice(0, -1) });
+      const refs = replyRefs();
+      if (r && !refs.some((q) => q.kind === r.kind && "id" in q && q.id === r.id)) setReplyRefs([...refs, r]);
       replyTray = false;
       return renderDock();
     }
@@ -1662,7 +1550,7 @@ export function initItem({
     const run = t.closest<HTMLElement>(".itm-replywrap [data-ak-unref]");
     if (run) {
       keepReply();
-      replyRefs().splice(Number(run.dataset.akUnref), 1);
+      setReplyRefs(replyRefs().filter((_, i) => i !== Number(run.dataset.akUnref)));
       return renderDock();
     }
     const rfl = t.closest<HTMLElement>(".itm-replywrap [data-ak-flash]");
@@ -1671,8 +1559,8 @@ export function initItem({
       keepReply();
       const x = item();
       if (replyRec && x) {
-        const v = replyDrafts[x.id] || "";
-        replyDrafts[x.id] = v ? `${v.trimEnd()} ${HEARD.reply}` : HEARD.reply;
+        const v = replyText(x);
+        setDraft(replyKey(x), { text: v ? `${v.trimEnd()} ${HEARD.reply}` : HEARD.reply });
       }
       replyRec = !replyRec;
       replyTray = false;
@@ -1700,7 +1588,18 @@ export function initItem({
           SEND_LEVELS.map(([k]) => k),
           sl.dataset.sendset
         );
-      if (x?.who && lv) setSendLevel(x.src, x.who, lv);
+      const s = x && detail(x).sending;
+      if (s && lv && lv !== s.level)
+        void once("policy", () =>
+          store
+            .call("set_policy", {
+              connector_id: s.connector_id,
+              target: s.target,
+              kind: "send_reply",
+              level: lv
+            })
+            .then(() => store.load(x.id))
+        ).then(() => renderSend(false), failed(x.title));
       return renderSend(false);
     }
     if (sh) return renderSend(!root.querySelector<HTMLElement>(".snd-menu"));
@@ -1716,48 +1615,49 @@ export function initItem({
     }
     // 成果物の中の操作（右のパネルでコメント中は、ピンを立てるほうが先）
     if (!(commenting && t.closest(".pane-canvas"))) {
+      const x = item();
+      const aid = t.closest<HTMLElement>("[data-aid]")?.dataset.aid ?? "";
       const cv = t.closest<HTMLElement>("[data-chartview]");
       if (cv) {
-        stateOf(cv).view = cv.dataset.chartview === "table" ? "table" : "chart";
-        return redrawThread();
+        artState(aid).view = cv.dataset.chartview === "table" ? "table" : "chart";
+        return redrawDoc();
       }
       const pv = t.closest<HTMLElement>("[data-postvar]");
-      if (pv) {
+      if (pv && x) {
         e.stopPropagation();
-        stateOf(pv).v = Number(pv.dataset.postvar);
-        redrawThread();
-        return renderPane();
+        const index = Number(pv.dataset.postvar);
+        return void store
+          .call("pick_variant", { artifact_id: aid, index })
+          .then(() => refetch(x.id), failed(x.title));
       }
-      const pn = t.closest<HTMLElement>("[data-postnew]");
-      if (pn) {
-        const s = stateOf(pn);
+      if (t.closest("[data-postnew]") && x) {
+        const s = artState(aid);
         if (s.busy) return;
         s.busy = true;
-        redrawThread();
         renderPane();
-        setTimeout(() => {
-          s.busy = false;
-          s.made = Math.min(POST_LOOKS.length, s.made + 1);
-          s.v = s.made - 1;
-          redrawThread();
-          renderPane();
-        }, 1200);
-        return;
+        // 作っているのが見えるように、少し待つ
+        return void new Promise((done) => setTimeout(done, 1200))
+          .then(() => store.call("make_another", { artifact_id: aid }))
+          .catch(failed(x.title, { engine: engineOf(x.source) }))
+          .finally(() => {
+            s.busy = false;
+            void refetch(x.id);
+          });
       }
       const pm = t.closest<HTMLElement>("[data-phmode]");
       if (pm) {
-        stateOf(pm).mode = pm.dataset.phmode === "slide" ? "slide" : "side";
+        artState(aid).mode = pm.dataset.phmode === "slide" ? "slide" : "side";
         return renderPane();
       }
       const fd = t.closest<HTMLElement>("[data-fold]");
       if (fd) {
-        const f = stateOf(fd).folded,
+        const f = artState(aid).folded,
           k = Number(fd.dataset.fold);
         if (!f.delete(k)) f.add(k);
         return renderPane();
       }
       if (t.closest("[data-ext]")) return toast("GitHub", "Opens in your browser");
-      // 差分の行にコメント：そのまま Claude Code への指示になる
+      // 差分の行にコメント：そのままエンジンへの指示になる
       const da = t.closest<HTMLElement>("[data-difcm]");
       if (da) {
         const ln = must(da.closest(".dif-ln"), "diff line");
@@ -1772,12 +1672,22 @@ export function initItem({
       }
       const dsd = t.closest<HTMLElement>("[data-difsend]");
       if (dsd) {
-        const box = dsd.closest(".dif-cm");
-        const v = box?.querySelector("textarea")?.value.trim();
-        if (!box || !v) return;
-        box.outerHTML = `<div class="dif-cmt"><span class="nt-me"></span><p>${esc(v)}</p></div>`;
-        const x = item();
-        return x && toast(x.title, `Sent to ${PROVIDERS[engineOf(x)].name}`);
+        const box = dsd.closest(".dif-cm"),
+          at = box?.previousElementSibling?.querySelector<HTMLElement>("[data-difcm]");
+        const body = box?.querySelector("textarea")?.value.trim();
+        if (!box || !body || !at || !x) return;
+        const line = Number(at.dataset.difcm),
+          path = at.dataset.difpath ?? "";
+        return void once(`diff:${aid}:${path}:${line}`, () =>
+          store.call("comment_on_diff", { artifact_id: aid, path, line, body })
+        ).then(
+          (out) => {
+            if (!out) return;
+            box.outerHTML = `<div class="dif-cmt"><span class="nt-me"></span><p>${esc(body)}</p></div>`;
+            toast(x.title, `Sent to ${agentName(x)}`);
+          },
+          failed(x.title, { engine: engineOf(x.source) })
+        );
       }
       if (t.closest("[data-difmore]")) return;
       if (t.closest(".gen-row, [data-phpos]")) return;
@@ -1830,28 +1740,33 @@ export function initItem({
       const canvas = need(paneEl, ".pane-canvas");
       const a = openArt();
       if (!a) return;
+      const x = item();
       const c = canvas.getBoundingClientRect();
       const target = t.closest(".pane-pin") ? null : t;
       const el = target && target !== canvas && canvas.contains(target) ? target : null;
       const r = el?.getBoundingClientRect();
-      const key = pinKey();
-      const seq = (pinSeq[key] = (pinSeq[key] || 0) + 1);
-      const n = (pins[key] || []).reduce((m, q) => Math.max(m, q.n), 0) + 1;
-      const p: Pin = {
-        id: `${key}#${seq}`,
-        n,
-        page: pinPage(a),
-        sent: false,
-        path: el ? pathOf(el, canvas) : null,
-        fx: r?.width ? (e.clientX - r.left) / r.width : 0,
-        fy: r?.height ? (e.clientY - r.top) / r.height : 0,
-        x: Math.max(1, Math.min(96, ((e.clientX - c.left) / c.width) * 100)),
-        y: Math.max(3, Math.min(99, ((e.clientY - c.top) / c.height) * 100))
-      };
-      (pins[key] || (pins[key] = [])).push(p);
-      askPanel.addRef({ kind: "pin", id: p.id, n, label: pinLabel(a, p.page) });
-      renderPane();
-      return openAsk({ stay: true });
+      const inside = (v: number): number => Math.max(0, Math.min(1, v));
+      if (!x) return;
+      return void store
+        .call("add_pin", {
+          artifact_id: a.id,
+          page: pinPage(a),
+          path: el ? (pathOf(el, canvas) ?? []).join("/") : "",
+          fx: r?.width ? inside((e.clientX - r.left) / r.width) : 0,
+          fy: r?.height ? inside((e.clientY - r.top) / r.height) : 0,
+          x: Math.max(1, Math.min(96, ((e.clientX - c.left) / c.width) * 100)),
+          y: Math.max(3, Math.min(99, ((e.clientY - c.top) / c.height) * 100))
+        })
+        .then(async ({ pins }) => {
+          const known = new Set(detail(x).pins.map((p) => p.id));
+          await store.load(x.id);
+          if (item()?.id !== x.id) return;
+          const p = pins.find((q) => !known.has(q.id)) ?? pins.at(-1);
+          if (p) askPanel.addRef({ kind: "pin", id: p.id, n: p.n, label: pinLabel(a, p.page) });
+          renderPane();
+          openAsk({ stay: true });
+        })
+        .catch(failed(x.title));
     }
     if (t.closest("[data-ask]")) return askOpen ? closeAsk() : openAsk();
     if (t.closest("[data-closeask]")) return closeAsk();
@@ -1860,23 +1775,25 @@ export function initItem({
       return renderDock();
     }
     if (t.closest(".itm-replywrap [data-ak-send]")) {
-      const v = replyInput()?.value.trim(),
-        x = item();
-      if (v && x) {
-        delete replyDrafts[x.id];
-        delete replyRefsBy[x.id];
-        replyRec = false;
-        replyTray = false;
-        const other = isAgent(x) && replyPicker.model.p !== engineOf(x);
-        replyMenu = false;
-        // 人への返事は送ったら Done。エンジンへの返事は、作業が続くので In progress
-        handOff(
-          other ? `Started in ${PROVIDERS[replyPicker.model.p].name}` : `Sent to ${replyTo(x)}`,
-          isAgent(x) ? "progress" : "done",
-          { reply: v }
-        );
-      }
-      return;
+      keepReply();
+      const x = item();
+      const refs = replyRefs(),
+        body = x ? replyText(x).trim() : "";
+      if (!x || (!body && !refs.length)) return;
+      syncReplyPicker(x);
+      const choice = isAgent(x) ? replyPicker.choice() : null;
+      // 人への返事は送ったら Done。エンジンへの返事は、作業が続くので In progress（別のエンジンなら、新しいスレッド）
+      return void settle(async () => {
+        const out = await store.call("reply", {
+          item_id: x.id,
+          body,
+          attachments: refs.map(toAttachment),
+          choice
+        });
+        dropDraft(replyKey(x));
+        replyRec = replyTray = replyMenu = false;
+        return out;
+      }, replyAim());
     }
     if (t.closest("[data-mic]")) return rec ? stopVoice(true) : startVoice(true);
     // 相談のマイクを押したら、本文側の録音はやめる（同時に2つは録らない）
@@ -1884,7 +1801,7 @@ export function initItem({
     if (t.closest("[data-vsend]")) return stopVoice(true);
     if (t.closest("[data-vcancel]")) return stopVoice(false);
     if (t.closest("[data-vedit]")) return editVoice();
-    if (t.closest("[data-done]")) return handOff("Marked done", "done");
+    if (t.closest("[data-done]")) return done();
     if (t.closest("[data-hide]")) return openWhy();
     const hm = t.closest<HTMLElement>("[data-hmore]");
     if (hm) {
@@ -1917,18 +1834,16 @@ export function initItem({
 
   layer.addEventListener("click", (e) => {
     if (near(e, "[data-undo]")) return undo();
-    if (near(e, "[data-whycancel]")) {
-      layer.innerHTML = "";
-      return;
-    }
     if (near(e, "[data-whyok]")) {
-      const w = layer.querySelector<HTMLInputElement>("[data-whyin]")?.value.trim(),
-        x = item();
-      layer.innerHTML = "";
-      if (w && x) learnFromHide(x.title, w);
-      handOff(w ? "Hidden · rule learned" : "Hidden", "hidden");
+      const reason = layer.querySelector<HTMLInputElement>("[data-whyin]")?.value.trim() || null;
+      clearToast();
+      void settle((x) => store.call("hide", { item_id: x.id, reason }));
     }
   });
+  layer.addEventListener("click", (e) => {
+    if (near(e, "[data-whycancel]")) clearToast();
+  });
+  const done = (): void => void settle((x) => store.call("mark_done", { item_id: x.id }));
 
   // ---------- キー ----------
   document.addEventListener("keydown", (e) => {
@@ -1942,7 +1857,13 @@ export function initItem({
       const x = item();
       if (hits(e, "[data-replyin]"))
         root.querySelector<HTMLElement>(".itm-replywrap [data-ak-send]")?.click();
-      else if (x && detail(x).draft) decide(0);
+      else if (x && detail(x).draft)
+        decide(
+          Math.max(
+            0,
+            choices(x).findIndex((o) => o.sends)
+          )
+        );
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1960,7 +1881,7 @@ export function initItem({
       return;
     }
     if (hits(e, "[data-whyin]")) {
-      if (e.key === "Escape") layer.innerHTML = "";
+      if (e.key === "Escape") clearToast();
       if (e.key === "Enter") {
         e.preventDefault();
         layer.querySelector<HTMLElement>("[data-whyok]")?.click();
@@ -2016,7 +1937,7 @@ export function initItem({
     if (/^[1-9]$/.test(e.key)) {
       const n = Number(e.key) - 1,
         x = item();
-      if (x && detail(x).opts[n]) {
+      if (x && choices(x)[n]) {
         e.preventDefault();
         choose(n);
       }
@@ -2068,7 +1989,7 @@ export function initItem({
         renderDock();
         break;
       case "e":
-        handOff("Marked done", "done");
+        done();
         break;
       case "x":
         openWhy();
@@ -2087,7 +2008,7 @@ export function initItem({
         e.preventDefault();
         const x = item();
         const n = x ? selIdx(x) + (e.key === "ArrowDown" ? 1 : -1) : -1;
-        if (x && detail(x).opts[n]) choose(n);
+        if (x && choices(x)[n]) choose(n);
         break;
       }
       case "z":
@@ -2116,9 +2037,10 @@ export function initItem({
     exit,
     go,
     isOpen,
-    done: () => handOff("Marked done", "done"),
+    done,
     undo,
-    current: () => (isOpen() ? (item()?.id ?? null) : null),
+    current: () => (isOpen() ? renderedId : null),
+    update,
     refresh: () => {
       if (isOpen()) {
         render();
