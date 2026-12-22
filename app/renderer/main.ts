@@ -398,7 +398,8 @@ function restoreLast(): void {
     w = null;
   }
   if (!w) return;
-  if (w.type !== "inbox") {
+  // 種類のない古い記録は、Inbox のタブとプロジェクトとして読む
+  if ("id" in w) {
     const { type, id } = w;
     if (type === "item" && id && ITEMS.find((x) => x.id === id)?.state === "decide")
       item.open(id, decideIds());

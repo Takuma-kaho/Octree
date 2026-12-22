@@ -166,17 +166,18 @@ export function initAsk({
   };
 
   // ---------- 止める・続ける ----------
-  const isRunning = (m: Message): m is Answer =>
-    m.who === "ai" && (m.state === "thinking" || m.streaming || (m.revealing && !m.revealed));
+  const isAnswer = (m: Message): m is Answer => m.who === "ai";
+  const running = (log: Message[]): Answer[] =>
+    log.filter(isAnswer).filter((m) => m.state === "thinking" || m.streaming || (m.revealing && !m.revealed));
   // 送る（↑）の場所に出すもの。動いていれば ■、最後の答えを止めていれば ▶
   function haltHtml(x: Item): string {
     const log = logOf(x);
-    if (log.some(isRunning)) return haltBtn(false, "ak-send", "data-ak-halt");
+    if (running(log).length) return haltBtn(false, "ak-send", "data-ak-halt");
     return log.at(-1)?.state === "stopped" ? haltBtn(true, "ak-send", "data-ak-halt") : "";
   }
   function halt(x: Item): void {
     const log = logOf(x),
-      run = log.filter(isRunning);
+      run = running(log);
     if (run.length) {
       run.forEach((m) => {
         clearTimeout(m.timer);

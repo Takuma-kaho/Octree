@@ -125,6 +125,7 @@ function read(): Prefs {
   if (p.rows !== "one" && p.rows !== "two") p.rows = "one";
   if (!Array.isArray(p.favModels)) p.favModels = PREF_DEFAULTS.favModels;
   if (!LANGS.some(([k]) => k === p.lang)) p.lang = PREF_DEFAULTS.lang;
+  p.scenery = p.scenery !== false; // オフにしたときだけ消す
   return p;
 }
 
