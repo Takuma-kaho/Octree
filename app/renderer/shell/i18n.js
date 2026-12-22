@@ -1,9 +1,9 @@
 // 画面の言語（9つ）。はじめは Mac の言語に合わせ、合わなければ English
 // - ボタン・メニュー・知らせの文字だけを切り替える。人やエージェントが書いた文（日本語の中身など）はそのまま
-// - 画面は英語で組み立て、出てきた文字をその場で訳す（locales/strings.js の表。1行に9言語）
+// - 画面は英語で組み立て、出てきた文字をその場で訳す（locales/strings.ts の表。1行に9言語）
 //   変わる部分がある文は {n}（数）・{t}（時刻）・{x}（なんでも）の型で書く。{x} の中身も、表にあれば訳す
 // - 言語を変えたら、覚えておいた元の英語から全部訳し直す
-import { STRINGS, COLS } from "../locales/strings.js";
+import { STRINGS, COLS } from "../locales/strings";
 
 export const LANGS = [
   ["ja", "日本語"], ["en", "English"], ["zh-Hans", "简体中文"], ["zh-Hant", "繁體中文"], ["ko", "한국어"],

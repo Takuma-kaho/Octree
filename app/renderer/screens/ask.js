@@ -8,12 +8,12 @@
 // - モデル：すりガラスのポップアップ。左にプロバイダー、まん中にモデル、右に考える深さ、下に速さと許可
 // - 答えている間は、送る（↑）の場所が ■（止める）になる。止めると、そこまでの文を残して ▶（続ける）。何か書けば ↑ に戻る
 // - マイク：押すと赤くなって白い棒が振れる。もう一度押すと、聞き取った文が入力欄に入る（欄の形は変わらない）
-import { captureSegs, playSegs } from "../shell/seg.js";
-import { esc, ic, IC as BASE_IC, av, createModelPicker, pickByNumber, micHtml, sendHtml, bindMotionCleanup, matrix, thinkHtml as thinkBox, swapThinkText, streamIn, cutStream, haltBtn } from "../shell/agent-ui.js";
-import { isSendKey } from "../shell/prefs.js";
-import { composerHtml as composer, refHtml, trayHtml as tray } from "../shell/composer.js";
+import { captureSegs, playSegs } from "../shell/seg";
+import { esc, ic, IC as BASE_IC, av, createModelPicker, pickByNumber, micHtml, sendHtml, bindMotionCleanup, matrix, thinkHtml as thinkBox, swapThinkText, streamIn, cutStream, haltBtn } from "../shell/agent-ui";
+import { isSendKey } from "../shell/prefs";
+import { composerHtml as composer, refHtml, trayHtml as tray } from "../shell/composer";
 
-// 共通の部品（入力欄・モデル・考え中・流れて出る動き）は shell/agent-ui.js。ここは相談だけのもの
+// 共通の部品（入力欄・モデル・考え中・流れて出る動き）は shell/agent-ui.ts。ここは相談だけのもの
 const IC = {
   ...BASE_IC,
   close: ic('<path d="M4 4l8 8M12 4l-8 8"/>'),

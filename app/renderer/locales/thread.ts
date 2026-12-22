@@ -1,6 +1,8 @@
 // New thread・スレッド・モデルを選ぶ小窓・続けてやる頻度（Automate）
 // [English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch]
-export const THREAD = [
+import type { StringRow } from "./row";
+
+export const THREAD: readonly StringRow[] = [
   ["What do you need done?", "何をしてほしい？", "需要做什么？", "需要做什麼？", "무엇을 해 드릴까요?", "¿Qué necesitas?", "O que você precisa?", "Que faut-il faire ?", "Was soll erledigt werden?"],
   ["Describe the task…", "やってほしいことを書く…", "描述任务…", "描述任務…", "작업을 설명하세요…", "Describe la tarea…", "Descreva a tarefa…", "Décrivez la tâche…", "Beschreibe die Aufgabe …"],
   ["Stop", "止める", "停止", "停止", "중지", "Detener", "Parar", "Arrêter", "Stoppen"],

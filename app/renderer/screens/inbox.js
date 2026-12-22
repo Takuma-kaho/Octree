@@ -1,12 +1,12 @@
 // S01 Inbox：タブ（To decide / In progress / Done）、つながる先・エンジンでの絞り込み、1行ずつの一覧
-import { ITEMS, NOTICES, PROJECTS, SOURCES } from "../data/demo.js";
-import { sourceMark } from "../shell/sidebar-nav.js";
-import { prefs, savePrefs, timeLabel } from "../shell/prefs.js";
-import { captureSegs, playSegs } from "../shell/seg.js";
-import { projMark } from "../shell/project-mark.js";
-import { learnFromHide, learnFromPriority } from "../data/demo-settings.js";
-import { PRI, PRI_NAME, priMenu } from "../shell/pri-menu.js";
-import { haltBtn } from "../shell/agent-ui.js";
+import { ITEMS, NOTICES, PROJECTS, SOURCES } from "../data/demo";
+import { sourceMark } from "../shell/sidebar-nav";
+import { prefs, savePrefs, timeLabel } from "../shell/prefs";
+import { captureSegs, playSegs } from "../shell/seg";
+import { projMark } from "../shell/project-mark";
+import { learnFromHide, learnFromPriority } from "../data/demo-settings";
+import { PRI, PRI_NAME, priMenu } from "../shell/pri-menu";
+import { haltBtn } from "../shell/agent-ui";
 const TABS = [
   ["decide", "To decide"],
   ["progress", "In progress"],

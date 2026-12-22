@@ -6,9 +6,9 @@
 // - 入力欄のマイク・送るボタン
 // 画面ごとに別の動きは作らず、ここの部品を使う
 
-import { logo } from "./brand.js";
-import { prefs, savePrefs } from "./prefs.js";
-import { ENGINES } from "../data/demo-settings.js";
+import { logo } from "./brand";
+import { prefs, savePrefs } from "./prefs";
+import { ENGINES } from "../data/demo-settings";
 
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 export const ic = (d) => `<svg class="ak-ic" viewBox="0 0 16 16">${d}</svg>`;

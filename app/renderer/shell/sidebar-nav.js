@@ -1,8 +1,8 @@
 // サイドバーの並び：Inbox → Projects → Recent → Settings
 // 件数・プロジェクト・最近の案件はデモデータから出す
-import { CONNECTIONS, ITEMS, PROJECTS, RECENT, SOURCES } from "../data/demo.js";
-import { projMark } from "./project-mark.js";
-import { logo } from "./brand.js";
+import { CONNECTIONS, ITEMS, PROJECTS, RECENT, SOURCES } from "../data/demo";
+import { projMark } from "./project-mark";
+import { logo } from "./brand";
 
 const KEY_FOLDED = "octree.sidebar-folded.v1";
 

@@ -1,6 +1,8 @@
 // 共通：上の帯・サイドバー・検索・キー一覧・プロジェクトの小窓・時刻・よく使う言葉
 // [English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch]
-export const SHELL = [
+import type { StringRow } from "./row";
+
+export const SHELL: readonly StringRow[] = [
   // よく使う言葉
   ["Back", "戻る", "返回", "返回", "뒤로", "Atrás", "Voltar", "Retour", "Zurück"],
   ["Forward", "進む", "前进", "前進", "앞으로", "Adelante", "Avançar", "Suivant", "Vorwärts"],

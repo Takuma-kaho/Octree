@@ -1,6 +1,8 @@
 // 設定（目次・各ページ・小窓・知らせ）と、つながる先のデモの言葉
 // [English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch]
-export const SETTINGS = [
+import type { StringRow } from "./row";
+
+export const SETTINGS: readonly StringRow[] = [
   // 目次
   ["Search settings", "設定を検索", "搜索设置", "搜尋設定", "설정 검색", "Buscar ajustes", "Pesquisar configurações", "Rechercher dans les réglages", "Einstellungen durchsuchen"],
   ["Settings sections", "設定の目次", "设置分区", "設定分區", "설정 섹션", "Secciones de ajustes", "Seções das configurações", "Sections des réglages", "Einstellungsbereiche"],

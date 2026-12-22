@@ -5,7 +5,7 @@
 // - コードの変更：本物の差分。行の番号と、色分け
 // - グラフ：1本の棒グラフ。目盛り、いつもの線、乗せると数字。表に切り替えられる
 // - 計画：日数の線表
-import { logo } from "../shell/brand.js";
+import { logo } from "../shell/brand";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 

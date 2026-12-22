@@ -2,7 +2,7 @@
 // - 下の真ん中：選択肢が2つ以上なら、選択肢の行とボタンがひと続きの形（1〜3・↑↓で選ぶ、↵ で決める）。
 //   1つなら、おすすめの操作（↵）だけ。どちらも マイク・返答（R）と、乗せると 相談（A）・完了（E）・非表示（X）
 //   ボタンの名前とキーは、乗せたときの小さな吹き出しで出す。キーの一覧は ? で出す
-// - 相談：右のサイドチャット（中身は ask.js）。相談役が答える。バトンは渡さない（案件は判断待ちのまま）
+// - 相談：右のサイドチャット（中身は ask.ts）。相談役が答える。バトンは渡さない（案件は判断待ちのまま）
 // - 返答：下の入力欄。送るとバトンを渡して、次の案件へ移る
 // - 音声：スペースを押している間だけ録音。閉じていれば返答へ。相談が開いていれば、聞き取った文を相談の入力欄に入れる
 // - 成果物：本文の中の成果物を押すと、右に分けて開く。開いたまま相談すると3列（問い｜成果物｜相談）
@@ -11,21 +11,21 @@
 // - 幅：本文｜成果物のあいだと、相談の左はしは、引っぱって幅を変えられる（左サイドバーと同じ）
 //   本文を細くしすぎると全画面に、成果物を細くしすぎると閉じる。相談を細くしすぎると閉じる
 //   閉じたあとも、そのまま反対へ引けば戻る。右はしのつまみを左へ引くと相談が開く。ダブルクリックで元の幅
-import { ITEMS, PROJECTS, SOURCES } from "../data/demo.js";
-import { DETAILS } from "../data/demo-detail.js";
-import { sourceMark } from "../shell/sidebar-nav.js";
-import { initAsk } from "./ask.js";
-import { bindSash, readWidth, writeWidth } from "../shell/sash.js";
-import { captureSegs, playSegs } from "../shell/seg.js";
-import { projMark } from "../shell/project-mark.js";
-import { learnFromHide, learnFromPriority } from "../data/demo-settings.js";
-import { isSendKey, sendKbd, timeLabel, prefs } from "../shell/prefs.js";
-import { PRI_NAME, priBars, priMenu, projMenu } from "../shell/pri-menu.js";
-import { createModelPicker, PROVIDERS, DEFAULT_EFFORT, keepInside } from "../shell/agent-ui.js";
-import { composerHtml as composer, trayHtml as tray, fitInput, imageRefs } from "../shell/composer.js";
-import { HEARD } from "../data/demo-thread.js";
-import { countSent, sendChip, sendMenu, setSendLevel } from "../shell/sending.js";
-import { mockShot, photo, postImage, POST_LOOKS, diffHtml, barsHtml, planHtml } from "./artifacts.js";
+import { ITEMS, PROJECTS, SOURCES } from "../data/demo";
+import { DETAILS } from "../data/demo-detail";
+import { sourceMark } from "../shell/sidebar-nav";
+import { initAsk } from "./ask";
+import { bindSash, readWidth, writeWidth } from "../shell/sash";
+import { captureSegs, playSegs } from "../shell/seg";
+import { projMark } from "../shell/project-mark";
+import { learnFromHide, learnFromPriority } from "../data/demo-settings";
+import { isSendKey, sendKbd, timeLabel, prefs } from "../shell/prefs";
+import { PRI_NAME, priBars, priMenu, projMenu } from "../shell/pri-menu";
+import { createModelPicker, PROVIDERS, DEFAULT_EFFORT, keepInside } from "../shell/agent-ui";
+import { composerHtml as composer, trayHtml as tray, fitInput, imageRefs } from "../shell/composer";
+import { HEARD } from "../data/demo-thread";
+import { countSent, sendChip, sendMenu, setSendLevel } from "../shell/sending";
+import { mockShot, photo, postImage, POST_LOOKS, diffHtml, barsHtml, planHtml } from "./artifacts";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const ago = (m) => timeLabel(m, { suffix: " ago" });

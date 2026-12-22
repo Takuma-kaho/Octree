@@ -1,4 +1,4 @@
-import "./shell/migrate.js";
+import "./shell/migrate";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/shell.css";
@@ -13,27 +13,27 @@ import "./styles/search.css";
 import "./styles/welcome.css";
 import "./styles/tour.css";
 import "./styles/platform.css";
-import { initSidebar } from "./shell/sidebar.js";
-import { initSidebarNav } from "./shell/sidebar-nav.js";
-import { initSearch } from "./shell/search.js";
-import { initSending } from "./shell/sending.js";
-import { initKeys } from "./shell/keys.js";
-import { initProjectEditor } from "./shell/project-edit.js";
-import { initInbox } from "./screens/inbox.js";
-import { initItem } from "./screens/item.js";
-import { initNewThread } from "./screens/new-thread.js";
-import { initSettings, INDEX, NAME } from "./screens/settings.js";
-import { initTour } from "./screens/tour.js";
-import { initWelcome } from "./screens/welcome.js";
-import { ITEMS, PROJECTS } from "./data/demo.js";
-import { prefs, applyLook } from "./shell/prefs.js";
-import { startI18n, setLang } from "./shell/i18n.js";
-import { projMark, PROJ_COLORS } from "./shell/project-mark.js";
+import { initSidebar } from "./shell/sidebar";
+import { initSidebarNav } from "./shell/sidebar-nav";
+import { initSearch } from "./shell/search";
+import { initSending } from "./shell/sending";
+import { initKeys } from "./shell/keys";
+import { initProjectEditor } from "./shell/project-edit";
+import { initInbox } from "./screens/inbox";
+import { initItem } from "./screens/item";
+import { initNewThread } from "./screens/new-thread";
+import { initSettings, INDEX, NAME } from "./screens/settings";
+import { initTour } from "./screens/tour";
+import { initWelcome } from "./screens/welcome";
+import { ITEMS, PROJECTS } from "./data/demo";
+import { prefs, applyLook } from "./shell/prefs";
+import { startI18n, setLang } from "./shell/i18n";
+import { projMark, PROJ_COLORS } from "./shell/project-mark";
 
 const $ = (id) => document.getElementById(id);
 document.documentElement.dataset.os = new URLSearchParams(location.search).get("os") || "mac";
 
-// 画面の言語：英語で組み立てた画面を、その場で設定の言語に訳す（shell/i18n.js）
+// 画面の言語：英語で組み立てた画面を、その場で設定の言語に訳す（shell/i18n.ts）
 startI18n(prefs.lang, document.body);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const itemOpen = () => !$("item").hidden;

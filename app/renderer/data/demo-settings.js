@@ -2,7 +2,7 @@
 
 // つなげるアプリ。feeds は Inbox に持ってくるもの、scope は範囲の選び方、can はエージェントができること
 // alt は2つ目のアカウントのデモ、account は新しくつないだときのアカウント
-// 外へ送るもののうち、AIに任せたもの（shell/sending.js）。はじめは空＝どれも聞く
+// 外へ送るもののうち、AIに任せたもの（shell/sending.ts）。はじめは空＝どれも聞く
 // { src, who, kind, level: grace | direct }。who は相手、アプリごとのものは kind（Posts など）
 export const DELEGATED = [];
 
@@ -24,7 +24,7 @@ export const APP_CATALOG = {
   discord: { feeds: [["mentions", "Mentions and DMs"], ["off", "Nothing"]], can: "Read channels, write replies", account: "minato#2024" }
 };
 
-// エンジン（設定の Agents › Providers）。p は agent-ui.js の PROVIDERS のキー
+// エンジン（設定の Agents › Providers）。p は agent-ui.ts の PROVIDERS のキー
 export const ENGINES = [
   // usage：[名前, 使った割合, 戻る時刻]
   { id: "cc", p: "claude", ver: "2.4.1", latest: "2.4.1", account: "minato.cafe@gmail.com", plan: "Claude Max", on: true, hidden: ["Haiku 5.5"],

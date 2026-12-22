@@ -1,6 +1,8 @@
 // 案件の画面：本文・成果物・下の選ぶところ・相談・音声・知らせ（デモの選択肢の言葉も）
 // [English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch]
-export const ITEM = [
+import type { StringRow } from "./row";
+
+export const ITEM: readonly StringRow[] = [
   ["Item width", "案件の幅", "事项宽度", "事項寬度", "항목 너비", "Ancho del elemento", "Largura do item", "Largeur de l’élément", "Breite des Eintrags"],
   ["Artifact", "成果物", "成果", "成果", "결과물", "Resultado", "Resultado", "Résultat", "Ergebnis"],
   ["Ask width", "相談の幅", "咨询宽度", "諮詢寬度", "질문 너비", "Ancho de Preguntar", "Largura de Perguntar", "Largeur de Demander", "Breite von Fragen"],

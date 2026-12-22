@@ -3,14 +3,14 @@
 // - 打つと、案件（状態ごと）→ プロジェクト → 設定の順に出す。1件は1行で、見え方は Inbox の行と同じ
 // - 題に当たれば題を、本文に当たれば、その前後の文を出す。当たったところは濃くする
 // - ↑↓ で選び、↵ で開く。乗せても選べる
-import { ITEMS, PROJECTS, RECENT, SOURCES } from "../data/demo.js";
-import { DETAILS } from "../data/demo-detail.js";
-import { HISTORY } from "../data/demo-thread.js";
-import { sourceMark } from "./sidebar-nav.js";
-import { projMark } from "./project-mark.js";
-import { priBars } from "./pri-menu.js";
-import { timeLabel } from "./prefs.js";
-import { t as tr } from "./i18n.js";
+import { ITEMS, PROJECTS, RECENT, SOURCES } from "../data/demo";
+import { DETAILS } from "../data/demo-detail";
+import { HISTORY } from "../data/demo-thread";
+import { sourceMark } from "./sidebar-nav";
+import { projMark } from "./project-mark";
+import { priBars } from "./pri-menu";
+import { timeLabel } from "./prefs";
+import { t as tr } from "./i18n";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const GEAR = '<svg viewBox="0 0 16 16"><path d="M2.5 5H9M12 5h1.5M2.5 11H4M7 11h6.5"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg>';

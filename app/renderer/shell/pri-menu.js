@@ -1,7 +1,7 @@
 // 優先度と、移す先のプロジェクトを選ぶメニュー（Inbox の旗・案件の画面の優先度・その他メニューで同じものを使う）
-import { PROJECTS } from "../data/demo.js";
-import { projMark } from "./project-mark.js";
-import { prefs } from "./prefs.js";
+import { PROJECTS } from "../data/demo";
+import { projMark } from "./project-mark";
+import { prefs } from "./prefs";
 
 // agent：まだ決まっていない（AIが決める）。棒はぜんぶ薄い
 export const PRI = { urgent: 4, high: 3, mid: 2, low: 1, agent: 0 };

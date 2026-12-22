@@ -4,22 +4,22 @@
 // - 右は「見出し → 枠 → 行」。行は左に名前と説明、右に選ぶ箱かスイッチ。変えた行だけ名前の横に ↺
 // - たくさん並ぶもの（Providers・Apps）は、左に一覧・右に中身。折りたたみは使わない
 // - つながる先は Connections（Apps・MCP servers・Other apps）。つないだものは、どのエンジンでも使える
-// - メニュー・考え中・モデルのポップアップ・切り替えの下じきは shell/agent-ui.js と seg.js（右パネルと共通）
-import { CONNECTIONS, NOTICES, PROJECTS, SOURCES } from "../data/demo.js";
-import { APP_CATALOG, APP_KEYS, ENGINES, MCP_SERVERS, FOUND_MCP, OUTSIDE, DELEGATED, AUTOMATIONS, AUTOMATION_EXAMPLES, RULES, NEWS, LICENSES } from "../data/demo-settings.js";
-import { sourceMark } from "../shell/sidebar-nav.js";
-import { logo } from "../shell/brand.js";
-import { prefs, PREF_DEFAULTS, savePrefs } from "../shell/prefs.js";
-import { APP_NAME, appMark } from "../shell/app-mark.js";
-import { REPEAT, DAYS, TIMES, DATES, EVERY, freshRepeat, repeatLabel, nextRun, dateShort, everyName, toggleDay, timeFromKeys, centerCurrent } from "../shell/repeat.js";
-import { captureSegs, playSegs, captureSwitches, playSwitches } from "../shell/seg.js";
-import { LANGS, t as tr } from "../shell/i18n.js";
-import { projMark } from "../shell/project-mark.js";
-import { esc, ic, IC as BASE_IC, av, PROVIDERS, createModelPicker, bindMotionCleanup, matrix, PERMS, PERM_DEFAULT, keepInside } from "../shell/agent-ui.js";
-import { priBars, priItems } from "../shell/pri-menu.js";
-import { SEND_LEVELS, sendLevel, setSendLevel } from "../shell/sending.js";
-import { composerHtml as composer, trayHtml as tray, fitInput, imageRefs } from "../shell/composer.js";
-import { HEARD } from "../data/demo-thread.js";
+// - メニュー・考え中・モデルのポップアップ・切り替えの下じきは shell/agent-ui.ts と seg.ts（右パネルと共通）
+import { CONNECTIONS, NOTICES, PROJECTS, SOURCES } from "../data/demo";
+import { APP_CATALOG, APP_KEYS, ENGINES, MCP_SERVERS, FOUND_MCP, OUTSIDE, DELEGATED, AUTOMATIONS, AUTOMATION_EXAMPLES, RULES, NEWS, LICENSES } from "../data/demo-settings";
+import { sourceMark } from "../shell/sidebar-nav";
+import { logo } from "../shell/brand";
+import { prefs, PREF_DEFAULTS, savePrefs } from "../shell/prefs";
+import { APP_NAME, appMark } from "../shell/app-mark";
+import { REPEAT, DAYS, TIMES, DATES, EVERY, freshRepeat, repeatLabel, nextRun, dateShort, everyName, toggleDay, timeFromKeys, centerCurrent } from "../shell/repeat";
+import { captureSegs, playSegs, captureSwitches, playSwitches } from "../shell/seg";
+import { LANGS, t as tr } from "../shell/i18n";
+import { projMark } from "../shell/project-mark";
+import { esc, ic, IC as BASE_IC, av, PROVIDERS, createModelPicker, bindMotionCleanup, matrix, PERMS, PERM_DEFAULT, keepInside } from "../shell/agent-ui";
+import { priBars, priItems } from "../shell/pri-menu";
+import { SEND_LEVELS, sendLevel, setSendLevel } from "../shell/sending";
+import { composerHtml as composer, trayHtml as tray, fitInput, imageRefs } from "../shell/composer";
+import { HEARD } from "../data/demo-thread";
 
 const IC = {
   ...BASE_IC,
@@ -94,7 +94,7 @@ const HOURS = TIMES.map((h) => [h, h]);
 const MORN = HOURS;
 const TIME_MENUS = new Set(["qFrom", "qTo", "digestAt", "ed-time"]);
 
-// 決まった値（変えたら名前の横に ↺。値は shell/prefs.js）。ページごとに「元に戻す」の対象
+// 決まった値（変えたら名前の横に ↺。値は shell/prefs.ts）。ページごとに「元に戻す」の対象
 const DEF = PREF_DEFAULTS;
 const PAGE_KEYS = { general: ["notify", "sound", "badge", "quiet", "qFrom", "qTo", "digest", "digestAt", "login", "openTo", "send", "lang", "askQuit"], appearance: ["theme", "size", "rows", "time", "motion", "scenery"], threads: ["fallback", "defMode", "pri", "stream"] };
 // テーマ：System なら OS に合わせる（tokens.css の data-theme）

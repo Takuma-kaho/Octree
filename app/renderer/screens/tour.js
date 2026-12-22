@@ -1,14 +1,14 @@
-// はじめて開いたときの練習（サンプルの Inbox）。終わるか飛ばすと、準備の画面（welcome.js）へ
+// はじめて開いたときの練習（サンプルの Inbox）。終わるか飛ばすと、準備の画面（welcome.ts）へ
 // - 1ページに1つの操作。左に見出しと1〜2文、右の景色の真ん中に、本物と同じ部品のカード。言われた操作をすると、次へ進む
 // - 上に進み具合と「Skip practice」、左下に「Back」。どこにも送らず、設定も変えない
-// - 文は locales/tour.js。[↵] のような印は、キーの形にして出す
-import { sourceMark } from "../shell/sidebar-nav.js";
-import { appMark, APP_NAME } from "../shell/app-mark.js";
-import { esc, ic, IC, av, haltBtn } from "../shell/agent-ui.js";
-import { priBars, priMenu, PRI_NAME } from "../shell/pri-menu.js";
-import { mountScenery } from "../shell/scenery.js";
-import { prefs } from "../shell/prefs.js";
-import { t as tr } from "../shell/i18n.js";
+// - 文は locales/tour.ts。[↵] のような印は、キーの形にして出す
+import { sourceMark } from "../shell/sidebar-nav";
+import { appMark, APP_NAME } from "../shell/app-mark";
+import { esc, ic, IC, av, haltBtn } from "../shell/agent-ui";
+import { priBars, priMenu, PRI_NAME } from "../shell/pri-menu";
+import { mountScenery } from "../shell/scenery";
+import { prefs } from "../shell/prefs";
+import { t as tr } from "../shell/i18n";
 
 const OK = ic('<path d="M3.5 8.5l3 3 6-7"/>');
 const ICON = {
@@ -18,7 +18,7 @@ const ICON = {
   hide: '<svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z"/><circle cx="8" cy="8" r="1.8"/><path d="M3 13 13 3"/></svg>'
 };
 
-// ページごとの景色（shell/scenery.js）。1本の木の一生が、ページと一緒に進む。続きのページは、同じ景色のまま変わる
+// ページごとの景色（shell/scenery.ts）。1本の木の一生が、ページと一緒に進む。続きのページは、同じ景色のまま変わる
 const SCENE = { open: "seed", decide: "sprout", stop: "rain", hide: "clear", why: "clear", send: "bloom", talk: "song", pri: "forest", top: "forest", ask: "winter", end: "elder" };
 // n：進み具合の何本目か（同じ番号は、同じ操作の続き）
 const PAGES = [

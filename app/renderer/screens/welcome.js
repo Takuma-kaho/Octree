@@ -1,13 +1,13 @@
 // はじめて開いたとき：この1枚だけ。上から、見つかったエンジン・つなぐアプリ・作業するフォルダ
-// - 練習（tour.js）のあとに出る。どれも飛ばせる。あとから設定で変えられる
+// - 練習（tour.ts）のあとに出る。どれも飛ばせる。あとから設定で変えられる
 // - 文での説明は置かない。状態（Ready・Sign in・Connected）だけを見せる
-import { ENGINES } from "../data/demo-settings.js";
-import { CONNECTIONS, SOURCES } from "../data/demo.js";
-import { esc, ic, av, PROVIDERS } from "../shell/agent-ui.js";
-import { sourceMark } from "../shell/sidebar-nav.js";
-import { appMark } from "../shell/app-mark.js";
-import { mountScenery } from "../shell/scenery.js";
-import { prefs } from "../shell/prefs.js";
+import { ENGINES } from "../data/demo-settings";
+import { CONNECTIONS, SOURCES } from "../data/demo";
+import { esc, ic, av, PROVIDERS } from "../shell/agent-ui";
+import { sourceMark } from "../shell/sidebar-nav";
+import { appMark } from "../shell/app-mark";
+import { mountScenery } from "../shell/scenery";
+import { prefs } from "../shell/prefs";
 
 const OK = ic('<path d="M3.5 8.5l3 3 6-7"/>'), PLUS = ic('<path d="M8 3.5v9M3.5 8h9"/>'), FOLDER = ic('<path d="M2.5 4.8a1.2 1.2 0 0 1 1.2-1.2h2.6l1.4 1.5h4.6a1.2 1.2 0 0 1 1.2 1.2v5.4a1.2 1.2 0 0 1-1.2 1.2H3.7a1.2 1.2 0 0 1-1.2-1.2Z"/>');
 const APPS = ["gmail", "slack", "github", "x"];

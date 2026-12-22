@@ -2,10 +2,10 @@
 // - はじめはどれも「Ask me first」。変えられるのは人だけ。下書きの「送る」の横か、設定の Apps で変える
 // - 相手ごと（届いたものへの返信）か、アプリごと（自分から出すもの。X の投稿、GitHub のマージ）に持つ
 // - 任せた相手から次が届くと：30秒待って送る（その間は取り消せる）か、すぐ送って Done に残す
-import { ITEMS } from "../data/demo.js";
-import { DETAILS } from "../data/demo-detail.js";
-import { DELEGATED } from "../data/demo-settings.js";
-import { esc, ic, IC } from "./agent-ui.js";
+import { ITEMS } from "../data/demo";
+import { DETAILS } from "../data/demo-detail";
+import { DELEGATED } from "../data/demo-settings";
+import { esc, ic, IC } from "./agent-ui";
 
 export const SEND_LEVELS = [
   ["ask", "Ask me first", ic('<circle cx="8" cy="8" r="5.6"/><path d="M5.6 8.2 7.3 9.9 10.5 6.3"/>'), "Waits in To decide"],

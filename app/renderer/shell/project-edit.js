@@ -2,8 +2,8 @@
 // - + と設定の Edit からは、すぐ小窓。サイドバーのプロジェクトを右クリックすると、先にメニュー（New thread here・Rename… など）
 // - 小窓は名前・色・アイコン・フォルダ（エージェントが作業する場所。いくつでも。新しく作ることもできる）。Save で反映、Cancel・Esc・外を押すとやめる
 // - 見た目はほかのメニューと同じ部品（.ak-menu）
-import { ITEMS, PROJECTS } from "../data/demo.js";
-import { PROJ_COLORS, PROJ_ICONS, projMark } from "./project-mark.js";
+import { ITEMS, PROJECTS } from "../data/demo";
+import { PROJ_COLORS, PROJ_ICONS, projMark } from "./project-mark";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const ARCH = '<svg viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="3" rx="1"/><path d="M3.5 6v6.5h9V6M6.5 8.5h3"/></svg>';

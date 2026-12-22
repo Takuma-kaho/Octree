@@ -1,7 +1,7 @@
 // キー一覧（? で開く）。どの画面も同じシートを使い、いまの画面のキーと、どこでも効くキーを並べる
 // - サイドバー下の ⌨ ボタンでも開く
 // - はじめて使うときだけ、右上の知らせで「? で見られる」と1回だけ教える
-import { prefs } from "./prefs.js";
+import { prefs } from "./prefs";
 
 const TIP_KEY = "octree.keysTip.v1";
 

@@ -3,7 +3,7 @@
 // - 場所ごとに変えるのは、入力欄の薄い文字・モデルを出すか（人への返信では出さない）・大きさ（新しいスレッドの最初だけ大きい）だけ
 // - 狭いときは、考える深さ（Medium など）を隠し、モデル名は省略する（styles/agent-ui.css）
 // 押したときの動きは、各画面が data-ak-* を見て行う（send・mic・attach・model・addref・image・unref・file）
-import { esc, IC, micHtml, sendHtml } from "./agent-ui.js";
+import { esc, IC, micHtml, sendHtml } from "./agent-ui";
 
 // o：{ input, text, placeholder, aria, refs, unrefAttr, rec, tray, trayOn, picker, modelOn, anim, cls, file, accept }
 // - input：入力欄につける印（例 data-askin）。キーの動きは各画面がこれで見分ける

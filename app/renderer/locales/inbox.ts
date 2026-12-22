@@ -1,6 +1,8 @@
 // Inbox：タブ・絞り込み・行・Sort and view・完了と非表示
 // [English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch]
-export const INBOX = [
+import type { StringRow } from "./row";
+
+export const INBOX: readonly StringRow[] = [
   ["To decide", "判断待ち", "待决定", "待決定", "결정 대기", "Por decidir", "A decidir", "À décider", "Zu entscheiden"],
   ["In progress", "進行中", "进行中", "進行中", "진행 중", "En curso", "Em andamento", "En cours", "In Arbeit"],
   ["Filter by source", "来たところで絞り込む", "按来源筛选", "依來源篩選", "출처별 필터", "Filtrar por origen", "Filtrar por origem", "Filtrer par source", "Nach Quelle filtern"],

@@ -1,6 +1,8 @@
-// はじめての練習（screens/tour.js）。[↵] のような印は、画面ではキーの形になる。訳でもそのまま残す
+// はじめての練習（screens/tour.ts）。[↵] のような印は、画面ではキーの形になる。訳でもそのまま残す
 // [English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch]
-export const TOUR = [
+import type { StringRow } from "./row";
+
+export const TOUR: readonly StringRow[] = [
   ["Sample inbox", "サンプルのインボックス", "示例收件箱", "範例收件匣", "샘플 받은함", "Bandeja de muestra", "Caixa de exemplo", "Boîte d’exemple", "Beispiel-Eingang"],
   ["Skip practice", "練習を飛ばす", "跳过练习", "跳過練習", "연습 건너뛰기", "Saltar práctica", "Pular prática", "Passer l’exercice", "Übung überspringen"],
   ["← Back", "← 戻る", "← 返回", "← 返回", "← 뒤로", "← Atrás", "← Voltar", "← Retour", "← Zurück"],

@@ -1,6 +1,6 @@
 // 設定の値（S04 の設定で変える）。ほかの画面は読むだけ
 // この Mac に残す（閉じても、再読み込みしても戻らない）
-import { detectLang, LANGS } from "./i18n.js";
+import { detectLang, LANGS } from "./i18n";
 
 const KEY = "octree.settings.v1";
 

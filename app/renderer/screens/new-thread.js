@@ -5,20 +5,20 @@
 // - 送ると、同じ場所がスレッドの画面になる：題・タグ（In progress・優先度・プロジェクト・任せ方）・頼んだ文・作業の記録
 //   作業の記録は、右パネルの答えと同じく流れて出る。考え中もドットと入れ替わる一言
 // - 下の真ん中の「Reply…」で、同じ入力欄が出て、続けて頼める
-// - 動きと部品は shell/agent-ui.js（右パネルと共通）
-import { ITEMS, PROJECTS, SOURCES } from "../data/demo.js";
-import { DETAILS } from "../data/demo-detail.js";
-import { SUGGESTIONS, guessProject, guessPriority, WORK_LOG, THINK_STATES, REPLY_ANSWER, HEARD, HISTORY } from "../data/demo-thread.js";
-import { sourceMark } from "../shell/sidebar-nav.js";
-import { captureSegs, playSegs } from "../shell/seg.js";
-import { PRI_NAME, priBars } from "../shell/pri-menu.js";
-import { composerHtml as composer, trayHtml as tray } from "../shell/composer.js";
-import { mountScene } from "../shell/pixel-scene.js";
-import { isSendKey, prefs, timeLabel } from "../shell/prefs.js";
-import { REPEAT, DAYS, TIMES, DATES, EVERY, freshRepeat, repeatLabel, repeatShort, nextRun, dateShort, everyName, toggleDay, timeFromKeys, centerCurrent } from "../shell/repeat.js";
-import { AUTOMATIONS } from "../data/demo-settings.js";
-import { esc, ic, IC as BASE_IC, av, PROVIDERS, createModelPicker, pickByNumber, micHtml, sendHtml, haltBtn, bindMotionCleanup, thinkHtml, swapThinkText, streamIn } from "../shell/agent-ui.js";
-import { projMark } from "../shell/project-mark.js";
+// - 動きと部品は shell/agent-ui.ts（右パネルと共通）
+import { ITEMS, PROJECTS, SOURCES } from "../data/demo";
+import { DETAILS } from "../data/demo-detail";
+import { SUGGESTIONS, guessProject, guessPriority, WORK_LOG, THINK_STATES, REPLY_ANSWER, HEARD, HISTORY } from "../data/demo-thread";
+import { sourceMark } from "../shell/sidebar-nav";
+import { captureSegs, playSegs } from "../shell/seg";
+import { PRI_NAME, priBars } from "../shell/pri-menu";
+import { composerHtml as composer, trayHtml as tray } from "../shell/composer";
+import { mountScene } from "../shell/pixel-scene";
+import { isSendKey, prefs, timeLabel } from "../shell/prefs";
+import { REPEAT, DAYS, TIMES, DATES, EVERY, freshRepeat, repeatLabel, repeatShort, nextRun, dateShort, everyName, toggleDay, timeFromKeys, centerCurrent } from "../shell/repeat";
+import { AUTOMATIONS } from "../data/demo-settings";
+import { esc, ic, IC as BASE_IC, av, PROVIDERS, createModelPicker, pickByNumber, micHtml, sendHtml, haltBtn, bindMotionCleanup, thinkHtml, swapThinkText, streamIn } from "../shell/agent-ui";
+import { projMark } from "../shell/project-mark";
 
 const IC = {
   ...BASE_IC,
