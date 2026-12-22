@@ -41,6 +41,8 @@ export function createWindow(): BrowserWindow {
     return { action: "deny" };
   });
   win.webContents.on("will-navigate", (event, url) => {
+    // すべて消したあとの開き直しだけは通す
+    if (url === win.webContents.getURL()) return;
     event.preventDefault();
     openOutside(url);
   });
