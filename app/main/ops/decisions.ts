@@ -1,0 +1,419 @@
+import type { OpParsed } from "@shared/ops";
+import type { ItemDetail, ItemSummary, ModelChoice, Option } from "@shared/model/item";
+import type { DecisionKind, NextKind, Outcome, ReplyRoute } from "@shared/codes";
+import { id, insert, one, update, type Db } from "../db";
+import { itemTrust } from "../db/access";
+import { detail, itemRow, appendMessage, saveDraft } from "../db/items";
+import { sourceName } from "../db/search";
+import { sendingChoice } from "../db/policies";
+import { waitingSends, engines } from "../db/world";
+import { enqueue } from "../db/effects";
+import { learnAnswer, learnHide, recordSend, learnPriority } from "./learning";
+import { saveUndo, type Change } from "./undo";
+import { changed, fail, getItem, required, type Context } from "./context";
+
+export function saveReplyDraft(ctx: Context, item: ItemSummary, body: string) {
+  if (!item.connector_id || !item.sender?.trim())
+    fail(
+      "invalid_request",
+      "Choose an item with a connected service and a recipient. Use reply to continue agent work."
+    );
+  if (!saveDraft(ctx.db, item, body, ctx.now, ctx.caller))
+    fail("not_allowed", "The user edited this draft. Leave it for the user to send.");
+}
+
+function recipient({ item, draft }: ItemDetail) {
+  return draft?.to.trim() || item.sender?.trim() || sourceName(item);
+}
+
+export function priority(ctx: Context, { item_id, priority }: OpParsed<"set_priority">) {
+  const item = getItem(ctx.db, item_id);
+  const previous: Change = { item: { priority: item.priority, priority_source: item.priority_source } };
+  const learned = learnPriority(ctx, item, previous, priority);
+  update(ctx.db, "items", item_id, {
+    priority,
+    priority_source: ctx.caller.actor === "user" ? "user" : "ai"
+  });
+  return {
+    item: changed(ctx, item_id),
+    learned,
+    undo: saveUndo(ctx, item_id, id("undo"), ctx.now + 4000, previous)
+  };
+}
+
+type DecisionOp = "decide" | "answer_request" | "reply" | "reply_by_voice" | "mark_done" | "hide";
+type Input = {
+  [N in DecisionOp]: {
+    name: N;
+    input: OpParsed<N>;
+  };
+}[DecisionOp];
+interface Plan {
+  kind: DecisionKind;
+  status: string;
+  state: ItemSummary["state"];
+  outcome?: Outcome;
+  option?: Option;
+  body?: string;
+  choice?: ModelChoice | null;
+  answer?: string;
+  external?: NextKind;
+  connector?: string;
+  request?: string;
+}
+function plan(db: Db, d: ItemDetail, op: Input): Plan {
+  const { item, proposal, request, draft } = d;
+  if (item.state !== "needs_decision") fail("duplicate");
+  switch (op.name) {
+    case "hide":
+      return { kind: "hide", status: "Hidden", body: op.input.reason?.trim(), state: "hidden" };
+    case "mark_done":
+      return { kind: "done", status: "Marked done", state: "done", outcome: "marked_done" };
+    case "reply":
+    case "reply_by_voice": {
+      const body = op.input.body.trim();
+      if (!body && (op.name !== "reply" || !op.input.attachments.length)) fail("invalid_request");
+      if (item.origin === "connector" && !item.connector_id)
+        fail("not_connected", "Reconnect this account first.");
+      const status = "Sent to " + recipient(d);
+      if (item.connector_id)
+        return {
+          kind: "reply",
+          body,
+          status,
+          state: "done",
+          external: "send_reply",
+          connector: item.connector_id,
+          outcome: "replied"
+        };
+      const choice = op.name === "reply" ? op.input.choice : null;
+      const other = choice && choice.engine !== item.source;
+      return {
+        kind: "instruct",
+        body,
+        choice,
+        status: other ? "Started in " + sourceName({ ...item, source: choice.engine }) : status,
+        state: other ? "done" : "in_progress"
+      };
+    }
+    case "decide":
+    case "answer_request": {
+      if (op.name === "decide" && request && request.kind !== "question")
+        fail("human_only", "Use answer_request to answer this permission request.");
+      const optionId = op.input.option_id;
+      const option = required(proposal?.options.find((o) => o.id === optionId));
+      if (option.next_state === "needs_decision" || !option.result_text)
+        fail("invalid_request", "Write a reply first.");
+      const p: Plan = { kind: "approve", status: option.result_text, state: option.next_state, option };
+      if (op.name === "answer_request") {
+        if (!request || request.id !== op.input.request_id || option.next_kind !== "answer_request")
+          fail("invalid_request");
+        p.answer = required(request.answers.find((a) => a.option_id === optionId)).answer;
+        p.request = request.id;
+      } else if (request) p.request = request.id;
+      const kind = option.next_kind;
+      if (kind === "send_reply") {
+        p.body = (op.name === "decide" ? op.input.draft_body?.trim() : null) || required(draft).body;
+        if (!p.body.trim()) fail("invalid_request");
+        p.kind = "reply";
+        p.outcome = "sent";
+      }
+      if (kind === "merge") p.outcome = "merged";
+      if (kind === "post") {
+        p.outcome = "posted";
+        const post = d.artifacts.find((a) => a.content.kind === "post")?.content;
+        if (post?.kind === "post") p.body = post.text;
+      }
+      if (option.result_text === "Marked done") p.outcome = "marked_done";
+      if (option.next_state === "done" && ["send_reply", "merge", "comment", "post"].includes(kind)) {
+        p.external = kind;
+        const account = one(db, "SELECT connector_id FROM options WHERE id=?", option.id)?.connector_id;
+        if (typeof account !== "string") fail("not_connected", "Reconnect this account first.");
+        p.connector = account;
+      }
+      return p;
+    }
+  }
+}
+
+function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: number, op: Input) {
+  const { db, now, opId } = ctx;
+  const { item, run } = d;
+  const choice = p.choice ??
+    run?.choice ?? {
+      engine: "codex",
+      model: "GPT-5.5",
+      effort: "medium",
+      speed: "standard",
+      permission: "auto"
+    };
+  const engine = engines(db).find((a) => a.engine === choice.engine);
+  if (!engine?.enabled || !["available", "update_available"].includes(engine.state))
+    fail("agent_unavailable", "Choose an available engine.");
+  const { model, effort, speed, permission } = choice;
+  const trust = itemTrust(db, item.id);
+  if (p.choice && p.choice.engine !== item.source) {
+    prev.child = id("itm");
+    insert(db, "items", {
+      id: prev.child,
+      state: "in_progress",
+      work_state: "working",
+      origin: "user",
+      agent_id: engine.id,
+      parent_item_id: item.id,
+      source: engine.engine,
+      title: item.title,
+      reason: "decision_needed",
+      prep: "none",
+      priority: item.priority,
+      priority_source: item.priority_source,
+      project_id: item.project_id,
+      mode: item.mode,
+      unread: false,
+      arrived_at: now,
+      state_changed_at: now
+    });
+  }
+  const key = prev.child ?? item.id;
+  const values = { state: "working", model, effort, speed, permission };
+  if (!prev.child && run) {
+    prev.run = required(
+      one(db, "SELECT id,state,model,effort,speed,permission FROM runs WHERE id=?", run.id)
+    );
+    update(db, "runs", run.id, values);
+  } else {
+    prev.new_run = id("run");
+    insert(db, "runs", {
+      id: prev.new_run,
+      item_id: key,
+      agent_id: engine.id,
+      started_by: "user",
+      trust,
+      started_at: now,
+      ...values
+    });
+  }
+  if (prev.child) {
+    const parentSummary = [
+      item.title,
+      ...d.messages
+        .filter((m) => m.kind !== "draft")
+        .slice(-3)
+        .map((m) => m.headline ?? m.body)
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    appendMessage(db, key, {
+      author_kind: "system",
+      kind: "report",
+      body: parentSummary,
+      author_name: null,
+      author_address: null,
+      author_color: null,
+      engine: null,
+      model: null,
+      label: null,
+      headline: null,
+      to: null,
+      failed: false,
+      work: null,
+      command: null,
+      trust,
+      at: now
+    });
+  }
+  if (p.body) {
+    const message = appendMessage(db, key, {
+      author_kind: "user",
+      kind: "message",
+      body: p.body,
+      author_name: null,
+      author_address: null,
+      author_color: null,
+      engine: null,
+      model: null,
+      label: null,
+      headline: null,
+      to: null,
+      failed: false,
+      work: null,
+      command: null,
+      trust: ctx.caller.actor === "user" ? "user" : trust,
+      at: now
+    });
+    prev.message = message.id;
+    ctx.events.push({ type: "thread.message", item_id: key, message });
+  }
+  enqueue(
+    db,
+    opId,
+    now,
+    p.answer ? "answer_request" : "prompt_engine",
+    {
+      item_id: key,
+      request_id: p.request,
+      answer: p.answer,
+      option_id: p.option?.id,
+      body: p.body,
+      attachments: op.name === "reply" ? op.input.attachments : [],
+      parent_item_id: prev.child ? item.id : null
+    },
+    until,
+    prev.new_run ?? run?.id
+  );
+  if (prev.child) changed(ctx, prev.child, true);
+}
+function send(
+  ctx: Context,
+  d: ItemDetail,
+  p: Plan,
+  prev: Change,
+  decisionId: string,
+  until: number,
+  op: Input
+) {
+  const { db, now, opId, route, caller } = ctx;
+  const { item, draft } = d;
+  const account = required(p.connector);
+  const connection = one(db, "SELECT * FROM connectors WHERE id=?", account);
+  // 本人の判断は受け付け、期限切れで送れない場合は送信結果で差し戻す（処理ロジック5-2）。
+  if (
+    !connection?.enabled ||
+    (connection.state !== "connected" && !(caller.actor === "user" && connection.state === "expired"))
+  )
+    fail("not_connected", "Reconnect this account first.");
+  const key = id("out");
+  const delegated = route.result === "grace" || route.result === "direct";
+  const runId = caller.actor === "agent" ? caller.id : null;
+  const to = p.external === "send_reply" ? recipient(d) : (item.sender ?? String(connection.account_label));
+  const payload = {
+    result_text: p.status,
+    outcome: p.outcome ?? null,
+    op: op.name,
+    actor: caller.actor,
+    caller_id: "id" in caller ? caller.id : null,
+    option_id: p.option?.id,
+    body: p.body ?? "",
+    attachments: op.name === "reply" ? op.input.attachments : []
+  };
+  insert(db, "outbound", {
+    id: key,
+    item_id: item.id,
+    decision_id: decisionId,
+    run_id: runId,
+    connector_id: account,
+    kind: p.external,
+    level: delegated ? route.result : "human_first",
+    trust: delegated ? route.trust : itemTrust(db, item.id),
+    to,
+    payload,
+    state: "waiting",
+    send_after: until,
+    idempotency_key: id("send")
+  });
+  enqueue(db, opId, now, "send_outbound", { outbound_id: key }, until, runId);
+  if (route.result === "grace")
+    ctx.events.push({
+      type: "send.waiting",
+      send: required(waitingSends(db).find((s) => s.outbound_id === key))
+    });
+  if (
+    draft &&
+    p.external === "send_reply" &&
+    p.option?.id === d.proposal?.options[0]?.id &&
+    op.name === "decide" &&
+    !delegated
+  ) {
+    const original = one(
+      db,
+      "SELECT original_body FROM messages WHERE id=?",
+      draft.message_id
+    )?.original_body;
+    recordSend(ctx, item, prev, !!original && p.body === original);
+    if (
+      item.source === "gmail" &&
+      item.sender &&
+      sendingChoice(db, account, item.sender).level !== "human_first" &&
+      !one(db, "SELECT 1 FROM effect_outbox WHERE kind='demo_arrival' AND status!='cancelled'")
+    ) {
+      enqueue(db, opId, now, "demo_arrival", { item_id: item.id, outbound_id: key }, now + 6000);
+    }
+  }
+}
+
+export function decide(ctx: Context, op: Input) {
+  const { db, now, route, caller } = ctx;
+  const d = detail(db, required(itemRow(db, op.input.item_id)));
+  const { item, proposal } = d;
+  if (caller.actor !== "user" && op.name === "mark_done" && (item.reason !== "fyi" || d.request))
+    fail("not_allowed");
+  const p = plan(db, d, op);
+  const delegated = route.result === "grace" || route.result === "direct";
+  const until = now + (delegated ? (route.result === "grace" ? 30000 : 0) : 4000);
+  const key = id("dec");
+  const previous: Change = {
+    item: {
+      state: item.state,
+      work_state: item.work_state,
+      ai_line: item.ai_line,
+      unread: item.unread,
+      outcome: item.outcome,
+      state_changed_at: item.state_changed_at
+    },
+    proposal: proposal?.id,
+    request: d.request?.id
+  };
+  const learned = p.kind === "hide" ? learnHide(ctx, item, previous, p.body ?? "") : null;
+  if (learned) p.status = "Hidden · rule learned";
+  if (delegated && p.external === "send_reply") {
+    p.status = "Replied for you";
+    if (p.body !== undefined) saveReplyDraft(ctx, item, p.body);
+  }
+  const replyRoute: ReplyRoute =
+    p.choice && p.choice.engine !== item.source ? "new_thread_with_summary" : "same_thread";
+  insert(db, "decisions", {
+    id: key,
+    item_id: item.id,
+    proposal_id: proposal?.id ?? null,
+    option_id: p.option?.id ?? null,
+    kind: p.kind,
+    decided_by: caller.actor === "user" ? "user" : "policy",
+    policy_id: delegated ? route.policy_id : null,
+    reply_text: p.external === "post" ? null : (p.body ?? null),
+    reply_route: op.name.startsWith("reply") ? replyRoute : null,
+    commit_at: until,
+    at: now
+  });
+  if (proposal) update(db, "proposals", proposal.id, { state: p.option ? "accepted" : "rejected" });
+  if (p.request)
+    update(db, "requests", p.request, { state: "answered", answered_by: "user", answer: p.answer ?? null });
+  else if (d.request) update(db, "requests", d.request.id, { state: "cancelled" });
+  if (p.request && p.answer && p.option) learnAnswer(ctx, item, previous, p.request, p.option.label);
+  if (p.external) send(ctx, d, p, previous, key, until, op);
+  else if (p.state === "in_progress" || replyRoute === "new_thread_with_summary")
+    startWork(ctx, d, p, previous, until, op);
+  // 音声の表示は送信後の結果と分ける（処理ロジック5-3）。
+  if (op.name === "reply_by_voice") {
+    p.state = "in_progress";
+    p.status = "Transcribing reply";
+    p.outcome = undefined;
+  }
+  // 自動送信は受領確認まで完了扱いにしない。
+  const pending = delegated && p.external;
+  update(db, "items", item.id, {
+    state: pending ? "in_progress" : p.state,
+    work_state: pending ? "queued" : p.state === "in_progress" ? "working" : null,
+    ai_line: pending ? item.ai_line : p.status,
+    outcome: pending ? null : (p.outcome ?? null),
+    unread: false,
+    state_changed_at: now
+  });
+  const undo = saveUndo(ctx, item.id, key, until, previous);
+  return {
+    item: changed(ctx, item.id, true),
+    undo,
+    learned,
+    route: replyRoute,
+    new_item_id: previous.child ?? null
+  };
+}

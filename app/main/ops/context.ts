@@ -1,0 +1,42 @@
+import type { OctreeEvent } from "@shared/events";
+import type { ErrorCode } from "@shared/codes";
+import type { Db } from "../db";
+import { itemRow, summary } from "../db/items";
+import { reindex } from "../db/search";
+import type { Caller, Review, Route } from "../policy";
+
+export interface Context {
+  db: Db;
+  now: number;
+  opId: string;
+  events: OctreeEvent[];
+  caller: Caller;
+  route: Route;
+  review?: Review;
+}
+export class Failure extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    hint: string
+  ) {
+    super(hint);
+  }
+}
+export function fail(code: ErrorCode, hint = "Refresh the item and try again."): never {
+  throw new Failure(code, hint);
+}
+export function required<T>(value: T | undefined | null): T {
+  return value ?? fail("not_found");
+}
+export function getItem(db: Db, key: string) {
+  return summary(required(itemRow(db, key)));
+}
+export function changed({ db, events }: Context, key: string, detail = false) {
+  const item = getItem(db, key);
+  if (detail) {
+    reindex(db, key);
+    events.push({ type: "item.detail_changed", item_id: key });
+  }
+  events.push({ type: "item.changed", item });
+  return item;
+}

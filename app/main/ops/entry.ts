@@ -1,0 +1,154 @@
+import { inputHash, receipt, record } from "../db/receipts";
+import type { OctreeEvent } from "@shared/events";
+import type { Language } from "@shared/model/settings";
+import { OPS, isOpName, type OpReply, type OpName } from "@shared/ops";
+import { openDatabase, id, json, one, transaction, run } from "../db";
+import { identify, authorize, type Identity } from "../db/access";
+import { seed } from "../demo/seed";
+import { publish } from "../events";
+import type { Review } from "../policy";
+import { handlers } from "./items";
+import { changed, fail, Failure, getItem, type Context } from "./context";
+import { fakeSender, processOne, restartGrace, type Sender } from "./outbox";
+import { saveReplyDraft } from "./decisions";
+
+interface Options {
+  path?: string;
+  clock?: () => number;
+  language?: Language;
+  review?: Review;
+  sender?: Sender;
+  emit?: (event: OctreeEvent) => void;
+}
+function waitForUser(ctx: Context, input: Record<string, unknown>) {
+  const item = getItem(ctx.db, String(input.item_id));
+  if (item.state !== "needs_decision") fail("duplicate");
+  const body = input.body ?? input.draft_body;
+  if (typeof body === "string") {
+    saveReplyDraft(ctx, item, body);
+    changed(ctx, item.id, true);
+  }
+  return { status: "waiting_for_user", item_id: item.id };
+}
+function dispatch(ctx: Context, name: OpName, input: Record<string, unknown>): unknown {
+  if (!Object.hasOwn(handlers, name))
+    fail("invalid_request", "This operation is not implemented yet. Use an Inbox operation.");
+  if (ctx.route.result === "human_first") return waitForUser(ctx, input);
+  // 名前と引数の対応は入口で OPS[name].input、戻り値は OPS[name].output で検査する。
+  const handler = handlers[name as keyof typeof handlers] as (
+    ctx: Context,
+    input: Record<string, unknown>
+  ) => unknown;
+  const value = OPS[name].output.parse(handler(ctx, input));
+  if (ctx.caller.actor === "agent" && ["get_item", "get_artifact", "search", "list_items"].includes(name)) {
+    // 外部の内容を含み得る読み取りで、以後の信頼度を下げる。
+    const ids =
+      name === "get_item"
+        ? [String(input.item_id)]
+        : name === "get_artifact"
+          ? [
+              String(
+                one(ctx.db, "SELECT item_id FROM artifacts WHERE id=?", String(input.artifact_id))?.item_id
+              )
+            ]
+          : name === "search"
+            ? OPS.search.output.parse(value).items.map((i) => i.item.id)
+            : OPS.list_items.output.parse(value).items.map((i) => i.id);
+    if (
+      ids.some((key) =>
+        one(
+          ctx.db,
+          "SELECT id FROM messages WHERE item_id=? AND trust='external_untrusted' UNION SELECT id FROM artifacts WHERE item_id=? AND trust='external_untrusted'",
+          key,
+          key
+        )
+      )
+    )
+      run(ctx.db, "UPDATE runs SET trust='external_untrusted' WHERE id=?", ctx.caller.id);
+  }
+  return value;
+}
+
+export function createBackend(options: Options = {}) {
+  const { clock = Date.now, review, emit } = options;
+  const db = openDatabase(options.path);
+  try {
+    const now = clock();
+    seed(db, now, options.language ?? "en");
+    restartGrace(db, now);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  const sender = options.sender ?? fakeSender(db);
+  function call(name: string, raw: unknown, identity: Identity = { actor: "user" }, opId?: string): OpReply {
+    const events: OctreeEvent[] = [];
+    try {
+      if (typeof name !== "string" || !isOpName(name))
+        fail("invalid_request", "Choose a supported operation.");
+      const parsed = OPS[name].input.safeParse(raw);
+      if (!parsed.success) fail("invalid_request", "Check the operation arguments and try again.");
+      const input: Record<string, unknown> = parsed.data;
+      const now = clock();
+      // preload の2引数でも同じ操作を再試行できる。主体は引数から決めない。
+      if (!opId && raw && typeof raw === "object" && "op_id" in raw) {
+        if (typeof raw.op_id !== "string") fail("invalid_request");
+        opId = raw.op_id;
+      }
+      const key = opId ?? id("op");
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(key)) fail("invalid_request");
+      const value = transaction(db, () => {
+        const caller = identify(db, identity, now);
+        if (!caller) fail("not_allowed", "Reconnect the caller first.");
+        const route = authorize(db, caller, name, input, review);
+        if (route.result === "deny") fail(route.code, "Ask the user to review this operation.");
+        const actor = caller.actor,
+          callerId = "id" in caller ? caller.id : null;
+        const prior = opId && receipt(db, key);
+        if (prior) {
+          if (
+            prior.op !== name ||
+            prior.actor !== actor ||
+            prior.caller_id !== callerId ||
+            prior.input_hash !== inputHash(input)
+          )
+            fail("duplicate", "Use a new operation ID.");
+          return json(prior.result);
+        }
+        const result = dispatch({ db, now, events, opId: key, caller, route, review }, name, input);
+        record(db, key, caller, route, name, input, result, now, !!opId);
+        return result;
+      });
+      publish(events, emit);
+      return { ok: true, value };
+    } catch (error) {
+      if (error instanceof Failure) return { ok: false, error: { code: error.code, hint: error.message } };
+      return {
+        ok: false,
+        error: { code: "busy", hint: "Refresh and try again. If this continues, reopen the app." }
+      };
+    }
+  }
+  function tick() {
+    for (let i = 0; i < 50; i++) {
+      const events: OctreeEvent[] = [];
+      if (
+        !processOne(
+          {
+            db,
+            events,
+            opId: id("op"),
+            now: clock(),
+            review,
+            caller: { actor: "system" },
+            route: { result: "allow" }
+          },
+          sender
+        )
+      )
+        break;
+      publish(events, emit);
+    }
+  }
+  return { db, call, tick, close: () => db.close() };
+}

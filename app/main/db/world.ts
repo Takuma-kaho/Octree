@@ -1,0 +1,127 @@
+import { z } from "zod";
+import {
+  Notice,
+  Connector,
+  EngineInfo,
+  Project,
+  Automation,
+  Rule,
+  ClientApp,
+  McpServer,
+  FoundMcpServer,
+  WaitingSend,
+  Overview
+} from "@shared/model/world";
+import { all, json, type Db } from ".";
+import { getSettings } from "./settings";
+import { policies } from "./policies";
+import { summary } from "./items";
+
+export function projects(db: Db) {
+  return all(db, "SELECT * FROM projects ORDER BY sort").map((p) =>
+    Project.parse({
+      ...p,
+      archived: p.state === "archived",
+      folders: all(db, "SELECT * FROM project_folders WHERE project_id=? ORDER BY seq", p.id!)
+    })
+  );
+}
+export function rules(db: Db) {
+  return all(db, "SELECT * FROM rules WHERE state!='deleted' ORDER BY created_at DESC,rowid DESC").map((r) =>
+    Rule.parse({ ...r, enabled: r.state === "active" })
+  );
+}
+export function recent(db: Db) {
+  return all(
+    db,
+    "SELECT id FROM items WHERE opened_order IS NOT NULL AND deleted_at IS NULL AND state!='hidden' ORDER BY opened_order DESC LIMIT 5"
+  ).map((r) => String(r.id));
+}
+export function connectors(db: Db) {
+  return all(db, "SELECT * FROM connectors WHERE state!='disconnected' ORDER BY rowid").map((c) =>
+    Connector.parse({
+      ...c,
+      account: c.account_label,
+      enabled: !!c.enabled,
+      agents_allowed: !!c.agents_allowed,
+      scopes: all(db, "SELECT * FROM connector_scopes WHERE connector_id=? ORDER BY rowid", c.id!).map(
+        (s) => ({ name: s.scope, selected: !!s.selected })
+      )
+    })
+  );
+}
+export function notices(db: Db) {
+  return all(
+    db,
+    "SELECT id,id connector_id,service FROM connectors WHERE state='expired' AND notice_dismissed_at IS NULL AND enabled=1"
+  ).map((r) => Notice.parse(r));
+}
+export function engines(db: Db) {
+  return all(db, "SELECT * FROM agents ORDER BY rowid").map((a) => {
+    const hidden = z.array(z.string()).parse(json(a.hidden_models));
+    const models = z.array(z.object({ name: z.string(), label: z.string() })).parse(json(a.models));
+    return EngineInfo.parse({
+      ...a,
+      enabled: !!a.enabled,
+      plan: a.plan_label,
+      models: models.map((m) => ({ ...m, hidden: hidden.includes(m.name) })),
+      efforts: json(a.efforts),
+      usage: json(a.usage)
+    });
+  });
+}
+export function automations(db: Db) {
+  return all(db, "SELECT * FROM automations ORDER BY rowid").map((a) =>
+    Automation.parse({
+      ...a,
+      enabled: !!a.enabled,
+      attachments: json(a.files),
+      choice: a,
+      match_text: z.object({ text: z.string() }).nullable().parse(json(a.match))?.text ?? null,
+      repeat: {
+        kind: a.repeat,
+        days: json(a.days),
+        time: a.time,
+        date: a.date === null || a.date === "last" ? a.date : Number(a.date),
+        every: a.every
+      }
+    })
+  );
+}
+export function waitingSends(db: Db) {
+  return all(
+    db,
+    `SELECT id outbound_id,item_id,"to",json_extract(payload,'$.body') body,send_after send_at FROM outbound WHERE state='waiting' AND level='grace' ORDER BY send_after`
+  ).map((r) => WaitingSend.parse(r));
+}
+export function overview(db: Db, now: number) {
+  const servers = all(db, "SELECT *,url address FROM mcp_servers ORDER BY rowid");
+  return Overview.parse({
+    now,
+    settings: getSettings(db),
+    items: all(db, "SELECT * FROM items WHERE deleted_at IS NULL AND state!='hidden' ORDER BY rowid").map(
+      summary
+    ),
+    projects: projects(db),
+    recent: recent(db),
+    connectors: connectors(db),
+    notices: notices(db),
+    policies: policies(db),
+    engines: engines(db),
+    mcp_servers: servers
+      .filter((s) => s.found_in === null)
+      .map((s) => McpServer.parse({ ...s, local: !!s.local, enabled: !!s.enabled })),
+    found_mcp_servers: servers
+      .filter((s) => s.found_in !== null)
+      .map((s) => FoundMcpServer.parse({ ...s, local: !!s.local, found_in: json(s.found_in) })),
+    client_apps: all(db, "SELECT * FROM client_apps WHERE deleted_at IS NULL ORDER BY rowid").map((c) =>
+      ClientApp.parse({
+        ...c,
+        state: !c.enabled ? "paused" : c.connected_at === null ? "waiting" : "connected"
+      })
+    ),
+    rules: rules(db),
+    automations: automations(db),
+    waiting_sends: waitingSends(db)
+  });
+}

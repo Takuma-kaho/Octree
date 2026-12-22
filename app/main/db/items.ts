@@ -1,0 +1,128 @@
+import { ItemSummary, ItemDetail, Message, Run, Proposal } from "@shared/model/item";
+import { Artifact } from "@shared/model/artifact";
+import { all, one, insert, update, id, json, type Row, type Db } from ".";
+import { itemTrust } from "./access";
+import { callerTrust, weakest, type Caller } from "../policy";
+import { sendingChoice } from "./policies";
+
+export function summary(r: Row) {
+  return ItemSummary.parse({ ...r, sender: r.sender_name, unread: !!r.unread });
+}
+export function itemRow(db: Db, key: string) {
+  return one(db, "SELECT * FROM items WHERE id=? AND deleted_at IS NULL", key);
+}
+export function messages(db: Db, key: string) {
+  return all(db, "SELECT * FROM messages WHERE item_id=? ORDER BY seq", key).map((m) =>
+    Message.parse({ ...m, failed: !!m.failed, command: json(m.command), work: json(m.work) })
+  );
+}
+export function appendMessage(db: Db, itemId: string, message: Omit<Message, "id" | "seq">) {
+  const seq = Number(one(db, "SELECT coalesce(max(seq),0)+1 n FROM messages WHERE item_id=?", itemId)?.n);
+  const value = { ...message, seq, id: id("msg") };
+  insert(db, "messages", { ...value, item_id: itemId });
+  return value;
+}
+export function saveDraft(db: Db, item: ItemSummary, body: string, at: number, caller: Caller) {
+  const old = one(
+    db,
+    "SELECT id,author_kind,body,original_body FROM messages WHERE item_id=? AND kind='draft'",
+    item.id
+  );
+  const user = caller.actor === "user";
+  // 前の版で編集された文も守る。AIの再提案は次の編集の比較元になる。
+  if (!user && old && (old.author_kind === "user" || old.body !== old.original_body)) return false;
+  // 既存の下書きも案件の印に含まれる（データ構造設計4章）。
+  const trust = weakest(itemTrust(db, item.id), callerTrust(caller));
+  if (old) update(db, "messages", String(old.id), { body, trust, ...(!user ? { original_body: body } : {}) });
+  else {
+    const m = appendMessage(db, item.id, {
+      kind: "draft",
+      author_kind: user ? "user" : "agent",
+      author_name: null,
+      author_color: null,
+      author_address: null,
+      engine: null,
+      model: null,
+      label: null,
+      headline: null,
+      failed: false,
+      body,
+      to: item.sender ?? "",
+      work: null,
+      command: null,
+      trust,
+      at
+    });
+    update(db, "messages", m.id, { send_label: "Send", original_body: body });
+  }
+  update(db, "items", item.id, { prep: "drafted" });
+  return true;
+}
+export function artifact(r: Row) {
+  return Artifact.parse({ ...r, content: json(r.data) });
+}
+export function currentRun(db: Db, key: string) {
+  const r = one(
+    db,
+    `SELECT r.*,a.engine,f.path folder_path FROM runs r JOIN agents a ON a.id=r.agent_id LEFT JOIN project_folders f ON f.id=r.folder_id WHERE r.item_id=? ORDER BY r.rowid DESC LIMIT 1`,
+    key
+  );
+  return r ? Run.parse({ ...r, choice: r, separate_copy: r.copy_path !== null }) : null;
+}
+function proposal(db: Db, key: string) {
+  const p = one(db, "SELECT * FROM proposals WHERE item_id=? AND state='open'", key);
+  if (!p) return null;
+  const options = all(db, "SELECT * FROM options WHERE proposal_id=? ORDER BY seq", p.id!).map((o) => ({
+    ...o,
+    recommended: !!o.recommended,
+    recommend_reason: o.recommend_reason
+  }));
+  return Proposal.parse({
+    ...p,
+    options,
+    recommend_reason: options.find((o) => o.recommended)?.recommend_reason ?? null
+  });
+}
+export function detail(db: Db, row: Row) {
+  const item = summary(row),
+    key = item.id;
+  const draft = one(
+    db,
+    `SELECT id message_id,"to",body,send_label,engine FROM messages WHERE item_id=? AND kind='draft' ORDER BY seq DESC LIMIT 1`,
+    key
+  );
+  const request = one(
+    db,
+    "SELECT * FROM requests WHERE item_id=? AND state='pending' ORDER BY created_at LIMIT 1",
+    key
+  );
+  return ItemDetail.parse({
+    item,
+    messages: messages(db, key),
+    current_from_seq: row.current_from_seq,
+    artifacts: all(db, "SELECT * FROM artifacts WHERE item_id=? ORDER BY rowid", key).map(artifact),
+    proposal: proposal(db, key),
+    request: request ? { ...request, answers: json(request.engine_options) } : null,
+    draft: draft ?? null,
+    sending:
+      draft && item.sender && item.connector_id ? sendingChoice(db, item.connector_id, item.sender) : null,
+    decision:
+      one(
+        db,
+        "SELECT d.*,o.label chosen_label FROM decisions d LEFT JOIN options o ON o.id=d.option_id WHERE d.item_id=? AND d.undone_at IS NULL ORDER BY d.rowid DESC LIMIT 1",
+        key
+      ) ?? null,
+    run: currentRun(db, key),
+    pins: all(db, "SELECT * FROM pins WHERE item_id=? ORDER BY n", key).map((p) => ({
+      ...p,
+      sent: !!p.sent
+    })),
+    ask: {
+      reads: row.ask_reads ?? "",
+      suggestions: json(row.ask_suggestions) ?? [],
+      turns: all(db, "SELECT * FROM ask_turns WHERE item_id=? AND deleted_at IS NULL ORDER BY seq", key).map(
+        (t) => ({ ...t, attachments: json(t.refs) })
+      )
+    }
+  });
+}

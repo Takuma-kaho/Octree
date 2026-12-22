@@ -1,6 +1,10 @@
-import { app, BrowserWindow, session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, session } from "electron";
 import { join } from "node:path";
-import { useDataDir } from "./paths";
+import { IPC_CALL, IPC_EVENT } from "@shared/ipc";
+import { Language } from "@shared/model/settings";
+import { createBackend } from "./ops/entry";
+import { isOwnOrigin } from "./ipc-sender";
+import { dataPath, useDataDir } from "./paths";
 import { registerScheme, serveRenderer } from "./protocol";
 import { createWindow } from "./window";
 
@@ -22,9 +26,63 @@ if (!app.requestSingleInstanceLock()) {
     serveRenderer(join(import.meta.dirname, "../renderer"));
     // マイクや通知などは、使う段階になったら1つずつ許す
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
-    createWindow();
+    let win: BrowserWindow | undefined;
+    const devUrl = app.isPackaged ? undefined : process.env["ELECTRON_RENDERER_URL"];
+    let backend: ReturnType<typeof createBackend>;
+    try {
+      backend = createBackend({
+        path: dataPath("app.db"),
+        language: Language.catch("en").parse(
+          app
+            .getLocale()
+            .replace(/^zh-(CN|SG)$/, "zh-Hans")
+            .replace(/^zh-(TW|HK)$/, "zh-Hant")
+            .replace(/^([a-z]{2})-[A-Z]{2}$/, "$1")
+        ),
+        emit: (event) => {
+          if (win && !win.isDestroyed() && isOwnOrigin(win.webContents.getURL(), devUrl))
+            win.webContents.send(IPC_EVENT, event);
+        }
+      });
+    } catch {
+      // 例外には個人のパスが含まれ得る。窓がなくても終了して次回の起動を妨げない。
+      dialog.showErrorBox(
+        "Octree couldn't start",
+        "Octree couldn't open its database. Check that the data folder is writable and has free space, then reopen Octree."
+      );
+      app.quit();
+      return;
+    }
+    ipcMain.handle(IPC_CALL, (event, name: unknown, input: unknown, opId?: unknown) => {
+      if (
+        !win ||
+        win.isDestroyed() ||
+        event.sender !== win.webContents ||
+        !event.senderFrame ||
+        event.senderFrame !== win.webContents.mainFrame ||
+        !isOwnOrigin(event.senderFrame.url, devUrl)
+      ) {
+        return { ok: false, error: { code: "not_allowed", hint: "Open the main Octree window." } };
+      }
+      if (typeof name !== "string" || (opId !== undefined && typeof opId !== "string"))
+        return { ok: false, error: { code: "invalid_request", hint: "Check the operation name and ID." } };
+      return backend.call(name, input, { actor: "user" }, opId);
+    });
+    const timer = setInterval(() => {
+      try {
+        backend.tick();
+      } catch {
+        console.error("effect_outbox: tick failed");
+      }
+    }, 250);
+    app.once("will-quit", () => {
+      clearInterval(timer);
+      ipcMain.removeHandler(IPC_CALL);
+      backend.close();
+    });
+    win = createWindow();
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      if (BrowserWindow.getAllWindows().length === 0) win = createWindow();
     });
   });
 

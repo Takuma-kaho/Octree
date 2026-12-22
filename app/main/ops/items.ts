@@ -1,0 +1,169 @@
+import type { OpParsed, OpOutput } from "@shared/ops";
+import type { itemOps } from "@shared/ops/items";
+import { all, one, run, update, type Db } from "../db";
+import { artifact, detail, itemRow, summary } from "../db/items";
+import { notices, overview, projects, recent, rules } from "../db/world";
+import { policies, setPolicy } from "../db/policies";
+import { search } from "../db/search";
+import { changeSettings } from "../db/settings";
+import { changed, fail, getItem, required, type Context } from "./context";
+import { decide, priority, saveReplyDraft } from "./decisions";
+import { reviewWaiting } from "./outbox";
+import { undo } from "./undo";
+
+type Supported = keyof typeof itemOps | "list_rules" | "list_projects" | "set_setting" | "set_policy";
+type Handlers = { [N in Supported]: (ctx: Context, input: OpParsed<N>) => OpOutput<N> };
+function project(db: Db, key: string) {
+  return required(one(db, "SELECT id FROM projects WHERE id=?", key));
+}
+function settings(ctx: Context, input: OpParsed<"set_setting">) {
+  const settings = changeSettings(ctx.db, input.changes, ctx.now);
+  ctx.events.push({ type: "settings.changed", settings });
+  return { settings };
+}
+export const handlers: Handlers = {
+  get_overview: ({ db, now }) => overview(db, now),
+  list_projects: ({ db }) => ({ projects: projects(db) }),
+  list_rules: ({ db }) => ({ rules: rules(db) }),
+  list_items({ db, caller }, { state, project_id, cursor }) {
+    if (cursor !== null && !/^(0|[1-9]\d{0,8})$/.test(cursor))
+      fail("invalid_request", "Use next_cursor from the previous page.");
+    const offset = Number(cursor ?? 0);
+    const page = all(
+      db,
+      `SELECT * FROM items WHERE deleted_at IS NULL AND (? OR connector_id IS NULL OR connector_id IN (SELECT id FROM connectors WHERE enabled AND agents_allowed AND state='connected')) AND (? IS NULL OR state=?) AND (? IS NULL OR project_id=?) ORDER BY arrived_at DESC,rowid LIMIT 21 OFFSET ?`,
+      Number(caller.actor === "user"),
+      state,
+      state,
+      project_id,
+      project_id,
+      offset
+    );
+    return {
+      items: page.slice(0, 20).map(summary),
+      next_cursor: page.length > 20 ? String(offset + 20) : null
+    };
+  },
+  get_item: ({ db }, { item_id }) => detail(db, required(itemRow(db, item_id))),
+  get_artifact: ({ db }, { artifact_id }) =>
+    artifact(
+      required(
+        one(
+          db,
+          "SELECT a.* FROM artifacts a JOIN items i ON i.id=a.item_id WHERE a.id=? AND i.deleted_at IS NULL",
+          artifact_id
+        )
+      )
+    ),
+  search({ db, caller }, { query }) {
+    if (query.includes("\0")) fail("invalid_request", "Remove the null character from the search text.");
+    const result = search(db, query);
+    if (caller.actor !== "user") {
+      const allowed = new Set(
+        all(db, "SELECT id FROM connectors WHERE enabled AND agents_allowed AND state='connected'").map(
+          (c) => c.id
+        )
+      );
+      result.items = result.items
+        .filter(({ item }) => !item.connector_id || allowed.has(item.connector_id))
+        .slice(0, 20);
+    }
+    return result;
+  },
+  set_view: settings,
+  set_setting: settings,
+  set_policy(ctx, input) {
+    const { db, events, now } = ctx;
+    required(one(db, "SELECT id FROM connectors WHERE id=?", input.connector_id));
+    if (
+      input.kind === "send_reply" ? !input.target?.trim() : !["post", "merge", "comment"].includes(input.kind)
+    )
+      fail("invalid_request", "Choose a recipient and a supported action.");
+    setPolicy(db, input, now);
+    const returned_item_ids = reviewWaiting(ctx);
+    const list = policies(db);
+    events.push({ type: "world.changed", lists: { policies: list } });
+    for (const r of all(
+      db,
+      "SELECT id FROM items WHERE connector_id=? AND sender_name=? AND deleted_at IS NULL",
+      input.connector_id,
+      input.target
+    ))
+      events.push({ type: "item.detail_changed", item_id: String(r.id) });
+    return { policies: list, returned_item_ids };
+  },
+  decide: (ctx, input) => decide(ctx, { name: "decide", input }),
+  answer_request: (ctx, input) => decide(ctx, { name: "answer_request", input }),
+  reply: (ctx, input) => decide(ctx, { name: "reply", input }),
+  reply_by_voice: (ctx, input) => decide(ctx, { name: "reply_by_voice", input }),
+  mark_done: (ctx, input) => decide(ctx, { name: "mark_done", input }),
+  hide: (ctx, input) => decide(ctx, { name: "hide", input }),
+  undo: (ctx, { undo_id }) => undo(ctx, undo_id),
+  set_priority: priority,
+  save_draft(ctx, { item_id, body }) {
+    if (Buffer.byteLength(body) > 1048576) fail("too_large", "Shorten the draft.");
+    const item = getItem(ctx.db, item_id);
+    if (
+      item.state !== "needs_decision" ||
+      one(ctx.db, "SELECT id FROM outbound WHERE item_id=? AND state='waiting'", item_id)
+    )
+      fail("invalid_request");
+    saveReplyDraft(ctx, item, body);
+    return { item: changed(ctx, item_id, true) };
+  },
+  move_to_project(ctx, { item_id, project_id }) {
+    project(ctx.db, project_id);
+    update(ctx.db, "items", item_id, { project_id });
+    return { item: changed(ctx, item_id, true) };
+  },
+  set_mode(ctx, { item_id, mode }) {
+    update(ctx.db, "items", item_id, { mode });
+    return { item: changed(ctx, item_id) };
+  },
+  mark_read(ctx, { item_id }) {
+    run(
+      ctx.db,
+      "UPDATE items SET unread=0,opened_order=(SELECT coalesce(max(opened_order),0)+1 FROM items) WHERE id=?",
+      item_id
+    );
+    ctx.events.push({ type: "world.changed", lists: { recent: recent(ctx.db) } });
+    return { item: changed(ctx, item_id) };
+  },
+  mark_unread(ctx, { item_id }) {
+    update(ctx.db, "items", item_id, { unread: true });
+    return { item: changed(ctx, item_id) };
+  },
+  mark_project_read(ctx, { project_id }) {
+    project(ctx.db, project_id);
+    const rows = all(
+      ctx.db,
+      "UPDATE items SET unread=0 WHERE project_id=? AND unread AND deleted_at IS NULL RETURNING id",
+      project_id
+    );
+    for (const row of rows) changed(ctx, String(row.id));
+    return { changed: rows.length };
+  },
+  open_in_source({ db }, { item_id }) {
+    const item = getItem(db, item_id);
+    if (
+      item.connector_id &&
+      !one(db, "SELECT id FROM connectors WHERE id=? AND enabled AND state='connected'", item.connector_id)
+    )
+      fail("not_connected", "Reconnect the account first.");
+    // 段階1の外部アプリは見本のみ。操作の記録を残す。
+    return {};
+  },
+  dismiss_notice({ db, now, events }, { notice_id }) {
+    if (
+      !run(
+        db,
+        "UPDATE connectors SET notice_dismissed_at=? WHERE id=? AND state='expired' AND notice_dismissed_at IS NULL",
+        now,
+        notice_id
+      ).changes
+    )
+      fail("not_found");
+    events.push({ type: "world.changed", lists: { notices: notices(db) } });
+    return {};
+  }
+};

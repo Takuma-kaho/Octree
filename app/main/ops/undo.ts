@@ -1,0 +1,109 @@
+import type { ItemSummary } from "@shared/model/item";
+import { id as newId, insert, update, one, json, run, type Row } from "../db";
+import { setCount } from "../db/learning";
+import { reindex } from "../db/search";
+import { rules } from "../db/world";
+import { changed, fail, required, type Context } from "./context";
+import type { Learning } from "./learning";
+
+export interface Change extends Learning {
+  item: Partial<ItemSummary>;
+  proposal?: string;
+  request?: string;
+  run?: Row;
+  new_run?: string;
+  child?: string;
+  message?: string;
+}
+export function saveUndo(
+  { db, opId, now }: Context,
+  itemId: string,
+  key: string,
+  until: number,
+  previous: Change
+) {
+  insert(db, "undo_changes", { id: key, item_id: itemId, op_id: opId, until, previous });
+  return until > now ? { id: key, until } : null;
+}
+// 処理ロジック5-1。本人の取り消しと送信前の差し戻しは同じ復元を使う。
+export function undo(ctx: Context, key: string, returning = false, failed = false) {
+  const { db, now, events } = ctx;
+  const entry = required(
+    one(
+      db,
+      "SELECT * FROM undo_changes WHERE id=? OR id=(SELECT decision_id FROM outbound WHERE id=?)",
+      key,
+      key
+    )
+  );
+  const id = String(entry.id),
+    itemId = String(entry.item_id);
+  const send = one(db, "SELECT * FROM outbound WHERE decision_id=?", id);
+  if (
+    entry.undone_at !== null ||
+    (!returning && Number(entry.until) <= now) ||
+    (send && send.state !== "waiting")
+  )
+    fail("timeout", "The undo period has ended. Open the item to review it.");
+  const prev = json(entry.previous) as Change;
+  // 判断と優先度は別の列を戻す。新しい同種の変更や同じ学習回数だけを守る。
+  if (
+    !returning &&
+    one(
+      db,
+      `SELECT 1 FROM undo_changes WHERE undone_at IS NULL
+       AND rowid>(SELECT rowid FROM undo_changes WHERE id=?)
+       AND ((item_id=? AND (json_type(previous,'$.item.priority') IS NOT NULL)=?)
+         OR json_extract(previous,'$.counter')=?)`,
+      id,
+      itemId,
+      Number(prev.item.priority !== undefined),
+      prev.counter ?? null
+    )
+  )
+    fail("timeout");
+  update(db, "undo_changes", id, { undone_at: now });
+  update(db, "decisions", id, { undone_at: now });
+  run(
+    db,
+    "UPDATE effect_outbox SET status='cancelled',completed_at=? WHERE op_id=? AND status='pending'",
+    now,
+    entry.op_id!
+  );
+  if (send) {
+    update(db, "outbound", String(send.id), { state: "cancelled" });
+    if (returning && !failed)
+      insert(db, "logs", {
+        id: newId("log"),
+        actor: "system",
+        op: "send_cancelled",
+        target_kind: "outbound",
+        target_id: send.id,
+        at: now
+      });
+    if (!failed)
+      events.push({ type: "send.ended", outbound_id: String(send.id), item_id: itemId, result: "returned" });
+  }
+  if (prev.proposal) update(db, "proposals", prev.proposal, { state: "open" });
+  if (prev.request)
+    update(db, "requests", prev.request, { state: "pending", answer: null, answered_by: null });
+  if (prev.run) update(db, "runs", String(prev.run.id), prev.run);
+  if (prev.new_run) {
+    run(db, "UPDATE effect_outbox SET run_id=NULL WHERE run_id=? AND status='cancelled'", prev.new_run);
+    run(db, "DELETE FROM runs WHERE id=?", prev.new_run);
+  }
+  if (prev.message) run(db, "DELETE FROM messages WHERE id=?", prev.message);
+  if (prev.child) {
+    update(db, "items", prev.child, { state: "hidden" });
+    changed(ctx, prev.child);
+    update(db, "items", prev.child, { deleted_at: now });
+    reindex(db, prev.child);
+  }
+  if (prev.counter) setCount(db, prev.counter, prev.before ?? 0);
+  if (prev.rule_id) {
+    run(db, "DELETE FROM rules WHERE id=?", prev.rule_id);
+    events.push({ type: "world.changed", lists: { rules: rules(db) } });
+  }
+  update(db, "items", itemId, prev.item);
+  return { item: changed(ctx, itemId, true) };
+}

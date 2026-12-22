@@ -1,0 +1,100 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from "node:sqlite";
+import { initial } from "./migrations/001-initial";
+import { sending } from "./migrations/002-sending";
+import { receipts } from "./migrations/003-receipts";
+
+export type Db = DatabaseSync;
+export type Row = Record<string, SQLOutputValue>;
+export const id = (prefix: string) => prefix + "_" + randomUUID();
+export function transaction<T>(db: Db, work: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const value = work();
+    db.exec("COMMIT");
+    return value;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+function copyBeforeMigration(db: Db, path: string, version: number) {
+  const dir = dirname(path);
+  const prefix = basename(path) + ".v";
+  const latest = prefix + version + "." + randomUUID() + ".bak";
+  // WAL を含むコピーが完成してから、このDBの自動コピーだけを片付ける。
+  db.prepare("VACUUM INTO ?").run(join(dir, latest));
+  const backup = /^\d+\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.bak$/;
+  for (const file of readdirSync(dir, { withFileTypes: true })) {
+    if (
+      file.isFile() &&
+      file.name !== latest &&
+      file.name.startsWith(prefix) &&
+      backup.test(file.name.slice(prefix.length))
+    )
+      unlinkSync(join(dir, file.name));
+  }
+}
+
+export function openDatabase(path = ":memory:", migrations = [initial, sending, receipts]): Db {
+  const existing = path !== ":memory:" && existsSync(path) && statSync(path).size > 0;
+  const db = new DatabaseSync(path);
+  try {
+    if (!existing) db.exec("PRAGMA auto_vacuum=INCREMENTAL");
+    db.exec(
+      "PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL"
+    );
+    const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
+    if (version > migrations.length) throw Error("このデータには新しい版が必要です");
+    if (version < migrations.length) {
+      if (existing) copyBeforeMigration(db, path, version);
+      transaction(db, () =>
+        migrations.slice(version).forEach((sql, i) => {
+          db.exec(sql);
+          db.exec("PRAGMA user_version=" + (version + i + 1));
+        })
+      );
+    }
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+export const all = (db: Db, sql: string, ...params: SQLInputValue[]) => db.prepare(sql).all(...params);
+export const one = (db: Db, sql: string, ...params: SQLInputValue[]) => db.prepare(sql).get(...params);
+export const run = (db: Db, sql: string, ...params: SQLInputValue[]) => db.prepare(sql).run(...params);
+export const json = (value: unknown): unknown =>
+  typeof value === "string" ? (JSON.parse(value) as unknown) : null;
+function encode(value: unknown): SQLInputValue {
+  if (value === null || typeof value === "string" || typeof value === "number") return value;
+  if (typeof value === "boolean") return Number(value);
+  return JSON.stringify(value);
+}
+function column(key: string) {
+  if (!/^[a-z_]+$/.test(key)) throw Error("列名が不正です");
+  return '"' + key + '"';
+}
+// 表と列は内部で指定し、値だけを束縛する。
+export function insert(db: Db, table: string, row: Record<string, unknown>) {
+  const keys = Object.keys(row);
+  run(
+    db,
+    `INSERT INTO ${column(table)} (${keys.map(column).join()}) VALUES (${keys.map(() => "?").join()})`,
+    ...Object.values(row).map(encode)
+  );
+}
+export function update(db: Db, table: string, key: string, row: Record<string, unknown>) {
+  run(
+    db,
+    `UPDATE ${column(table)} SET ${Object.keys(row)
+      .map((k) => column(k) + "=?")
+      .join()} WHERE id=?`,
+    ...Object.values(row).map(encode),
+    key
+  );
+}
