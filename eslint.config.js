@@ -3,8 +3,7 @@ import tseslint from "typescript-eslint";
 import prettier from "eslint-config-prettier";
 
 export default tseslint.config(
-  // 試作品から写したままの .js は、TypeScript に直したときから見る
-  { ignores: ["out", "dist", "prototype", "test-results", "playwright-report", "app/renderer/**/*.js"] },
+  { ignores: ["out", "dist", "prototype", "test-results", "playwright-report"] },
   js.configs.recommended,
   {
     files: ["**/*.ts"],

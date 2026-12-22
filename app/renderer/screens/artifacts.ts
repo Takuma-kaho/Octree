@@ -5,33 +5,62 @@
 // - コードの変更：本物の差分。行の番号と、色分け
 // - グラフ：1本の棒グラフ。目盛り、いつもの線、乗せると数字。表に切り替えられる
 // - 計画：日数の線表
-import { logo } from "../shell/brand";
-
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+import type { BarsArt, DiffFile, MockKind, PlanArt } from "../data/demo-detail";
+import { esc } from "../shell/dom";
 
 // ---------- 案の画面（設定画面の3つの案） ----------
-const tg = (on) => `<span class="mk-tg${on ? " on" : ""}"></span>`;
-const ic = (c) => `<span class="mk-ic" style="--c:${c}"></span>`;
-export function mockShot(kind) {
+const tg = (on: boolean): string => `<span class="mk-tg${on ? " on" : ""}"></span>`;
+const ic = (c: string): string => `<span class="mk-ic" style="--c:${c}"></span>`;
+export function mockShot(kind: MockKind): string {
   const bar = `<div class="mk-bar"><span class="dots"><i></i><i></i><i></i></span><b>設定</b></div>`;
   if (kind === "cards") {
-    const cards = [["#4F7BE0", "通知", "オン・音あり"], ["#3E9E6B", "同期", "iCloud"], ["#8A7FD1", "見た目", "ダーク"], ["#E8833A", "バックアップ", "毎日 3:00"]];
+    const cards = [
+      ["#4F7BE0", "通知", "オン・音あり"],
+      ["#3E9E6B", "同期", "iCloud"],
+      ["#8A7FD1", "見た目", "ダーク"],
+      ["#E8833A", "バックアップ", "毎日 3:00"]
+    ] as const;
     return `<div class="mk">${bar}<div class="mk-cards">${cards.map(([c, t, d]) => `<div class="mk-card">${ic(c)}<b>${t}</b><small>${d}</small></div>`).join("")}</div></div>`;
   }
   if (kind === "tabs") {
-    return `<div class="mk">${bar}<div class="mk-tabs"><span class="on">一般</span><span>同期</span><span>見た目</span></div><div class="mk-list is-flat">${[["通知", tg(true)], ["音", tg(true)], ["フォント", "<small>標準 ›</small>"], ["起動時に開く", "<small>最後のメモ ›</small>"]].map(([t, c]) => `<div class="mk-row"><span>${t}</span>${c}</div>`).join("")}</div></div>`;
+    return `<div class="mk">${bar}<div class="mk-tabs"><span class="on">一般</span><span>同期</span><span>見た目</span></div><div class="mk-list is-flat">${[
+      ["通知", tg(true)],
+      ["音", tg(true)],
+      ["フォント", "<small>標準 ›</small>"],
+      ["起動時に開く", "<small>最後のメモ ›</small>"]
+    ]
+      .map(([t, c]) => `<div class="mk-row"><span>${t}</span>${c}</div>`)
+      .join("")}</div></div>`;
   }
-  const rows = [["#4F7BE0", "通知", tg(true)], ["#3E9E6B", "同期", "<small>iCloud ›</small>"], ["#8A7FD1", "ダークモード", tg(false)], ["#E8833A", "バックアップ", "<small>毎日 ›</small>"], ["#7A8691", "フォント", "<small>標準 ›</small>"]];
+  const rows = [
+    ["#4F7BE0", "通知", tg(true)],
+    ["#3E9E6B", "同期", "<small>iCloud ›</small>"],
+    ["#8A7FD1", "ダークモード", tg(false)],
+    ["#E8833A", "バックアップ", "<small>毎日 ›</small>"],
+    ["#7A8691", "フォント", "<small>標準 ›</small>"]
+  ] as const;
   return `<div class="mk">${bar}<div class="mk-list">${rows.map(([c, t, ctl]) => `<div class="mk-row">${ic(c)}<span>${t}</span>${ctl}</div>`).join("")}</div></div>`;
 }
 
 // ---------- 写真（デモ用の絵） ----------
-const beans = (pts) => pts.map(([x, y, r]) => `<g transform="translate(${x} ${y}) rotate(${r})"><ellipse rx="9" ry="6" fill="#3b2416"/><path d="M-7 0q7 -3 14 0" stroke="#24150c" stroke-width="1.4" fill="none"/></g>`).join("");
-const petals = (pts) => pts.map(([x, y, r, s = 1]) => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})"><path d="M0 -9c6 0 8 6 4 11l-4-3-4 3c-4-5-2-11 4-11z" fill="#f6b9c6"/></g>`).join("");
+const beans = (pts: [x: number, y: number, turn: number][]): string =>
+  pts
+    .map(
+      ([x, y, r]) =>
+        `<g transform="translate(${x} ${y}) rotate(${r})"><ellipse rx="9" ry="6" fill="#3b2416"/><path d="M-7 0q7 -3 14 0" stroke="#24150c" stroke-width="1.4" fill="none"/></g>`
+    )
+    .join("");
+const petals = (pts: [x: number, y: number, turn: number, scale?: number][]): string =>
+  pts
+    .map(
+      ([x, y, r, s = 1]) =>
+        `<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})"><path d="M0 -9c6 0 8 6 4 11l-4-3-4 3c-4-5-2-11 4-11z" fill="#f6b9c6"/></g>`
+    )
+    .join("");
 let seq = 0;
-export function photo(which) {
+export function photo(which: "a" | "b"): string {
   const id = ++seq;
-  const g = (n) => `ph${which}${n}${id}`;
+  const g = (n: string): string => `ph${which}${n}${id}`;
   if (which === "a") {
     return `<svg class="ph" viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Current top photo">
       <defs><linearGradient id="${g("w")}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a2f1d"/><stop offset="1" stop-color="#7a5134"/></linearGradient>
@@ -46,8 +75,24 @@ export function photo(which) {
       <path d="M165 146v-20" stroke="#c89a6a" stroke-width="2" opacity=".6"/>
       <g filter="url(#${g("s")})"><circle cx="322" cy="62" r="46" fill="#f2ede6"/></g>
       <circle cx="306" cy="56" r="17" fill="#c48a52"/><circle cx="336" cy="74" r="15" fill="#b97d47"/>
-      ${[[300, 52], [311, 61], [303, 63], [333, 69], [340, 78], [330, 79]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.2" fill="#5a3519"/>`).join("")}
-      ${beans([[60, 210, 20], [84, 226, -30], [52, 236, 60], [330, 196, 10], [352, 214, -40], [44, 40, 30]])}
+      ${[
+        [300, 52],
+        [311, 61],
+        [303, 63],
+        [333, 69],
+        [340, 78],
+        [330, 79]
+      ]
+        .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.2" fill="#5a3519"/>`)
+        .join("")}
+      ${beans([
+        [60, 210, 20],
+        [84, 226, -30],
+        [52, 236, 60],
+        [330, 196, 10],
+        [352, 214, -40],
+        [44, 40, 30]
+      ])}
     </svg>`;
   }
   return `<svg class="ph" viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice" role="img" aria-label="New photo">
@@ -59,24 +104,45 @@ export function photo(which) {
     <g filter="url(#${g("s")})"><circle cx="160" cy="140" r="96" fill="#fff"/></g><circle cx="160" cy="140" r="84" fill="none" stroke="#f0ece6" stroke-width="2"/>
     <path d="M160 140 92 98a80 80 0 0 1 120-26z" fill="#f3d9a4"/><path d="M160 140 97 101a74 74 0 0 1 110-24z" fill="#fff8ef"/>
     <path d="M160 140 103 105a66 66 0 0 1 98-22" fill="none" stroke="#f7e2b8" stroke-width="5"/>
-    ${[[132, 96, 11], [158, 88, 12], [182, 95, 10], [146, 112, 9]].map(([x, y, r]) => `<g><circle cx="${x}" cy="${y}" r="${r}" fill="#e0435a"/><circle cx="${x - 3}" cy="${y - 3}" r="1.2" fill="#ffd9a0"/><circle cx="${x + 3}" cy="${y + 1}" r="1.2" fill="#ffd9a0"/><circle cx="${x}" cy="${y + 4}" r="1.2" fill="#ffd9a0"/></g>`).join("")}
+    ${(
+      [
+        [132, 96, 11],
+        [158, 88, 12],
+        [182, 95, 10],
+        [146, 112, 9]
+      ] as const
+    )
+      .map(
+        ([x, y, r]) =>
+          `<g><circle cx="${x}" cy="${y}" r="${r}" fill="#e0435a"/><circle cx="${x - 3}" cy="${y - 3}" r="1.2" fill="#ffd9a0"/><circle cx="${x + 3}" cy="${y + 1}" r="1.2" fill="#ffd9a0"/><circle cx="${x}" cy="${y + 4}" r="1.2" fill="#ffd9a0"/></g>`
+      )
+      .join("")}
     <path d="M190 82c8-10 20-10 24-4-8 2-14 6-24 4z" fill="#5f9b4a"/>
     <circle cx="214" cy="170" r="16" fill="#e0435a"/><path d="M214 154c-4-6 4-8 6-4" stroke="#5f9b4a" stroke-width="3" fill="none"/>
     <g filter="url(#${g("s")})"><circle cx="322" cy="78" r="48" fill="#fff"/><rect x="356" y="68" width="34" height="18" rx="9" fill="#fff"/></g>
     <circle cx="322" cy="78" r="38" fill="url(#${g("t")})"/>
     <path d="M322 96c-15-10-22-16-22-24 0-6 5-10 10-10 5 0 9 3 12 7 3-4 7-7 12-7 5 0 10 4 10 10 0 8-7 14-22 24z" fill="#e8f2d2" opacity=".9"/>
-    ${petals([[60, 60, 20], [86, 214, -40, 1.2], [276, 200, 60], [352, 168, 10, .9], [40, 150, -20, .8], [250, 30, 40]])}
+    ${petals([
+      [60, 60, 20],
+      [86, 214, -40, 1.2],
+      [276, 200, 60],
+      [352, 168, 10, 0.9],
+      [40, 150, -20, 0.8],
+      [250, 30, 40]
+    ])}
   </svg>`;
 }
 
 // ---------- X に載せる画像（AI が作った案） ----------
 export const POST_LOOKS = ["Gradient", "Light", "Dark", "Simple"];
-export function postImage(v, small = false) {
+export function postImage(v: number, small = false): string {
   const t1 = "今週の更新";
   const lines = ["iPhone と Mac の同期のずれを修正", "ダークモードを見やすく"];
-  const badge = (fg, bg) => `<g transform="translate(28 214)"><rect width="30" height="30" rx="8" fill="${bg}"/><text x="15" y="20" text-anchor="middle" font-size="13" font-weight="700" fill="${fg}">メ</text><text x="40" y="20" font-size="13" font-weight="600" fill="${bg === "#fff" ? "#fff" : fg}" opacity=".9">メモアプリ</text></g>`;
-  const check = (x, y, c) => `<g transform="translate(${x} ${y})"><circle r="9" fill="${c}"/><path d="M-4 0l3 3 5-6" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>`;
-  const head = `<svg class="gen${small ? " is-small" : ""}" viewBox="0 0 480 270" role="img" aria-label="${POST_LOOKS[v]}">`;
+  const badge = (fg: string, bg: string): string =>
+    `<g transform="translate(28 214)"><rect width="30" height="30" rx="8" fill="${bg}"/><text x="15" y="20" text-anchor="middle" font-size="13" font-weight="700" fill="${fg}">メ</text><text x="40" y="20" font-size="13" font-weight="600" fill="${bg === "#fff" ? "#fff" : fg}" opacity=".9">メモアプリ</text></g>`;
+  const check = (x: number, y: number, c: string): string =>
+    `<g transform="translate(${x} ${y})"><circle r="9" fill="${c}"/><path d="M-4 0l3 3 5-6" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+  const head = `<svg class="gen${small ? " is-small" : ""}" viewBox="0 0 480 270" role="img" aria-label="${POST_LOOKS[v] ?? ""}">`;
   if (v === 1) {
     return `${head}<rect width="480" height="270" fill="#f6f4ef"/>
       <text x="28" y="62" font-size="30" font-weight="700" fill="#1d1d1f">${t1}</text>
@@ -109,28 +175,38 @@ export function postImage(v, small = false) {
 }
 
 // ---------- コードの変更 ----------
-const KW = /\b(private|public|new|return|if|else|const|let|await|async|export|function|class|this|void|import|from|it|expect)\b/g;
-function hl(code) {
+const KW =
+  /\b(private|public|new|return|if|else|const|let|await|async|export|function|class|this|void|import|from|it|expect)\b/g;
+function hl(code: string): string {
   // 文字列・注釈を先に切り出してから、残りに言葉の色をつける
-  const out = [];
+  const out: string[] = [];
   const re = /(\/\/.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`)/g;
-  let last = 0, m;
+  let last = 0,
+    m: RegExpExecArray | null;
   while ((m = re.exec(code))) {
-    out.push(esc(code.slice(last, m.index)).replace(KW, '<span class="tk-k">$1</span>').replace(/\b(\d+)\b/g, '<span class="tk-n">$1</span>'));
+    out.push(
+      esc(code.slice(last, m.index))
+        .replace(KW, '<span class="tk-k">$1</span>')
+        .replace(/\b(\d+)\b/g, '<span class="tk-n">$1</span>')
+    );
     out.push(`<span class="${m[1] ? "tk-c" : "tk-s"}">${esc(m[0])}</span>`);
     last = re.lastIndex;
   }
-  out.push(esc(code.slice(last)).replace(KW, '<span class="tk-k">$1</span>').replace(/\b(\d+)\b/g, '<span class="tk-n">$1</span>'));
+  out.push(
+    esc(code.slice(last))
+      .replace(KW, '<span class="tk-k">$1</span>')
+      .replace(/\b(\d+)\b/g, '<span class="tk-n">$1</span>')
+  );
   return out.join("");
 }
 // files：[名前, 増えた行, 減った行, 中身]。中身：{ at: [前の行, 後の行], head, lines: [[" " | "+" | "-", 文]], more }
-export function diffHtml(files, folded = new Set()) {
+export function diffHtml(files: DiffFile[], folded = new Set<number>()): string {
   return `<div class="dif">${files
     .map(([f, add, del, h], fi) => {
       const shut = folded.has(fi);
       const head = `<button type="button" class="dif-fh" data-fold="${fi}" aria-expanded="${!shut}"><svg class="chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg><span class="nm">${esc(f)}</span><span class="add">+${add}</span><span class="del">${del ? `−${del}` : ""}</span></button>`;
       if (shut || !h) return head;
-      let o = h.at[0], n = h.at[1];
+      let [o, n] = h.at;
       const rows = h.lines
         .map(([k, s]) => {
           const ol = k === "+" ? "" : o++;
@@ -146,7 +222,8 @@ export function diffHtml(files, folded = new Set()) {
 
 // ---------- グラフ（1本の棒）と表 ----------
 // values：数。labels：棒の下の名前。base：いつもの値（点線）
-export function barsHtml(a, view = "chart") {
+export type ChartView = "chart" | "table";
+export function barsHtml(a: BarsArt, view: ChartView = "chart"): string {
   const max = Math.max(...a.values, a.base || 0);
   const top = Math.ceil(max / 20) * 20;
   const ticks = [0, top / 2, top];
@@ -157,19 +234,23 @@ export function barsHtml(a, view = "chart") {
     return `<div class="itm-art itm-chart">${head}<table class="ch-tbl"><thead><tr><th>Week</th><th>${esc(a.title)}</th><th>vs usual</th></tr></thead><tbody>${a.values
       .map((v, i) => {
         const d = a.base ? Math.round(((v - a.base) / a.base) * 100) : 0;
-        return `<tr class="${i === a.values.length - 1 ? "is-hl" : ""}"><td>${esc(a.labels[i])}</td><td>${v}</td><td class="${d > 0 ? "up" : d < 0 ? "dn" : ""}">${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)}%</td></tr>`;
+        return `<tr class="${i === a.values.length - 1 ? "is-hl" : ""}"><td>${esc(a.labels[i] ?? "")}</td><td>${v}</td><td class="${d > 0 ? "up" : d < 0 ? "dn" : ""}">${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d)}%</td></tr>`;
       })
       .join("")}</tbody></table></div>`;
   }
   return `<div class="itm-art itm-chart">${head}<div class="ch">
-      <div class="ch-y">${ticks.slice().reverse().map((t) => `<span>${t}</span>`).join("")}</div>
+      <div class="ch-y">${ticks
+        .slice()
+        .reverse()
+        .map((t) => `<span>${t}</span>`)
+        .join("")}</div>
       <div class="ch-plot">
         ${ticks.map((t) => `<i class="ch-grid" style="bottom:${(t / top) * 100}%"></i>`).join("")}
         ${avgPct !== null ? `<i class="ch-avg" style="bottom:${avgPct}%"><span>Usual ${a.base}</span></i>` : ""}
         <div class="ch-bars">${a.values
           .map((v, i) => {
             const last = i === a.values.length - 1;
-            return `<div class="ch-col${last ? " is-hl" : ""}" tabindex="0" aria-label="${esc(a.labels[i])}: ${v}"><div class="ch-bar" style="height:${(v / top) * 100}%">${last ? `<b>${v}</b>` : ""}</div><span class="ch-tip"><small>${esc(a.labels[i])}</small>${v}</span></div>`;
+            return `<div class="ch-col${last ? " is-hl" : ""}" tabindex="0" aria-label="${esc(a.labels[i] ?? "")}: ${v}"><div class="ch-bar" style="height:${(v / top) * 100}%">${last ? `<b>${v}</b>` : ""}</div><span class="ch-tip"><small>${esc(a.labels[i] ?? "")}</small>${v}</span></div>`;
           })
           .join("")}</div>
       </div>
@@ -178,15 +259,15 @@ export function barsHtml(a, view = "chart") {
 }
 
 // ---------- 計画（日数の線表） ----------
-export function planHtml(a) {
+export function planHtml(a: PlanArt): string {
   const days = a.steps.map(([, , d]) => d || 1);
   const total = days.reduce((s, d) => s + d, 0);
   let at = 0;
   return `<div class="itm-art itm-plan"><div class="itm-art-h"><b>Plan</b><span class="r">${esc(a.total)}</span></div><div class="pl">${a.steps
     .map(([s, t], i) => {
       const left = (at / total) * 100;
-      const w = (days[i] / total) * 100;
-      at += days[i];
+      const w = ((days[i] ?? 0) / total) * 100;
+      at += days[i] ?? 0;
       return `<div class="pl-row"><span class="n">${i + 1}</span><span class="nm">${esc(s)}</span><span class="pl-track"><i style="left:${left}%;width:${w}%"></i></span><span class="t">${esc(t)}</span></div>`;
     })
     .join("")}</div></div>`;

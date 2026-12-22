@@ -404,7 +404,7 @@ const SCENES: Record<SceneryName, (env: Env) => View> = {
         [32, 106, 46],
         [-92, 138, 34],
         [-10, 212, 44]
-      ] as Clump[]
+      ] satisfies Clump[]
     ).map(([a, b, r], i): Clump => [x0 + a * u + sw * (1 - b / 300) + sin(t * 0.7 + i) * 2, b * u, r * u]);
     return {
       at(x, y) {
@@ -451,7 +451,7 @@ const SCENES: Record<SceneryName, (env: Env) => View> = {
         [-14, 44, 58],
         [-10, 228, 50],
         [44, 244, 40]
-      ] as Clump[]
+      ] satisfies Clump[]
     ).map(([a, b, r], i): Clump => [
       x0 + a * u + sw * (1 - b / 420) + sin(t * (0.7 + L * 3) + i * 1.3) * (2 + L * 6),
       b * u + cos(t * (0.6 + L * 3) + i) * (1 + L * 4),
@@ -529,7 +529,7 @@ const SCENES: Record<SceneryName, (env: Env) => View> = {
         [-38, -52, 54],
         [34, -54, 52],
         [-6, 66, 60]
-      ] as Clump[]
+      ] satisfies Clump[]
     ).map(([a, b, r], i): Clump => [x0 - 6 + a * k + sw + sin(t * 0.6 + i) * 2, y0 + b * k, r * k]);
     const T = Array.from(
       { length: 12 },
@@ -631,7 +631,7 @@ const SCENES: Record<SceneryName, (env: Env) => View> = {
         [-250, 8, 90],
         [-430, 30, 84],
         [-18, 238, 46]
-      ] as Clump[]
+      ] satisfies Clump[]
     ).map(([a, b, r], i): Clump => [x0 + a * w + sin(t * 0.5 + i) * 2.5, b * u, r * wide]);
     return {
       at(x, y) {

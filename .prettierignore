@@ -9,7 +9,6 @@ prototype
 docs
 # 訳の表は1行に9言語。折り返すと読めなくなる
 app/renderer/locales
-# 試作品から写したまま、まだ TypeScript に直していないもの
-app/renderer/**/*.js
+# 試作品から写したままの見た目。見本と並べてくらべられるように、整えない
 app/renderer/**/*.css
 app/renderer/index.html

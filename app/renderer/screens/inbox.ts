@@ -1,23 +1,51 @@
 // S01 Inbox：タブ（To decide / In progress / Done）、つながる先・エンジンでの絞り込み、1行ずつの一覧
-import { ITEMS, NOTICES, PROJECTS, SOURCES } from "../data/demo";
+import {
+  ITEMS,
+  NOTICES,
+  priOf,
+  PROJECTS,
+  SOURCES,
+  type Item,
+  type ItemState,
+  type PriKey,
+  type Project,
+  type SourceKey
+} from "../data/demo";
 import { sourceMark } from "../shell/sidebar-nav";
-import { prefs, savePrefs, timeLabel } from "../shell/prefs";
+import { prefs, savePrefs, timeLabel, type Prefs } from "../shell/prefs";
 import { captureSegs, playSegs } from "../shell/seg";
 import { projMark } from "../shell/project-mark";
 import { learnFromHide, learnFromPriority } from "../data/demo-settings";
-import { PRI, PRI_NAME, priMenu } from "../shell/pri-menu";
+import { PRI, PRI_NAME, PRI_ORDER, priMenu } from "../shell/pri-menu";
 import { haltBtn } from "../shell/agent-ui";
-const TABS = [
+import { esc, hits, keysOf, must, near, need, oneOf, targetOf } from "../shell/dom";
+
+export type TabKey = "decide" | "progress" | "done";
+const TABS: [key: TabKey, name: string][] = [
   ["decide", "To decide"],
   ["progress", "In progress"],
   ["done", "Done"]
 ];
 
 // Sort and view の中身。To decide だけ Priority（AI が決めた優先度）で並べられる
-const SORTS = { decide: [["pri", "Priority"], ["new", "Newest"], ["old", "Oldest"]], other: [["new", "Newest"], ["old", "Oldest"]] };
-const GROUPS = [["none", "None"], ["project", "Project"], ["source", "Source"]];
-
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+type SortKey = Prefs["ibxSort"];
+type GroupKey = Prefs["ibxGroup"];
+const SORTS: { decide: [SortKey, string][]; other: [Prefs["ibxSortOther"], string][] } = {
+  decide: [
+    ["pri", "Priority"],
+    ["new", "Newest"],
+    ["old", "Oldest"]
+  ],
+  other: [
+    ["new", "Newest"],
+    ["old", "Oldest"]
+  ]
+};
+const GROUPS: [GroupKey, string][] = [
+  ["none", "None"],
+  ["project", "Project"],
+  ["source", "Source"]
+];
 
 const ICON = {
   priority: '<svg viewBox="0 0 16 16"><path d="M4 13V3M4 3h7l-1.5 2.5L11 8H4"/></svg>',
@@ -25,21 +53,53 @@ const ICON = {
   hide: '<svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z"/><circle cx="8" cy="8" r="1.8"/><path d="M3 13 13 3"/></svg>',
   close: '<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
   fyi: '<svg class="ak-ic" viewBox="0 0 16 16"><path d="M3 3.5h10v7H7.5L4.5 13v-2.5H3Z"/></svg>',
-  reset: '<svg class="ak-ic" viewBox="0 0 16 16"><path d="M3.5 8a4.5 4.5 0 1 0 1.3-3.2M3.5 2.8v2.6h2.6"/></svg>'
+  reset:
+    '<svg class="ak-ic" viewBox="0 0 16 16"><path d="M3.5 8a4.5 4.5 0 1 0 1.3-3.2M3.5 2.8v2.6h2.6"/></svg>'
 };
 
-const bars = (p) =>
+const bars = (p: PriKey): string =>
   `<span class="pri-bars p${PRI[p]}" title="Priority: ${PRI_NAME[p]}" aria-label="Priority: ${PRI_NAME[p]}"><i></i><i></i><i></i><i></i></span>`;
 
 // onOpen(id, ids)：行を開くとき。ids は、いま一覧に見えている順番（案件の画面で前後に移るのに使う）
 // onOpenThread(id)：New thread で始めたスレッド（In progress の行）を開くとき
 // layer：右上の小さな知らせを出す場所。onChange：完了・非表示で件数が変わったとき
-export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpen, onOpenThread, onNoticeFix }) {
-  let tab = "decide";
-  let source = "all";
-  let project = null;
+export interface InboxTitle {
+  title: string;
+  project?: Project | undefined;
+}
+export interface InboxOptions {
+  root: HTMLElement;
+  viewBtn: HTMLElement;
+  layer: HTMLElement;
+  onChange: () => void;
+  onTitleChange: (title: InboxTitle) => void;
+  onOpen: (id: string, ids: string[]) => void;
+  onOpenThread: (id: string) => void;
+  onNoticeFix: (id: string) => void;
+}
+export interface Inbox {
+  closeView: () => boolean;
+  setProject: (id: string | null | undefined) => void;
+  refresh: () => void;
+  showTab: (id: TabKey) => void;
+  state: () => { tab: TabKey; project: string | null };
+  currentTitle: () => InboxTitle;
+}
+export function initInbox({
+  root,
+  viewBtn,
+  layer,
+  onChange,
+  onTitleChange,
+  onOpen,
+  onOpenThread,
+  onNoticeFix
+}: InboxOptions): Inbox {
+  let tab: TabKey = "decide";
+  let source: SourceKey | "all" = "all";
+  let project: string | null = null;
   let sel = -1;
-  const dismissed = new Set();
+  const dismissed = new Set<string>();
 
   root.innerHTML = `
     <div class="ibx-bar">
@@ -48,51 +108,61 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
     </div>
     <div class="ibx-notices"></div>
     <ul class="ibx-list" role="list"></ul>`;
-  const tabsEl = root.querySelector(".ibx-tabs");
-  const chipsEl = root.querySelector(".ibx-chips");
-  const noticesEl = root.querySelector(".ibx-notices");
-  const listEl = root.querySelector(".ibx-list");
+  const tabsEl = need(root, ".ibx-tabs");
+  const chipsEl = need(root, ".ibx-chips");
+  const noticesEl = need(root, ".ibx-notices");
+  const listEl = need(root, ".ibx-list");
 
-  const inTab = () => ITEMS.filter((x) => x.state === tab && (!project || x.proj === project));
+  const inTab = (): Item[] => ITEMS.filter((x) => x.state === tab && (!project || x.proj === project));
   // いまの並べ方・まとめ方（プロジェクトで絞っているときは、プロジェクトでまとめない）
-  const sortBy = () => (tab === "decide" ? prefs.ibxSort : prefs.ibxSortOther);
-  const groupBy = () => (prefs.ibxGroup === "project" && project ? "none" : prefs.ibxGroup);
-  const groupKey = (x) => (groupBy() === "project" ? x.proj : x.src);
-  const isDefault = () => sortBy() === (tab === "decide" ? "pri" : "new") && prefs.ibxGroup === "none" && (tab !== "decide" || prefs.ibxFyi);
-  function visible() {
+  const sortBy = (): SortKey => (tab === "decide" ? prefs.ibxSort : prefs.ibxSortOther);
+  const groupBy = (): GroupKey => (prefs.ibxGroup === "project" && project ? "none" : prefs.ibxGroup);
+  const groupKey = (x: Item): string => (groupBy() === "project" ? x.proj : x.src);
+  const isDefault = (): boolean =>
+    sortBy() === (tab === "decide" ? "pri" : "new") &&
+    prefs.ibxGroup === "none" &&
+    (tab !== "decide" || prefs.ibxFyi);
+  function visible(): Item[] {
     let L = inTab().filter((x) => source === "all" || x.src === source);
     if (tab === "decide" && !prefs.ibxFyi) L = L.filter((x) => !x.worth);
     const s = sortBy();
     L.sort(
-      s === "pri" ? (a, b) => PRI[b.pri] - PRI[a.pri] || (a.worth ? 1 : 0) - (b.worth ? 1 : 0) || a.min - b.min
-        : s === "old" ? (a, b) => b.min - a.min
+      s === "pri"
+        ? (a, b) => PRI[priOf(b)] - PRI[priOf(a)] || (a.worth ? 1 : 0) - (b.worth ? 1 : 0) || a.min - b.min
+        : s === "old"
+          ? (a, b) => b.min - a.min
           : (a, b) => a.min - b.min
     );
     if (groupBy() === "none") return L;
     // まとまりの順は、いちばん上に来る1件の順（Priority なら急ぎの多いまとまりが上）
-    const first = new Map();
-    L.forEach((x, i) => { if (!first.has(groupKey(x))) first.set(groupKey(x), i); });
-    return L.sort((a, b) => first.get(groupKey(a)) - first.get(groupKey(b)));
+    const first = new Map<string, number>();
+    L.forEach((x, i) => {
+      if (!first.has(groupKey(x))) first.set(groupKey(x), i);
+    });
+    return L.sort((a, b) => (first.get(groupKey(a)) ?? 0) - (first.get(groupKey(b)) ?? 0));
   }
-  function groupHead(k, n, i) {
-    const lead = groupBy() === "project"
-      ? `${projMark(PROJECTS[k])}<span>${esc(PROJECTS[k]?.name || "No project")}</span>`
-      : `${sourceMark(k)}<span>${esc(SOURCES[k].name)}</span>`;
+  // x：まとまりの、いちばん上の1件
+  function groupHead(x: Item, n: number, i: number): string {
+    const lead =
+      groupBy() === "project"
+        ? `${projMark(PROJECTS[x.proj])}<span>${esc(PROJECTS[x.proj]?.name || "No project")}</span>`
+        : `${sourceMark(x.src)}<span>${esc(SOURCES[x.src].name)}</span>`;
     return `<li class="ibx-group" style="--i:${i}">${lead}<em>${n}</em></li>`;
   }
 
-  function renderTabs() {
+  function renderTabs(): void {
     tabsEl.innerHTML = TABS.map(([id, label]) => {
-      const n = id === "done" ? 0 : ITEMS.filter((x) => x.state === id && (!project || x.proj === project)).length;
+      const n =
+        id === "done" ? 0 : ITEMS.filter((x) => x.state === id && (!project || x.proj === project)).length;
       return `<button type="button" class="ibx-tab${id === tab ? " is-on" : ""}" role="tab" aria-selected="${id === tab}" data-tab="${id}">${label}${n ? `<em>${n}</em>` : ""}</button>`;
     }).join("");
   }
 
-  function renderChips() {
+  function renderChips(): void {
     const base = inTab();
     chipsEl.innerHTML =
       `<button type="button" class="ibx-chip is-text${source === "all" ? " is-on" : ""}" data-src="all">All</button>` +
-      Object.keys(SOURCES)
+      keysOf(SOURCES)
         .map((k) => {
           const n = base.filter((x) => x.src === k).length;
           return n
@@ -102,16 +172,17 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
         .join("");
   }
 
-  function renderNotices() {
+  function renderNotices(): void {
     noticesEl.innerHTML = NOTICES.filter((n) => !dismissed.has(n.id))
       .map(
         // 一覧の行やタブと見分けがつくよう、橙の枠のカードにする（どのアプリか・何が起きるか・直すボタン）
-        (n) => `<div class="ibx-notice" role="status" data-notice="${n.id}"><span class="ibx-notice-ic">${sourceMark(n.source)}<i aria-hidden="true">!</i></span><span class="ibx-notice-tx"><b>${esc(SOURCES[n.source].name)} is disconnected</b><small>${esc(n.text)}</small></span><button type="button" class="ibx-notice-fix">${esc(n.action)}</button><button type="button" class="ibx-notice-x" data-dismiss="${n.id}" aria-label="Later" title="Later">${ICON.close}</button></div>`
+        (n) =>
+          `<div class="ibx-notice" role="status" data-notice="${n.id}"><span class="ibx-notice-ic">${sourceMark(n.source)}<i aria-hidden="true">!</i></span><span class="ibx-notice-tx"><b>${esc(SOURCES[n.source].name)} is disconnected</b><small>${esc(n.text)}</small></span><button type="button" class="ibx-notice-fix">${esc(n.action)}</button><button type="button" class="ibx-notice-x" data-dismiss="${n.id}" aria-label="Later" title="Later">${ICON.close}</button></div>`
       )
       .join("");
   }
 
-  function renderList(anim = true) {
+  function renderList(anim = true): void {
     const V = visible();
     listEl.classList.toggle("is-done", tab === "done");
     listEl.classList.toggle("is-two", prefs.rows === "two"); // 設定の Inbox rows：題の下に AI の一言
@@ -121,14 +192,17 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
     }
     sel = Math.min(sel, V.length - 1);
     const grouped = groupBy() !== "none";
-    const counts = new Map();
+    const counts = new Map<string, number>();
     if (grouped) V.forEach((x) => counts.set(groupKey(x), (counts.get(groupKey(x)) || 0) + 1));
     listEl.innerHTML = V.map((x, i) => {
-      const head = grouped && (i === 0 || groupKey(V[i - 1]) !== groupKey(x)) ? groupHead(groupKey(x), counts.get(groupKey(x)), i) : "";
+      const head =
+        grouped && (i === 0 || groupKey(V[i - 1] ?? x) !== groupKey(x))
+          ? groupHead(x, counts.get(groupKey(x)) ?? 0, i)
+          : "";
       const name = x.who || SOURCES[x.src].name;
       const end =
         tab === "decide"
-          ? bars(x.pri)
+          ? bars(priOf(x))
           : tab === "progress"
             ? `<span class="ibx-work${x.work === "Queued" ? " is-queued" : x.work === "Stopped" ? " is-stopped" : ""}">${x.work}</span>`
             : "";
@@ -158,29 +232,43 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
     listEl.classList.add("is-entering");
   }
 
-  function render() {
-    if (priFor) { priFor = null; priEl.innerHTML = ""; }
+  function currentTitle(): InboxTitle {
+    return project ? { title: "Inbox", project: PROJECTS[project] } : { title: "Inbox" };
+  }
+  function render(): void {
+    if (priFor) {
+      priFor = null;
+      priEl.innerHTML = "";
+    }
     renderTabs();
     renderChips();
     renderNotices();
     renderList();
     renderView();
-    onTitleChange?.(project ? { title: "Inbox", project: PROJECTS[project] } : { title: "Inbox" });
+    onTitleChange(currentTitle());
   }
 
   // ---------- Sort and view（右上のボタンから出すメニュー） ----------
   let viewOpen = false;
   const viewEl = document.createElement("div");
-  viewBtn?.parentElement.append(viewEl);
-  function renderView(anim = false) {
-    if (!viewBtn) return;
+  must(viewBtn.parentElement, "view button parent").append(viewEl);
+  function renderView(anim = false): void {
     viewBtn.classList.toggle("is-set", !isDefault());
     viewBtn.classList.toggle("is-on", viewOpen);
     viewBtn.setAttribute("aria-expanded", String(viewOpen));
     const prev = captureSegs(viewEl);
-    if (!viewOpen) { viewEl.innerHTML = ""; return; }
+    if (!viewOpen) {
+      viewEl.innerHTML = "";
+      return;
+    }
     const s = sortBy();
-    const seg = (name, items, cur, attr, off = () => false) =>
+    const seg = <K extends string>(
+      name: string,
+      items: [K, string][],
+      cur: K,
+      attr: string,
+      off: (k: K) => boolean = () => false
+    ): string =>
       `<div class="ak-seg" data-seg="${name}">${items.map(([k, n]) => `<button type="button" class="${cur === k ? "is-on" : ""}" ${attr}="${k}"${off(k) ? " disabled" : ""}>${n}</button>`).join("")}</div>`;
     viewEl.innerHTML = `<div class="ak-menu is-right ibx-view${anim ? " is-new" : ""}" role="menu" aria-label="Sort and view">
       <div class="ibx-vrow"><span>Sort</span>${seg("ibx-sort", tab === "decide" ? SORTS.decide : SORTS.other, s, "data-vsort")}</div>
@@ -190,131 +278,181 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
     </div>`;
     playSegs(viewEl, prev);
   }
-  function setView(fn) {
+  // Priority で並べられるのは To decide だけ
+  function setSort(k: SortKey): void {
+    if (tab === "decide") prefs.ibxSort = k;
+    else if (k !== "pri") prefs.ibxSortOther = k;
+  }
+  function setView(fn: () => void): void {
     fn();
     savePrefs();
     sel = -1;
     renderView();
     renderList();
   }
-  function closeView() {
+  function closeView(): boolean {
     if (!viewOpen) return false;
     viewOpen = false;
     renderView();
     return true;
   }
-  viewBtn?.addEventListener("click", () => { viewOpen = !viewOpen; renderView(true); });
+  viewBtn.addEventListener("click", () => {
+    viewOpen = !viewOpen;
+    renderView(true);
+  });
   viewEl.addEventListener("click", (e) => {
-    const b = e.target.closest("button");
+    const b = targetOf(e)?.closest("button");
     if (!b || b.disabled) return;
-    if (b.dataset.vsort) setView(() => { prefs[tab === "decide" ? "ibxSort" : "ibxSortOther"] = b.dataset.vsort; });
-    else if (b.dataset.vgroup) setView(() => { prefs.ibxGroup = b.dataset.vgroup; });
-    else if (b.hasAttribute("data-vfyi")) setView(() => { prefs.ibxFyi = !prefs.ibxFyi; });
-    else if (b.hasAttribute("data-vreset")) setView(() => { prefs[tab === "decide" ? "ibxSort" : "ibxSortOther"] = tab === "decide" ? "pri" : "new"; prefs.ibxGroup = "none"; prefs.ibxFyi = true; });
+    const sort = oneOf(
+        SORTS.decide.map(([k]) => k),
+        b.dataset.vsort
+      ),
+      group = oneOf(
+        GROUPS.map(([k]) => k),
+        b.dataset.vgroup
+      );
+    if (sort) setView(() => setSort(sort));
+    else if (group)
+      setView(() => {
+        prefs.ibxGroup = group;
+      });
+    else if (b.hasAttribute("data-vfyi"))
+      setView(() => {
+        prefs.ibxFyi = !prefs.ibxFyi;
+      });
+    else if (b.hasAttribute("data-vreset"))
+      setView(() => {
+        setSort(tab === "decide" ? "pri" : "new");
+        prefs.ibxGroup = "none";
+        prefs.ibxFyi = true;
+      });
   });
   // メニューの外を押すと閉じる
   document.addEventListener("pointerdown", (e) => {
-    if (viewOpen && !viewEl.contains(e.target) && !viewBtn.contains(e.target)) closeView();
+    if (viewOpen && !viewEl.contains(targetOf(e)) && !viewBtn.contains(targetOf(e))) closeView();
   });
 
   // ---------- 完了（E）・非表示（X）。案件を開かずに一覧のまま片づける ----------
-  let last = null;
+  // 直前の1つ（取り消すため）。片づけたか、優先度を変えたか
+  type Last =
+    | {
+        kind: "settle";
+        id: string;
+        prev: ItemState;
+        unread: boolean | undefined;
+        sel: number;
+        was: Pick<Item, "ai" | "result">;
+      }
+    | { kind: "pri"; id: string; pri: PriKey; learned: boolean };
+  let last: Last | null = null;
   let toastTimer = 0;
-  function toast(title, status) {
+  function toast(title: string, status: string): void {
     clearTimeout(toastTimer);
     layer.innerHTML = `<div class="itm-toast"><b>${esc(title)}</b><div class="tr"><span>${esc(status)}</span><span class="grow"></span><button type="button" data-iundo><kbd>Z</kbd>Undo</button></div><span class="line"></span></div>`;
-    toastTimer = setTimeout(() => { layer.innerHTML = ""; }, 4000);
+    toastTimer = window.setTimeout(() => {
+      layer.innerHTML = "";
+    }, 4000);
   }
-  function settle(i, state, status) {
+  function settle(i: number, state: "done" | "hidden", status: string): void {
     const x = visible()[i];
     if (!x || x.state !== "decide") return;
-    last = { id: x.id, prev: x.state, unread: x.unread, sel: i, was: { ai: x.ai, result: x.result } };
+    last = {
+      kind: "settle",
+      id: x.id,
+      prev: x.state,
+      unread: x.unread,
+      sel: i,
+      was: { ai: x.ai, result: x.result }
+    };
     x.state = state;
     x.unread = false;
     x.result = status;
     x.ai = status;
     sel = Math.min(i, visible().length - 1);
-    onChange?.();
+    onChange();
     renderTabs();
     renderChips();
     renderList(false);
     toast(x.title, status);
   }
-  const markDone = (i) => settle(i, "done", "Marked done");
+  const markDone = (i: number): void => settle(i, "done", "Marked done");
   // 非表示は、理由を聞いてから（書けば次から同じものを隠す。案件の画面と同じ小窓）
-  let whyFor = null;
-  function openWhy(i) {
+  let whyFor: string | null = null;
+  function openWhy(i: number): void {
     const x = visible()[i];
     if (!x || x.state !== "decide") return;
     whyFor = x.id;
     clearTimeout(toastTimer);
     layer.innerHTML = `<div class="itm-why"><b>Why didn’t this need you?</b><input data-iwhyin placeholder="Optional" autocomplete="off"><div class="wr"><button type="button" data-iwhycancel>Cancel <kbd>esc</kbd></button><button type="button" class="pri" data-iwhyok>Hide <kbd>↵</kbd></button></div></div>`;
-    requestAnimationFrame(() => layer.querySelector("[data-iwhyin]")?.focus());
+    requestAnimationFrame(() => layer.querySelector<HTMLElement>("[data-iwhyin]")?.focus());
   }
-  function closeWhy(ok) {
-    const w = layer.querySelector("[data-iwhyin]")?.value.trim();
+  function closeWhy(ok: boolean): void {
+    const w = layer.querySelector<HTMLInputElement>("[data-iwhyin]")?.value.trim();
     layer.innerHTML = "";
-    const i = visible().findIndex((x) => x.id === whyFor);
+    const i = visible().findIndex((x) => x.id === whyFor),
+      x = visible()[i];
     whyFor = null;
-    if (!ok || i < 0) return;
-    if (w) learnFromHide(visible()[i].title, w);
+    if (!ok || !x) return;
+    if (w) learnFromHide(x.title, w);
     settle(i, "hidden", w ? "Hidden · rule learned" : "Hidden");
   }
-  function undo() {
-    if (!last) return;
-    const x = ITEMS.find((y) => y.id === last.id);
-    if (last.pri) {
-      if (last.learned) learnFromPriority(x.who || SOURCES[x.src].name, PRI_NAME[x.pri], true);
-      x.pri = last.pri;
+  function undo(): void {
+    const l = last;
+    const x = l && ITEMS.find((y) => y.id === l.id);
+    if (!l || !x) return;
+    if (l.kind === "pri") {
+      if (l.learned) learnFromPriority(x.who || SOURCES[x.src].name, PRI_NAME[priOf(x)], true);
+      x.pri = l.pri;
       last = null;
       clearTimeout(toastTimer);
       layer.innerHTML = "";
       renderList(false);
       return;
     }
-    x.state = last.prev;
-    x.unread = last.unread;
-    Object.assign(x, last.was);
-    sel = last.sel;
+    x.state = l.prev;
+    x.unread = l.unread;
+    Object.assign(x, l.was);
+    sel = l.sel;
     last = null;
     clearTimeout(toastTimer);
     layer.innerHTML = "";
-    onChange?.();
+    onChange();
     renderTabs();
     renderChips();
     renderList(false);
     markSelected();
   }
-  layer?.addEventListener("click", (e) => {
-    if (e.target.closest("[data-iundo]")) undo();
-    else if (e.target.closest("[data-iwhycancel]")) closeWhy(false);
-    else if (e.target.closest("[data-iwhyok]")) closeWhy(true);
+  layer.addEventListener("click", (e) => {
+    if (near(e, "[data-iundo]")) undo();
+    else if (near(e, "[data-iwhycancel]")) closeWhy(false);
+    else if (near(e, "[data-iwhyok]")) closeWhy(true);
   });
 
   // ---------- 優先度（行に乗せたときの旗から）。並びが変わっても、どこに行ったか分かるよう選んだままにする ----------
-  let priFor = null;
+  let priFor: string | null = null;
   const priEl = document.createElement("div");
   priEl.className = "ibx-prilayer";
   root.append(priEl);
-  function togglePri(i) {
+  function togglePri(i: number): void {
     const x = visible()[i];
     if (!x) return;
-    if (priFor === x.id) return closePri();
+    if (priFor === x.id) return void closePri();
     priFor = x.id;
     renderList(false);
     // 描き直した行の旗の真下・右端そろえ。下が足りなければ上に出す（アプリ全体の縮みを戻して置く）
-    const btn = listEl.querySelector('.ibx-row.is-menu [data-act="pri"]');
-    if (!btn) return closePri();
+    const btn = listEl.querySelector<HTMLElement>('.ibx-row.is-menu [data-act="pri"]');
+    if (!btn) return void closePri();
     const k = root.getBoundingClientRect().width / root.offsetWidth || 1;
-    const rr = root.getBoundingClientRect(), b = btn.getBoundingClientRect();
+    const rr = root.getBoundingClientRect(),
+      b = btn.getBoundingClientRect();
     const up = (rr.bottom - b.bottom) / k < 250;
-    priEl.innerHTML = priMenu(x.pri, `is-right is-new${up ? " is-up" : ""}`);
-    const m = priEl.firstElementChild;
+    priEl.innerHTML = priMenu(priOf(x), `is-right is-new${up ? " is-up" : ""}`);
+    const m = need(priEl, ".pri-menu");
     m.style.right = `${(rr.right - b.right) / k}px`;
     m.style.top = up ? "auto" : `${(b.bottom - rr.top) / k + 6}px`;
     m.style.bottom = up ? `${(rr.bottom - b.top) / k + 6}px` : "auto";
   }
-  function closePri() {
+  function closePri(): boolean {
     if (!priFor) return false;
     priFor = null;
     priEl.innerHTML = "";
@@ -322,95 +460,144 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
     return true;
   }
   priEl.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-setpri]");
+    const b = near(e, "[data-setpri]");
     if (!b) return;
     const x = ITEMS.find((y) => y.id === priFor);
-    const to = b.dataset.setpri;
+    const to = oneOf(PRI_ORDER, b.dataset.setpri);
     priFor = null;
     priEl.innerHTML = "";
-    if (!x || x.pri === to) return renderList(false);
-    const prev = x.pri;
+    if (!x || !to || x.pri === to) return renderList(false);
+    const prev = priOf(x);
     x.pri = to;
     const r = prefs.learn ? learnFromPriority(x.who || SOURCES[x.src].name, PRI_NAME[to]) : null;
-    last = { id: x.id, pri: prev, learned: prefs.learn };
+    last = { kind: "pri", id: x.id, pri: prev, learned: prefs.learn };
     sel = visible().findIndex((y) => y.id === x.id);
     renderList(false);
     markSelected();
     toast(x.title, r ? `Priority: ${PRI_NAME[to]} · rule learned` : `Priority: ${PRI_NAME[to]}`);
   });
   document.addEventListener("pointerdown", (e) => {
-    if (priFor && !priEl.contains(e.target) && !e.target.closest(".ibx-hb.is-on")) closePri();
+    if (priFor && !priEl.contains(targetOf(e)) && !near(e, ".ibx-hb.is-on")) closePri();
   });
 
-  function markSelected() {
-    listEl.querySelectorAll(".ibx-row").forEach((r, i) => r.classList.toggle("is-sel", i === sel));
-    listEl.querySelectorAll(".ibx-row")[sel]?.scrollIntoView({ block: "nearest" });
+  function markSelected(): void {
+    listEl
+      .querySelectorAll<HTMLElement>(".ibx-row")
+      .forEach((r, i) => r.classList.toggle("is-sel", i === sel));
+    listEl.querySelectorAll<HTMLElement>(".ibx-row")[sel]?.scrollIntoView({ block: "nearest" });
   }
 
   tabsEl.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-tab]");
-    if (!t) return;
-    tab = t.dataset.tab;
+    const t = near(e, "[data-tab]");
+    const to = oneOf(
+      TABS.map(([k]) => k),
+      t?.dataset.tab
+    );
+    if (!to) return;
+    tab = to;
     source = "all";
     sel = -1;
     render();
   });
 
   chipsEl.addEventListener("click", (e) => {
-    const c = e.target.closest("[data-src]");
-    if (!c) return;
-    source = c.dataset.src;
+    const c = near(e, "[data-src]");
+    const to = oneOf(["all", ...keysOf(SOURCES)], c?.dataset.src);
+    if (!to) return;
+    source = to;
     sel = -1;
     renderChips();
     renderList();
   });
 
   noticesEl.addEventListener("click", (e) => {
-    const f = e.target.closest(".ibx-notice-fix");
-    if (f) return onNoticeFix?.(f.closest("[data-notice]").dataset.notice);
-    const d = e.target.closest("[data-dismiss]");
+    const f = near(e, ".ibx-notice-fix");
+    if (f) return onNoticeFix(f.closest<HTMLElement>("[data-notice]")?.dataset.notice ?? "");
+    const d = near(e, "[data-dismiss]");
     if (!d) return;
-    dismissed.add(d.dataset.dismiss);
+    dismissed.add(d.dataset.dismiss ?? "");
     renderNotices();
   });
 
-  function openRow(i) {
+  function openRow(i: number): void {
     const V = visible();
     const x = V[i];
     if (!x) return;
     sel = i;
-    if (priFor) { priFor = null; priEl.innerHTML = ""; }
+    if (priFor) {
+      priFor = null;
+      priEl.innerHTML = "";
+    }
     // To decide は案件の画面。In progress・Done は、やり取りと作業の記録を見る画面（スレッドと同じ）
-    if (x.state === "decide") onOpen?.(x.id, V.map((y) => y.id));
-    else onOpenThread?.(x.id);
+    if (x.state === "decide")
+      onOpen(
+        x.id,
+        V.map((y) => y.id)
+      );
+    else onOpenThread(x.id);
   }
 
   listEl.addEventListener("click", (e) => {
-    const r = e.target.closest(".ibx-row");
+    const r = near(e, ".ibx-row");
     if (!r) return;
-    const a = e.target.closest("[data-act]");
-    if (a?.dataset.act === "halt") { const x = visible()[Number(r.dataset.i)]; x.work = x.work === "Stopped" ? "Working" : "Stopped"; return renderList(false); }
-    if (a) return a.dataset.act === "pri" ? togglePri(Number(r.dataset.i)) : a.dataset.act === "done" ? markDone(Number(r.dataset.i)) : openWhy(Number(r.dataset.i));
-    if (e.target.closest(".ibx-hb")) return;
+    const a = near(e, "[data-act]");
+    if (a?.dataset.act === "halt") {
+      const x = visible()[Number(r.dataset.i)];
+      if (x) x.work = x.work === "Stopped" ? "Working" : "Stopped";
+      return renderList(false);
+    }
+    if (a)
+      return a.dataset.act === "pri"
+        ? togglePri(Number(r.dataset.i))
+        : a.dataset.act === "done"
+          ? markDone(Number(r.dataset.i))
+          : openWhy(Number(r.dataset.i));
+    if (near(e, ".ibx-hb")) return;
     openRow(Number(r.dataset.i));
   });
 
   // J/K か上下の矢印で行を選び、Enter で開く
   document.addEventListener("keydown", (e) => {
     if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === "Escape" && (closePri() || closeView())) { e.preventDefault(); return; }
-    if (e.target.matches?.("[data-iwhyin]")) {
-      if (e.key === "Escape") { e.preventDefault(); closeWhy(false); }
-      else if (e.key === "Enter") { e.preventDefault(); closeWhy(true); }
+    if (e.key === "Escape" && (closePri() || closeView())) {
+      e.preventDefault();
       return;
     }
-    if (root.hidden || root.closest("[hidden]") || e.target.closest("input, textarea, [contenteditable], [role=dialog]")) return;
-    if (document.querySelector(".search-scrim:not([hidden])")) return;
-    if (e.key === "z" && layer?.querySelector("[data-iundo]")) { e.preventDefault(); undo(); return; }
+    if (hits(e, "[data-iwhyin]")) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeWhy(false);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        closeWhy(true);
+      }
+      return;
+    }
+    if (
+      root.hidden ||
+      root.closest("[hidden]") ||
+      near(e, "input, textarea, [contenteditable], [role=dialog]")
+    )
+      return;
+    if (document.querySelector<HTMLElement>(".search-scrim:not([hidden])")) return;
+    if (e.key === "z" && layer.querySelector<HTMLElement>("[data-iundo]")) {
+      e.preventDefault();
+      undo();
+      return;
+    }
     const n = listEl.querySelectorAll(".ibx-row").length;
     if (!n) return;
-    if (e.key === "Enter" && sel >= 0) { e.preventDefault(); openRow(sel); return; }
-    if (tab === "decide" && sel >= 0 && (e.key === "e" || e.key === "x")) { e.preventDefault(); e.key === "e" ? markDone(sel) : openWhy(sel); return; }
+    if (e.key === "Enter" && sel >= 0) {
+      e.preventDefault();
+      openRow(sel);
+      return;
+    }
+    if (tab === "decide" && sel >= 0 && (e.key === "e" || e.key === "x")) {
+      e.preventDefault();
+      if (e.key === "e") markDone(sel);
+      else openWhy(sel);
+      return;
+    }
     if (e.key === "j" || e.key === "ArrowDown") sel = Math.min(n - 1, sel + 1);
     else if (e.key === "k" || e.key === "ArrowUp") sel = Math.max(0, sel - 1);
     else return;
@@ -421,7 +608,10 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
   render();
 
   return {
-    closeView: () => { closePri(); return closeView(); },
+    closeView: () => {
+      closePri();
+      return closeView();
+    },
     setProject(id) {
       project = id || null;
       source = "all";
@@ -441,8 +631,6 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
     },
     // いまのタブとプロジェクト（起動したとき前の画面に戻るため）
     state: () => ({ tab, project }),
-    currentTitle() {
-      return project ? { title: "Inbox", project: PROJECTS[project] } : { title: "Inbox" };
-    }
+    currentTitle
   };
 }
