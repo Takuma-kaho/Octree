@@ -1,0 +1,105 @@
+import { createHash, randomBytes } from "node:crypto";
+import type { Engine } from "@shared/codes";
+import type { EngineInfo } from "@shared/model/world";
+import { id, insert, one, update, type Db } from "../db";
+import { clientApps, engines } from "../db/world";
+import { fail, required, type Context } from "./context";
+import type { Operations } from "./services";
+import { reviewWaiting } from "./outbox";
+
+export function available(db: Db, engine: Engine, checkUsage = true) {
+  const provider = engines(db).find((a) => a.engine === engine);
+  if (!provider?.enabled || !["available", "update_available"].includes(provider.state))
+    fail("agent_unavailable", "Choose an available engine.");
+  if (checkUsage && provider.usage.some((u) => u.percent >= 100))
+    fail("usage_exhausted", "Choose another engine or wait for usage to reset.");
+  return provider;
+}
+function engineInfo(ctx: Context, key: string) {
+  return required(engines(ctx.db).find((e) => e.id === key));
+}
+function save(ctx: Context, e: EngineInfo, values: Record<string, unknown>) {
+  update(ctx.db, "agents", e.id, values);
+  const list = engines(ctx.db);
+  ctx.events.push({ type: "world.changed", lists: { engines: list } });
+  return { engine: required(list.find((a) => a.id === e.id)) };
+}
+export const providerOps: Operations<
+  "check_engines" | "save_engine" | "update_engine" | "sign_in_engine" | "sign_out_engine"
+> = {
+  check_engines({ db }) {
+    return { engines: engines(db) };
+  },
+  save_engine(ctx, { engine_id, enabled, hidden_models, default_permission }) {
+    const e = engineInfo(ctx, engine_id);
+    return save(ctx, e, {
+      enabled: enabled ?? e.enabled,
+      hidden_models: hidden_models ?? e.models.filter((m) => m.hidden).map((m) => m.name),
+      default_permission: default_permission ?? e.default_permission
+    });
+  },
+  update_engine(ctx, { engine_id }) {
+    const e = engineInfo(ctx, engine_id);
+    if (!e.latest_version) fail("not_found", "Install the engine first.");
+    return save(ctx, e, {
+      version: e.latest_version,
+      state: e.state === "signed_out" ? "signed_out" : "available",
+      checked_at: ctx.now
+    });
+  },
+  sign_in_engine(ctx, { engine_id }) {
+    const e = engineInfo(ctx, engine_id);
+    if (!e.version) fail("not_found", "Install the engine first.");
+    return save(ctx, e, { state: e.version === e.latest_version ? "available" : "update_available" });
+  },
+  sign_out_engine(ctx, { engine_id }) {
+    const e = engineInfo(ctx, engine_id);
+    if (!e.version) fail("not_found", "Install the engine first.");
+    return save(ctx, e, { state: "signed_out" });
+  }
+};
+const names = {
+  claude_code: "Claude Code",
+  cursor: "Cursor",
+  claude_desktop: "Claude Desktop",
+  other: "Other"
+};
+function clients({ db, events }: Context) {
+  const list = clientApps(db);
+  events.push({ type: "world.changed", lists: { client_apps: list } });
+  return list;
+}
+function edit(ctx: Context, key: string, changes: Record<string, unknown>) {
+  required(one(ctx.db, "SELECT id FROM client_apps WHERE id=? AND deleted_at IS NULL", key));
+  update(ctx.db, "client_apps", key, changes);
+  reviewWaiting(ctx);
+  return clients(ctx).find((c) => c.id === key);
+}
+export const appOps: Operations<"connect_app" | "pause_app" | "remove_app" | "set_app_level"> = {
+  connect_app(ctx, { kind, level }) {
+    const appId = id("cli"),
+      key = "oct_" + randomBytes(32).toString("base64url"),
+      expires_at = ctx.now + 600000;
+    insert(ctx.db, "client_apps", {
+      id: appId,
+      kind,
+      level,
+      name: names[kind],
+      token_hash: createHash("sha256").update(key).digest("hex"),
+      key_expires_at: expires_at,
+      enabled: true,
+      sort: one(ctx.db, "SELECT coalesce(min(sort),0)-1 n FROM client_apps")!.n
+    });
+    return { app: required(clients(ctx).find((c) => c.id === appId)), key, expires_at };
+  },
+  set_app_level(ctx, { app_id, level }) {
+    return { app: required(edit(ctx, app_id, { level })) };
+  },
+  pause_app(ctx, { app_id, paused }) {
+    return { app: required(edit(ctx, app_id, { enabled: !paused })) };
+  },
+  remove_app(ctx, { app_id }) {
+    edit(ctx, app_id, { enabled: false, token_hash: null, key_expires_at: null, deleted_at: ctx.now });
+    return {};
+  }
+};

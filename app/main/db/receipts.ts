@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { fail } from "../ops/context";
 import { z } from "zod";
 import { OPS, type OpName } from "@shared/ops";
 import { id, insert, one, type Db } from ".";
@@ -9,7 +10,10 @@ export function inputHash(input: Record<string, unknown>) {
   return createHash("sha256").update(JSON.stringify(input)).digest("hex");
 }
 export function receipt(db: Db, key: string) {
-  return one(db, "SELECT * FROM op_receipts WHERE op_id=?", key);
+  const prior = one(db, "SELECT * FROM op_receipts WHERE op_id=?", key);
+  if (prior?.op === "connect_app") fail("duplicate", "Remove the unused app and issue a new key.");
+  if (prior?.result === null) fail("duplicate", "Check the previous result and use a new operation ID.");
+  return prior;
 }
 export function record(
   db: Db,
@@ -32,7 +36,8 @@ export function record(
       caller_id: "id" in caller ? caller.id : null,
       accepted_at: now,
       status: "succeeded",
-      result
+      // 接続鍵は初回の戻り値にだけ含める。再試行でも鍵を再発行しない。
+      result: name === "connect_app" ? null : result
     });
   const target =
     input.item_id ??

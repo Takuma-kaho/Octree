@@ -7,7 +7,21 @@ import { install } from "./services";
 import { handlers as inbox } from "./items";
 import { dataOps } from "./data";
 
-export const handlers = { ...inbox, ...dataOps };
+import { appOps, providerOps } from "./providers";
+import { connectionOps, mcpOps } from "./connections";
+import { projectOps, ruleOps } from "./projects";
+import { deliver } from "../demo/driver";
+
+export const handlers = {
+  ...inbox,
+  ...dataOps,
+  ...appOps,
+  ...providerOps,
+  ...connectionOps,
+  ...mcpOps,
+  ...projectOps,
+  ...ruleOps
+};
 export interface RuntimeOptions {
   version?: string;
   dialogs?: Partial<Dialogs>;
@@ -29,9 +43,14 @@ export function register(
     dialogs: { ...demoDialogs, ...options.dialogs },
     version: options.version ?? "0.1.0"
   });
-  const stop = options.schedule?.(core.tick);
+  const tick = () => {
+    core.tick();
+    deliver(core.db, (options.clock ?? Date.now)(), options.emit);
+  };
+  const stop = options.schedule?.(tick);
   return {
     ...core,
+    tick,
     call(...args) {
       const reply = core.call(...args);
       storage.finish(reply.ok);

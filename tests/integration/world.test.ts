@@ -1,0 +1,183 @@
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { OPS } from "@shared/ops";
+import { createBackend } from "../../app/main/ops/entry";
+import { one } from "../../app/main/db";
+import { fixture } from "./fixture";
+
+const missing = { error: { code: "not_found" } };
+const invalid = { error: { code: "invalid_request" } };
+const gmail = {
+  service: "gmail",
+  method: "app_password",
+  fields: { email: "me@example.org", password: "valid" }
+} as const;
+const mcp = {
+  id: null,
+  name: "new",
+  address: "https://example.org",
+  local: false,
+  enabled: true,
+  secret: null
+};
+it("2つ目の接続、範囲、再接続通知、切断を反映する", () => {
+  const { call, invoke, db } = fixture();
+  expect(invoke("connect", { ...gmail, fields: { password: "123" } })).toMatchObject({
+    error: { code: "auth_expired" }
+  });
+  expect(invoke("connect", { ...gmail, fields: {} })).toMatchObject(invalid);
+  const { connector: c } = call("connect", gmail);
+  expect(c.account).toBe("hinata.personal@gmail.com");
+  expect(
+    call("connect", { service: "google_calendar", method: "browser_login", fields: {} }).connector.feed
+  ).toBe("invites");
+  expect(invoke("connect", gmail)).toMatchObject(invalid);
+  const key = { connector_id: c.id };
+  expect(
+    call("save_connector", { ...key, enabled: false, agents_allowed: false, scopes: ["Inbox"], feed: "all" })
+      .connector
+  ).toMatchObject({ enabled: false, agents_allowed: false, state: "paused", feed: "all" });
+  expect(invoke("save_connector", { ...key, scopes: ["other"] })).toMatchObject(invalid);
+  expect(invoke("save_connector", { ...key, feed: "mine" })).toMatchObject(invalid);
+  const github = { connector_id: "con_04" };
+  expect(invoke("check_connector", github)).toMatchObject({ error: { code: "auth_expired" } });
+  expect(call("reconnect", github).connector.state).toBe("connected");
+  expect(call("get_overview", {}).notices).toEqual([]);
+  expect(call("check_connector", github).connector.checked_at).toBe(1800000000000);
+  db.exec("UPDATE sync_state SET state='backoff',retry_at=1900000000000");
+  expect(invoke("check_connector", github)).toMatchObject({ error: { code: "rate_limited" } });
+  call("disconnect", key);
+  for (const op of ["check_connector", "save_connector", "disconnect", "reconnect"])
+    expect(invoke(op, key)).toMatchObject(missing);
+});
+it("鍵をDB・WAL・通知・エラー・受領記録に残さない", () => {
+  const dir = mkdtempSync(join(tmpdir(), "octree-keys-")),
+    events: unknown[] = [];
+  const b = createBackend({ path: join(dir, "app.db"), emit: (e) => events.push(e) });
+  const secret = "unique-secret-that-must-not-survive";
+  try {
+    const a = b.call("connect", { ...gmail, fields: { password: secret } }),
+      m = b.call("save_mcp", { ...mcp, secret });
+    const problem = b.call("save_mcp", { ...mcp, secret });
+    expect([a.ok, m.ok, problem.ok]).toEqual([true, true, false]);
+    const app = { kind: "cursor", level: "view" };
+    const reply = b.call("connect_app", app, undefined, "once");
+    if (!reply.ok) throw Error(reply.error.code);
+    const { key, app: client } = OPS.connect_app.output.parse(reply.value);
+    expect(b.call("connect_app", app, undefined, "once")).toMatchObject({ error: { code: "duplicate" } });
+    expect(one(b.db, "SELECT token_hash FROM client_apps WHERE id=?", client.id)?.token_hash).toMatch(
+      /^[a-f0-9]{64}$/
+    );
+    b.db.exec("PRAGMA wal_checkpoint(FULL)");
+    for (const value of [secret, key]) {
+      expect(JSON.stringify([a, m, problem, events])).not.toContain(value);
+      for (const file of readdirSync(dir)) expect(readFileSync(join(dir, file)).includes(value)).toBe(false);
+    }
+  } finally {
+    b.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+it("エンジンの更新、ログイン状態、モデルと上限を保持する", () => {
+  const { call, invoke } = fixture();
+  const key = { engine_id: "agt_02" };
+  expect(call("check_engines", {}).engines[1]?.usage.map((u) => u.percent)).toEqual([18, 84]);
+  expect(
+    call("save_engine", { ...key, default_permission: "ask", hidden_models: ["GPT-5.5"], enabled: false })
+      .engine.models[0]?.hidden
+  ).toBe(true);
+  expect(call("sign_out_engine", key).engine.state).toBe("signed_out");
+  expect(call("update_engine", key).engine.version).toBe("0.9.4");
+  expect(call("sign_in_engine", key).engine).toMatchObject({
+    state: "available",
+    enabled: false,
+    default_permission: "ask"
+  });
+  for (const op of ["save_engine", "update_engine", "sign_in_engine", "sign_out_engine"])
+    expect(invoke(op, { engine_id: "bad" })).toMatchObject(missing);
+});
+it("検出したMCPの取り込みと独自サーバーの編集", () => {
+  const { call, invoke } = fixture();
+  const found = call("get_overview", {}).found_mcp_servers;
+  for (const x of found)
+    expect(call("save_mcp", { ...mcp, ...x }).server.state).toBe(x.local ? "local" : "signed_in");
+  expect(call("get_overview", {}).found_mcp_servers).toEqual([]);
+  const { server } = call("save_mcp", mcp);
+  expect(server.state).toBe("needs_sign_in");
+  expect(invoke("save_mcp", mcp)).toMatchObject({ error: { code: "duplicate" } });
+  expect(invoke("save_mcp", { ...mcp, secret: "ab" })).toMatchObject(invalid);
+  const key = { mcp_id: server.id };
+  expect(call("sign_in_mcp", key).server.state).toBe("signed_in");
+  expect(call("save_mcp", { ...mcp, id: server.id, enabled: false }).server.enabled).toBe(false);
+  call("delete_mcp", key);
+  expect(invoke("save_mcp", { ...mcp, id: server.id })).toMatchObject(missing);
+  for (const op of ["delete_mcp", "sign_in_mcp"]) expect(invoke(op, key)).toMatchObject(missing);
+});
+it("外部アプリは2.4秒後につながり、期限切れ、停止、削除を守る", () => {
+  const { call, invoke, advance, db } = fixture();
+  const input = { kind: "claude_desktop", level: "view" } as const;
+  const { app, key, expires_at } = call("connect_app", input);
+  expect(app.state).toBe("waiting");
+  const id = { app_id: app.id },
+    state = () => call("get_overview", {}).client_apps[0]?.state;
+  advance(2399);
+  expect(state()).toBe("waiting");
+  advance(1);
+  expect(state()).toBe("connected");
+  expect(one(db, "SELECT key_expires_at FROM client_apps WHERE id=?", app.id)?.key_expires_at).toBeNull();
+  expect(call("pause_app", { ...id, paused: true }).app.state).toBe("paused");
+  expect(call("set_app_level", { ...id, level: "work" }).app.level).toBe("work");
+  call("remove_app", id);
+  for (const op of ["pause_app", "set_app_level", "remove_app"])
+    expect(invoke(op, { ...id, paused: false, level: "view" })).toMatchObject(missing);
+  expect(expires_at).toBe(1800000600000);
+  expect(call("connect_app", input).key).not.toBe(key);
+  advance(600000);
+  expect(state()).toBe("waiting");
+});
+it("プロジェクトの保存、フォルダの順序、アーカイブ、復元", () => {
+  const { call, invoke } = fixture();
+  const input = { name: "My App", github: true };
+  expect(call("choose_folder", {}).path).toBeNull();
+  const { path } = call("create_folder", input);
+  expect(path).toBe("~/Developer/my-app");
+  expect(invoke("create_folder", input)).toMatchObject({ error: { code: "duplicate" } });
+  expect(invoke("create_folder", { ...input, name: "../bad" })).toMatchObject(invalid);
+  call("disconnect", { connector_id: "con_04" });
+  expect(invoke("create_folder", { ...input, name: "another" })).toMatchObject({
+    error: { code: "not_connected" }
+  });
+  const p = { id: null, name: "My app", icon: "dot", color: "#ffffff", folders: [path, "~/Other"] };
+  const { project } = call("save_project", p);
+  const key = { project_id: project.id };
+  expect(
+    call("save_project", { ...p, id: project.id, folders: [...p.folders].reverse() }).project.folders[1]
+  ).toEqual(project.folders[0]);
+  expect(call("archive_project", key).project.archived).toBe(true);
+  expect(call("restore_project", key).project.archived).toBe(false);
+  expect(invoke("save_project", { ...p, name: " " })).toMatchObject(invalid);
+  expect(invoke("save_project", { ...p, id: "bad" })).toMatchObject(missing);
+  for (const op of ["archive_project", "restore_project"])
+    expect(invoke(op, { project_id: "bad" })).toMatchObject(missing);
+});
+it("書いた決まりを分類、編集、停止、削除する", () => {
+  const { invoke, call } = fixture();
+  const { rule } = call("save_rule", { id: null, text: "広告は出さない", enabled: true });
+  expect(rule).toMatchObject({ kind: "hide", origin: "You wrote this" });
+  const edit = { id: rule.id, text: "Highにする", enabled: false };
+  expect(call("save_rule", edit).rule).toMatchObject({ kind: "priority", enabled: false });
+  call("delete_rule", { rule_id: rule.id });
+  expect(invoke("delete_rule", { rule_id: rule.id })).toMatchObject(missing);
+  expect(invoke("save_rule", edit)).toMatchObject(missing);
+  expect(invoke("save_rule", { ...edit, text: " " })).toMatchObject(invalid);
+});
+it("書き込み失敗時は接続情報も更新の通知も残らない", () => {
+  const { db, invoke, events } = fixture();
+  db.exec("CREATE TRIGGER reject_write BEFORE INSERT ON logs BEGIN SELECT RAISE(ABORT,'no'); END");
+  expect(invoke("connect_app", { kind: "other", level: "view" })).toMatchObject({ error: { code: "busy" } });
+  expect(invoke("update_engine", { engine_id: "agt_02" })).toMatchObject({ error: { code: "busy" } });
+  expect(one(db, "SELECT count(*) n FROM client_apps")?.n).toBe(2);
+  expect(events).toEqual([]);
+});
