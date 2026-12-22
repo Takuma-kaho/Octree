@@ -589,6 +589,8 @@ export function initInbox({
     if (!n) return;
     if (e.key === "Enter" && sel >= 0) {
       e.preventDefault();
+      // 同じ Enter が、開いたばかりの案件まで決めてしまわないように、ここで止める
+      e.stopImmediatePropagation();
       openRow(sel);
       return;
     }
