@@ -79,7 +79,7 @@
 
 | ID | 英語 | 日本語 | 出す場所 |
 |---|---|---|---|
-| W01 | {x} is disconnected — New issues and reviews won’t come in until you reconnect. ［Reconnect］ | {x} の接続が切れています — つなぎ直すまで、新しい Issue やレビューの依頼は届きません。［つなぎ直す］ | Inbox の上（文はアプリごとに変える） |
+| W01 | {x} is disconnected — New issues and reviews won’t come in until you reconnect. ［Reconnect］ | {x} の接続が切れています — つなぎ直すまで、新しい Issue やレビューの依頼は届きません。［つなぎ直す］ | Inbox の上（文はアプリごとに変える。まだ決めていないアプリでは「Nothing new will come in until you reconnect.」） |
 | W02 | Reconnect needed | つなぎ直しが必要 | 設定の Apps |
 | W03 | Needs sign-in | サインインが必要 | 設定の MCP servers |
 | W04 | v{x} is available | v{x} が出ています | 設定の Providers |
@@ -98,6 +98,12 @@
 | E06 | Couldn’t reach {x} | {x} につながりません | あとで自動でやり直す |
 | E07 | No results for “{x}” | 「{x}」は見つかりませんでした | 検索の言葉を変える |
 | E08 | Couldn’t sign in to {x}. Check the key and try again. | {x} につなげませんでした。キーを確かめて、もう一度試してください。 | キー・アプリパスワードを入れ直す |
+| E09 | That didn’t work. Try again. | うまくいきませんでした。もう一度試してください。 | もう一度試す（ほかのどれにも当たらないとき） |
+| E10 | Too late to undo | もう取り消せません | 案件を開いて見直す |
+| E11 | Files can be up to 10 MB | ファイルは 10 MB までです | 小さいファイルを選ぶ |
+
+- 断られた操作の理由は、右上（設定の中なら設定の右上）の知らせに、案件の題と一緒に出す。画面はそのまま
+- E03 の「戻る時刻」は、使い切った枠の時刻を「 · 」でつなぐ
 
 ## 7. ほかのアプリ向け（A）
 
