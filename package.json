@@ -19,6 +19,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:e2e": "electron-vite build && playwright test",
+    "test:parity": "electron-vite build && playwright test -c playwright.parity.config.ts",
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test"
   },
   "devDependencies": {
