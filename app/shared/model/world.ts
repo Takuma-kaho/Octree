@@ -55,7 +55,8 @@ export const EngineInfo = z.object({
   models: z.array(z.object({ name: z.string(), label: z.string(), hidden: z.boolean() })),
   efforts: z.array(C.Effort),
   usage: z.array(z.object({ window: z.string(), percent: z.number(), resets: z.string() })),
-  install_command: z.string().nullable()
+  install_command: z.string().nullable(),
+  checked_at: Time.nullable()
 });
 export type EngineInfo = z.infer<typeof EngineInfo>;
 
@@ -126,7 +127,9 @@ export const Automation = z.object({
   project_id: z.string().nullable(),
   enabled: z.boolean(),
   last_run_at: Time.nullable(),
-  next_run_at: Time.nullable()
+  next_run_at: Time.nullable(),
+  // はじめに動いたスレッド（「Open first thread」）
+  first_item_id: z.string().nullable()
 });
 export type Automation = z.infer<typeof Automation>;
 
@@ -136,7 +139,9 @@ export const WaitingSend = z.object({
   item_id: z.string(),
   to: z.string(),
   body: z.string(),
-  send_at: Time
+  send_at: Time,
+  // undo に渡すもの。Z も O（開く）も、送らずに判断待ちへ戻す
+  undo_id: z.string()
 });
 export type WaitingSend = z.infer<typeof WaitingSend>;
 

@@ -71,7 +71,7 @@ export function engines(db: Db) {
   });
 }
 export function automations(db: Db) {
-  return all(db, "SELECT * FROM automations ORDER BY rowid").map((a) =>
+  return all(db, "SELECT * FROM automations ORDER BY sort,rowid").map((a) =>
     Automation.parse({
       ...a,
       enabled: !!a.enabled,
@@ -91,11 +91,29 @@ export function automations(db: Db) {
 export function waitingSends(db: Db) {
   return all(
     db,
-    `SELECT id outbound_id,item_id,"to",json_extract(payload,'$.body') body,send_after send_at FROM outbound WHERE state='waiting' AND level='grace' ORDER BY send_after`
+    `SELECT id outbound_id,id undo_id,item_id,"to",json_extract(payload,'$.body') body,send_after send_at FROM outbound WHERE state='waiting' AND level='grace' ORDER BY send_after`
   ).map((r) => WaitingSend.parse(r));
 }
-export function overview(db: Db, now: number) {
+export function mcpLists(db: Db) {
   const servers = all(db, "SELECT *,url address FROM mcp_servers ORDER BY rowid");
+  return {
+    mcp_servers: servers
+      .filter((s) => s.found_in === null)
+      .map((s) => McpServer.parse({ ...s, local: !!s.local, enabled: !!s.enabled })),
+    found_mcp_servers: servers
+      .filter((s) => s.found_in !== null)
+      .map((s) => FoundMcpServer.parse({ ...s, local: !!s.local, found_in: json(s.found_in) }))
+  };
+}
+export function clientApps(db: Db) {
+  return all(db, "SELECT * FROM client_apps WHERE deleted_at IS NULL ORDER BY sort,rowid").map((c) =>
+    ClientApp.parse({
+      ...c,
+      state: !c.enabled ? "paused" : c.connected_at === null ? "waiting" : "connected"
+    })
+  );
+}
+export function overview(db: Db, now: number) {
   return Overview.parse({
     now,
     settings: getSettings(db),
@@ -108,18 +126,8 @@ export function overview(db: Db, now: number) {
     notices: notices(db),
     policies: policies(db),
     engines: engines(db),
-    mcp_servers: servers
-      .filter((s) => s.found_in === null)
-      .map((s) => McpServer.parse({ ...s, local: !!s.local, enabled: !!s.enabled })),
-    found_mcp_servers: servers
-      .filter((s) => s.found_in !== null)
-      .map((s) => FoundMcpServer.parse({ ...s, local: !!s.local, found_in: json(s.found_in) })),
-    client_apps: all(db, "SELECT * FROM client_apps WHERE deleted_at IS NULL ORDER BY rowid").map((c) =>
-      ClientApp.parse({
-        ...c,
-        state: !c.enabled ? "paused" : c.connected_at === null ? "waiting" : "connected"
-      })
-    ),
+    ...mcpLists(db),
+    client_apps: clientApps(db),
     rules: rules(db),
     automations: automations(db),
     waiting_sends: waitingSends(db)

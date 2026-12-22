@@ -1,0 +1,175 @@
+import { CONNECT_FIELDS } from "@shared/model/connect";
+import type { Feed, Service } from "@shared/codes";
+import { id, insert, one, run, update } from "../db";
+import { connectors, notices, mcpLists } from "../db/world";
+import { connectors as sample } from "../demo/world";
+import { fail, required, type Context } from "./context";
+import type { Operations } from "./services";
+import { reviewWaiting } from "./outbox";
+
+const catalog: Record<Service, { account: string; feeds: Feed[]; scopes?: string[] }> = {
+  gmail: { account: "hinata.personal@gmail.com", feeds: ["reply", "all", "off"] },
+  slack: { account: "minato-cafe.slack.com", feeds: ["mentions", "all", "off"] },
+  x: { account: "@minato_cafe", feeds: ["mentions", "off"] },
+  github: { account: "hinata-n", feeds: ["mine", "all", "off"] },
+  google_calendar: {
+    account: "minato.cafe@gmail.com",
+    feeds: ["invites", "off"],
+    scopes: ["喫茶ミナト", "個人"]
+  },
+  notion: { account: "喫茶ミナト", feeds: ["mentions", "off"] },
+  linear: { account: "memo-app", feeds: ["assigned", "off"] },
+  discord: { account: "minato#2024", feeds: ["mentions", "off"] }
+};
+function notify({ db, events }: Context) {
+  const list = connectors(db);
+  events.push({ type: "world.changed", lists: { connectors: list, notices: notices(db) } });
+  return list;
+}
+function find({ db }: Context, key: string) {
+  return required(connectors(db).find((c) => c.id === key));
+}
+function change(ctx: Context, key: string, values: Record<string, unknown>) {
+  find(ctx, key);
+  update(ctx.db, "connectors", key, values);
+  reviewWaiting(ctx);
+  return { connector: required(notify(ctx).find((c) => c.id === key)) };
+}
+const keyFields: Partial<Record<Service, readonly { name: string }[]>> = CONNECT_FIELDS;
+export const connectionOps: Operations<
+  "connect" | "reconnect" | "save_connector" | "disconnect" | "check_connector"
+> = {
+  connect(ctx, { service, method, fields }) {
+    const { db, now } = ctx;
+    // 認証の成否だけを模擬し、入力値は表示名にも転用しない。
+    if (method === "app_password" || method === "api_key") {
+      const values = (keyFields[service] ?? []).map(({ name }) => fields[name]?.trim() ?? "");
+      if (!values.length || values.includes("")) fail("invalid_request", "Enter the required key.");
+      // 見本では、最後の欄が4文字より短いとつながらない
+      if (values.at(-1)!.length < 4) fail("auth_expired", "Check the key and try again.");
+    }
+    const key = id("con"),
+      app = catalog[service],
+      first = sample.find((c) => c.service === service);
+    const accounts = connectors(db).filter((c) => c.service === service);
+    const account =
+      first && !accounts.some((c) => c.account === first.account_label) ? first.account_label : app.account;
+    if (accounts.some((c) => c.account === account)) fail("invalid_request", "Choose another account.");
+    insert(db, "connectors", {
+      id: key,
+      service,
+      account_label: account,
+      connect_method: method,
+      checked_at: now,
+      enabled: true,
+      agents_allowed: true,
+      state: "connected",
+      feed: app.feeds[0]
+    });
+    for (const scope of first?.scopes ?? app.scopes ?? [])
+      insert(db, "connector_scopes", { connector_id: key, scope, selected: true });
+    insert(db, "sync_state", { connector_id: key, state: "idle" });
+    return { connector: required(notify(ctx).find((c) => c.id === key)) };
+  },
+  reconnect(ctx, { connector_id }) {
+    return change(ctx, connector_id, {
+      state: "connected",
+      notice_dismissed_at: null,
+      checked_at: ctx.now,
+      enabled: true
+    });
+  },
+  disconnect(ctx, { connector_id }) {
+    find(ctx, connector_id);
+    update(ctx.db, "connectors", connector_id, {
+      state: "disconnected",
+      secret_ref: null,
+      enabled: false,
+      agents_allowed: false,
+      notice_dismissed_at: null
+    });
+    reviewWaiting(ctx);
+    notify(ctx);
+    return {};
+  },
+  save_connector(ctx, { connector_id, enabled, feed, scopes, agents_allowed }) {
+    const c = find(ctx, connector_id);
+    if (
+      (feed && !catalog[c.service].feeds.includes(feed)) ||
+      scopes?.some((s) => !c.scopes.some((x) => x.name === s))
+    )
+      fail("invalid_request", "Choose a feed and scopes from this account.");
+    if (scopes)
+      for (const { name } of c.scopes)
+        run(
+          ctx.db,
+          "UPDATE connector_scopes SET selected=? WHERE connector_id=? AND scope=?",
+          Number(scopes.includes(name)),
+          connector_id,
+          name
+        );
+    const on = enabled ?? c.enabled;
+    return change(ctx, connector_id, {
+      enabled: on,
+      feed: feed ?? c.feed,
+      agents_allowed: agents_allowed ?? c.agents_allowed,
+      state: c.state === "expired" ? "expired" : on ? "connected" : "paused"
+    });
+  },
+  check_connector(ctx, { connector_id }) {
+    if (find(ctx, connector_id).state === "expired") fail("auth_expired", "Reconnect the account first.");
+    const sync = one(ctx.db, "SELECT * FROM sync_state WHERE connector_id=?", connector_id);
+    if (sync?.state === "backoff" && Number(sync.retry_at) > ctx.now)
+      fail("rate_limited", "Wait until the account can refresh.");
+    return change(ctx, connector_id, { checked_at: ctx.now });
+  }
+};
+function servers({ events, db }: Context, key?: string) {
+  const lists = mcpLists(db);
+  events.push({ type: "world.changed", lists });
+  return { server: lists.mcp_servers.find((s) => s.id === key), found: lists.found_mcp_servers };
+}
+export const mcpOps: Operations<"save_mcp" | "sign_in_mcp" | "delete_mcp"> = {
+  save_mcp(ctx, input) {
+    const { db } = ctx;
+    const name = input.name.trim(),
+      address = input.address.trim(),
+      { local, enabled, secret } = input;
+    if (!name || !address || (secret !== null && secret.trim().length < 4))
+      fail("invalid_request", "Check the server name, address and key.");
+    const old = input.id === null ? null : required(mcpLists(db).mcp_servers.find((s) => s.id === input.id));
+    const same = one(
+      db,
+      "SELECT * FROM mcp_servers WHERE name=? COLLATE NOCASE AND id IS NOT ?",
+      name,
+      input.id
+    );
+    if (same && (!same.found_in || old || same.url !== address || !!same.local !== local))
+      fail("duplicate", "Choose a different server name.");
+    const key = input.id ?? (same ? String(same.id) : id("mcp"));
+    const signed = !!secret || !!same || (old?.address === address && old.state === "signed_in");
+    const values = {
+      name,
+      url: local ? "Runs on this Mac" : address,
+      local,
+      enabled,
+      found_in: null,
+      state: local ? "local" : signed ? "signed_in" : "needs_sign_in"
+    };
+    if (same || old) update(db, "mcp_servers", key, values);
+    else insert(db, "mcp_servers", { id: key, ...values });
+    const result = servers(ctx, key);
+    return { server: required(result.server), found: result.found };
+  },
+  sign_in_mcp(ctx, { mcp_id }) {
+    const m = required(mcpLists(ctx.db).mcp_servers.find((s) => s.id === mcp_id));
+    update(ctx.db, "mcp_servers", mcp_id, { state: m.local ? "local" : "signed_in" });
+    return { server: required(servers(ctx, mcp_id).server) };
+  },
+  delete_mcp(ctx, { mcp_id }) {
+    if (!run(ctx.db, "DELETE FROM mcp_servers WHERE id=? AND found_in IS NULL", mcp_id).changes)
+      fail("not_found");
+    servers(ctx);
+    return {};
+  }
+};

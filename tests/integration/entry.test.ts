@@ -7,7 +7,7 @@ import { one } from "../../app/main/db";
 const item_id = "itm_D04";
 const draft = { item_id, option_id: "opt_D04_1", draft_body: null };
 
-it("入口は入力と呼び出し元を検査し、未実装の操作を断る", () => {
+it("入口は入力と呼び出し元を検査し、不正な操作を断る", () => {
   const { invoke, db } = fixture();
   const agent = { actor: "agent", id: "run_P01" } as const;
   const suggest = { actor: "other_app", id: "cli_01" } as const;
@@ -16,7 +16,7 @@ it("入口は入力と呼び出し元を検査し、未実装の操作を断る"
     ok: false,
     error: { code: "invalid_request" }
   });
-  expect(invoke("get_storage", {})).toMatchObject({ ok: false, error: { code: "invalid_request" } });
+  expect(invoke("get_storage", {})).toMatchObject({ ok: true, value: { items: 0, logs: 0, settings: 0 } });
   expect(
     invoke(
       "set_policy",

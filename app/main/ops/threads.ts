@@ -1,0 +1,255 @@
+import type { threadOps } from "@shared/ops/threads";
+import type { OpParsed } from "@shared/ops";
+import type { ModelChoice } from "@shared/model/item";
+import { undo } from "./undo";
+import type { Automation } from "@shared/model/world";
+import { all, id, insert, one, run, update } from "../db";
+import { itemTrust } from "../db/access";
+import { currentRun } from "../db/items";
+import { projects, automations } from "../db/world";
+import { guessPriority, guessProject, titleOf } from "../demo/content";
+import { weakest, callerTrust, automationChoice } from "../policy";
+import { attach } from "./attachments";
+import { changed, fail, getItem, required, type Context } from "./context";
+import { withFiles, writeMessage } from "./messages";
+import { available } from "./providers";
+import { services, type Operations } from "./services";
+import { notifyJobs, removeJob, saveJob } from "./automations";
+import { nextRun } from "./schedule";
+
+function runValues(ctx: Context, choice: ModelChoice) {
+  const { engine, ...config } = choice;
+  const provider = available(ctx.db, engine);
+  return { ...config, agent_id: provider.id };
+}
+function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) {
+  const { db, now, caller } = ctx;
+  const { repeat, mode } = input;
+  const choice = automationChoice(input.choice, job?.repeat ?? repeat);
+  const text = input.text.trim(),
+    config = runValues(ctx, choice);
+  const choices = projects(db);
+  const project =
+    input.project_id === null
+      ? (choices.find((p) => p.id === guessProject(text) && !p.archived) ?? choices.find((p) => !p.archived))
+      : required(choices.find((p) => p.id === input.project_id));
+  const project_id = project?.id ?? null;
+  const folder =
+    input.folder_id === null
+      ? project?.folders[0]
+      : input.folder_id === "all"
+        ? null
+        : required(project?.folders.find((f) => f.id === input.folder_id));
+  const key = id("itm"),
+    runId = id("run");
+  const files = job?.attachments ?? input.attachments;
+  const first = files[0];
+  const title = titleOf(text || (first && "name" in first ? (first.name.split(/[/\\]/).at(-1) ?? "") : ""));
+  const match =
+    job && caller.actor === "system"
+      ? one(db, "SELECT item_id FROM demo_matches WHERE id=? AND automation_id=?", ctx.opId, job.id)
+      : null;
+  const trust = match
+    ? "external_untrusted"
+    : weakest(callerTrust(caller), job?.first_item_id ? itemTrust(db, job.first_item_id) : "user");
+  if (match) run(db, "DELETE FROM demo_matches WHERE id=?", ctx.opId);
+  insert(db, "items", {
+    id: key,
+    origin: caller.actor === "other_app" ? "other_app" : caller.actor === "agent" ? "agent" : "user",
+    parent_item_id: match?.item_id ?? null,
+    client_app_id: caller.actor === "other_app" ? caller.id : null,
+    source: choice.engine,
+    agent_id: config.agent_id,
+    project_id,
+    automation_id: job?.id ?? null,
+    title,
+    state: "in_progress",
+    work_state: "working",
+    mode,
+    reason: "decision_needed",
+    prep: "none",
+    priority: input.priority ?? guessPriority(text),
+    priority_source: input.priority ? "user" : "ai",
+    unread: false,
+    arrived_at: now,
+    state_changed_at: now,
+    ask_reads: "提案と、これまでのやり取り",
+    ask_suggestions: ["くわしく説明して", "前提は合ってる？", "あなたならどうする？"]
+  });
+  insert(db, "runs", {
+    id: runId,
+    item_id: key,
+    ...config,
+    trust,
+    started_at: now,
+    state: "working",
+    started_by:
+      job || caller.actor === "system"
+        ? "automation"
+        : caller.actor === "agent"
+          ? "run"
+          : caller.actor === "other_app"
+            ? "client_app"
+            : "user",
+    parent_id: "id" in caller ? caller.id : null,
+    folder_id: folder?.id ?? null,
+    copy_path: input.separate_copy ? "copies/" + key : null
+  });
+  const written = writeMessage(ctx, key, { kind: "message", body: text, author_kind: "user", trust });
+  const refs = files.map((a) => attach(db, key, a, written.id, trust));
+  const message = withFiles(ctx, written, refs);
+  let automation: Automation | null = null;
+  if (repeat) {
+    const saved = refs.map((a) => {
+      if ((a.kind !== "image" && a.kind !== "file") || !a.src) fail("invalid_request");
+      return { kind: a.kind, src: a.src, name: a.name };
+    });
+    automation = saveJob(
+      ctx,
+      {
+        id: null,
+        choice,
+        project_id,
+        repeat,
+        text: text || title,
+        mode,
+        match_text: input.match_text,
+        attachments: [],
+        keep_attachments: [],
+        enabled: true
+      },
+      { item: key, files: saved }
+    ).automation;
+    update(db, "items", key, { automation_id: automation.id });
+  }
+  services(db).engine.start({ runId, choice, message, now });
+  return { item: changed(ctx, key, true), automation };
+}
+function resume(ctx: Context, key: string, runId: string) {
+  const { db, now } = ctx;
+  update(db, "runs", runId, { state: "working", stopped_at: null, waiting_for: null });
+  update(db, "items", key, { state: "in_progress", work_state: "working", state_changed_at: now });
+  services(db).engine.resume(runId, now);
+}
+export const threadHandlers: Operations<keyof typeof threadOps> = {
+  start_thread: start,
+  reply_thread(ctx, { item_id, body, choice, attachments }) {
+    const { db, now } = ctx;
+    const item = getItem(db, item_id),
+      session = currentRun(db, item_id);
+    if (
+      !session ||
+      item.connector_id ||
+      !["in_progress", "done"].includes(item.state) ||
+      (!body.trim() && !attachments.length)
+    )
+      fail("invalid_request", "Reply to an agent thread with text or a file.");
+    const config = runValues(ctx, choice);
+    if (session.state === "stopped") resume(ctx, item_id, session.id);
+    const queued = item.work_state === "queued";
+    const trust = weakest(callerTrust(ctx.caller), itemTrust(db, item_id));
+    update(db, "runs", session.id, {
+      ...config,
+      state: queued ? "queued" : "working",
+      ended_at: null,
+      trust
+    });
+    update(db, "items", item_id, {
+      agent_id: config.agent_id,
+      state: "in_progress",
+      work_state: queued ? "queued" : "working",
+      outcome: null,
+      ...(item.state === "done"
+        ? { state_changed_at: now, ai_line: body.trim().slice(0, 40) || item.ai_line }
+        : {})
+    });
+    const written = writeMessage(ctx, item_id, {
+      kind: "message",
+      body: body.trim(),
+      author_kind: "user",
+      trust: callerTrust(ctx.caller)
+    });
+    const message = withFiles(
+      ctx,
+      written,
+      attachments.map((a) => attach(db, item_id, a, written.id, callerTrust(ctx.caller)))
+    );
+    services(db).engine.prompt({ runId: session.id, choice, message, now });
+    return { item: changed(ctx, item_id, true), message };
+  },
+  stop_run(ctx, { item_id }) {
+    const { db, now } = ctx;
+    const item = getItem(db, item_id),
+      session = required(currentRun(db, item_id));
+    if (session.state === "stopped") return { item };
+    if (!["working", "queued", "waiting_user"].includes(session.state)) fail("not_found");
+    // 処理ロジック3-3。送信担当が拾えない状態にしてからエンジンを止める。
+    update(db, "runs", session.id, { state: "stopped", stopped_at: now });
+    for (const send of all(
+      db,
+      "SELECT id FROM outbound WHERE state='waiting' AND (run_id=? OR item_id=?)",
+      session.id,
+      item_id
+    ))
+      undo(ctx, String(send.id), true);
+    // 受領が不明なものは照合だけ残す。再開しても送り直さない。
+    run(
+      db,
+      `UPDATE effect_outbox SET payload=json_set(payload,'$.stopped',1)
+      WHERE kind='send_outbound' AND json_extract(payload,'$.outbound_id') IN
+        (SELECT id FROM outbound WHERE state='sending' AND (run_id=? OR item_id=?))`,
+      session.id,
+      item_id
+    );
+    // 本人の答えと差分コメントは再開まで保留する（処理ロジック3-3）。
+    run(
+      db,
+      `UPDATE effect_outbox SET status='cancelled',completed_at=? WHERE status='pending'
+      AND kind NOT IN ('answer_request','send_outbound') AND json_extract(payload,'$.artifact_id') IS NULL
+      AND (run_id=? OR json_extract(payload,'$.item_id')=?)`,
+      now,
+      session.id,
+      item_id
+    );
+    // 送る前だったものは、上で判断待ちに戻っている。作業の状態を持つのは進行中だけ（コード定義書 3章）
+    const waiting = getItem(db, item_id).state !== "in_progress";
+    update(db, "items", item_id, { work_state: waiting ? null : "stopped", state_changed_at: now });
+    services(db).engine.cancel(session.id, now);
+    return { item: changed(ctx, item_id, true) };
+  },
+  resume_run(ctx, { item_id }) {
+    const item = getItem(ctx.db, item_id),
+      session = required(currentRun(ctx.db, item_id));
+    if (session.state !== "stopped") return { item };
+    available(ctx.db, session.choice.engine, false);
+    resume(ctx, item_id, session.id);
+    return { item: changed(ctx, item_id, true) };
+  },
+  save_automation: saveJob,
+  delete_automation: (ctx, { automation_id }) => removeJob(ctx, automation_id),
+  run_automation(ctx, { automation_id }) {
+    const job = required(automations(ctx.db).find((a) => a.id === automation_id));
+    const { item } = start(
+      ctx,
+      {
+        text: job.text,
+        attachments: [],
+        project_id: job.project_id,
+        mode: job.mode,
+        choice: job.choice,
+        separate_copy: true,
+        priority: null,
+        repeat: null,
+        match_text: null,
+        folder_id: null
+      },
+      job
+    );
+    const due = ctx.caller.actor === "system" && job.next_run_at !== null && job.next_run_at <= ctx.now;
+    update(ctx.db, "automations", job.id, {
+      last_run_at: ctx.now,
+      ...(due ? { next_run_at: nextRun(job.repeat, ctx.now) } : {})
+    });
+    return { item, automation: required(notifyJobs(ctx).find((a) => a.id === job.id)) };
+  }
+};

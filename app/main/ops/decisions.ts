@@ -9,6 +9,8 @@ import { sendingChoice } from "../db/policies";
 import { waitingSends, engines } from "../db/world";
 import { enqueue } from "../db/effects";
 import { learnAnswer, learnHide, recordSend, learnPriority } from "./learning";
+import { callerTrust } from "../policy";
+import { replyAttachments, replyViews } from "./attachments";
 import { saveUndo, type Change } from "./undo";
 import { changed, fail, getItem, required, type Context } from "./context";
 
@@ -239,7 +241,8 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
       work: null,
       command: null,
       trust: ctx.caller.actor === "user" ? "user" : trust,
-      at: now
+      at: now,
+      attachments: op.name === "reply" ? replyViews(db, item.id, op.input.attachments) : []
     });
     prev.message = message.id;
     ctx.events.push({ type: "thread.message", item_id: key, message });
@@ -343,6 +346,17 @@ function send(
 
 export function decide(ctx: Context, op: Input) {
   const { db, now, route, caller } = ctx;
+  const uploaded: string[] = [];
+  if (op.name === "reply" && op.input.attachments.length) {
+    const attachments = replyAttachments(
+      db,
+      op.input.item_id,
+      op.input.attachments,
+      callerTrust(caller),
+      uploaded
+    );
+    op = { name: "reply", input: { ...op.input, attachments } };
+  }
   const d = detail(db, required(itemRow(db, op.input.item_id)));
   const { item, proposal } = d;
   if (caller.actor !== "user" && op.name === "mark_done" && (item.reason !== "fyi" || d.request))
@@ -360,6 +374,7 @@ export function decide(ctx: Context, op: Input) {
       outcome: item.outcome,
       state_changed_at: item.state_changed_at
     },
+    uploaded: uploaded.length ? uploaded : undefined,
     proposal: proposal?.id,
     request: d.request?.id
   };

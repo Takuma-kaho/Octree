@@ -1,0 +1,39 @@
+import { seed } from "../demo/seed";
+import { exportData } from "../files/export";
+import { services, type Operations } from "./services";
+
+export const dataOps: Operations<"check_app_update" | "export_data" | "get_storage" | "delete_all"> = {
+  get_storage({ db }) {
+    return services(db).storage.sizes();
+  },
+  // 新しい版を探しに行くのは段階6から。それまでは、いまの版が最新
+  check_app_update({ db }) {
+    const { version } = services(db);
+    return { version, latest: version };
+  },
+  export_data({ db, now, selectedPath: path }) {
+    const { storage, version } = services(db);
+    if (path) exportData(db, storage.root, path, now, version);
+    return { path: path ?? null };
+  },
+  delete_all({ db, now, events }) {
+    const { storage, language } = services(db);
+    // 実行待ちを無効化し、相互参照している案件と自動の作業も同じ書き込みで消す。
+    db.exec(`UPDATE runs SET state='stopped' WHERE state IN ('queued','working','waiting_user');
+      PRAGMA defer_foreign_keys=ON;
+      DELETE FROM demo_messages; DELETE FROM demo_answers; DELETE FROM demo_folders; DELETE FROM demo_matches;
+      DELETE FROM demo_deliveries; DELETE FROM learning_counts; DELETE FROM effect_outbox;
+      DELETE FROM run_events; DELETE FROM undo_changes; DELETE FROM op_receipts;
+      DELETE FROM search_index; DELETE FROM logs; DELETE FROM sync_state;
+      DELETE FROM settings; DELETE FROM rules; DELETE FROM ask_turns; DELETE FROM pins;
+      DELETE FROM artifacts; DELETE FROM outbound; DELETE FROM requests; DELETE FROM runs;
+      DELETE FROM decisions; DELETE FROM options; DELETE FROM proposals; DELETE FROM messages;
+      DELETE FROM items; DELETE FROM automations; DELETE FROM policies; DELETE FROM client_apps;
+      DELETE FROM mcp_servers; DELETE FROM agents; DELETE FROM connector_scopes;
+      DELETE FROM connectors; DELETE FROM project_folders; DELETE FROM projects;`);
+    storage.clear();
+    seed(db, now, language);
+    events.push({ type: "data.deleted" });
+    return {};
+  }
+};

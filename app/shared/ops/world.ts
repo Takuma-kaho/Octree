@@ -40,7 +40,8 @@ export const worldOps = {
   get_storage: defineOp({
     about: "How much space the data on this computer uses.",
     input: Empty,
-    output: z.object({ bytes: z.number().int() }),
+    // items は案件と成果物のファイル
+    output: z.object({ items: z.number().int(), logs: z.number().int(), settings: z.number().int() }),
     callers: HUMAN,
     effect: "read",
     errors: []
@@ -63,10 +64,20 @@ export const worldOps = {
     errors: ["busy"]
   }),
 
+  check_app_update: defineOp({
+    about: "Look for a new version of this app.",
+    input: Empty,
+    // 新しい版がなければ latest は version と同じ
+    output: z.object({ version: z.string(), latest: z.string() }),
+    callers: { human: true, ai: false, auto: true },
+    effect: "read",
+    errors: ["timeout"]
+  }),
+
   // ---------- つながる先 ----------
   connect: defineOp({
     about: "Connect an account of an outside service.",
-    // fields は鍵の欄に入れたもの。ログにも、できごとにも、答えにも入れない
+    // fields は鍵の欄に入れたもの。名前は CONNECT_FIELDS のとおり。ログにも、できごとにも、答えにも入れない
     input: z.object({
       service: C.Service,
       method: C.ConnectMethod,
@@ -131,7 +142,7 @@ export const worldOps = {
     input: Empty,
     output: z.object({ engines: z.array(EngineInfo) }),
     callers: { human: true, ai: false, auto: true },
-    effect: "read",
+    effect: "reversible",
     errors: ["timeout"]
   }),
   save_engine: defineOp({
@@ -210,7 +221,8 @@ export const worldOps = {
     about: "Make a key for another app on this computer. It expires if unused.",
     input: z.object({ kind: C.AppKind, level: C.AppLevel }),
     // key を返すのはこの1回だけ。残すのは目印（ハッシュ）
-    output: AppOut.extend({ key: z.string(), expires_at: z.number().int() }),
+    // endpoint は受け付け口の住所（番号は、空いているものに変わることがある）
+    output: AppOut.extend({ key: z.string(), expires_at: z.number().int(), endpoint: z.string() }),
     callers: HUMAN,
     effect: "root",
     errors: ["busy"]

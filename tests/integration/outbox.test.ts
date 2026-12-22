@@ -371,3 +371,62 @@ it("元の相手と待機中の送信先が違えば、送信直前に止めて�
   expect(one(db, "SELECT op FROM logs WHERE target_id=?", send.outbound_id)?.op).toBe("send_cancelled");
   expect(one(db, "SELECT count(*) n FROM demo_deliveries")?.n).toBe(1);
 });
+
+it("作業IDのないマージも停止で判断待ちに戻り、送られない", () => {
+  const { call, db, advance } = fixture();
+  const key = { item_id: "itm_D01" };
+  call("decide", { ...key, option_id: "opt_D01_1", draft_body: null });
+  expect(one(db, "SELECT run_id FROM outbound WHERE item_id='itm_D01'")?.run_id).toBeNull();
+  advance(3999);
+  call("stop_run", key);
+  advance(30000);
+  expect(call("get_item", key)).toMatchObject({
+    decision: null,
+    item: { state: "needs_decision", outcome: null, work_state: null },
+    proposal: { id: "prp_D01" }
+  });
+  expect(one(db, "SELECT count(*) n FROM demo_deliveries")?.n).toBe(0);
+});
+it("送信待ちの自動返信を停止すると下書きを残して判断待ちに戻す", () => {
+  const { call, db, advance } = fixture();
+  call("set_policy", { ...person, level: "grace" });
+  call("decide", input);
+  advance(6000);
+  const send = call("get_overview", {}).waiting_sends[0]!;
+  const key = { item_id: send.item_id };
+  call("stop_run", key);
+  advance(30000);
+  expect(call("get_item", key)).toMatchObject({
+    decision: null,
+    item: { state: "needs_decision" },
+    draft: { body: send.body }
+  });
+  expect(one(db, "SELECT count(*) n FROM demo_deliveries")?.n).toBe(1);
+});
+it("受領不明のマージは停止後に未着が分かっても送り直さない", () => {
+  let now = 0,
+    sends = 0;
+  const b = createBackend({
+    clock: () => now,
+    sender: {
+      lookup: () => null,
+      send() {
+        sends++;
+        throw Error("未確認");
+      }
+    }
+  });
+  try {
+    const key = { item_id: "itm_D01" };
+    expect(b.call("decide", { ...key, option_id: "opt_D01_1", draft_body: null }).ok).toBe(true);
+    now += 4000;
+    b.tick();
+    expect(b.call("stop_run", key).ok).toBe(true);
+    now += 30000;
+    b.tick();
+    expect(sends).toBe(1);
+    expect(b.call("get_item", key)).toMatchObject({ value: { item: { state: "needs_decision" } } });
+  } finally {
+    b.close();
+  }
+});

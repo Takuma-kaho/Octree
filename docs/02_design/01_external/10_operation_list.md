@@ -126,6 +126,7 @@
 | フォルダを選ぶ | `choose_folder` | ○ | — |
 | フォルダを作る（GitHub にも） | `create_folder` | ○ | — |
 | 使っている量を見る | `get_storage` | ○ | — |
+| アプリの新しい版を探す | `check_app_update` | ○ | — |
 | 書き出す | `export_data` | ○ | — |
 | すべて消す（消したら、はじめての練習から） | `delete_all` | ○ | — |
 | キーの一覧を出す | — | ○ | ? |

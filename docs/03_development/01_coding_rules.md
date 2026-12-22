@@ -23,7 +23,7 @@
 | TypeScript | `strict` をオン |
 | 整形 | Prettier。保存のときに整える |
 | 見回り | ESLint。型を使う決まりもオン |
-| テスト | Vitest（単体・結合）、Playwright（画面） |
+| テスト | Vitest（単体・結合。アプリと同じ版の Node と SQLite で動かすため、Electron の中で走らせる）、Playwright（画面） |
 | 組み立て | electron-vite（画面・裏・入口をまとめて組み立てる）、electron-builder（配る形にする） |
 | 部品の管理 | pnpm |
 

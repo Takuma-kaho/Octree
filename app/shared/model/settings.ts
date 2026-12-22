@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Mode, Priority } from "../codes";
+import { Effort, Engine, Mode, Priority, Speed } from "../codes";
 
 // 設定の値（コード定義書 3-3・13章）。画面だけのもの（列の幅、書きかけ）は、ここに入れない
 export const Language = z.enum(["ja", "en", "zh-Hans", "zh-Hant", "ko", "es", "pt", "fr", "de"]);
@@ -25,6 +25,8 @@ export const Settings = z.object({
   inbox_rows: z.enum(["one_line", "two_lines"]),
   reduce_motion: z.enum(["system", "on", "off"]),
   scenery: z.boolean(),
+  // 新しいスレッドのはじめのモデル。許可のはじめの値は、エンジンごとに持つ（EngineInfo）
+  default_model: z.object({ engine: Engine, model: z.string(), effort: Effort, speed: Speed }),
   fallback_model: z.enum(["none", "codex", "claude"]),
   default_mode: Mode,
   default_priority: z.union([z.literal("agent_decides"), Priority]),
@@ -64,6 +66,7 @@ export const SETTING_DEFAULTS: Omit<Settings, "language"> = {
   inbox_rows: "one_line",
   reduce_motion: "system",
   scenery: true,
+  default_model: { engine: "claude_code", model: "Opus 5.5", effort: "medium", speed: "standard" },
   fallback_model: "none",
   default_mode: "ask_first",
   default_priority: "agent_decides",

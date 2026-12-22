@@ -15,6 +15,7 @@ it("既存のDBを更新前にコピーし失敗時は全体を戻す", () => {
     expect(one(db, "PRAGMA auto_vacuum")?.auto_vacuum).toBe(2);
     expect(one(db, "PRAGMA journal_mode")?.journal_mode).toBe("wal");
     expect(one(db, "PRAGMA foreign_keys")?.foreign_keys).toBe(1);
+    expect(one(db, "PRAGMA secure_delete")?.secure_delete).toBe(1);
     expect(() => db.exec("INSERT INTO logs(id,actor,op,at) VALUES ('x','unknown','reply',1)")).toThrow();
     db.exec("INSERT INTO logs(id,actor,op,at) VALUES ('x','user','reply',1)");
     expect(() => db.exec("INSERT INTO settings VALUES ('notify',json_quote('unknown'),1)")).toThrow();

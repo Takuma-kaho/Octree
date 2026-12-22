@@ -32,6 +32,20 @@ if (!app.requestSingleInstanceLock()) {
     try {
       backend = createBackend({
         path: dataPath("app.db"),
+        version: app.getVersion(),
+        dialogs: {
+          chooseFolder: async () => {
+            const result = await dialog.showOpenDialog({ properties: ["openDirectory"] });
+            return result.canceled ? null : (result.filePaths[0] ?? null);
+          },
+          saveExport: async (defaultPath) => {
+            const result = await dialog.showSaveDialog({
+              defaultPath,
+              filters: [{ name: "ZIP", extensions: ["zip"] }]
+            });
+            return result.canceled ? null : (result.filePath ?? null);
+          }
+        },
         language: Language.catch("en").parse(
           app
             .getLocale()

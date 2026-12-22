@@ -1,4 +1,4 @@
-import { SETTING_DEFAULTS, type Language } from "@shared/model/settings";
+import type { Language } from "@shared/model/settings";
 import { insert, one, transaction, type Db } from "../db";
 import { changeSettings } from "../db/settings";
 import { setCount, streakKey } from "../db/learning";
@@ -16,9 +16,10 @@ function friday(now: number) {
 
 export function seed(db: Db, now: number, language: Language) {
   const ago = (minutes: number) => now - minutes * 60000;
-  transaction(db, () => {
+  const populate = () => {
     if (one(db, "SELECT 1 FROM settings UNION ALL SELECT 1 FROM items LIMIT 1")) return;
-    changeSettings(db, { ...SETTING_DEFAULTS, language }, now);
+    // ほかの設定は、変えたものだけを残す（はじめの値は getSettings が補う）
+    changeSettings(db, { language }, now);
     for (const { folders, ...p } of projects) {
       insert(db, "projects", p);
       folders.forEach((path, seq) =>
@@ -51,6 +52,7 @@ export function seed(db: Db, now: number, language: Language) {
         permission: "auto",
         files: [],
         last_run_at: minutes ? ago(minutes) : null,
+        time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         next_run_at: minutes ? null : friday(now)
       });
     for (const { minutes, ...r } of rules)
@@ -135,7 +137,9 @@ export function seed(db: Db, now: number, language: Language) {
       reindex(db, item.id);
     }
     seedHistory(db, ago);
-  });
+  };
+  if (db.isTransaction) populate();
+  else transaction(db, populate);
 }
 function seedHistory(db: Db, ago: (minutes: number) => number) {
   const requests = [

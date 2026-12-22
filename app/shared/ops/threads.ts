@@ -10,7 +10,7 @@ const AutomationId = z.object({ automation_id: z.string() });
 export const threadOps = {
   start_thread: defineOp({
     about:
-      "Start new work with an agent. Say what to do and how to know it is finished. The permission cannot be stronger than your own.",
+      "Start new work with an agent. Say what to do and how to know it is finished. Stay within your permission. Only the user can set repeat. Otherwise pass null.",
     input: z
       .object({
         text: z.string(),
@@ -24,7 +24,9 @@ export const threadOps = {
         priority: C.Priority.nullable(),
         mode: C.Mode,
         choice: ModelChoice,
-        repeat: Repeat.nullable()
+        repeat: Repeat.nullable(),
+        // くり返しが「似たものが来たとき」のときの条件。null なら、書いた文から決める
+        match_text: z.string().nullable()
       })
       .refine((v) => v.text.trim() !== "" || v.attachments.length > 0, "text or attachments"),
     output: z.object({ item: ItemSummary, automation: Automation.nullable() }),
@@ -34,7 +36,7 @@ export const threadOps = {
   }),
   reply_thread: defineOp({
     about:
-      "Ask a thread to continue, change direction, or do more. A stopped or finished thread starts working again.",
+      "Ask a thread to continue, change direction, or do more. Only the user can resume stopped work. Wait for them to restart it.",
     input: ItemId.extend({ body: z.string(), attachments: z.array(Attachment), choice: ModelChoice }),
     output: z.object({ item: ItemSummary, message: Message }),
     callers: { human: true, ai: "work", auto: false },
