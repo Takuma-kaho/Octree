@@ -18,7 +18,7 @@ import { one } from "../../app/main/db";
 import { getSettings } from "../../app/main/db/settings";
 import { attachmentResponse } from "../../app/main/files/storage";
 
-it("保存先を選んで書き出し、すべて消したらデモに戻る", () => {
+it("保存先を選んで書き出し、すべて消したらデモに戻る", async () => {
   const dir = mkdtempSync(join(tmpdir(), "octree-export-"));
   const path = join(dir, "app.db"),
     zip = join(dir, "test.zip");
@@ -30,16 +30,16 @@ it("保存先を選んで書き出し、すべて消したらデモに戻る", (
     emit: (e) => events.push(e.type)
   });
   try {
-    expect(b.call("export_data", {})).toEqual({ ok: true, value: { path: null } });
+    expect(await b.call("export_data", {})).toEqual({ ok: true, value: { path: null } });
     destination = join(dir, "missing", "export.zip");
-    expect(b.call("export_data", {})).toMatchObject({ error: { code: "busy" } });
+    expect(await b.call("export_data", {})).toMatchObject({ error: { code: "busy" } });
     destination = zip;
     expect(b.call("save_draft", { item_id: "itm_D04", body: "private: contact+octree@example.org" }).ok).toBe(
       true
     );
     b.call("set_setting", { changes: { sound: false } });
     b.db.exec("UPDATE items SET deleted_at=1 WHERE id='itm_P02'");
-    expect(b.call("export_data", {})).toEqual({ ok: true, value: { path: zip } });
+    expect(await b.call("export_data", {})).toEqual({ ok: true, value: { path: zip } });
     const data = readFileSync(zip);
     expect(data.readUInt32LE()).toBe(0x04034b50);
     expect(data.readUInt32LE(data.length - 22)).toBe(0x06054b50);
@@ -193,6 +193,56 @@ it("全消去の確定直後に終了しても、起動時にコピーとログ�
       next.close();
     }
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it.each(["export_data", "choose_folder"] as const)(
+  "%s の選択中にも時刻処理と取り消しが動き、閉じたときは記録しない",
+  async (name) => {
+    const dialog = Promise.withResolvers<string | null>();
+    const states: boolean[] = [];
+    let now = 1800000000000;
+    const choose = (): Promise<string | null> => {
+      states.push(b.db.isTransaction);
+      return dialog.promise;
+    };
+    const b = createBackend({ clock: () => now, dialogs: { saveExport: choose, chooseFolder: choose } });
+    try {
+      expect((await b.call(name, {}, { actor: "other_app", id: "cli_02" })).ok).toBe(false);
+      expect(states).toEqual([]);
+      expect(b.call("decide", { item_id: "itm_D01", option_id: "opt_D01_1", draft_body: null }).ok).toBe(
+        true
+      );
+      const pending = b.call(name, {}, undefined, "op_dialog");
+      expect(states).toEqual([false]);
+      expect(b.call("mark_done", { item_id: "itm_D04" }).ok).toBe(true);
+      const undo_id = one(b.db, "SELECT id FROM undo_changes WHERE item_id='itm_D04'")?.id;
+      expect(b.call("undo", { undo_id }).ok).toBe(true);
+      now += 4000;
+      b.tick();
+      expect(one(b.db, "SELECT state FROM outbound WHERE item_id='itm_D01'")?.state).toBe("sent");
+      dialog.resolve(null);
+      expect(await pending).toEqual({ ok: true, value: { path: null } });
+      expect(one(b.db, "SELECT 1 FROM logs WHERE op=?", name)).toBeUndefined();
+      expect(one(b.db, "SELECT 1 FROM op_receipts WHERE op_id='op_dialog'")).toBeUndefined();
+    } finally {
+      b.close();
+    }
+  }
+);
+it("選択後に書き出し、同じ操作IDで再び選ばせない", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "octree-dialog-"));
+  const path = join(dir, "chosen.zip");
+  const saveExport = vi.fn(() => Promise.resolve(path));
+  const b = createBackend({ dialogs: { saveExport } });
+  try {
+    for (let i = 0; i < 2; i++)
+      expect(await b.call("export_data", {}, undefined, "op_zip")).toEqual({ ok: true, value: { path } });
+    expect(saveExport).toHaveBeenCalledOnce();
+    expect(existsSync(path)).toBe(true);
+  } finally {
+    b.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

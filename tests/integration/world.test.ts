@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -137,13 +137,13 @@ it("外部アプリは2.4秒後につながり、期限切れ、停止、削除�
   advance(600000);
   expect(state()).toBe("waiting");
 });
-it("プロジェクトの保存、フォルダの順序、アーカイブ、復元", () => {
+it("プロジェクトの保存、フォルダの順序、アーカイブ、復元", async () => {
   const { call, invoke } = fixture();
   const input = { name: "My App", github: true };
-  expect(call("choose_folder", {}).path).toBeNull();
+  expect(await invoke("choose_folder", {})).toEqual({ ok: true, value: { path: null } });
   const { path } = call("create_folder", input);
   expect(path).toBe("~/Developer/my-app");
-  expect(invoke("create_folder", input)).toMatchObject({ error: { code: "duplicate" } });
+  expect(call("create_folder", input)).toEqual({ path: "~/Developer/my-app-2", github_repo: "my-app-2" });
   expect(invoke("create_folder", { ...input, name: "../bad" })).toMatchObject(invalid);
   call("disconnect", { connector_id: "con_04" });
   expect(invoke("create_folder", { ...input, name: "another" })).toMatchObject({
@@ -180,4 +180,32 @@ it("書き込み失敗時は接続情報も更新の通知も残らない", () =
   expect(invoke("update_engine", { engine_id: "agt_02" })).toMatchObject({ error: { code: "busy" } });
   expect(one(db, "SELECT count(*) n FROM client_apps")?.n).toBe(2);
   expect(events).toEqual([]);
+});
+
+it("日本語名が重なったときはディスクと登録済みの両方を避けて連番にする", () => {
+  const dir = mkdtempSync(join(tmpdir(), "octree-folder-"));
+  const path = join(dir, "new-project");
+  const b = createBackend({ dialogs: { createFolder: () => ({ path, github_repo: null }) } });
+  try {
+    const input = { name: "新規", github: false };
+    expect(b.call("create_folder", input)).toMatchObject({ ok: true, value: { path } });
+    mkdirSync(path + "-2");
+    expect(
+      b.call("save_project", {
+        id: null,
+        name: "既存",
+        folders: [path + "-3"],
+        icon: "dot",
+        color: "#ffffff"
+      }).ok
+    ).toBe(true);
+    expect(b.call("create_folder", { ...input, name: "開発" })).toMatchObject({
+      ok: true,
+      value: { path: path + "-4" }
+    });
+    expect(b.call("create_folder", input)).toMatchObject({ ok: true, value: { path: path + "-5" } });
+  } finally {
+    b.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

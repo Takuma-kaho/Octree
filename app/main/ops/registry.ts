@@ -37,9 +37,17 @@ export interface RuntimeOptions {
   dialogs?: Partial<Dialogs>;
   schedule?: (tick: () => void) => () => void;
 }
+export type ImmediateOp = Exclude<OpName, "export_data" | "choose_folder">;
 interface Core {
   db: Db;
-  call: (name: string, raw: unknown, identity?: Identity, opId?: string) => OpReply;
+  call(this: void, name: ImmediateOp, raw: unknown, identity?: Identity, opId?: string): OpReply;
+  call(
+    this: void,
+    name: string,
+    raw: unknown,
+    identity?: Identity,
+    opId?: string
+  ): OpReply | Promise<OpReply>;
   tick: () => void;
   close: () => void;
 }

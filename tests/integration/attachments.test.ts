@@ -92,7 +92,7 @@ it("添付を独立したファイルとして表示・書き出しし、判断�
     dialogs: { saveExport: () => zip, chooseFolder: () => dir }
   });
   try {
-    expect(b.call("choose_folder", {})).toEqual({ ok: true, value: { path: dir } });
+    expect(await b.call("choose_folder", {})).toEqual({ ok: true, value: { path: dir } });
     const result = b.call("ask", ask);
     if (!result.ok) throw Error(result.error.code);
     const src = OPS.ask.output.parse(result.value).turn.attachments[0]!.src!.slice(5);
@@ -104,7 +104,7 @@ it("添付を独立したファイルとして表示・書き出しし、判断�
     );
     expect(JSON.stringify(b.db.prepare("SELECT payload FROM outbound").all())).not.toContain(file.data);
     expect(readdirSync(join(dir, "files", "itm_D04"))).toHaveLength(1);
-    expect(b.call("export_data", {}).ok).toBe(true);
+    expect((await b.call("export_data", {})).ok).toBe(true);
     if (process.platform !== "win32") {
       execFileSync("unzip", ["-t", zip]);
       expect(execFileSync("unzip", ["-p", zip, "files/" + src]).toString("base64")).toBe(image.data);

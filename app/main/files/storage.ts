@@ -14,8 +14,8 @@ import { afterTransaction, all, one, type Db } from "../db";
 import { resolveInside } from "../safe-path";
 
 export interface Dialogs {
-  chooseFolder(): string | null;
-  saveExport(name: string): string | null;
+  chooseFolder(): string | null | Promise<string | null>;
+  saveExport(name: string): string | null | Promise<string | null>;
   createFolder(name: string, github: boolean): { path: string; github_repo: string | null };
 }
 export const demoDialogs: Dialogs = {

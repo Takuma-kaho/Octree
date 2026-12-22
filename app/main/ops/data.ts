@@ -11,13 +11,10 @@ export const dataOps: Operations<"check_app_update" | "export_data" | "get_stora
     const { version } = services(db);
     return { version, latest: version };
   },
-  export_data({ db, now }) {
-    const { dialogs, storage, version } = services(db);
-    const date = new Date(now);
-    const day = new Date(now - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    const path = dialogs.saveExport("export-" + day + ".zip");
+  export_data({ db, now, selectedPath: path }) {
+    const { storage, version } = services(db);
     if (path) exportData(db, storage.root, path, now, version);
-    return { path };
+    return { path: path ?? null };
   },
   delete_all({ db, now, events }) {
     const { storage, language } = services(db);

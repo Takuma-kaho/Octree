@@ -8,7 +8,8 @@ import { identify, authorize, type Identity } from "../db/access";
 import { seed } from "../demo/seed";
 import { publish } from "../events";
 import type { Review } from "../policy";
-import { handlers, register, type RuntimeOptions } from "./registry";
+import { services } from "./services";
+import { handlers, register, type RuntimeOptions, type ImmediateOp } from "./registry";
 import { changed, fail, Failure, getItem, type Context } from "./context";
 import { fakeSender, processOne, restartGrace, type Sender } from "./outbox";
 import { saveReplyDraft } from "./decisions";
@@ -84,7 +85,14 @@ export function createBackend(options: Options = {}) {
     db.close();
     throw error;
   }
-  function call(name: string, raw: unknown, identity: Identity = { actor: "user" }, opId?: string): OpReply {
+  function call(name: ImmediateOp, raw: unknown, identity?: Identity, opId?: string): OpReply;
+  function call(name: string, raw: unknown, identity?: Identity, opId?: string): OpReply | Promise<OpReply>;
+  function call(
+    name: string,
+    raw: unknown,
+    identity: Identity = { actor: "user" },
+    opId?: string
+  ): OpReply | Promise<OpReply> {
     const events: OctreeEvent[] = [];
     try {
       if (typeof name !== "string" || !isOpName(name))
@@ -92,7 +100,6 @@ export function createBackend(options: Options = {}) {
       const parsed = OPS[name].input.safeParse(raw);
       if (!parsed.success) fail("invalid_request", "Check the operation arguments and try again.");
       const input: Record<string, unknown> = parsed.data;
-      const now = clock();
       // preload の2引数でも同じ操作を再試行できる。主体は引数から決めない。
       if (!opId && raw && typeof raw === "object" && "op_id" in raw) {
         if (typeof raw.op_id !== "string") fail("invalid_request");
@@ -100,7 +107,8 @@ export function createBackend(options: Options = {}) {
       }
       const key = opId ?? id("op");
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(key)) fail("invalid_request");
-      const value = transaction(db, () => {
+      const check = () => {
+        const now = clock();
         const caller = identify(db, identity, now);
         if (!caller) fail("not_allowed", "Reconnect the caller first.");
         const route = authorize(db, caller, name, input, review);
@@ -116,20 +124,40 @@ export function createBackend(options: Options = {}) {
             prior.input_hash !== inputHash(input)
           )
             fail("duplicate", "Use a new operation ID.");
-          return json(prior.result);
+          return { cached: json(prior.result) };
         }
-        const result = dispatch({ db, now, events, opId: key, caller, route, review }, name, input);
-        record(db, key, caller, route, name, input, result, now, !!opId);
-        return result;
-      });
-      publish(events, emit);
-      return { ok: true, value };
-    } catch (error) {
-      if (error instanceof Failure) return { ok: false, error: { code: error.code, hint: error.message } };
-      return {
-        ok: false,
-        error: { code: "busy", hint: "Refresh and try again. If this continues, reopen the app." }
+        return { caller, route, now };
       };
+      const execute = (selectedPath?: string): OpReply => {
+        const value = transaction(db, () => {
+          const checked = check();
+          if ("cached" in checked) return checked.cached;
+          const { caller, route, now } = checked;
+          const result = dispatch(
+            { db, now, events, opId: key, caller, route, review, selectedPath },
+            name,
+            input
+          );
+          record(db, key, caller, route, name, input, result, now, !!opId);
+          return result;
+        });
+        publish(events, emit);
+        return { ok: true, value };
+      };
+      if (name !== "choose_folder" && name !== "export_data") return execute();
+      // 選択を待つ間も送信と取り消しを進める。選択後は権限と重複をもう一度確かめる。
+      const checked = check();
+      if ("cached" in checked) return { ok: true, value: checked.cached };
+      const { dialogs } = services(db);
+      const date = new Date(checked.now);
+      const day = new Date(checked.now - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      const selected =
+        name === "choose_folder" ? dialogs.chooseFolder() : dialogs.saveExport("export-" + day + ".zip");
+      return Promise.resolve(selected)
+        .then((path): OpReply => (path === null ? { ok: true, value: { path: null } } : execute(path)))
+        .catch(operationError);
+    } catch (error) {
+      return operationError(error);
     }
   }
   function tick() {
@@ -153,4 +181,12 @@ export function createBackend(options: Options = {}) {
       publish(events, emit);
     }
   }
+}
+
+function operationError(error: unknown): OpReply {
+  if (error instanceof Failure) return { ok: false, error: { code: error.code, hint: error.message } };
+  return {
+    ok: false,
+    error: { code: "busy", hint: "Refresh and try again. If this continues, reopen the app." }
+  };
 }

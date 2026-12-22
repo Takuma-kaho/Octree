@@ -8,7 +8,7 @@ import { sending } from "../../app/main/db/migrations/002-sending";
 import { receipts } from "../../app/main/db/migrations/003-receipts";
 
 import { createBackend } from "../../app/main/ops/entry";
-it("受領記録の更新済みDBからも移行し、閉じていた間の実行は一度だけにする", () => {
+it("受領記録の更新済みDBからも移行し、閉じていた間の実行は一度だけにする", async () => {
   const dir = mkdtempSync(join(tmpdir(), "octree-migration-")),
     path = join(dir, "app.db");
   const version3 = openDatabase(path, [initial, sending, receipts]);
@@ -36,7 +36,7 @@ it("受領記録の更新済みDBからも移行し、閉じていた間の実�
             ]
           }
         });
-        expect(b.call("export_data", {}).ok).toBe(true);
+        expect((await b.call("export_data", {})).ok).toBe(true);
         b.tick();
         expect(one(b.db, "SELECT count(*) n FROM items WHERE automation_id='aut_03'")?.n).toBe(1);
         expect(one(b.db, "PRAGMA user_version")?.user_version).toBe(6);

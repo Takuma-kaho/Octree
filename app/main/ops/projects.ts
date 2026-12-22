@@ -1,3 +1,6 @@
+import { lstatSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { all, id, insert, one, run, update } from "../db";
 import { projects, rules } from "../db/world";
 import { reindex } from "../db/search";
@@ -16,8 +19,8 @@ function archive(ctx: Context, key: string, state: "active" | "archived") {
 export const projectOps: Operations<
   "save_project" | "archive_project" | "restore_project" | "choose_folder" | "create_folder"
 > = {
-  choose_folder({ db }) {
-    return { path: services(db).dialogs.chooseFolder() };
+  choose_folder({ selectedPath }) {
+    return { path: selectedPath ?? null };
   },
   create_folder({ db }, { name, github }) {
     if (!name.trim() || /[/\\\0]/.test(name) || /^\.{1,2}$/.test(name.trim()))
@@ -27,18 +30,28 @@ export const projectOps: Operations<
       !one(db, "SELECT 1 FROM connectors WHERE service='github' AND enabled AND state!='disconnected'")
     )
       fail("not_connected", "Connect GitHub first.");
-    const folder = services(db).dialogs.createFolder(name, github);
-    if (
-      one(
-        db,
-        "SELECT 1 FROM project_folders WHERE path=? UNION ALL SELECT 1 FROM demo_folders WHERE path=?",
-        folder.path,
-        folder.path
+    const base = services(db).dialogs.createFolder(name, github);
+    // 日本語だけの名前は同じ候補になる。未登録の実フォルダも上書きしない。
+    for (let i = 1; ; i++) {
+      const suffix = i === 1 ? "" : "-" + i;
+      const path = base.path + suffix;
+      const disk = path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
+      if (
+        lstatSync(disk, { throwIfNoEntry: false }) ||
+        one(
+          db,
+          "SELECT 1 FROM project_folders WHERE path IN (?,?) UNION ALL SELECT 1 FROM demo_folders WHERE path IN (?,?)",
+          path,
+          disk,
+          path,
+          disk
+        )
       )
-    )
-      fail("duplicate", "Choose a different folder name.");
-    insert(db, "demo_folders", folder);
-    return folder;
+        continue;
+      const folder = { path, github_repo: base.github_repo ? base.github_repo + suffix : null };
+      insert(db, "demo_folders", folder);
+      return folder;
+    }
   },
   save_project(ctx, input) {
     const { db } = ctx;

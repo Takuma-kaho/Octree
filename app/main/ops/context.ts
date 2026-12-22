@@ -9,6 +9,7 @@ export interface Context {
   db: Db;
   now: number;
   opId: string;
+  selectedPath?: string;
   events: OctreeEvent[];
   caller: Caller;
   route: Route;
