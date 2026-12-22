@@ -1,11 +1,15 @@
-/* はじめて開いたとき：サイドバーなしの1枚。下にドット絵の森 */
+/* はじめて開いたとき：サイドバーなしの1枚。練習の最後の大きな木の前に、カードが1枚 */
 .app.is-welcome .shell, .app.is-welcome #sidebarToggle, .app.is-welcome .chrome-main > * { visibility: hidden; }
-.wl { position: absolute; inset: 40px 6px 6px; z-index: 20; display: grid; overflow: hidden auto; border: 1px solid var(--hair); border-radius: 10px; background: var(--card); }
+.wl { position: absolute; inset: 40px 6px 6px; z-index: 20; display: grid; place-items: center; overflow: hidden; border-radius: 16px; background: color-mix(in srgb, var(--fg) 4.5%, var(--card)); }
+.wl-scene { position: absolute; inset: 0; color: var(--fg); }
+.wl-scene[hidden] { display: none; }
 .wl[hidden] { display: none; }
-.wl-in { position: relative; z-index: 1; width: min(440px, calc(100% - 48px)); margin: auto; padding: 28px 0 96px; animation: itm-up .28s var(--ease) backwards; }
-.wl-mark { display: grid; place-items: center; margin-bottom: 14px; }
+.wl-in { position: relative; z-index: 1; display: flex; flex-direction: column; overflow: hidden; width: min(460px, calc(100% - 48px)); max-height: calc(100% - 40px); padding: 0 0 20px; border: 1px solid var(--hair); border-radius: 18px; background: var(--popover); box-shadow: 0 24px 60px -28px rgba(0, 0, 0, .45); animation: itm-up .28s var(--ease) backwards; }
+/* 高さが足りないときは、中身だけ送る。ボタンはいつも見える */
+.wl-list { flex: 0 1 auto; min-height: 0; overflow: hidden auto; padding: 22px 22px 2px; }
+.wl-mark { display: grid; place-items: center; margin-bottom: 4px; }
 .wl-in h2 { margin: 18px 2px 7px; color: var(--muted); font-size: 13px; font-weight: 500; }
-.wl-card { overflow: hidden; border: 1px solid var(--hair); border-radius: 12px; background: var(--card); }
+.wl-card { overflow: hidden; border: 1px solid var(--hair); border-radius: 12px; background: none; }
 .wl-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0 10px 0 13px; font-size: 14.5px; text-align: left; }
 .wl-row + .wl-row { border-top: 1px solid var(--hair); }
 .wl-row b { font-weight: 500; }
@@ -18,11 +22,10 @@
 .wl-ok { display: flex; align-items: center; gap: 5px; padding-right: 4px; color: var(--muted); font-size: 13.5px; }
 .wl-ok .ak-ic, .wl-app[disabled] > .ak-ic { width: 15px; height: 15px; color: var(--working); }
 .wl-apps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.wl-app { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 12px; border: 1px solid var(--hair); border-radius: 12px; background: var(--card); font-size: 14.5px; text-align: left; transition: background-color .12s; }
+.wl-app { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 12px; border: 1px solid var(--hair); border-radius: 12px; background: none; font-size: 14.5px; text-align: left; transition: background-color .12s; }
 .wl-app:hover:not([disabled]) { background: var(--hover); }
 .wl-app[disabled] { cursor: default; }
 .wl-app b { flex: 1; font-weight: 500; }
 .wl-app > .ak-ic { width: 15px; height: 15px; color: var(--muted); }
-.wl-go { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; height: 42px; margin-top: 22px; border-radius: 11px; background: var(--fg); color: var(--card); font-size: 14.5px; font-weight: 500; }
+.wl-go { display: flex; align-items: center; justify-content: center; gap: 9px; flex: none; height: 42px; margin: 18px 22px 0; border-radius: 11px; background: var(--fg); color: var(--card); font-size: 14.5px; font-weight: 500; }
 .wl-go kbd { border-color: transparent; background: color-mix(in srgb, var(--card) 20%, transparent); color: inherit; }
-.wl > .nt-scene { position: absolute; bottom: 0; }
