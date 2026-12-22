@@ -16,7 +16,7 @@ export const askOps = {
       question: z.string(),
       attachments: z.array(Attachment),
       choice: ModelChoice,
-      // やり直すときは、置きかえる答え
+      // やり直すときは、置きかえる答え。attachments が空なら、前に付けたものをそのまま使う
       replace_turn_id: z.string().nullable()
     }),
     output: z.object({ turn: AskTurn }),
