@@ -94,6 +94,20 @@ test.describe("画面の基本操作とキーだけの片づけ", () => {
     expect(problems).toEqual([]);
   });
 
+  test("一覧の Enter は案件を開くだけで、まだ何も決めない", async ({ page }) => {
+    await enterInbox(page);
+    const first = (await page.locator(".ibx-row").first().getAttribute("data-id")) ?? "";
+    await page.keyboard.press("j");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#item")).toBeVisible();
+    // 決めるときは、押したのが見えるように少し待ってから進む。その時間を過ぎても、何も起きないこと
+    await page.waitForTimeout(400);
+    await expect(page.locator("[data-undo]")).toHaveCount(0);
+    await expect(page.locator("#pager")).toHaveText("1 / 15");
+    await page.locator("#navBack").click();
+    await expect(page.locator(`.ibx-row[data-id="${first}"]`)).toBeVisible();
+  });
+
   test("キーだけで判断待ちをすべて片づけられる", async ({ page, problems }) => {
     await enterInbox(page);
 
@@ -111,8 +125,7 @@ test.describe("画面の基本操作とキーだけの片づけ", () => {
     await expect(page.locator(".ibx-row.is-sel")).toHaveCount(1);
     await page.keyboard.press("Enter");
     await expect(page.locator("#item")).toBeVisible();
-    // 試作品では Inbox の Enter が同一イベントで item.js にも伝播するため、160ms 後の状態に落ち着かせる
-    await page.waitForTimeout(250);
+    await expect(page.locator("#pager")).toHaveText(`1 / ${initialCount}`);
 
     // 残っている判断待ちをすべてキーボードだけで片づける
     let cleared = 0;
@@ -144,8 +157,7 @@ test.describe("画面の基本操作とキーだけの片づけ", () => {
         .not.toBe("same");
     }
 
-    expect(cleared).toBeGreaterThanOrEqual(initialCount - 1);
-    expect(cleared).toBeLessThanOrEqual(initialCount);
+    expect(cleared).toBe(initialCount);
     await expect(page.locator("#inbox")).toBeVisible();
     await expect(page.locator(".ibx-empty")).toBeVisible();
     await expect(page.locator("#sideInboxCount")).toHaveText("");
