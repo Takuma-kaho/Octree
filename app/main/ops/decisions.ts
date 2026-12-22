@@ -12,6 +12,20 @@ import { learnAnswer, learnHide, recordSend, learnPriority } from "./learning";
 import { saveUndo, type Change } from "./undo";
 import { changed, fail, getItem, required, type Context } from "./context";
 
+export function saveReplyDraft(ctx: Context, item: ItemSummary, body: string) {
+  if (!item.connector_id || !item.sender?.trim())
+    fail(
+      "invalid_request",
+      "Choose an item with a connected service and a recipient. Use reply to continue agent work."
+    );
+  if (!saveDraft(ctx.db, item, body, ctx.now, ctx.caller))
+    fail("not_allowed", "The user edited this draft. Leave it for the user to send.");
+}
+
+function recipient({ item, draft }: ItemDetail) {
+  return draft?.to.trim() || item.sender?.trim() || sourceName(item);
+}
+
 export function priority(ctx: Context, { item_id, priority }: OpParsed<"set_priority">) {
   const item = getItem(ctx.db, item_id);
   const previous: Change = { item: { priority: item.priority, priority_source: item.priority_source } };
@@ -59,7 +73,7 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
     case "reply_by_voice": {
       const body = op.input.body.trim();
       if (!body && (op.name !== "reply" || !op.input.attachments.length)) fail("invalid_request");
-      const status = "Sent to " + (draft?.to ?? item.sender ?? sourceName(item));
+      const status = "Sent to " + recipient(d);
       if (item.connector_id)
         return {
           kind: "reply",
@@ -270,7 +284,7 @@ function send(
   const key = id("out");
   const delegated = route.result === "grace" || route.result === "direct";
   const runId = caller.actor === "agent" ? caller.id : null;
-  const to = draft?.to ?? item.sender ?? String(connection.account_label);
+  const to = p.external === "send_reply" ? recipient(d) : (item.sender ?? String(connection.account_label));
   const payload = {
     result_text: p.status,
     outcome: p.outcome ?? null,
@@ -343,7 +357,7 @@ export function decide(ctx: Context, op: Input) {
   if (learned) p.status = "Hidden · rule learned";
   if (delegated && p.external === "send_reply") {
     p.status = "Replied for you";
-    if (p.body !== undefined) saveDraft(db, item, p.body, now);
+    if (p.body !== undefined) saveReplyDraft(ctx, item, p.body);
   }
   const replyRoute: ReplyRoute =
     p.choice && p.choice.engine !== item.source ? "new_thread_with_summary" : "same_thread";

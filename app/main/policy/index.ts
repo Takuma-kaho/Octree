@@ -68,6 +68,18 @@ export function selectRule(action: Action, rules: Rule[]) {
   if (!first || (second && rank(first) === rank(second) && first.level === second.level)) return null;
   return first;
 }
+export function callerTrust(caller: Caller): C.Trust {
+  switch (caller.actor) {
+    case "other_app":
+      return "external_untrusted";
+    case "agent":
+      return caller.trust;
+    case "user":
+      return "user";
+    case "system":
+      return "local_workspace";
+  }
+}
 export function weakest(...values: C.Trust[]): C.Trust {
   return values.includes("external_untrusted")
     ? "external_untrusted"
@@ -127,12 +139,7 @@ export function route(context: Context, review?: Review): Route {
       return human;
     const rule = selectRule(action, context.rules);
     if (!rule || rule.level === "human_first") return human;
-    const source =
-      caller.actor === "other_app"
-        ? "external_untrusted"
-        : caller.actor === "agent"
-          ? caller.trust
-          : "local_workspace";
+    const source = callerTrust(caller);
     if (!C.Trust.safeParse(source).success) return human;
     const trust = weakest(action.trust, source);
     if (trust === "external_untrusted") {

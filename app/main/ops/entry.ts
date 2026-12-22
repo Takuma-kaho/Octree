@@ -10,7 +10,7 @@ import type { Review } from "../policy";
 import { handlers } from "./items";
 import { changed, fail, Failure, getItem, type Context } from "./context";
 import { fakeSender, processOne, type Sender } from "./outbox";
-import { saveDraft } from "../db/items";
+import { saveReplyDraft } from "./decisions";
 
 interface Options {
   path?: string;
@@ -25,7 +25,7 @@ function waitForUser(ctx: Context, input: Record<string, unknown>) {
   if (item.state !== "needs_decision") fail("duplicate");
   const body = input.body ?? input.draft_body;
   if (typeof body === "string") {
-    saveDraft(ctx.db, item, body, ctx.now);
+    saveReplyDraft(ctx, item, body);
     changed(ctx, item.id, true);
   }
   return { status: "waiting_for_user", item_id: item.id };

@@ -1,13 +1,13 @@
 import type { OpParsed, OpOutput } from "@shared/ops";
 import type { itemOps } from "@shared/ops/items";
 import { all, one, run, update, type Db } from "../db";
-import { artifact, detail, itemRow, saveDraft, summary } from "../db/items";
+import { artifact, detail, itemRow, summary } from "../db/items";
 import { notices, overview, projects, recent, rules } from "../db/world";
 import { policies, setPolicy } from "../db/policies";
 import { search } from "../db/search";
 import { changeSettings } from "../db/settings";
 import { changed, fail, getItem, required, type Context } from "./context";
-import { decide, priority } from "./decisions";
+import { decide, priority, saveReplyDraft } from "./decisions";
 import { reviewWaiting } from "./outbox";
 import { undo } from "./undo";
 
@@ -107,7 +107,7 @@ export const handlers: Handlers = {
       one(ctx.db, "SELECT id FROM outbound WHERE item_id=? AND state='waiting'", item_id)
     )
       fail("invalid_request");
-    saveDraft(ctx.db, item, body, ctx.now);
+    saveReplyDraft(ctx, item, body);
     return { item: changed(ctx, item_id, true) };
   },
   move_to_project(ctx, { item_id, project_id }) {

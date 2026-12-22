@@ -1,6 +1,8 @@
 import { ItemSummary, ItemDetail, Message, Run, Proposal } from "@shared/model/item";
 import { Artifact } from "@shared/model/artifact";
 import { all, one, insert, update, id, json, type Row, type Db } from ".";
+import { itemTrust } from "./access";
+import { callerTrust, weakest, type Caller } from "../policy";
 import { sendingChoice } from "./policies";
 
 export function summary(r: Row) {
@@ -20,13 +22,22 @@ export function appendMessage(db: Db, itemId: string, message: Omit<Message, "id
   insert(db, "messages", { ...value, item_id: itemId });
   return value;
 }
-export function saveDraft(db: Db, item: ItemSummary, body: string, at: number) {
-  const old = one(db, "SELECT id FROM messages WHERE item_id=? AND kind='draft'", item.id);
-  if (old) update(db, "messages", String(old.id), { body });
+export function saveDraft(db: Db, item: ItemSummary, body: string, at: number, caller: Caller) {
+  const old = one(
+    db,
+    "SELECT id,author_kind,body,original_body FROM messages WHERE item_id=? AND kind='draft'",
+    item.id
+  );
+  const user = caller.actor === "user";
+  // 前の版で編集された文も守る。AIの再提案は次の編集の比較元になる。
+  if (!user && old && (old.author_kind === "user" || old.body !== old.original_body)) return false;
+  // 既存の下書きも案件の印に含まれる（データ構造設計4章）。
+  const trust = weakest(itemTrust(db, item.id), callerTrust(caller));
+  if (old) update(db, "messages", String(old.id), { body, trust, ...(!user ? { original_body: body } : {}) });
   else {
     const m = appendMessage(db, item.id, {
       kind: "draft",
-      author_kind: "agent",
+      author_kind: user ? "user" : "agent",
       author_name: null,
       author_color: null,
       author_address: null,
@@ -39,12 +50,13 @@ export function saveDraft(db: Db, item: ItemSummary, body: string, at: number) {
       to: item.sender ?? "",
       work: null,
       command: null,
-      trust: item.connector_id ? "external_untrusted" : "local_workspace",
+      trust,
       at
     });
     update(db, "messages", m.id, { send_label: "Send", original_body: body });
   }
   update(db, "items", item.id, { prep: "drafted" });
+  return true;
 }
 export function artifact(r: Row) {
   return Artifact.parse({ ...r, content: json(r.data) });
