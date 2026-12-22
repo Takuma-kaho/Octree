@@ -4,7 +4,10 @@ export type KnownDifferenceId =
   | "practice-summary-matches-choice"
   | "sending-level-per-account"
   | "grace-revert-returns-to-decide"
-  | "search-halfwidth-kana-dakuten";
+  | "search-halfwidth-kana-dakuten"
+  | "recent-follows-what-was-opened"
+  | "storage-shows-real-sizes"
+  | "background-thread-shows-its-mode";
 
 export type KnownDifference = {
   id: KnownDifferenceId;
@@ -15,6 +18,13 @@ export type KnownDifference = {
   // アプリ側で修正が入ったときに、見比べで許容する領域のセレクタ（最小限に絞る）
   allowedSelectors: readonly string[];
 };
+
+const ITEMS = [
+  ...Array.from({ length: 12 }, (_, i) => `D${String(i + 1).padStart(2, "0")}`),
+  "W01",
+  "W02",
+  "W03"
+];
 
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
   {
@@ -49,7 +59,49 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
       "1文字ずつ分解してから NFKC するため、「ﾌ」と「ﾟ」が分かれてしまい「アプリ」に当たらない",
     intendedAppBehavior: "文字列全体を正規化してから照合し、「ｱﾌﾟﾘ」でも「アプリ」の案件が見つかる",
     affectedScenes: ["search-halfwidth-kana"],
-    allowedSelectors: ["#searchBody"]
+    // 見つかった分だけ箱が伸び、箱の影も動く
+    allowedSelectors: ["#search"]
+  },
+  {
+    id: "recent-follows-what-was-opened",
+    summary: "サイドバーの Recent が、開いた案件に合わせて変わる",
+    prototypeBehavior: "Recent は決まった5件のまま。案件を開いても並びが変わらない",
+    intendedAppBehavior: "画面設計書 S01 のとおり、最近開いた案件を新しい順に出す",
+    affectedScenes: [
+      ...ITEMS.map((id) => `item-${id}`),
+      "item-D01-artifact-beside",
+      "item-D01-artifact-fullscreen",
+      "item-D01-ask-answer",
+      "item-D11-comment-pins",
+      "item-D01-reply-model-picker",
+      "item-D04-sending-menu",
+      "item-D01-more-menu",
+      "thread-P01",
+      "thread-P03",
+      "thread-C01",
+      "thread-C05",
+      "new-thread-idle",
+      ...["model", "attach", "proj", "folder", "pri", "mode", "repeat"].map((m) => `new-thread-menu-${m}`),
+      "thread-sent-finished",
+      "keys-item"
+    ],
+    allowedSelectors: ["#sideRecent"]
+  },
+  {
+    id: "storage-shows-real-sizes",
+    summary: "設定の Data に、このパソコンで使っている本当の大きさを出す",
+    prototypeBehavior: "「Items 31 MB · Logs 15 MB · Settings 2 MB」と、決まった数字を出す",
+    intendedAppBehavior: "get_storage の値を出す",
+    affectedScenes: ["settings-page-data"],
+    allowedSelectors: ['[data-st-row="storage"]', ".st-card:has(.st-bar) > .st-row:first-child"]
+  },
+  {
+    id: "background-thread-shows-its-mode",
+    summary: "裏で動かした自動の作業（itm_C05）の任せ方に「裏で」と出す",
+    prototypeBehavior: "任せ方を持っていないので、はじめの値の「先に確認する」が出る",
+    intendedAppBehavior: "デモデータ仕様書 3章のとおり「裏で」を出す",
+    affectedScenes: ["thread-C05"],
+    allowedSelectors: ['[data-ntmenu="mode"]']
   }
 ];
 
@@ -78,14 +130,6 @@ export const KNOWN_SWEEP_ISSUES: readonly KnownSweepIssue[] = [
     sameInPrototype: true,
     reason:
       'prototype/src/screens/item.js:1328 が `if (t.closest("[data-difmore]")) return;` のまま未実装で、省略行を展開できない'
-  },
-  {
-    sweep: "button",
-    scope: "settings-app-key-dialog",
-    detail: '押しても変化なし: .st-link[data-st-keylink=""] label="アプリパスワードを作る"',
-    sameInPrototype: true,
-    reason:
-      "prototype/src/screens/settings.js:443 の `[data-st-keylink]` ボタンにクリック処理が結ばれておらず、押しても何も起きない"
   }
 ];
 

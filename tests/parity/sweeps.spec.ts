@@ -262,7 +262,7 @@ async function runWidthSweep(electron: ElectronApplication, page: Page): Promise
 
   // Item D01（成果物＋相談）
   await setContentWidth(electron, page, 1280);
-  await page.locator('.ibx-row[data-id="D01"]').click();
+  await page.locator('.ibx-row[data-id="itm_D01"]').click();
   await page.locator('#item [data-pane="0"]').click();
   await page.keyboard.press("a");
   for (const w of SWEEP_WIDTHS) {
@@ -273,7 +273,7 @@ async function runWidthSweep(electron: ElectronApplication, page: Page): Promise
   // Item D04（下書き＋送信レベル）
   await setContentWidth(electron, page, 1280);
   await page.locator("#navBack").click();
-  await page.locator('.ibx-row[data-id="D04"]').click();
+  await page.locator('.ibx-row[data-id="itm_D04"]').click();
   for (const w of SWEEP_WIDTHS) {
     await setContentWidth(electron, page, w);
     all.push(...(await inspectLayoutAtWidth(page, w, "item-D04")));
@@ -292,7 +292,7 @@ async function runWidthSweep(electron: ElectronApplication, page: Page): Promise
   await setContentWidth(electron, page, 1280);
   await page.locator("#navBack").click();
   await page.locator('.ibx-tab[data-tab="progress"]').click();
-  await page.locator('.ibx-row[data-id="P01"]').click();
+  await page.locator('.ibx-row[data-id="itm_P01"]').click();
   for (const w of SWEEP_WIDTHS) {
     await setContentWidth(electron, page, w);
     all.push(...(await inspectLayoutAtWidth(page, w, "thread-P01")));
@@ -476,8 +476,8 @@ async function switchLanguage(page: Page, lang: string): Promise<void> {
     await page.locator("#settings .st-modal").waitFor({ state: "visible" });
   }
   await page.locator('.st-toc [data-st-page="general"]').click();
-  await page.locator('[data-st-menu="lang"]').click();
-  await page.locator(`[data-st-pick="lang|${lang}"]`).click();
+  await page.locator('[data-st-menu="language"]').click();
+  await page.locator(`[data-st-pick="language|${lang}"]`).click();
   await settleFrame(page);
 }
 
@@ -527,19 +527,19 @@ async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
       await page.locator(`.st-toc [data-st-page="${pg}"]`).click();
       await checkScreenTexts(`settings-${pg}`);
       if (pg === "general") {
-        for (const m of ["notify", "openTo", "send"] as const) {
+        for (const m of ["notify", "open_to", "send_key"] as const) {
           await page.locator(`[data-st-menu="${m}"]`).click();
           findings.push(...(await inspectOpenMenus(page, lang, `settings-general-${m}`)));
           await page.keyboard.press("Escape");
         }
       } else if (pg === "appearance") {
-        for (const m of ["size", "rows", "time", "motion"] as const) {
+        for (const m of ["text_size", "inbox_rows", "time_format", "reduce_motion"] as const) {
           await page.locator(`[data-st-menu="${m}"]`).click();
           findings.push(...(await inspectOpenMenus(page, lang, `settings-appearance-${m}`)));
           await page.keyboard.press("Escape");
         }
       } else if (pg === "threads") {
-        for (const m of ["fallback", "defMode", "pri", "stream"] as const) {
+        for (const m of ["fallback_model", "default_mode", "default_priority", "show_work"] as const) {
           await page.locator(`[data-st-menu="${m}"]`).click();
           findings.push(...(await inspectOpenMenus(page, lang, `settings-threads-${m}`)));
           await page.keyboard.press("Escape");
@@ -549,7 +549,7 @@ async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
         findings.push(...(await inspectOpenMenus(page, lang, "settings-apps-feed")));
         await page.keyboard.press("Escape");
       } else if (pg === "data") {
-        await page.locator('[data-st-menu="keep"]').click();
+        await page.locator('[data-st-menu="keep_done"]').click();
         findings.push(...(await inspectOpenMenus(page, lang, "settings-data-keep")));
         await page.keyboard.press("Escape");
       }
@@ -564,17 +564,17 @@ async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
     findings.push(...(await inspectOpenMenus(page, lang, "inbox-view")));
     await page.keyboard.press("Escape");
 
-    await page.locator('.ibx-row[data-id="D01"]').hover();
-    await page.locator('.ibx-row[data-id="D01"] [data-act="pri"]').click();
+    await page.locator('.ibx-row[data-id="itm_D01"]').hover();
+    await page.locator('.ibx-row[data-id="itm_D01"] [data-act="pri"]').click();
     findings.push(...(await inspectOpenMenus(page, lang, "inbox-pri")));
     await page.keyboard.press("Escape");
 
-    await page.locator('[data-nav="project"][data-id="memo"]').click({ button: "right" });
+    await page.locator('[data-nav="project"][data-id="prj_01"]').click({ button: "right" });
     findings.push(...(await inspectOpenMenus(page, lang, "sidebar-project-ctx")));
     await page.keyboard.press("Escape");
 
     // Item D01 と More メニュー
-    await page.locator('.ibx-row[data-id="D01"]').click();
+    await page.locator('.ibx-row[data-id="itm_D01"]').click();
     await checkScreenTexts("item-D01");
     await page.locator("#itemMore").click();
     findings.push(...(await inspectOpenMenus(page, lang, "item-more")));
@@ -582,7 +582,7 @@ async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
     await page.locator("#navBack").click();
 
     // Item D04 と送信レベルメニュー
-    await page.locator('.ibx-row[data-id="D04"]').click();
+    await page.locator('.ibx-row[data-id="itm_D04"]').click();
     await page.locator(".snd-chip").click();
     findings.push(...(await inspectOpenMenus(page, lang, "item-D04-sending")));
     await page.keyboard.press("Escape");
@@ -819,36 +819,41 @@ test.describe("アプリ単体の見回り（幅・9言語・動かないボタ�
   test("動かないボタンの見回り: 押しても何も起きないボタンがない", async () => {
     const app = await launchAppSide();
     const findings: SweepFinding[] = [];
+    // 前に押したボタンで変わったデータを、裏ごと、はじめに戻してから開く
+    const fresh = async (done: Record<string, string> = {}): Promise<void> => {
+      const reloaded = app.page.waitForEvent("load");
+      await app.page.evaluate(() => {
+        const { octree } = window as unknown as {
+          octree: { call(op: string, input: object): Promise<unknown> };
+        };
+        void octree.call("delete_all", {});
+      });
+      await reloaded;
+      await app.page.evaluate((entries) => {
+        localStorage.clear();
+        for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v);
+      }, done);
+      await app.page.reload({ waitUntil: "load" });
+    };
     try {
       // 1. 練習とようこそ
       findings.push(
         ...(await probeButtonsOnScreen(app.page, "tour-open", "#tour", async () => {
-          await app.page.evaluate(() => localStorage.clear());
-          await app.page.reload({ waitUntil: "load" });
+          await fresh();
           await app.page.locator(".tr-card.is-open").waitFor({ state: "visible" });
         }))
       );
 
       findings.push(
         ...(await probeButtonsOnScreen(app.page, "welcome", "#welcome", async () => {
-          await app.page.evaluate(() => {
-            localStorage.clear();
-            localStorage.setItem("octree.tour.v1", "1");
-          });
-          await app.page.reload({ waitUntil: "load" });
+          await fresh({ "octree.tour.v1": "1" });
           await app.page.locator("#welcome:not([hidden])").waitFor({ state: "visible" });
         }))
       );
 
       // 2. Inbox（初回画面を済ませた状態で即座に Inbox を開く）
       const toInbox = async (): Promise<void> => {
-        await app.page.evaluate(() => {
-          localStorage.clear();
-          localStorage.setItem("octree.tour.v1", "1");
-          localStorage.setItem("octree.welcome.v1", "1");
-          localStorage.setItem("octree.keysTip.v1", "1");
-        });
-        await app.page.reload({ waitUntil: "load" });
+        await fresh({ "octree.tour.v1": "1", "octree.welcome.v1": "1", "octree.keysTip.v1": "1" });
         await app.page.locator(".ibx-row").first().waitFor({ state: "visible" });
       };
       findings.push(
@@ -868,7 +873,7 @@ test.describe("アプリ単体の見回り（幅・9言語・動かないボタ�
           "#chromeItem, #item",
           async () => {
             await toInbox();
-            await app.page.locator('.ibx-row[data-id="D01"]').click();
+            await app.page.locator('.ibx-row[data-id="itm_D01"]').click();
             await app.page.locator('#item [data-pane="0"]').click();
             await app.page.locator(".pane-canvas .dif").waitFor({ state: "visible" });
           },
@@ -890,7 +895,7 @@ test.describe("アプリ単体の見回り（幅・9言語・動かないボタ�
         ...(await probeButtonsOnScreen(app.page, "thread-P01", "#newThreadView", async () => {
           await toInbox();
           await app.page.locator('.ibx-tab[data-tab="progress"]').click();
-          await app.page.locator('.ibx-row[data-id="P01"]').click();
+          await app.page.locator('.ibx-row[data-id="itm_P01"]').click();
           await app.page.locator("#newThreadView .nt-doc").waitFor({ state: "visible" });
         }))
       );
