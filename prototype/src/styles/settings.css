@@ -368,3 +368,12 @@
 .st-compose .st-cmp .ak-pop { height: max(270px, min(410px, calc(100vh - 360px))); background: var(--popover); }
 .st-autorows .st-row { min-height: 52px; padding: 8px 16px; }
 .st-ta { width: 100%; height: auto; min-height: 64px; padding: 9px 12px; line-height: 1.5; resize: none; }
+
+/* アプリの鍵を入れる小窓 */
+.st-dlg.is-key { width: 440px; }
+.st-dlg.is-key .st-dlg-h { gap: 10px; }
+.st-link { display: inline-flex; align-items: center; align-self: flex-start; gap: 5px; color: var(--muted); font-size: 13.5px; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
+.st-link:hover { color: var(--fg); }
+.st-link .ak-ic { width: 13px; height: 13px; }
+.st-err { color: var(--record); font-size: 13.5px; }
+.st-inp[aria-invalid="true"] { border-color: color-mix(in srgb, var(--record) 60%, transparent); }

@@ -21,9 +21,10 @@ import { projMark } from "../shell/project-mark.js";
 import { learnFromHide, learnFromPriority } from "../data/demo-settings.js";
 import { isSendKey, sendKbd, timeLabel, prefs } from "../shell/prefs.js";
 import { PRI_NAME, priBars, priMenu, projMenu } from "../shell/pri-menu.js";
-import { createModelPicker, PROVIDERS, DEFAULT_EFFORT } from "../shell/agent-ui.js";
+import { createModelPicker, PROVIDERS, DEFAULT_EFFORT, keepInside } from "../shell/agent-ui.js";
 import { composerHtml as composer, trayHtml as tray, fitInput, imageRefs } from "../shell/composer.js";
 import { HEARD } from "../data/demo-thread.js";
+import { countSent, sendChip, sendMenu, setSendLevel } from "../shell/sending.js";
 import { mockShot, photo, postImage, POST_LOOKS, diffHtml, barsHtml, planHtml } from "./artifacts.js";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -233,7 +234,7 @@ function turn(t, x, ctx) {
   return `<div class="itm-turn${t.fail ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${sourceMark(agentKey)}</span><b>${esc(SOURCES[agentKey].name)}</b>${t.sub ? `<span class="sub">${esc(t.sub)}</span>` : ""}<span class="t">${t.time ? esc(t.time) : ago(x.min)}</span></div>${t.q ? `<p class="itm-q">${esc(t.q)}</p>` : ""}${bodyHtml(t.p)}${(t.art || []).map((a) => artifact(a, ctx)).join("")}${t.paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}${t.text ? `<p class="itm-p">${esc(t.text)}</p>` : ""}</div>`;
 }
 
-export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
+export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome, onSent }) {
   let list = [];
   let cur = 0;
   let mode = "pill"; // pill | reply | voice
@@ -620,7 +621,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
       ${d.earlier ? histHtml(d.earlier, x) : ""}
       <div class="itm-thread">${d.turns.map((t) => turn(t, x, ctx)).join("")}</div>
       ${d.rule ? `<div class="itm-rule">↺ ${esc(d.rule)}</div>` : ""}
-      ${d.draft ? `<div class="itm-draft"><div class="to">To ${esc(d.draft.to)}</div><div class="tx" contenteditable="true" spellcheck="false" data-draft>${esc(d.draft.text)}</div><div class="df">${sourceMark("cc")}<span>Drafted by Claude Code</span><span class="grow"></span><span class="sendgrp">${sourceMark(x.src)}<button type="button" class="itm-sendb" data-opt="0">${esc(d.draft.send)} <kbd>⌘↵</kbd></button></span></div></div>` : ""}`;
+      ${d.draft ? `<div class="itm-draft"><div class="to">To ${esc(d.draft.to)}</div><div class="tx" contenteditable="true" spellcheck="false" data-draft>${esc(d.draft.text)}</div><div class="df">${sourceMark("cc")}<span>Drafted by Claude Code</span><span class="grow"></span><span class="sendgrp">${x.who ? `<span class="snd-host">${sendChip(x.src, x.who)}</span>` : ""}<button type="button" class="itm-sendb" data-opt="0">${esc(d.draft.send)} <kbd>⌘↵</kbd></button></span></div></div>` : ""}`;
     paneArts = ctx.arts;
     scrollEl.scrollTop = 0;
     if (anim) {
@@ -1104,6 +1105,19 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     if (zoomIdx !== null) renderZoom();
   }
 
+  function renderSend(open) {
+    const h = root.querySelector(".snd-host"), x = item();
+    if (!h || !x) return;
+    h.innerHTML = sendChip(x.src, x.who, open) + (open ? sendMenu(x.src, x.who, "is-new") : "");
+    // 訳したあとの幅で、横のはみ出しをずらす。上に入らなければ下に開く
+    if (open) requestAnimationFrame(() => {
+      const m = h.querySelector(".snd-menu");
+      if (!m) return;
+      if (m.getBoundingClientRect().top < scrollEl.getBoundingClientRect().top) m.classList.remove("is-up");
+      keepInside(m, scrollEl);
+    });
+  }
+
   function decide(i) {
     const x = item();
     if (!x) return;
@@ -1118,7 +1132,8 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     // 下書きを送るときは、直した文も残す
     const d = detail(x).draft;
     const how = d && i === 0 ? { reply: docEl.querySelector("[data-draft]")?.innerText.trim() || d.text } : { chose: detail(x).opts[i][0] };
-    setTimeout(() => handOff(msg, next, how), 160);
+    if (d && i === 0 && x.who) countSent(x.src, x.who, how.reply === d.text);
+    setTimeout(() => { handOff(msg, next, how); if (d && i === 0) onSent?.(x); }, 160);
   }
 
   function undo() {
@@ -1263,6 +1278,11 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     if (replyTray && !t.closest(".itm-replywrap .ak-tray")) { keepReply(); replyTray = false; renderDock(); }
     if (replyMenu && t.closest(".itm-replywrap .ak-pop")) { if (replyPicker.click(t, true)) { keepReply(); renderDock(); } return; }
     if (t.closest(".itm-prihost .ak-menu")) return onMenuClick(e);
+    // 下書きの「送る」の横：この相手への次からの返信を、どこまで任せるか
+    const sh = t.closest(".snd-host"), sl = t.closest("[data-sendset]");
+    if (sl) { setSendLevel(item().src, item().who, sl.dataset.sendset); return renderSend(false); }
+    if (sh) return renderSend(!root.querySelector(".snd-menu"));
+    if (root.querySelector(".snd-menu")) renderSend(false);
     const o = t.closest("[data-opt]");
     if (o) return decide(Number(o.dataset.opt));
     // 下の選択肢の行：選んでいる行をもう一度押すと決める
@@ -1463,6 +1483,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
       // Esc は内側から順に閉じる：メニュー → 全画面 → 相談 → 成果物 → Inbox へ戻る
       case "Escape":
         if (closeMenu()) break;
+        if (root.querySelector(".snd-menu")) { renderSend(false); break; }
         if (askPanel.closeMenu()) break;
         if (zoomIdx !== null) { closeZoom(); break; }
         if (pageMenu) { pageMenu = false; renderPane(); break; }

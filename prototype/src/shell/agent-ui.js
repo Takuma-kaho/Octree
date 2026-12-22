@@ -8,6 +8,7 @@
 
 import { logo } from "./brand.js";
 import { prefs, savePrefs } from "./prefs.js";
+import { ENGINES } from "../data/demo-settings.js";
 
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 export const ic = (d) => `<svg class="ak-ic" viewBox="0 0 16 16">${d}</svg>`;
@@ -44,9 +45,11 @@ export const PROVIDERS = {
     efforts: ["Low", "Medium", "High", "XHigh"]
   }
 };
+// 設定の Providers で隠したモデルは、一覧にもお気に入りにも出さない（出すように戻せば、お気に入りにも戻る）
+const isShown = (p, n) => !ENGINES.find((g) => g.p === p)?.hidden.includes(n);
 // お気に入りのモデル（どの入力欄でも同じ）。一覧の行に乗せると出る ☆ で入れる・外す
 const isFav = (k) => prefs.favModels.includes(k);
-const favList = () => prefs.favModels.map((k) => k.split("|")).filter(([p, n]) => PROVIDERS[p]?.models.includes(n));
+const favList = () => prefs.favModels.map((k) => k.split("|")).filter(([p, n]) => PROVIDERS[p]?.models.includes(n) && isShown(p, n));
 function toggleFav(k) {
   prefs.favModels = isFav(k) ? prefs.favModels.filter((x) => x !== k) : [...prefs.favModels, k];
   savePrefs();
@@ -115,7 +118,7 @@ export function createModelPicker() {
 
   m.rows = () => {
     const q = m.mQuery.trim().toLowerCase();
-    const all = m.tab === "fav" ? favList() : PROVIDERS[m.tab].models.map((n) => [m.tab, n]);
+    const all = m.tab === "fav" ? favList() : PROVIDERS[m.tab].models.filter((n) => isShown(m.tab, n)).map((n) => [m.tab, n]);
     const list = all.filter(([p, n]) => PROVIDERS[p].label(n).toLowerCase().includes(q));
     if (!list.length) return `<div class="ak-mnone">${all.length ? "No models found" : "No favorites yet"}</div>`;
     return list

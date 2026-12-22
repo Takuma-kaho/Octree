@@ -102,7 +102,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 提案の状態 | `open` / `accepted` / `rejected` / `replaced` | （出さない） | 判断待ち / 承認した / 断った / 新しい提案に変わった |
 | 選択肢の印 | `recommended` / `normal` | 橙の点 / （出さない） | おすすめ / （出さない） |
 | 決めた主体 | `user` / `policy` | （出さない） | あなた / 任せる範囲で進めた |
-| 任せる段階 | `human_first` / `grace` / `direct` | （まだ画面はない） | 人が決める / 間を置いて進める / そのまま進める |
+| 任せる段階 | `human_first` / `grace` / `direct` | Ask me first / Send after 30s / Send right away | 先に聞く / 30秒後に送る / すぐに送る |
 | 出どころの印 | `user` / `local_workspace` / `external_untrusted` | （出さない） | あなたが書いた / 手元のフォルダから / 外から来た |
 | エージェントへの返信の行き先 | `same_thread` / `new_thread_with_summary` | （出さない） | （出さない） |
 

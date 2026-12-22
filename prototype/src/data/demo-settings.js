@@ -2,11 +2,22 @@
 
 // つなげるアプリ。feeds は Inbox に持ってくるもの、scope は範囲の選び方、can はエージェントができること
 // alt は2つ目のアカウントのデモ、account は新しくつないだときのアカウント
+// 外へ送るもののうち、AIに任せたもの（shell/sending.js）。はじめは空＝どれも聞く
+// { src, who, kind, level: grace | direct }。who は相手、アプリごとのものは kind（Posts など）
+export const DELEGATED = [];
+
+// 鍵を自分で入れるもの（ほかは、ブラウザか手元のログイン）。欄：[名前, 薄い文字, 伏せるか]
+export const APP_KEYS = {
+  gmail: { fields: [["Email", "you@gmail.com"], ["App password", "xxxx xxxx xxxx xxxx", true]], link: "Create an app password" },
+  x: { fields: [["API key", "", true], ["API secret", "", true]], link: "Open the X developer portal", note: "The X API is paid." },
+  discord: { fields: [["Bot token", "", true]], link: "Open the Discord developer portal" }
+};
+
 export const APP_CATALOG = {
   gmail: { feeds: [["reply", "Mail that needs a reply"], ["all", "All new mail"], ["off", "Nothing"]], scope: ["Labels", ["Inbox", "予約", "請求書", "ニュースレター"]], can: "Search and read mail, write drafts", alt: "hinata.personal@gmail.com" },
   slack: { feeds: [["mentions", "Mentions and DMs"], ["all", "Every message"], ["off", "Nothing"]], scope: ["Channels", ["DMs", "#general", "#release", "#random"]], can: "Read channels, write replies", alt: "minato-cafe.slack.com" },
-  x: { feeds: [["mentions", "Mentions and DMs"], ["off", "Nothing"]], can: "Read mentions, write posts", alt: "@minato_cafe" },
-  github: { feeds: [["mine", "Reviews, mentions, failed CI"], ["all", "Everything"], ["off", "Nothing"]], scope: ["Repositories", ["memo-app", "memo-web"]], can: "Read issues and code, comment, open PRs", alt: "hinata-n" },
+  x: { feeds: [["mentions", "Mentions and DMs"], ["off", "Nothing"]], can: "Read mentions, write posts", own: "Posts", alt: "@minato_cafe" },
+  github: { feeds: [["mine", "Reviews, mentions, failed CI"], ["all", "Everything"], ["off", "Nothing"]], scope: ["Repositories", ["memo-app", "memo-web"]], can: "Read issues and code, comment, open PRs", own: "Merges", alt: "hinata-n" },
   gcal: { feeds: [["invites", "Invites and changes"], ["off", "Nothing"]], scope: ["Calendars", ["喫茶ミナト", "個人"]], can: "Read your schedule, suggest times", account: "minato.cafe@gmail.com" },
   notion: { feeds: [["mentions", "Mentions and comments"], ["off", "Nothing"]], can: "Search and read pages, write drafts", account: "喫茶ミナト" },
   linear: { feeds: [["assigned", "Assigned issues and mentions"], ["off", "Nothing"]], can: "Read and update issues", account: "memo-app" },

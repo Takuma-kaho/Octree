@@ -188,7 +188,7 @@
 | `logs` | `id`、`actor`、`op`、`target_kind`、`target_id`、`diff`（json：要るものだけ）、`at` |
 | `settings` | `key`、`value`（json）、`updated_at` |
 | `sync_state` | `connector_id`、`cursor`（どこまで取り込んだか）、`state`、`retry_at`、`last_error` |
-| `search_index` | FTS5。`item_id`、`title`、`body`、`sender`、`project` |
+| `search_index` | FTS5（`trigram`。日本語は言葉の切れ目がないため、3文字ずつで索引を作る）。大文字・全角・カタカナの違いをそろえた文で作る。`item_id`、`title`、`body`、`sender`、`project`。2文字までの言葉は `LIKE` で探す |
 | `op_receipts` | `op_id`（一意）、`op`、`actor`、`accepted_at`、`status`、`result`（json）、`error` |
 | `effect_outbox` | `id`、`op_id`、`run_id`（作業に結びつくとき）、`kind`（`send_outbound`・`answer_request`・`prompt_engine`・`remove_copy` など）、`payload`（json）、`status`（`pending`・`running`・`succeeded`・`failed`・`cancelled`）、`attempts`、`available_at`、`lease_owner`、`lease_expires_at`、`last_error`、`created_at`、`completed_at` |
 | `run_events` | `seq`（増える番号）、`run_id`、`event_type`、`payload`（json）、`at` |

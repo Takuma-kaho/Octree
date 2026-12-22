@@ -213,7 +213,6 @@ export const SETTINGS = [
   ["Repositories", "リポジトリ", "仓库", "儲存庫", "저장소", "Repositorios", "Repositórios", "Dépôts", "Repositorys"],
   ["Calendars", "カレンダー", "日历", "日曆", "캘린더", "Calendarios", "Calendários", "Calendriers", "Kalender"],
   ["Agents can use it", "エージェントが使える", "代理可以使用", "代理可以使用", "에이전트가 사용 가능", "Los agentes pueden usarla", "Os agentes podem usar", "Les agents peuvent l’utiliser", "Agenten können es nutzen"],
-  ["{x}. Sending waits for your OK.", "{x}。送るときはあなたの OK を待ちます。", "{x}。发送前会等你确认。", "{x}。傳送前會等你確認。", "{x}. 보낼 때는 확인을 기다립니다.", "{x}. Para enviar espera tu OK.", "{x}. Para enviar, espera seu OK.", "{x}. L’envoi attend votre accord.", "{x}. Senden wartet auf dein OK."],
   ["Search and read mail, write drafts", "メールを探して読み、下書きを書く", "搜索和阅读邮件、撰写草稿", "搜尋和閱讀郵件、撰寫草稿", "메일 검색·읽기, 초안 작성", "Buscar y leer correo, escribir borradores", "Pesquisar e ler e-mails, escrever rascunhos", "Rechercher et lire les e-mails, rédiger des brouillons", "Mails suchen und lesen, Entwürfe schreiben"],
   ["Read channels, write replies", "チャンネルを読み、返信を書く", "阅读频道、撰写回复", "閱讀頻道、撰寫回覆", "채널 읽기, 답장 작성", "Leer canales, escribir respuestas", "Ler canais, escrever respostas", "Lire les canaux, rédiger des réponses", "Kanäle lesen, Antworten schreiben"],
   ["Read mentions, write posts", "メンションを読み、投稿を書く", "阅读提及、撰写帖子", "閱讀提及、撰寫貼文", "멘션 읽기, 게시물 작성", "Leer menciones, escribir publicaciones", "Ler menções, escrever posts", "Lire les mentions, rédiger des posts", "Erwähnungen lesen, Posts schreiben"],
@@ -330,5 +329,27 @@ export const SETTINGS = [
   ["Builds the app. Not included in it.", "アプリを組み立てるのに使います。アプリには入っていません。", "用于构建应用，不包含在应用中。", "用於建置 App，不包含在 App 中。", "앱을 빌드합니다. 앱에 포함되지 않습니다.", "Construye la app. No va incluida en ella.", "Compila o app. Não vem incluído nele.", "Sert à construire l’app. N’y est pas inclus.", "Baut die App. Nicht in ihr enthalten."],
   ["Logos", "ロゴ", "标志", "標誌", "로고", "Logotipos", "Logotipos", "Logos", "Logos"],
   ["CC0 1.0", "CC0 1.0", "CC0 1.0", "CC0 1.0", "CC0 1.0", "CC0 1.0", "CC0 1.0", "CC0 1.0", "CC0 1.0"],
-  ["Logos of the apps and engines you connect.", "つなぐアプリとエンジンのロゴに使います。", "用于你连接的应用和引擎的标志。", "用於你連接的 App 與引擎的標誌。", "연결한 앱과 엔진의 로고에 씁니다.", "Logotipos de las apps y motores que conectas.", "Logotipos dos apps e motores que você conecta.", "Logos des apps et moteurs que vous connectez.", "Logos der Apps und Engines, die du verbindest."]
+  ["Logos of the apps and engines you connect.", "つなぐアプリとエンジンのロゴに使います。", "用于你连接的应用和引擎的标志。", "用於你連接的 App 與引擎的標誌。", "연결한 앱과 엔진의 로고에 씁니다.", "Logotipos de las apps y motores que conectas.", "Logotipos dos apps e motores que você conecta.", "Logos des apps et moteurs que vous connectez.", "Logos der Apps und Engines, die du verbindest."],
+
+  // 送信・鍵を入れる欄・はじめて開いたとき
+  ["Sending", "送信", "发送", "傳送", "보내기", "Envío", "Envio", "Envoi", "Senden"],
+  ["Everyone", "全員", "所有人", "所有人", "모두", "Todos", "Todos", "Tout le monde", "Alle"],
+  ["Everyone else", "ほかの全員", "其他所有人", "其他所有人", "그 외 모두", "Todos los demás", "Todos os outros", "Tous les autres", "Alle anderen"],
+  ["Replies", "返信", "回复", "回覆", "답장", "Respuestas", "Respostas", "Réponses", "Antworten"],
+  ["Posts", "投稿", "帖子", "貼文", "게시물", "Publicaciones", "Posts", "Publications", "Posts"],
+  ["Merges", "マージ", "合并", "合併", "병합", "Merges", "Merges", "Fusions", "Merges"],
+  ["Connect {x}", "{x} をつなぐ", "连接 {x}", "連接 {x}", "{x} 연결", "Conectar {x}", "Conectar {x}", "Connecter {x}", "{x} verbinden"],
+  ["Email", "メールアドレス", "邮箱地址", "電子郵件", "이메일", "Correo", "E-mail", "E-mail", "E-Mail"],
+  ["App password", "アプリパスワード", "应用专用密码", "應用程式密碼", "앱 비밀번호", "Contraseña de aplicación", "Senha de app", "Mot de passe d’application", "App-Passwort"],
+  ["API secret", "API シークレット", "API 密钥（Secret）", "API 密鑰（Secret）", "API 시크릿", "Secreto de API", "Segredo da API", "Secret API", "API-Secret"],
+  ["Bot token", "ボットのトークン", "机器人令牌", "機器人權杖", "봇 토큰", "Token del bot", "Token do bot", "Jeton du bot", "Bot-Token"],
+  ["Create an app password", "アプリパスワードを作る", "创建应用专用密码", "建立應用程式密碼", "앱 비밀번호 만들기", "Crear una contraseña de aplicación", "Criar uma senha de app", "Créer un mot de passe d’application", "App-Passwort erstellen"],
+  ["Open the X developer portal", "X の開発者ページを開く", "打开 X 开发者平台", "開啟 X 開發者平台", "X 개발자 포털 열기", "Abrir el portal de desarrolladores de X", "Abrir o portal de desenvolvedores do X", "Ouvrir le portail développeur X", "X-Entwicklerportal öffnen"],
+  ["Open the Discord developer portal", "Discord の開発者ページを開く", "打开 Discord 开发者平台", "開啟 Discord 開發者平台", "Discord 개발자 포털 열기", "Abrir el portal de desarrolladores de Discord", "Abrir o portal de desenvolvedores do Discord", "Ouvrir le portail développeur Discord", "Discord-Entwicklerportal öffnen"],
+  ["The X API is paid.", "X の API は有料です。", "X API 需要付费。", "X API 需要付費。", "X API는 유료입니다.", "La API de X es de pago.", "A API do X é paga.", "L’API X est payante.", "Die X-API ist kostenpflichtig."],
+  ["Couldn’t sign in to {x}. Check the key and try again.", "{x} につなげませんでした。キーを確かめて、もう一度試してください。", "无法登录 {x}。请检查密钥后重试。", "無法登入 {x}。請檢查金鑰後再試一次。", "{x}에 로그인하지 못했습니다. 키를 확인하고 다시 시도하세요.", "No se pudo iniciar sesión en {x}. Revisa la clave e inténtalo de nuevo.", "Não foi possível entrar no {x}. Confira a chave e tente de novo.", "Connexion à {x} impossible. Vérifiez la clé et réessayez.", "Anmeldung bei {x} fehlgeschlagen. Prüfe den Schlüssel und versuche es erneut."],
+  ["Connect", "つなぐ", "连接", "連接", "연결", "Conectar", "Conectar", "Connecter", "Verbinden"],
+  ["Ready", "使えます", "可用", "可用", "사용 가능", "Listo", "Pronto", "Prêt", "Bereit"],
+  ["Open Inbox", "インボックスを開く", "打开收件箱", "開啟收件匣", "받은함 열기", "Abrir Bandeja", "Abrir Caixa de entrada", "Ouvrir la boîte de réception", "Eingang öffnen"],
+  ["Get started", "はじめに", "开始使用", "開始使用", "시작하기", "Empezar", "Começar", "Commencer", "Loslegen"]
 ];
