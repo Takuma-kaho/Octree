@@ -6,7 +6,7 @@
 import { IC, micHtml, sendHtml, type ModelPicker } from "./agent-ui";
 import type { Attachment, AttachmentView } from "@shared/model/item";
 import { esc } from "./dom";
-import { toast } from "./toast";
+import { preview } from "./previews";
 
 // 入力欄につけたもの（まだ送っていないもの）。画像とファイルは、裏に渡す形（base64）のまま持つ
 export type FileRef = Extract<Attachment, { data: string }>;
@@ -81,16 +81,6 @@ export function imageUrl(src: string | null): string {
   const file = /^file:([A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+)$/.exec(src ?? "");
   return file?.[1] ? `app://octree/files/${file[1]}` : "";
 }
-// まだ送っていない画像。描くたびに大きな文字を並べないよう、短い住所にして使い回す
-const previews = new WeakMap<FileRef, string>();
-function preview(r: FileRef): string {
-  let url = previews.get(r);
-  if (url === undefined) {
-    const bytes = Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0));
-    previews.set(r, (url = URL.createObjectURL(new Blob([bytes], { type: r.mime }))));
-  }
-  return url;
-}
 const thumb = (url: string, name: string, rm = ""): string =>
   `<span class="ak-thumb"${url ? ` style="background-image:url('${url}')"` : ""} title="${esc(name)}">${rm}</span>`;
 const pinChip = (id: string, n: number, label: string, rm = ""): string =>
@@ -140,33 +130,3 @@ export function fitInput(t: HTMLElement, max = 140): void {
   t.style.height = "auto";
   t.style.height = `${Math.min(max, t.scrollHeight)}px`;
 }
-
-// 選んだ・貼りつけた・落としたファイルを読む。画像として出せない形式は、ファイルとして付ける
-const LIMIT = 10 * 1024 * 1024;
-export async function readFiles(
-  files: Iterable<File> | null | undefined,
-  { imagesOnly = false }: { imagesOnly?: boolean } = {}
-): Promise<FileRef[]> {
-  const list = [...(files ?? [])].filter((f) => !imagesOnly || f.type.startsWith("image/"));
-  const small = list.filter((f) => f.size <= LIMIT);
-  if (small.length < list.length)
-    toast(list.find((f) => f.size > LIMIT)?.name ?? "", "Files can be up to 10 MB");
-  return Promise.all(
-    small.map(async (f): Promise<FileRef> => {
-      const url = await dataUrl(f);
-      return {
-        kind: /^image\/(png|jpeg|webp)$/.test(f.type) ? "image" : "file",
-        name: f.name || "image.png",
-        mime: f.type || "application/octet-stream",
-        data: url.slice(url.indexOf(",") + 1)
-      };
-    })
-  );
-}
-const dataUrl = (f: File): Promise<string> =>
-  new Promise((done, fail) => {
-    const reader = new FileReader();
-    reader.onload = () => done(typeof reader.result === "string" ? reader.result : "");
-    reader.onerror = () => fail(new Error("file could not be read"));
-    reader.readAsDataURL(f);
-  });

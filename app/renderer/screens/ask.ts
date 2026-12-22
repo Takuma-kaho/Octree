@@ -29,6 +29,7 @@ import {
   streamIn,
   haltBtn
 } from "../shell/agent-ui";
+import { allRead, attachTo, isReading } from "../shell/attach";
 import { draftOf, dropSent, setDraft } from "../shell/drafts";
 import { copyText, esc, fieldAt, hits, inputAt, near, need, targetOf } from "../shell/dom";
 import { failed } from "../shell/failure";
@@ -37,7 +38,6 @@ import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
 import { isSendKey } from "../shell/prefs";
 import {
   composerHtml as composer,
-  readFiles,
   toAttachment,
   trayHtml as tray,
   viewHtml,
@@ -471,23 +471,35 @@ export function initAsk({
   function send(text: string, again?: AskTurn): void {
     const x = item();
     if (!x) return;
-    const refs = again ? [] : refsOf(x),
+    const box = key(x),
       question = again ? again.question : text.trim();
-    if (!question && !refs.length && !again) return;
+    if (!question && !refsOf(x).length && !again && !isReading(box)) return;
     const choice = picker.choice();
-    void once(key(x), () =>
-      store.call("ask", {
-        item_id: x.id,
-        question,
-        attachments: refs.map(toAttachment),
-        choice,
-        replace_turn_id: again?.id ?? null
-      })
-    ).then(
+    let refs: Ref[] = [];
+    void once(box, async () => {
+      if (!again) {
+        // 読んでいる途中のファイルも、一緒に送る。読めなければ、文も残して送らない
+        if (!(await allRead(box))) return undefined;
+        refs = item()?.id === x.id ? refsOf(x) : draftOf(box).refs;
+        if (!question && !refs.length) return undefined;
+      }
+      return store.send(
+        "ask",
+        {
+          item_id: x.id,
+          question,
+          attachments: refs.map(toAttachment),
+          choice,
+          replace_turn_id: again?.id ?? null
+        },
+        // やり直しと例の問いは、欄に書いた文とは別に送るもの
+        again ? `${box}:${again.id}` : text === textOf(x) ? box : `${box}:chip`
+      );
+    }).then(
       (out) => {
         if (!out) return;
         // 待っているあいだに書きはじめた次の問いは、欄に残す
-        if (!again) dropSent(key(x), { text, refs });
+        if (!again) dropSent(box, { text, refs });
         menu = null;
         rec = null;
         const p = plays.get(out.turn.id);
@@ -508,12 +520,22 @@ export function initAsk({
   }
   async function addImages(files: Iterable<File> | null | undefined): Promise<void> {
     const x = item();
-    const add = await readFiles(files, { imagesOnly: true });
-    if (!x || !add.length) return;
-    setDraft(key(x), { refs: [...refsOf(x), ...add] });
-    if (!openFor(x.id)) return;
-    render();
-    focus();
+    if (!x) return;
+    // 読んでいるあいだにほかへ移っても、つけた欄に入れる
+    const box = key(x);
+    await attachTo(
+      box,
+      files,
+      (add) => {
+        setDraft(box, { refs: [...draftOf(box).refs, ...add] });
+        whenTyped(() => {
+          if (!openFor(x.id)) return;
+          render();
+          focus();
+        });
+      },
+      { imagesOnly: true }
+    );
   }
   function stripAt(): void {
     const x = item();
@@ -559,7 +581,8 @@ export function initAsk({
       return void once(key(x), () => store.call("reset_ask", { item_id: x.id })).then(async (out) => {
         if (!out) return;
         setDraft(key(x), { text: "", refs: [] });
-        await store.load(x.id);
+        // 裏はもう消した。取り直せなくても、できごとで描き直される
+        await store.load(x.id).catch(() => {});
         if (!openFor(x.id)) return;
         render();
         focus();

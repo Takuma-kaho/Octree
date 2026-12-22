@@ -17,12 +17,12 @@ import { PRI_NAME, PRI_ORDER, priBars } from "../shell/pri-menu";
 import { readBoxChoices, type BoxSettings } from "../shell/box-choices";
 import {
   composerHtml as composer,
-  readFiles,
   toAttachment,
   trayHtml as tray,
   viewHtml,
   type FileRef
 } from "../shell/composer";
+import { allRead, attachTo, isReading } from "../shell/attach";
 import { draftOf, dropSent, setDraft } from "../shell/drafts";
 import { failed } from "../shell/failure";
 import { onKeys } from "../shell/front";
@@ -30,6 +30,7 @@ import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
 import { mountScene } from "../shell/pixel-scene";
 import { isSendKey, minutesAgo, prefs, timeLabel } from "../shell/prefs";
 import { onePress } from "../shell/press";
+import { toast } from "../shell/toast";
 import { newTurn } from "../shell/turn";
 import {
   REPEAT,
@@ -269,8 +270,8 @@ export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThr
   // 真ん中の箱は、箱の下で選んだものとモデルも一緒に残す
   const NEW = "new";
   const boxKey = (): string => (view === "thread" ? `thread:${cur}` : NEW);
-  const box = (): { text: string; refs: FileRef[] } => {
-    const d = draftOf(boxKey());
+  const box = (key = boxKey()): { text: string; refs: FileRef[] } => {
+    const d = draftOf(key);
     return { text: d.text, refs: d.refs.filter((r) => r.kind === "image" || r.kind === "file") };
   };
   const setBox = (change: { text?: string; refs?: FileRef[] }): void => {
@@ -725,56 +726,81 @@ ${esc(e.out)}</pre></details>`;
   // 裏が受けてから、書いた文を消して画面を変える。断られたら、書いた文も選んだものもそのまま残る
   async function send(): Promise<void> {
     const key = boxKey(),
-      sent = box(),
-      { text, refs } = sent;
-    if (sending || (!text.trim() && !refs.length)) return;
+      { text, refs } = box();
+    if (sending || (!text.trim() && !refs.length && !isReading(key))) return;
     const choice = picker.choice(),
-      attachments = refs.map(toAttachment),
+      made = { ...set },
       t = view === "thread" ? T().item : null;
     // 送っているあいだに、ほかの画面へ移っていたら、そのまま
     const mine = newTurn();
     sending = true;
     try {
+      // 読んでいる途中のファイルも、一緒に送る。読めなければ、文も残して送らない
+      if (!(await allRead(key))) return;
+      const sent = { text, refs: box(key).refs };
+      if (!text.trim() && !sent.refs.length) return;
+      const body = text.trim(),
+        attachments = sent.refs.map(toAttachment);
       if (t) {
-        await store.call("reply_thread", { item_id: t.id, body: text.trim(), attachments, choice });
+        await store.send("reply_thread", { item_id: t.id, body, attachments, choice }, key);
         dropSent(key, sent);
-        if (cur !== t.id) return;
-        await store.load(t.id);
-        if (cur !== t.id) return;
-        menu = null;
-        rec = false;
-        // 待っているあいだに書きはじめた続きがあれば、欄は開いたまま
-        dockOpen = !!box().text;
-        dockFresh = true;
-        render(dockOpen);
-        [...root.querySelectorAll(".nt-you")].at(-1)?.classList.add("is-new");
-        scrollEnd();
+        await replied(t.id);
         return;
       }
-      const { item } = await store.call("start_thread", {
-        text: text.trim(),
-        attachments,
-        project_id: set.proj === "auto" ? null : set.proj,
-        folder_id: set.proj === "auto" ? null : set.folder,
-        separate_copy: set.copy,
-        priority: set.pri === "agent_decides" ? null : set.pri,
-        mode: set.mode,
-        choice,
-        repeat: set.repeat && trimRepeat(set.repeat),
-        match_text: null
-      });
+      const { item } = await store.send(
+        "start_thread",
+        {
+          text: body,
+          attachments,
+          project_id: made.proj === "auto" ? null : made.proj,
+          folder_id: made.proj === "auto" ? null : made.folder,
+          separate_copy: made.copy,
+          priority: made.pri === "agent_decides" ? null : made.pri,
+          mode: made.mode,
+          choice,
+          repeat: made.repeat && trimRepeat(made.repeat),
+          match_text: null
+        },
+        key
+      );
       dropSent(key, sent);
-      menu = null;
-      rec = false;
-      if (!mine()) return;
-      await store.load(item.id);
-      if (mine()) show(item.id);
+      await started(item, choice.engine, mine);
     } catch (error) {
       failed(t?.title ?? "New thread", { engine: choice.engine })(error);
     } finally {
       sending = false;
       update();
     }
+  }
+  // ここから先は、裏がもう受けたあと。画面を新しくできなくても、送れなかったことにはしない
+  async function replied(id: string): Promise<void> {
+    if (cur !== id) return;
+    // 取り直せなくても、送った1通はできごとで届く
+    await store.load(id).catch(() => {});
+    if (cur !== id) return;
+    menu = null;
+    rec = false;
+    // 待っているあいだに書きはじめた続きがあれば、欄は開いたまま
+    dockOpen = !!box().text;
+    dockFresh = true;
+    render(dockOpen);
+    [...root.querySelectorAll(".nt-you")].at(-1)?.classList.add("is-new");
+    scrollEnd();
+  }
+  async function started(item: ItemSummary, engine: Engine, mine: () => boolean): Promise<void> {
+    menu = null;
+    rec = false;
+    if (!mine()) return;
+    try {
+      await store.load(item.id);
+    } catch {
+      // 始まったスレッドは一覧にある。そこへ戻して、始まったことを伝える
+      if (!mine()) return;
+      exit("thread", item.id);
+      toast(item.title, `Started in ${engineName(engine)}`);
+      return;
+    }
+    if (mine()) show(item.id);
   }
 
   // 設定を変える。スレッドでは、すぐ裏に伝える
@@ -808,10 +834,15 @@ ${esc(e.out)}</pre></details>`;
   async function addFiles(files: Iterable<File> | null | undefined, kind?: string): Promise<void> {
     // 読んでいるあいだに画面を移っても、つけた箱に入れる
     const key = boxKey();
-    const add = await readFiles(files, { imagesOnly: kind === "image" });
-    if (!add.length) return;
-    setDraft(key, { refs: [...draftOf(key).refs, ...add] });
-    if (isOpen() && key === boxKey()) render(true);
+    await attachTo(
+      key,
+      files,
+      (add) => {
+        setDraft(key, { refs: [...draftOf(key).refs, ...add] });
+        whenTyped(() => isOpen() && key === boxKey() && render(true));
+      },
+      { imagesOnly: kind === "image" }
+    );
   }
 
   // ---------- 開く・閉じる ----------
@@ -885,10 +916,8 @@ ${esc(e.out)}</pre></details>`;
     root.hidden = false;
     render();
   }
-  function exit(): void {
-    const from = view;
-    const id = cur,
-      done = statusOf(cur) === "done";
+  function exit(from = view, id = cur): void {
+    const done = statusOf(id) === "done";
     newTurn();
     menu = null;
     rec = false;
@@ -1175,14 +1204,11 @@ ${esc(e.out)}</pre></details>`;
     open,
     openThread,
     update,
-    exit,
+    exit: () => exit(),
     isOpen,
     focus: () => root.querySelector<HTMLElement>("[data-ntin]")?.focus(),
     view: () => view,
     current: () => (isOpen() && view === "thread" ? cur : null),
-    refresh: () => {
-      if (isOpen()) render();
-      syncScene();
-    }
+    refresh: syncScene
   };
 }

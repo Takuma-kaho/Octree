@@ -26,7 +26,8 @@ import { projMark } from "../shell/project-mark";
 import { isSendKey } from "../shell/prefs";
 import { PRI_NAME, PRI_ORDER, priBars, priMenu, projMenu } from "../shell/pri-menu";
 import { createModelPicker, DEFAULT_EFFORT, engineName, engineOf, keepInside } from "../shell/agent-ui";
-import { dropDraft, draftOf, setDraft } from "../shell/drafts";
+import { allRead, attachTo, isReading } from "../shell/attach";
+import { draftOf, dropSent, setDraft } from "../shell/drafts";
 import { edits } from "../shell/edits";
 import {
   blurActive,
@@ -52,7 +53,6 @@ import {
   composerHtml as composer,
   trayHtml as tray,
   fitInput,
-  readFiles,
   toAttachment,
   type ArtRef,
   type PinRef,
@@ -165,7 +165,6 @@ export interface ItemScreen {
   isOpen: () => boolean;
   done: () => void;
   current: () => string | null;
-  refresh: () => void;
   // 裏からできごとが届いたとき。変わったところだけを直す
   update: () => void;
 }
@@ -375,7 +374,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       if (!x || !p || p.sent) return;
       store
         .call("remove_pin", { pin_id: p.id })
-        .then(() => store.load(x.id))
+        .then(() => store.load(x.id).catch(() => undefined))
         .then(() => {
           if (item()?.id !== x.id) return;
           placePins();
@@ -587,7 +586,11 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     if (!id || body === undefined) return;
     clearTimeout(draftTimer);
     await store.call("save_draft", { item_id: id, body });
-    if (store.detail(id)) await store.load(id);
+    try {
+      if (store.detail(id)) await store.load(id);
+    } catch {
+      return; // 裏には残った。画面の元の文が古いままなので、直した文はまだ持っておく
+    }
     edits.drop(id, body);
   }
   // 前に閉じたとき、裏に残せていなかった直し。もう片づいたものは捨てる
@@ -601,7 +604,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     const { to, body, engine, send_label } = d.draft;
     drawnDraft = body;
     const open = waits(x);
-    return `<div class="itm-draft"><div class="to">To ${esc(to)}</div><div class="tx" ${open ? 'contenteditable="true" ' : ""}spellcheck="false" data-draft>${esc(edits.get(x.id) ?? body)}</div><div class="df">${engine ? `${sourceMark(engine)}<span>Drafted by ${engineName(engine)}</span>` : ""}<span class="grow"></span>${open ? `<span class="sendgrp">${d.sending ? `<span class="snd-host">${sendChip(d.sending)}</span>` : ""}<button type="button" class="itm-sendb" data-opt="0">${esc(send_label)} <kbd>⌘↵</kbd></button></span>` : ""}</div></div>`;
+    return `<div class="itm-draft"><div class="to">To ${esc(to)}</div><div class="tx" ${open ? 'contenteditable="true" ' : ""}spellcheck="false" data-draft>${esc(edits.get(x.id) ?? body)}</div><div class="df">${engine ? `${sourceMark(engine)}<span>Drafted by ${engineName(engine)}</span>` : ""}<span class="grow"></span>${open ? `<span class="sendgrp">${d.sending ? `<span class="snd-host">${sendChip(d.sending)}</span>` : ""}<button type="button" class="itm-sendb" data-senddraft>${esc(send_label)} <kbd>⌘↵</kbd></button></span>` : ""}</div></div>`;
   }
   function docHtml(x: ItemSummary): string {
     const d = detail(x);
@@ -682,6 +685,8 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     renderDock();
     if (askOpen) renderAsk();
     chrome(x);
+    // どうやって来たかによらず、この画面に出したら読んだことにする。できなくても、読むのには困らない
+    if (x.unread) store.call("mark_read", { item_id: x.id }).catch(() => {});
   }
   // いま見ている案件から移りはじめるとき。その案件のためにしていたことを、ここで全部やめる
   // （次の案件に、前の案件の返事や理由を送らないため）
@@ -1257,12 +1262,19 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     }
   });
   async function addReplyImages(files: Iterable<File> | null | undefined): Promise<void> {
-    const x = item(),
-      add = await readFiles(files, { imagesOnly: true });
-    if (!x || !add.length || item()?.id !== x.id) return;
-    keepReply();
-    setReplyRefs([...replyRefs(), ...add]);
-    renderDock();
+    const x = item();
+    if (!x) return;
+    // 読んでいるあいだにほかへ移っても、つけた欄に入れる
+    const key = replyKey(x);
+    await attachTo(
+      key,
+      files,
+      (add) => {
+        setDraft(key, { refs: [...draftOf(key).refs, ...add] });
+        whenTyped(() => item()?.id === x.id && mode === "reply" && renderDock());
+      },
+      { imagesOnly: true }
+    );
   }
   root.addEventListener("change", (e) => {
     const t = inputAt(e, ".itm-replywrap [data-ak-file]");
@@ -1443,29 +1455,66 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     const { request } = detail(x),
       option_id = o.id,
       item_id = x.id;
-    // 送るのは、押したときに画面に出ていた文だけ
-    const mine = edits.has(x.id),
-      shown = o.sends ? draftOn(x) : null;
+    const ready = o.sends ? shownDraft(x) : null;
     void settle(
       x,
       async () => {
         if (option_id === null) return store.call("mark_done", { item_id });
         if (request && request.answers.some((a) => a.option_id === option_id))
-          return store.call("answer_request", { item_id, request_id: request.id, option_id });
-        // 見ているあいだに下書きが変わっていたら、送らずに新しい文を見せる。自分で直した文は、そのまま送る
-        if (o.sends && !mine && ((await store.load(item_id)).draft?.body ?? null) !== shown) {
-          if (item()?.id === item_id) {
-            redrawDoc();
-            renderDock();
-            flashDraft();
-          }
-          return null;
-        }
-        // 全部消した下書きを、残っている前の文で送らない
-        if (o.sends && mine && !shown?.trim()) throw new Error("empty draft");
-        return store.call("decide", { item_id, option_id, draft_body: shown?.trim() || null });
+          return store.send(
+            "answer_request",
+            { item_id, request_id: request.id, option_id },
+            `decide:${item_id}`
+          );
+        const draft_body = ready && (await ready());
+        if (ready && draft_body === null) return null;
+        return store.send("decide", { item_id, option_id, draft_body }, `decide:${item_id}`);
       },
       { to: replyTo(x), engine: detail(x).run?.choice.engine },
+      160
+    );
+  }
+
+  // 送るのは、押したときに画面に出ていた下書きの文だけ。返ったものは、送る直前に呼ぶ（null なら、送るのをやめる）
+  function shownDraft(x: ItemSummary): () => Promise<string | null> {
+    const mine = edits.has(x.id),
+      shown = draftOn(x);
+    return async () => {
+      // 見ているあいだに下書きが変わっていたら、送らずに新しい文を見せる。自分で直した文は、そのまま送る
+      if (!mine && ((await store.load(x.id)).draft?.body ?? null) !== shown) {
+        if (item()?.id === x.id) {
+          redrawDoc();
+          renderDock();
+          flashDraft();
+        }
+        return null;
+      }
+      const body = shown?.trim();
+      // 全部消した下書きを、残っている前の文で送らない
+      if (!body) throw new Error("empty draft");
+      return body;
+    };
+  }
+  // 下書きの「送る」と ⌘↵。送る選択肢があればそれで決め、なければ、画面に出ている文で返信する。
+  // 1つ目の選択肢が「送る」とは限らないので、代わりにそれを選ぶことはしない
+  function sendDraft(): void {
+    const x = item();
+    if (!x || acting || !waits(x) || !detail(x).draft) return;
+    const at = choices(x).findIndex((o) => o.sends);
+    if (at >= 0) return decide(at);
+    const ready = shownDraft(x),
+      item_id = x.id;
+    if (isAgent(x)) syncReplyPicker(x);
+    const choice = isAgent(x) ? replyPicker.choice() : null;
+    void settle(
+      x,
+      async () => {
+        const body = await ready();
+        return body === null
+          ? null
+          : store.send("reply", { item_id, body, attachments: [], choice }, `decide:${item_id}`);
+      },
+      replyAim(),
       160
     );
   }
@@ -1544,7 +1593,11 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     // 話しはじめた案件を、まだ見ているときだけ送る
     if (!send || x?.id !== id) return renderDock();
     // 文字にする仕組みができるまでは、いつも見本の文を送る
-    void settle(x, () => store.call("reply_by_voice", { item_id: id, body: HEARD.reply }), replyAim());
+    void settle(
+      x,
+      () => store.send("reply_by_voice", { item_id: id, body: HEARD.reply }, `voice:${id}`),
+      replyAim()
+    );
   }
   // 録音を止めて、聞き取った文を返信の欄に入れる（書きかけがあれば、その後ろに足す）。直してから送る
   const eat = new Set<string>(); // Space と R を押したまま欄に移っても、離すまで文字を入れない
@@ -1574,7 +1627,6 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
         root.hidden = false;
         onChrome({ show: true });
         render(true);
-        store.call("mark_read", { item_id: id }).catch(() => {}); // 既読にできなくても、読むのには困らない
       })
       .finally(done);
   }
@@ -1706,12 +1758,13 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
               kind: "send_reply",
               level: lv
             })
-            .then(() => store.load(x.id))
+            .then(() => store.load(x.id).catch(() => undefined))
         ).then(() => renderSend(false), failed(x.title));
       return renderSend(false);
     }
     if (sh) return renderSend(!root.querySelector<HTMLElement>(".snd-menu"));
     if (root.querySelector<HTMLElement>(".snd-menu")) renderSend(false);
+    if (t.closest("[data-senddraft]")) return sendDraft();
     const o = t.closest<HTMLElement>("[data-opt]");
     if (o) return decide(Number(o.dataset.opt));
     // 下の選択肢の行：選んでいる行をもう一度押すと決める
@@ -1786,8 +1839,9 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
         if (!box || !body || !at || !x) return;
         const line = Number(at.dataset.difcm),
           path = at.dataset.difpath ?? "";
-        return void once(`diff:${aid}:${path}:${line}`, () =>
-          store.call("comment_on_diff", { artifact_id: aid, path, line, body })
+        const at_line = `diff:${aid}:${path}:${line}`;
+        return void once(at_line, () =>
+          store.send("comment_on_diff", { artifact_id: aid, path, line, body }, at_line)
         ).then(
           (out) => {
             if (!out) return;
@@ -1886,22 +1940,27 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     if (t.closest(".itm-replywrap [data-ak-send]")) {
       keepReply();
       const x = item();
-      const refs = replyRefs(),
-        body = x ? replyText(x).trim() : "";
-      if (!x || (!body && !refs.length)) return;
+      if (!x) return;
+      const key = replyKey(x),
+        text = replyText(x),
+        body = text.trim();
+      if (!body && !replyRefs().length && !isReading(key)) return;
       syncReplyPicker(x);
       const choice = isAgent(x) ? replyPicker.choice() : null;
       // 人への返事は送ったら Done。エンジンへの返事は、作業が続くので In progress（別のエンジンなら、新しいスレッド）
       return void settle(
         x,
         async () => {
-          const out = await store.call("reply", {
-            item_id: x.id,
-            body,
-            attachments: refs.map(toAttachment),
-            choice
-          });
-          dropDraft(replyKey(x));
+          // 読んでいる途中のファイルも、一緒に送る。読めなければ、文も残して送らない
+          if (!(await allRead(key))) return null;
+          const refs = item()?.id === x.id ? replyRefs() : draftOf(key).refs;
+          if (!body && !refs.length) return null;
+          const out = await store.send(
+            "reply",
+            { item_id: x.id, body, attachments: refs.map(toAttachment), choice },
+            key
+          );
+          dropSent(key, { text, refs });
           replyRec = replyTray = replyMenu = false;
           return out;
         },
@@ -1967,7 +2026,6 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
 
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       // 送るキーは、書いている欄のもの。下書きを送るのは、下書きの中か、どの欄にもいないときだけ
-      const x = item();
       const send = hits(e, "[data-replyin]")
         ? root.querySelector<HTMLElement>(".itm-replywrap [data-ak-send]")
         : hits(e, "[data-difin]")
@@ -1976,13 +2034,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       if (typing && !send && !near(e, "[data-draft]")) return;
       e.preventDefault();
       if (send) send.click();
-      else if (x && detail(x).draft)
-        decide(
-          Math.max(
-            0,
-            choices(x).findIndex((o) => o.sends)
-          )
-        );
+      else sendDraft();
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -2116,7 +2168,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     }
   });
 
-  // current：いま開いている案件（起動したとき前の画面に戻るため）。refresh：時刻の出し方や言語が変わったとき
+  // current：いま開いている案件（起動したとき前の画面に戻るため）
   return {
     open,
     exit,
@@ -2124,12 +2176,6 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     isOpen,
     done,
     current: () => (isOpen() ? renderedId : null),
-    update,
-    refresh: () => {
-      if (isOpen()) {
-        render();
-        renderDock();
-      }
-    }
+    update
   };
 }

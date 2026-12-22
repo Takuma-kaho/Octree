@@ -40,7 +40,10 @@ import { sourceMark } from "../shell/sidebar-nav";
 import { logo } from "../shell/brand";
 import { copyText, esc, fieldAt, inputAt, hits, keysOf, must, need, oneOf, targetOf } from "../shell/dom";
 import { failText } from "../shell/failure";
+import { allRead, attachTo } from "../shell/attach";
 import { onKeys } from "../shell/front";
+import { letGo } from "../shell/previews";
+import { showToast } from "../shell/toast";
 import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
 import { agoLabel, isPrefKey, prefs, PREF_CHOICES, PREF_DEFAULTS } from "../shell/prefs";
 import { APP_NAME, appMark } from "../shell/app-mark";
@@ -78,13 +81,7 @@ import {
 } from "../shell/agent-ui";
 import { priBars, priItems } from "../shell/pri-menu";
 import { SEND_LEVELS } from "../shell/sending";
-import {
-  composerHtml as composer,
-  fitInput,
-  readFiles,
-  trayHtml as tray,
-  type FileRef
-} from "../shell/composer";
+import { composerHtml as composer, fitInput, trayHtml as tray, type FileRef } from "../shell/composer";
 
 const IC = {
   ...BASE_IC,
@@ -449,20 +446,41 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
 
   // ---------- 裏に頼む ----------
   // いまの画面のまま頼んで、できごとで描き直す。断られたら、理由を設定の中の知らせに出す
-  function ask<T>(key: string, title: string, work: () => Promise<T>, after?: (out: T) => void): void {
+  // after の here：頼んだときの場所を、まだ見ているか。よそへ移っていたら、画面はそのままにする
+  function ask<T>(
+    key: string,
+    title: string,
+    work: () => Promise<T>,
+    after?: (out: T, here: boolean) => void
+  ): void {
+    const still = place();
     once(key, work).then(
       (out) => {
         if (out === undefined) return;
-        after?.(out);
+        const here = still();
+        after?.(out, here);
+        if (!here) return quiet();
         // 中身の変わりは、できごとでもう描き直してある。目立たせる行や小窓があるときだけ、はじめから描く
         if (isOpen()) render(!flash && !entering && shownDlg === dlg);
       },
       (error: unknown) => sorry(title, error)
     );
   }
+  // いま見ている場所。終わるまでに時間のかかる仕事は、頼んだ場所にまだいるときだけ画面を変える
+  let visit = 0;
+  function place(): () => boolean {
+    const now = (): unknown[] => [visit, page, dlg, keyFor, form, ruleForm, newAuto];
+    const from = now();
+    return () => isOpen() && !closing && now().every((x, i) => x === from[i]);
+  }
+  // 書いている途中の欄を触らずに描き直す
+  const quiet = (): void =>
+    whenTyped(() => {
+      if (isOpen() && !closing) keepFocus(root, () => render(true));
+    });
   function sorry(title: string, error: unknown, at?: string): void {
     toast(`<b>${esc(title)}</b><div class="tr">${esc(failText(error, { at: at ?? title }))}</div>`);
-    if (isOpen()) render();
+    quiet();
   }
 
   // ---------- 部品 ----------
@@ -748,24 +766,24 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
   // ---------- Agents › Providers（左に一覧・右に中身） ----------
   function providers(anim: boolean): string {
     const engines = store.data.engines;
+    // エンジンが1つもなくても、見出しと「Add provider」は出す
     const g = engineBy(provSel) ?? engines[0];
-    if (!g) return "";
     const list =
       engines
         .map((e) => {
-          const on = g.id === e.id ? " is-on" : "";
+          const on = g?.id === e.id ? " is-on" : "";
           if (e.state === "not_installed")
             return `<div class="st-mi${on}" data-st-prov="${esc(e.id)}"><span class="st-pav is-miss">${logo(e.engine)}</span><div class="tx"><div class="nm">${engName(e)}</div><div class="st-ds">Not installed</div></div></div>`;
           const out = e.state === "signed_out";
           return `<div class="st-mi${on}" data-st-prov="${esc(e.id)}">${pav(e)}<div class="tx"><div class="nm">${engName(e)}<span class="st-mono">v${esc(e.version ?? "")}</span>${behind(e) ? `<span class="up" title="Update available">${IC.update}</span>` : ""}</div><div class="st-ds${out ? " is-warn" : ""}">${out ? "Signed out" : `Signed in · ${esc(e.plan ?? "")}`}</div></div>${sw("eng-" + e.id, e.enabled, `Use ${engName(e)}`)}</div>`;
         })
         .join("") + `<button type="button" class="st-md-add" data-st-addprov>${IC.plus}Add provider</button>`;
-    const det = g.state === "not_installed" ? missingHtml(g) : engineHtml(g, anim);
-    const checked = Math.max(...engines.map((e) => e.checked_at ?? 0));
-    const act = `${installed().some(behind) ? '<button type="button" class="st-tb" data-st-updall>Update all</button>' : ""}${busy === "checkall" ? `<span class="st-tb">${think("Checking")}</span>` : `<button type="button" class="st-tb" data-st-checkall>${IC.refresh}Checked ${agoLabel(checked)}</button>`}`;
+    const det = !g ? "" : g.state === "not_installed" ? missingHtml(g) : engineHtml(g, anim);
+    const checked = Math.max(0, ...engines.map((e) => e.checked_at ?? 0));
+    const act = `${installed().some(behind) ? '<button type="button" class="st-tb" data-st-updall>Update all</button>' : ""}${busy === "checkall" ? `<span class="st-tb">${think("Checking")}</span>` : `<button type="button" class="st-tb" data-st-checkall>${IC.refresh}${g ? `Checked ${agoLabel(checked)}` : "Check again"}</button>`}`;
     return sec(
       "Providers",
-      `<div class="st-md${mdDetail ? " show-detail" : ""}"><div class="st-md-list">${list}</div><div class="st-md-detail${detailCls("prov:" + g.id)}">${det}</div></div>`,
+      `<div class="st-md${mdDetail ? " show-detail" : ""}"><div class="st-md-list">${list}</div><div class="st-md-detail${detailCls("prov:" + (g?.id ?? ""))}">${det}</div></div>`,
       { card: false, act, fill: true }
     );
   }
@@ -983,6 +1001,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
   function closeAuto(keep: boolean): void {
     if (keep && newAuto && !newAuto.old && canSave(newAuto))
       autoKeep = { ...newAuto, rec: false, choice: autoPicker.choice() };
+    else letGo(newAuto?.refs ?? []);
     newAuto = null;
     menu = null;
     entering = true;
@@ -990,26 +1009,36 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
   function saveAuto(): void {
     const a = newAuto;
     if (!a) return;
-    const { old, text, refs, kept, mode } = a;
+    const { old, text, kept, mode } = a,
+      choice = autoPicker.choice();
     ask(
       "auto",
       "Automations",
-      () =>
-        store.call("save_automation", {
+      async () => {
+        // 読んでいる途中の画像も、一緒に残す。読めなければ、書いたまま残す
+        if (!(await allRead(a.refs))) return undefined;
+        return store.call("save_automation", {
           id: old?.id ?? null,
           text: text.trim(),
-          attachments: refs,
+          attachments: a.refs,
           keep_attachments: kept.map((f) => f.src),
           repeat: trimRepeat(a.repeat),
           match_text: a.repeat.kind === "similar" ? (old?.match_text ?? null) : null,
           mode,
-          choice: autoPicker.choice(),
+          choice,
           project_id: old?.project_id ?? null,
           enabled: old?.enabled ?? true
-        }),
-      ({ automation }) => {
+        });
+      },
+      (out, here) => {
+        if (!out) return;
+        // 決めたあとで一覧に戻っていたら、残した書きかけも、もう要らない
+        if (autoKeep?.refs === a.refs) {
+          letGo(a.refs);
+          autoKeep = null;
+        }
         if (newAuto === a) closeAuto(false);
-        flash = "auto" + automation.id;
+        if (here) flash = "auto" + out.automation.id;
       }
     );
   }
@@ -1719,31 +1748,46 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       );
   }
   function toast(html: string): void {
+    // 設定を閉じたあとに終わった仕事は、窓の知らせで伝える
+    if (!isOpen() || closing) return void showToast(`<div class="itm-toast">${html}</div>`);
     toastHtml = `<div class="st-toast">${html}<span class="line"></span></div>`;
     clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => {
       toastHtml = "";
-      if (isOpen()) render();
+      quiet();
     }, 4000);
   }
   // 考え中を少し見せてから、裏に頼む（ブラウザを待つ、調べる、更新する）
-  function later(
+  // here：頼んだときの場所を、まだ見ているか（ask と同じ）
+  function later<T>(
     key: string,
     title: string,
-    work: () => Promise<unknown>,
-    after?: () => void,
+    work: () => Promise<T>,
+    after?: (out: T, here: boolean) => void,
     ms = 1400,
-    onFail: (error: unknown) => void = (error) => sorry(title, error)
+    onFail: (error: unknown, here: boolean) => void = (error) => sorry(title, error)
   ): void {
     if (busy === key) return;
     busy = key;
+    const still = place();
     render();
     setTimeout(() => {
+      let here = false;
       work()
-        .then(after, onFail)
+        .then(
+          (out) => {
+            here = still();
+            after?.(out, here);
+          },
+          (error: unknown) => {
+            here = still();
+            onFail(error, here);
+          }
+        )
         .finally(() => {
           if (busy === key) busy = null;
-          if (isOpen()) render();
+          if (!here) quiet();
+          else if (isOpen()) render();
         });
     }, ms);
   }
@@ -1806,8 +1850,9 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       "rule",
       "Rules",
       () => store.call("save_rule", { id: f.rule?.id ?? null, text, enabled: f.rule?.enabled ?? true }),
-      ({ rule }) => {
-        if (ruleForm === f) ruleForm = dlg = null;
+      ({ rule }, here) => {
+        if (!here) return;
+        ruleForm = dlg = null;
         flash = "rule" + rule.id;
       }
     );
@@ -1824,10 +1869,10 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
   function copied1(k: string, text: string): void {
     copyText(text);
     copied = k;
-    render();
+    quiet();
     setTimeout(() => {
       copied = null;
-      if (isOpen()) render();
+      quiet();
     }, 1500);
   }
   function copyIt(k: string): void {
@@ -1859,9 +1904,10 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     const c = made && store.data.client_apps.find((x) => x.id === made?.id && x.state === "connected");
     if (!c) return;
     made = null;
-    if (dlg === "connect") dlg = null;
-    flash = "cl-" + c.id;
     toast(`<b>${esc(c.name)}</b><div class="tr">Connected</div>`);
+    if (dlg !== "connect") return;
+    dlg = null;
+    flash = "cl-" + c.id;
     render();
   }
 
@@ -1869,34 +1915,37 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
   function connect(src: Service, keys: string[] = []): void {
     const first = !store.data.connectors.some((c) => c.service === src),
       only = keyFor?.only || closeAfter,
+      kf = keyFor,
       name = SOURCES[src].name;
     const names = isKeyed(src) ? CONNECT_FIELDS[src].map((f) => f.name) : [];
     later(
       "add-" + src,
       name,
-      async () => {
-        const { connector } = await store.call("connect", {
+      () =>
+        store.call("connect", {
           service: src,
           method: CONNECT_METHOD[src],
           fields: Object.fromEntries(names.map((n, i) => [n, keys[i] ?? ""]))
-        });
-        dlg = null;
-        keyFor = null;
-        page = "apps";
-        appSel = connector.id;
-        flash = null;
-        closeAfter = false;
-        if (only) return close();
+        }),
+      ({ connector }, here) => {
+        if (here) {
+          dlg = null;
+          keyFor = null;
+          page = "apps";
+          appSel = connector.id;
+          flash = null;
+          closeAfter = false;
+          if (only) return close();
+        }
         toast(
           `<b>${esc(name)} connected</b><div class="tr">${first ? "Things start coming into Inbox" : "Another account added"}</div>`
         );
       },
-      undefined,
       isKeyed(src) ? 900 : 1400,
-      (error) => {
-        // 鍵がちがう：欄を赤くして、打ち直せるようにする（E08）
-        closeAfter = false;
-        if (keyFor?.src === src) keyFor.bad = true;
+      (error, here) => {
+        // 鍵がちがう：欄を赤くして、打ち直せるようにする（E08）。もう閉じていたら、知らせだけ
+        if (here) closeAfter = false;
+        if (here && kf) kf.bad = true;
         else sorry(name, error);
       }
     );
@@ -1973,16 +2022,19 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
           })
           .catch((error: unknown) => {
             // 小窓は開いたまま、理由を欄の下に出す
+            if (form !== f || dlg !== "addMcp") throw error;
             f.bad = failText(error, { at: f.name.trim() });
             render();
             return undefined;
           }),
-      (out) => {
+      (out, here) => {
         if (!out) return;
         const { server } = out;
-        if (form === f) dlg = null;
-        page = "mcp";
-        flash = "mcp-" + server.id;
+        if (here) {
+          dlg = null;
+          page = "mcp";
+          flash = "mcp-" + server.id;
+        }
         toast(
           `<b>${esc(server.name)} ${edit ? "saved" : "added"}</b><div class="tr">${server.state === "needs_sign_in" ? "Sign in to finish" : "Every agent can use it"}</div>`
         );
@@ -2104,7 +2156,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
         // 前に付けたものが先、いま付けたものが後ろに並んでいる
         const n = Number(ur.dataset.stUnref);
         if (n < newAuto.kept.length) newAuto.kept = newAuto.kept.filter((_, i) => i !== n);
-        else newAuto.refs.splice(n - newAuto.kept.length, 1);
+        else letGo(newAuto.refs.splice(n - newAuto.kept.length, 1));
         return render();
       }
       if (at("[data-ak-mic]")) {
@@ -2332,6 +2384,9 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
         1200
       );
     if (at("[data-st-addprov]")) {
+      // 1つも知らないときは、探すところから
+      if (!store.data.engines.length)
+        return later("checkall", "Providers", () => store.call("check_engines", {}), undefined, 1200);
       provSel = store.data.engines.find((g) => g.state === "not_installed")?.id ?? provSel;
       return render();
     }
@@ -2395,8 +2450,8 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
             enabled: true,
             secret: null
           }),
-        ({ server }) => {
-          flash = "mcp-" + server.id;
+        ({ server }, here) => {
+          if (here) flash = "mcp-" + server.id;
         }
       );
     const cp = at("[data-st-copy]");
@@ -2438,9 +2493,9 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
             project_id: null,
             enabled: true
           }),
-        ({ automation }) => {
-          flash = "auto" + automation.id;
-          if (el) el.scroll.scrollTop = 0;
+        ({ automation }, here) => {
+          if (here) flash = "auto" + automation.id;
+          if (here && el) el.scroll.scrollTop = 0;
           toast(`<b>Automation added</b><div class="tr">${esc(whenOf(ex))}</div>`);
         }
       );
@@ -2551,11 +2606,19 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     void addImages(im);
   });
   async function addImages(files: Iterable<File> | null): Promise<void> {
-    const a = newAuto,
-      add = await readFiles(files, { imagesOnly: true });
-    if (!a || newAuto !== a || !add.length) return;
-    a.refs.push(...add);
-    render();
+    const a = newAuto;
+    if (!a) return;
+    // 読んでいるあいだに一覧へ戻っても、残した書きかけ（autoKeep）は同じ並びを持っている
+    const { refs } = a;
+    await attachTo(
+      refs,
+      files,
+      (add) => {
+        refs.push(...add);
+        whenTyped(() => isOpen() && newAuto?.refs === refs && render());
+      },
+      { imagesOnly: true }
+    );
   }
   bindMotionCleanup(root);
 
@@ -2605,6 +2668,8 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
   // page：開くページ。app：Apps で選んでおくつながる先（Inbox の知らせの帯から）
   const open: SettingsScreen["open"] = ({ page: p = page, app } = {}) => {
     if (closing) return;
+    visit++;
+    closeAfter = false;
     if (!isOpen()) lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (app) appSel = app;
     goPage(p);
@@ -2647,7 +2712,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       whenTyped(() => {
         if (!isOpen() || closing) return;
         appArrived();
-        keepFocus(root, () => render(true));
+        quiet();
       });
     }
   };

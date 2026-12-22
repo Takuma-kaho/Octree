@@ -8,6 +8,7 @@ import type { Engine } from "@shared/codes";
 import type { OctreeEvent } from "@shared/events";
 import type { OpInput, OpName, OpOutput } from "@shared/ops";
 import { api } from "./api";
+import { tries } from "./shell/tries";
 
 // 描き直しのきっかけ。何が変わったか
 export type Change =
@@ -20,7 +21,7 @@ export type Change =
   | { type: "deleted" };
 
 export interface Port {
-  call<N extends OpName>(op: N, input: OpInput<N>): Promise<OpOutput<N>>;
+  call<N extends OpName>(op: N, input: OpInput<N>, op_id?: string): Promise<OpOutput<N>>;
   listen(listener: (event: OctreeEvent) => void): () => void;
 }
 export interface Store {
@@ -28,6 +29,8 @@ export interface Store {
   start(): Promise<void>;
   on(listener: (change: Change) => void): () => void;
   call<N extends OpName>(op: N, input: OpInput<N>): Promise<OpOutput<N>>;
+  // 人やエンジンへ送るもの。答えが届かずに同じ中身を送り直しても、2回は送られない。key：どの欄から送るか
+  send<N extends OpName>(op: N, input: OpInput<N>, key: string): Promise<OpOutput<N>>;
   detail(id: string): ItemDetail | undefined;
   load(id: string): Promise<ItemDetail>;
   release(id: string): void;
@@ -129,6 +132,7 @@ export function createStore(port: Port): Store {
       case "thread.message":
         return edit(event.item_id, (d) => ({ ...d, messages: put(d.messages, event.message) }));
       case "ask.changed":
+        touch(`turn:${event.turn.id}`);
         return edit(event.item_id, (d) => ({
           ...d,
           ask: { ...d.ask, turns: put(d.ask.turns, event.turn) }
@@ -181,11 +185,14 @@ export function createStore(port: Port): Store {
     // 一覧の1行は、できごとで届いたもののほうが新しいことがある
     if ((changedAt.get(id) ?? 0) > start) d = { ...d, item: store.item(id) ?? d.item };
     const old = details.get(id);
+    // 相談も同じ。止めたあとに、答えている途中の古い答えで戻さない
+    const newer = old?.ask.turns.filter((t) => (changedAt.get(`turn:${t.id}`) ?? 0) > start) ?? [];
+    if (newer.length) d = { ...d, ask: { ...d.ask, turns: newer.reduce(put, d.ask.turns) } };
     details.set(id, d);
     if (touched.has(id)) {
       // 答えより新しいできごとだったかもしれないので、届いた1通は残したまま、もう一度取りに行く
-      const newer = old?.messages.filter((m) => m.seq > (d.messages.at(-1)?.seq ?? 0)) ?? [];
-      details.set(id, { ...d, messages: [...d.messages, ...newer] });
+      const late = old?.messages.filter((m) => m.seq > (d.messages.at(-1)?.seq ?? 0)) ?? [];
+      details.set(id, { ...d, messages: [...d.messages, ...late] });
       void load(id).catch(() => {});
     }
     if (old) emit({ type: "detail", id });
@@ -199,7 +206,7 @@ export function createStore(port: Port): Store {
     const { item, settings, turn, policies } = out;
     if (item && isNew(item.id)) setItem(item);
     if (typeof settings === "object" && isNew("settings")) setSettings(settings);
-    if (turn)
+    if (turn && isNew(`turn:${turn.id}`))
       for (const [id, d] of details)
         if (id === item_id || d.ask.turns.some((t) => t.id === turn.id))
           edit(id, (x) => ({ ...x, ask: { ...x.ask, turns: put(x.ask.turns, turn) } }));
@@ -233,6 +240,24 @@ export function createStore(port: Port): Store {
       accept(out as Answer, start, "item_id" in input ? String(input.item_id) : undefined);
       return out;
     },
+    async send(op, input, key) {
+      const { id: op_id, again } = tries.take(key, op, input);
+      let start = count;
+      const out = await port.call(op, input, op_id);
+      tries.forget(key);
+      let answer = out as Answer;
+      const item_id = answer.item?.id ?? ("item_id" in input ? String(input.item_id) : undefined);
+      if (again && item_id !== undefined) {
+        // 前に受けたときの答えかもしれない。そのあとに変わっているので、いまのものを取り直す
+        start = count;
+        const d = await (details.has(item_id) ? load(item_id) : port.call("get_item", { item_id })).catch(
+          () => null
+        );
+        answer = d ? { item: d.item } : {};
+      }
+      accept(answer, start, item_id);
+      return out;
+    },
     detail: (id) => details.get(id),
     load,
     release(id) {
@@ -255,7 +280,7 @@ export function createStore(port: Port): Store {
 }
 
 export const store = createStore({
-  call: (op, input) => api.call(op, input),
+  call: (op, input, op_id) => api.call(op, input, op_id),
   listen: (listener) => window.octree.on(listener)
 });
 

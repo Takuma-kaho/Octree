@@ -1,6 +1,8 @@
 // 書きかけの文と、つけたもの。この窓だけのもので、裏には渡さない（画面詳細設計 2-2）
 // 画面を移っても、アプリを閉じても残す。送ったら消す
 import type { Ref } from "./composer";
+import { letGo } from "./previews";
+import { tries } from "./tries";
 
 export interface Draft {
   text: string;
@@ -55,9 +57,15 @@ const save = (): void => {
 // key：reply:案件 / ask:案件 / thread:案件（スレッドの返信） / new
 export const draftOf = (key: string): Draft => all.get(key) ?? { text: "", refs: [] };
 export function setDraft(key: string, change: Partial<Draft>): void {
-  const next = { ...draftOf(key), ...change };
+  const before = draftOf(key),
+    next = { ...before, ...change };
+  letGo(before.refs.filter((r) => !next.refs.includes(r)));
   if (next.text || next.refs.length) all.set(key, next);
-  else all.delete(key);
+  else {
+    all.delete(key);
+    // 空にしてから書いたものは、同じ文でも新しく送るもの
+    tries.forget(key);
+  }
   save();
 }
 export const dropDraft = (key: string): void => setDraft(key, { text: "", refs: [] });
