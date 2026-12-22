@@ -11,6 +11,7 @@ import "./styles/new-thread.css";
 import "./styles/settings.css";
 import "./styles/search.css";
 import "./styles/welcome.css";
+import "./styles/tour.css";
 import { initSidebar } from "./shell/sidebar.js";
 import { initSidebarNav } from "./shell/sidebar-nav.js";
 import { initSearch } from "./shell/search.js";
@@ -21,6 +22,7 @@ import { initInbox } from "./screens/inbox.js";
 import { initItem } from "./screens/item.js";
 import { initNewThread } from "./screens/new-thread.js";
 import { initSettings, INDEX, NAME } from "./screens/settings.js";
+import { initTour } from "./screens/tour.js";
 import { initWelcome } from "./screens/welcome.js";
 import { ITEMS, PROJECTS } from "./data/demo.js";
 import { prefs, applyLook } from "./shell/prefs.js";
@@ -276,8 +278,8 @@ const keys = initKeys({
   blocked: () => settings.isOpen() || !!document.querySelector(".search-scrim:not([hidden])")
 });
 
-// はじめて開いたとき。1回だけ出す（設定の Data ですべて消すと、また出る）
-const WELCOME_KEY = "octree.welcome.v1";
+// はじめて開いたとき。練習 → 準備の画面の順で、それぞれ1回だけ出す（設定の Data ですべて消すと、また出る）
+const TOUR_KEY = "octree.tour.v1", WELCOME_KEY = "octree.welcome.v1";
 const welcome = initWelcome({ root: $("welcome"), onConnect: (src) => settings.connectApp(src), onDone: (folders) => {
   // まだどのプロジェクトにもないフォルダだけ、フォルダの名前で新しく作る
   folders.filter((f) => !Object.values(PROJECTS).some((p) => p.folders?.includes(f))).forEach((f) => {
@@ -287,16 +289,21 @@ const welcome = initWelcome({ root: $("welcome"), onConnect: (src) => settings.c
   try { localStorage.setItem(WELCOME_KEY, "1"); } catch { /* 残せなくても続ける */ }
   keys.showTip();
 } });
-try { if (!localStorage.getItem(WELCOME_KEY)) welcome.open(); } catch { /* 残せない環境では出さない */ }
+// 先にサンプルで練習して、終わるか飛ばすと、準備の画面へ。準備の前に閉じたら、次は準備の画面から
+const tour = initTour({ root: $("tour"), onDone: () => {
+  try { localStorage.setItem(TOUR_KEY, "1"); } catch { /* 残せなくても続ける */ }
+  welcome.open();
+} });
+try { if (!localStorage.getItem(WELCOME_KEY)) (localStorage.getItem(TOUR_KEY) ? welcome : tour).open(); } catch { /* 残せない環境では出さない */ }
 
-setTimeout(() => { if (!welcome.isOpen()) keys.showTip(); }, 1200);
+setTimeout(() => { if (!welcome.isOpen() && !tour.isOpen()) keys.showTip(); }, 1200);
 
 // ---------- 設定を画面に効かせる ----------
 // 文字の大きさ・動き・時刻・Inbox の行・送るキー。言語は全部の画面を描き直す
 function onPrefs(k) {
   if (k === "size" || k === "motion") { applyLook(); return thread.refresh(); }
   if (k === "scenery") return thread.refresh();
-  if (k === "lang") setLang(prefs.lang);
+  if (k === "lang") { setLang(prefs.lang); tour.refresh(); }
   if (k === "rows" || k === "time" || k === "send" || k === "lang") {
     inbox.refresh();
     item.refresh();

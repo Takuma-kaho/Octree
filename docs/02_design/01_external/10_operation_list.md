@@ -116,7 +116,7 @@
 | プロジェクトを作る・直す・アーカイブ・戻す | `save_project`／`archive_project`／`restore_project` | ○ | — |
 | フォルダを作る（GitHub にも） | `create_folder` | ○ | — |
 | 書き出す | `export_data` | ○ | — |
-| すべて消す（消したら、はじめて開いたときの画面から） | `delete_all` | ○ | — |
+| すべて消す（消したら、はじめての練習から） | `delete_all` | ○ | — |
 | キーの一覧を出す | — | ○ | ? |
 
 ## 3. Esc の決まり

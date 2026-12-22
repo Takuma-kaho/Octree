@@ -1,12 +1,12 @@
 // はじめて開いたとき：この1枚だけ。上から、見つかったエンジン・つなぐアプリ・作業するフォルダ
-// - どれも飛ばせる。あとから設定で変えられる
+// - 練習（tour.js）のあとに出る。どれも飛ばせる。あとから設定で変えられる
 // - 文での説明は置かない。状態（Ready・Sign in・Connected）だけを見せる
 import { ENGINES } from "../data/demo-settings.js";
 import { CONNECTIONS, SOURCES } from "../data/demo.js";
 import { esc, ic, av, PROVIDERS } from "../shell/agent-ui.js";
 import { sourceMark } from "../shell/sidebar-nav.js";
 import { appMark } from "../shell/app-mark.js";
-import { mountScene } from "../shell/pixel-scene.js";
+import { mountScenery } from "../shell/scenery.js";
 import { prefs } from "../shell/prefs.js";
 
 const OK = ic('<path d="M3.5 8.5l3 3 6-7"/>'), PLUS = ic('<path d="M8 3.5v9M3.5 8h9"/>'), FOLDER = ic('<path d="M2.5 4.8a1.2 1.2 0 0 1 1.2-1.2h2.6l1.4 1.5h4.6a1.2 1.2 0 0 1 1.2 1.2v5.4a1.2 1.2 0 0 1-1.2 1.2H3.7a1.2 1.2 0 0 1-1.2-1.2Z"/>');
@@ -16,30 +16,33 @@ const APPS = ["gmail", "slack", "github", "x"];
 export function initWelcome({ root, onConnect, onDone }) {
   const st = { codexIn: false, busy: null, folders: [] };
   const host = document.createElement("div");
-  host.className = "nt-scene";
-  const scene = mountScene(host, "forest");
+  host.className = "wl-scene";
+  const scene = mountScenery(host, "elder"); // 練習の最後の「大きな木」の続き
   const ready = '<span class="wl-ok">' + OK + "Ready</span>";
   const before = new Set(CONNECTIONS.map((c) => c.id));
   const linked = (src) => CONNECTIONS.some((c) => c.source === src && !before.has(c.id));
 
-  function render() {
+  // end：足したフォルダが見えるように、下まで送る
+  function render(end) {
     const eng = ENGINES.filter((g) => !g.missing).map((g) => {
       const out = g.id === "codex" && !st.codexIn;
       return `<div class="wl-row">${av(g.p)}<b>${PROVIDERS[g.p].name}</b><span class="v">v${g.ver}</span><span class="grow"></span>${st.busy === g.id ? '<span class="v">Waiting for your browser</span>' : out ? `<button type="button" class="st-btn is-sm" data-wl-in="${g.id}">Sign in</button>` : ready}</div>`;
     }).join("");
     const apps = APPS.map((s) => `<button type="button" class="wl-app" data-wl-app="${s}"${linked(s) ? " disabled" : ""}>${sourceMark(s)}<b>${esc(SOURCES[s].name)}</b>${linked(s) ? OK : PLUS}</button>`).join("");
-    root.querySelector(".wl-in").innerHTML = `<div class="wl-mark">${appMark(44)}</div>
+    const down = root.querySelector(".wl-list")?.scrollTop || 0;
+    root.querySelector(".wl-in").innerHTML = `<div class="wl-list"><div class="wl-mark">${appMark(44)}</div>
       <h2>Agents</h2><div class="wl-card">${eng}</div>
       <h2>Apps</h2><div class="wl-apps">${apps}</div>
-      <h2>Folders</h2><div class="wl-card">${st.folders.map((f, i) => `<div class="wl-row">${FOLDER}<span class="mono">${esc(f)}</span><span class="grow"></span><button type="button" class="st-ib" data-wl-rm="${i}" aria-label="Remove">${ic('<path d="M5 5l6 6M11 5l-6 6"/>')}</button></div>`).join("")}<button type="button" class="wl-row is-add" data-wl-folder>${PLUS}Add folder…</button></div>
+      <h2>Folders</h2><div class="wl-card">${st.folders.map((f, i) => `<div class="wl-row">${FOLDER}<span class="mono">${esc(f)}</span><span class="grow"></span><button type="button" class="st-ib" data-wl-rm="${i}" aria-label="Remove">${ic('<path d="M5 5l6 6M11 5l-6 6"/>')}</button></div>`).join("")}<button type="button" class="wl-row is-add" data-wl-folder>${PLUS}Add folder…</button></div></div>
       <button type="button" class="wl-go" data-wl-go>Open Inbox <kbd>↵</kbd></button>`;
+    root.querySelector(".wl-list").scrollTop = end ? 1e4 : down;
   }
   root.addEventListener("click", (e) => {
     const at = (s) => e.target.closest(s);
     const s = at("[data-wl-in]");
     if (s) { st.busy = s.dataset.wlIn; render(); return setTimeout(() => { st.busy = null; st.codexIn = true; render(); }, 1300); }
     const a = at("[data-wl-app]"); if (a) return onConnect(a.dataset.wlApp);
-    if (at("[data-wl-folder]")) { st.folders.push(["~/Developer/memo-app", "~/Developer/kissa-minato", "~/Developer/blog"][st.folders.length] || `~/Developer/folder-${st.folders.length + 1}`); return render(); }
+    if (at("[data-wl-folder]")) { st.folders.push(["~/Developer/memo-app", "~/Developer/kissa-minato", "~/Developer/blog"][st.folders.length] || `~/Developer/folder-${st.folders.length + 1}`); return render(true); }
     const r = at("[data-wl-rm]"); if (r) { st.folders.splice(+r.dataset.wlRm, 1); return render(); }
     if (at("[data-wl-go]")) close();
   });

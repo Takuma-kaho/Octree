@@ -7,6 +7,7 @@ import { INBOX } from "./inbox.js";
 import { ITEM } from "./item.js";
 import { THREAD } from "./thread.js";
 import { SETTINGS } from "./settings.js";
+import { TOUR } from "./tour.js";
 
 export const COLS = ["en", "ja", "zh-Hans", "zh-Hant", "ko", "es", "pt", "fr", "de"];
-export const STRINGS = [...SHELL, ...INBOX, ...ITEM, ...THREAD, ...SETTINGS];
+export const STRINGS = [...SHELL, ...INBOX, ...ITEM, ...THREAD, ...SETTINGS, ...TOUR];
