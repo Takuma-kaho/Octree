@@ -376,13 +376,12 @@ export function initAsk({
     t.style.height = `${Math.min(140, t.scrollHeight)}px`;
   }
 
+  // すぐに移す。少しでも遅れると、続けて押した Esc が、欄ではなく画面を閉じる
   function focus(): void {
-    requestAnimationFrame(() => {
-      const t = el.querySelector<HTMLTextAreaElement>("[data-askin]");
-      if (!t) return;
-      t.focus();
-      t.setSelectionRange(t.value.length, t.value.length);
-    });
+    const t = el.querySelector<HTMLTextAreaElement>("[data-askin]");
+    if (!t) return;
+    t.focus();
+    t.setSelectionRange(t.value.length, t.value.length);
   }
 
   // ---------- 考え中（入れ替わる一言） ----------

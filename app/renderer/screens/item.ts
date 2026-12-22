@@ -860,14 +860,12 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       replyPicker.afterRender(target);
       if (quiet) return;
       if (replyMenu) return;
-      requestAnimationFrame(() => {
-        const t = target.querySelector<HTMLTextAreaElement>("[data-replyin]");
-        if (t) {
-          fitInput(t);
-          t.focus();
-          t.setSelectionRange(t.value.length, t.value.length);
-        }
-      });
+      // すぐに移す。少しでも遅れると、続けて押した Esc が、欄ではなく画面を閉じる
+      const t = replyInput();
+      if (!t) return;
+      t.focus();
+      t.setSelectionRange(t.value.length, t.value.length);
+      requestAnimationFrame(() => fitInput(t));
       return;
     }
     if (mode === "voice") {

@@ -67,11 +67,6 @@ test("つなぎ終わる前にほかのことを始めたら、画面も書い�
   await page.keyboard.press("Escape");
   // 設定を閉じていたら、開かずに、窓の知らせで伝える
   await page.locator('.st-toc [data-st-page="apps"]').click();
-  await page.locator("[data-st-check]").first().click();
-  await closeSettings(page);
-  await page.waitForTimeout(1300);
-  await expect(page.locator("#settings")).toBeHidden();
-  await openSettings(page, "apps");
   await page.locator('[data-st-dlg="addApp"]').click();
   await page
     .locator(

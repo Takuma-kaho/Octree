@@ -137,6 +137,9 @@ export function edit(dataDir: string, sql: string): void {
   db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=OFF; ${sql}`);
   db.close();
 }
+// 見本のエンジンの、答えるまでの間をなくす（送ったあとに呼ぶ）
+export const hurry = (dataDir: string): void =>
+  edit(dataDir, "UPDATE demo_answers SET due_at=0; UPDATE demo_messages SET due_at=0");
 // 佐藤さんへの返信を「30秒後に送る」にして送り、続きのメールをすぐに n 通届かせる（ふつうは、少しあとに1通だけ）
 export async function arrive(page: Page, dataDir: string, n = 1): Promise<void> {
   const item_id = "itm_D04";

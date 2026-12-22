@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { MARK, markAll } from "./mark";
-import { call, enterInbox, expect, launch, openSettings, row, test } from "./app";
+import { call, enterInbox, expect, hurry, launch, openSettings, row, test } from "./app";
 
 test("データの文字は、どの画面に出ても文字のまま", async ({ dataDir }) => {
   test.setTimeout(240_000);
@@ -53,11 +53,18 @@ test("データの文字は、どの画面に出ても文字のまま", async ({
   const clickAll = async (selector: string, where: string, limit = 12): Promise<void> => {
     const n = Math.min(await page.locator(selector).count(), limit);
     for (let i = 0; i < n; i++) {
-      const at = page.locator(selector).nth(i);
-      if (!(await at.isVisible())) continue;
-      await at.click({ timeout: 250 }).catch(() => {});
-      await page.waitForTimeout(20);
-      await look(`${where} ${selector}[${i}]`);
+      // 部品の上に何かが重なっていても押せるように、画面の中から押す（描き終わるまで待つ）
+      const pressed = await page.evaluate(
+        async ([s, at]) => {
+          const el = document.querySelectorAll<HTMLElement>(s)[at];
+          if (!el?.checkVisibility()) return false;
+          el.click();
+          await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          return true;
+        },
+        [selector, i] as const
+      );
+      if (pressed) await look(`${where} ${selector}[${i}]`);
     }
   };
 
@@ -89,6 +96,8 @@ test("データの文字は、どの画面に出ても文字のまま", async ({
       await press("a");
       await page.locator("[data-askin]").fill(MARK);
       await page.locator("[data-askin]").press("Enter");
+      await page.locator("#item .ak-think").waitFor();
+      hurry(dataDir);
       await page.locator("[data-ak-use]").first().waitFor();
       await look(`${id} 相談`);
       await page.locator("[data-ak-use]").first().click();
@@ -133,7 +142,9 @@ test("データの文字は、どの画面に出ても文字のまま", async ({
   await press("Escape");
   await page.locator("[data-ntin]").fill(MARK);
   await page.locator("#newThreadView [data-ak-send]").click();
-  await page.waitForTimeout(3000);
+  await page.locator(".nt-title").waitFor();
+  hurry(dataDir);
+  await page.locator(".nt-now").waitFor();
   await look("送ったスレッド");
   await page.keyboard.press("Meta+k");
   for (const query of ["leak", "請求", "写真"]) {
