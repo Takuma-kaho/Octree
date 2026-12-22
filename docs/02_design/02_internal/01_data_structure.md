@@ -188,7 +188,7 @@
 | `logs` | `id`、`actor`、`op`、`target_kind`、`target_id`、`diff`（json：要るものだけ）、`at` |
 | `settings` | `key`、`value`（json）、`updated_at` |
 | `sync_state` | `connector_id`、`cursor`（どこまで取り込んだか）、`state`、`retry_at`、`last_error` |
-| `search_index` | FTS5（`trigram`。日本語は言葉の切れ目がないため、3文字ずつで索引を作る）。大文字・全角・カタカナの違いをそろえた文で作る。`item_id`、`title`、`body`、`sender`、`project`。2文字までの言葉は `LIKE` で探す |
+| `search_index` | FTS5（`trigram`。日本語は言葉の切れ目がないため、3文字ずつで索引を作る）。大文字・全角・半角カナ・カタカナの違いをそろえた文で（濁点の付いた半角カナは、2文字を1文字に合わせてから）作る。`item_id`、`title`、`body`、`sender`、`project`。2文字までの言葉は `LIKE` で探す |
 | `op_receipts` | `op_id`（一意）、`op`、`actor`、`accepted_at`、`status`、`result`（json）、`error` |
 | `effect_outbox` | `id`、`op_id`、`run_id`（作業に結びつくとき）、`kind`（`send_outbound`・`answer_request`・`prompt_engine`・`remove_copy` など）、`payload`（json）、`status`（`pending`・`running`・`succeeded`・`failed`・`cancelled`）、`attempts`、`available_at`、`lease_owner`、`lease_expires_at`、`last_error`、`created_at`、`completed_at` |
 | `run_events` | `seq`（増える番号）、`run_id`、`event_type`、`payload`（json）、`at` |
@@ -199,7 +199,7 @@
 |---|---|
 | 1回の判断で変えるもの | `decisions` を足し、`items`・`proposals`・`requests`・`outbound` を1回の書き込みで変える |
 | 出どころの印 | 弱い順に `external_untrusted` ＜ `local_workspace` ＜ `user`。いくつかのものから作ったら、いちばん弱い印を引き継ぐ。印を強くする操作は作らない |
-| 任せる範囲 | 当たる行がなければ `human_first`。いくつも当たったら、相手 → 種類 → プロジェクト → コネクターの順に、細かく決めたものを使う。同じ細かさなら、きつい方 |
+| 任せる範囲 | 当たる行がなければ `human_first`。相手を決めた行は `connector_id` を必ず持ち、ほかのアカウントには当てない。いくつも当たったら、相手 → 種類 → プロジェクト → コネクターの順に、細かく決めたものを使う。同じ細かさなら、きつい方 |
 | 止める | `runs.state` と `items.work_state` を `stopped` にし、その `run_id` に結びつく、まだ始まっていない `effect_outbox` と `outbound` を `cancelled` にする。1回の書き込みで行う |
 | 取り消し | `decisions.undone_at` を入れ、変えたものを元に戻す。`outbound` と、まだ始まっていない `effect_outbox` は `cancelled` にする |
 | ピンの番号 | 送っていないピンを消したら、同じ成果物の送っていないピンの `n` を詰める |

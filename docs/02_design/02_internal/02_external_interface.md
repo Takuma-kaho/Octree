@@ -27,7 +27,7 @@
 | 動かしているエンジン、ほかのAIアプリ | MCP（Streamable HTTP の受け付け口） | 本プロダクトが渡す鍵（作業ごと・アプリごと） | 操作（呼ばれる） |
 | Gmail | はじめ：IMAP と SMTP。審査のあと：Gmail API | はじめ：アプリパスワード。審査のあと：Google の OAuth | 2分ごと（IMAP は UID から差分、API は履歴のIDから差分） |
 | Google Calendar | Calendar API | Google の OAuth（審査を通してから出す） | 5分ごと（同期の印から差分） |
-| Slack | Web API | Slack の OAuth（本プロダクトの Slack アプリ。無料） | 2分ごと |
+| Slack | Web API | 自分のワークスペースに作った Slack アプリのトークン（無料。5-4） | 2分ごと |
 | X | X API | 自分の API キー（X の開発者の契約は本人が結ぶ） | 5分ごと（本人の契約の上限に合わせて広げる） |
 | GitHub | REST API（知らせ、PR、Issue） | 手元の `gh auth login` のログイン（`gh auth token` で受け取る）。なければトークンを入れる | 2分ごと（知らせの最後の日時から） |
 | Notion | API | Notion の OAuth、または自分のトークン | 5分ごと |
@@ -46,6 +46,8 @@
 | Codex | 同じく `codex`。`codex --version` | 同上 |
 | OpenCode など | 同じ方法で足せるようにしておく | 入っていなければ、入れ方のコマンドを出す |
 
+- つなぐ部品は `@agentclientprotocol/claude-agent-acp` と `@agentclientprotocol/codex-acp`。部品に付いてくるエンジンは使わず、見つけた手元のものを `CLAUDE_CODE_EXECUTABLE`・`CODEX_PATH` で渡す（ユーザーが入れて、ログインしたものをそのまま動かす）
+
 ### 3-2. 作業の始め方
 
 1. スレッドを始めるとき、つなぐ部品のプロセスを動かす（エンジンごとに1つを使い回す）
@@ -59,7 +61,7 @@
 
 | 許可 | Claude Code | Codex |
 |---|---|---|
-| 先に聞く | `default` | 確認 `untrusted` |
+| 先に聞く | `default` | 確認 `on-request`、範囲 `read-only` |
 | 編集は任せる | `acceptEdits` | 確認 `on-request`、範囲 `workspace-write` |
 | 自動 | `auto` | 確認 `on-request`、範囲 `workspace-write`、自動の見直しあり |
 | すべて任せる | `bypassPermissions` | 確認 `never`、範囲 `danger-full-access` |
@@ -147,6 +149,12 @@ interface Connector {
 | 上限を超えた | 相手が言う時間まで待つ。言わなければ、やり直しの間隔を倍にする |
 | ネットが切れた | やり直しの間隔で試す |
 | 送れなかった | 送るものを `failed` にして知らせる。同じ鍵で送り直せる |
+
+### 5-4. Slack のつなぎ方
+
+- 本プロダクトが配る Slack アプリは作らない。Slack の決まりで、審査を通していない配布用のアプリは、会話を読む回数が1分に1回・15件までに絞られるため
+- ユーザーが自分のワークスペースにアプリを作り、出てきたトークンを入れる（`api_key`）。自分のワークスペース用のアプリは、この絞り込みの対象にならない
+- 作り方は、設定の文（マニフェスト）を貼るだけで済むようにする。画面に、貼る文と作るページへのリンクを出す
 
 ## 6. OS
 
