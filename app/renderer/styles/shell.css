@@ -1,0 +1,351 @@
+/* ウィンドウ全体の枠：上の帯 ＋ [サイドバー | 中身]
+   サイドバーの幅（--sidebar-w）と開け閉めの印は .app に付ける。
+   上の帯も同じ幅を使って、戻る・進むを中身の面の左端に揃える */
+.app {
+  --sidebar-col: var(--sidebar-w, 272px);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--frame);
+}
+.app.is-collapsed { --sidebar-col: 0px; }
+
+/* ---------- 上の帯 ---------- */
+.chrome {
+  display: flex;
+  flex: 0 0 40px;
+  align-items: center;
+  padding-right: 6px;
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+/* 左：ウィンドウのボタンと格納ボタン。サイドバーを開いているときは、サイドバーと同じ幅 */
+.chrome-left {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: var(--sidebar-col);
+  padding-left: 14px;
+}
+.app.is-animating .chrome-left { transition: min-width .22s var(--ease); }
+
+.traffic {
+  display: flex;
+  gap: 8px;
+  margin-right: 16px;
+  -webkit-app-region: no-drag;
+}
+
+.tl {
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .18);
+}
+.tl svg {
+  width: 8px;
+  height: 8px;
+  fill: none;
+  stroke: rgba(0, 0, 0, .55);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  opacity: 0;
+}
+.tl svg .fill { fill: rgba(0, 0, 0, .55); stroke: none; }
+.traffic:hover .tl svg { opacity: 1; }
+.tl-close { background: #ff5f57; }
+.tl-min { background: #febc2e; }
+.tl-max { background: #28c840; }
+
+/* 右：戻る・進む、いまの場所、その画面の操作 */
+.chrome-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding-left: 4px;
+}
+
+.chrome-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--muted);
+  transition: background-color .15s, color .15s;
+  -webkit-app-region: no-drag;
+}
+.chrome-btn:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+.chrome-btn[hidden], .chrome-action[hidden] { display: none; }
+.chrome-btn:disabled { opacity: .4; cursor: default; }
+.chrome-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.chrome-btn svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chrome-btn .bar {
+  fill: currentColor;
+  stroke: none;
+  width: 5px;
+  rx: 2.5px;
+  transition: width .2s var(--ease), rx .2s var(--ease);
+}
+.chrome-btn[aria-expanded="false"] .bar { width: 2px; rx: 1px; }
+
+.page-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin-left: 6px;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  white-space: nowrap;
+}
+.page-title .sep { color: var(--muted); font-weight: 400; }
+.page-title .dot { width: 8px; height: 8px; flex: none; border-radius: 2.5px; background: var(--c); }
+
+.page-title .crumb-link { color: var(--muted); font-weight: 500; -webkit-app-region: no-drag; }
+.page-title .crumb-link:hover { color: var(--fg); }
+.page-title .crumb-now { min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; }
+
+.chrome-drag { flex: 1; align-self: stretch; }
+
+.chrome-group { display: flex; flex: none; align-items: center; gap: 2px; -webkit-app-region: no-drag; }
+.chrome-group[hidden] { display: none; }
+.chrome-pager { padding: 0 6px; color: var(--muted); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.chrome-btn[aria-haspopup="menu"][aria-expanded="true"] { background: var(--hover); color: var(--fg); }
+
+.chrome-action {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin-right: 2px;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+  transition: background-color .15s, color .15s;
+  -webkit-app-region: no-drag;
+}
+.chrome-action:hover { background: var(--hover); color: var(--fg); }
+.chrome-action:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.chrome-action svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- サイドバー ＋ 中身 ---------- */
+.shell {
+  position: relative;
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: var(--sidebar-col) minmax(0, 1fr);
+}
+.app.is-animating .shell { transition: grid-template-columns .22s var(--ease); }
+
+.sidebar {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  visibility: visible;
+  transition: visibility 0s;
+}
+.app.is-collapsed .sidebar {
+  visibility: hidden;
+  transition: visibility 0s .22s;
+}
+
+/* 閉じる途中でも中身が折り返さないよう、中は今の幅のまま */
+.sidebar-inner {
+  display: flex;
+  flex-direction: column;
+  width: var(--sidebar-w, 272px);
+  height: 100%;
+  padding: 6px 12px 12px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 36px;
+  padding: 0 0 0 8px;
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  white-space: nowrap;
+}
+.brand > svg { width: 22px; height: 22px; flex: none; }
+.brand > span:not(.brand-tools) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.brand-tools { display: flex; gap: 2px; margin-left: auto; }
+
+/* 右端の幅つまみ：乗せると線が出る */
+.sidebar-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 4;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+.sidebar-resize::after {
+  content: "";
+  position: absolute;
+  inset: 12px 2px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color .12s ease;
+}
+.sidebar-resize:hover::after,
+.sidebar-resize:focus-visible::after,
+.sidebar-resize.is-resizing::after { background: var(--line-strong); }
+.sidebar-resize:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* 閉じているときの左端のつまみ */
+.sidebar-edge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 12;
+  display: flex;
+  justify-content: center;
+  width: 9px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+.sidebar-edge[hidden] { display: none; }
+.sidebar-edge::after {
+  content: "";
+  width: 1px;
+  height: 100%;
+  background: transparent;
+  transition: background-color .12s ease;
+}
+.sidebar-edge:hover::after,
+.sidebar-edge:focus-visible::after,
+.sidebar-edge.is-resizing::after { background: var(--line-strong); }
+.sidebar-edge:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+
+/* 中身の面 */
+.main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 6px 6px 0;
+  overflow: hidden;
+  background: var(--card);
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  transition: margin .22s var(--ease);
+}
+.app.is-collapsed .main { margin-left: 6px; }
+
+/* キー一覧（? か サイドバー下の ⌨ で開く）。いまの画面のキーと、どこでも効くキー */
+.keys { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; background: color-mix(in srgb, var(--card) 45%, transparent); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); animation: itm-fadein .15s ease both; }
+.keys[hidden] { display: none; }
+.keys .box { width: 420px; max-width: calc(100% - 32px); padding: 14px 16px 16px; border: 1px solid var(--hair); border-radius: 14px; background: var(--popover); box-shadow: var(--pop-shadow); animation: itm-pop .18s var(--ease) both; }
+.keys .kh { display: flex; align-items: center; margin-bottom: 4px; }
+.keys .kh b { font-size: 14.5px; font-weight: 600; }
+.keys .kh span { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+.keys h6 { margin: 12px 0 7px; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.keys .kg { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 22px; }
+.keys .kg div { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: color-mix(in srgb, var(--fg) 85%, transparent); font-size: 14px; }
+.keys kbd + kbd { margin-left: 3px; }
+
+/* はじめてだけの知らせ（右上の小さな知らせと同じ形） */
+.keys-tip .tr kbd { margin: 0 2px; }
+.keys-tip .tr [data-tip-open] { color: var(--fg); font-weight: 500; }
+.keys-tip .tr .x { display: grid; place-items: center; width: 20px; height: 20px; margin-right: -4px; border-radius: 5px; }
+.keys-tip .tr .x:hover { background: var(--hover); }
+.keys-tip .tr .x svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+
+/* プロジェクトを作る・直す小窓（サイドバーの + と右クリック、設定の Projects から） */
+.pe-layer { position: absolute; inset: 0; z-index: 200; pointer-events: none; }
+.pe-layer > .pe { position: absolute; top: 0; left: 0; width: 300px; min-width: 0; padding: 10px; pointer-events: auto; }
+.pe h5 { display: flex; align-items: baseline; gap: 6px; padding: 10px 2px 6px; }
+.pe h5 small { color: var(--muted); font-size: 12px; font-weight: 400; opacity: .8; }
+.pe-top { display: flex; align-items: center; gap: 8px; }
+.pe-top .pe-mark { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: color-mix(in srgb, var(--c) 16%, transparent); }
+.pe-top .pe-mark:not(.is-ic)::after { content: ""; width: 11px; height: 11px; border-radius: 3.5px; background: var(--c); }
+.pe-top .pe-mark.is-ic { width: 30px !important; height: 30px !important; margin: 0 !important; border-radius: 8px !important; background: color-mix(in srgb, var(--c) 16%, transparent) !important; }
+.pe-top .pe-mark.is-ic svg { width: 17px; height: 17px; }
+.pe-name { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--hair); border-radius: 8px; outline: 0; background: color-mix(in srgb, var(--fg) 3%, transparent); color: var(--fg); font: inherit; font-size: 14.5px; }
+.pe-name:focus { border-color: var(--faint); }
+.pe-name::placeholder { color: var(--muted); }
+.pe-sw { display: flex; gap: 6px; padding: 0 2px; }
+.pe-sw button { width: 24px; height: 24px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); transition: transform .12s; }
+.pe-sw button:hover { transform: scale(1.08); }
+.pe-sw button.is-on { box-shadow: 0 0 0 2px var(--popover), 0 0 0 3.5px var(--c); }
+.pe-ics { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+.pe-ics button { display: grid; place-items: center; height: 32px; border-radius: 8px; color: var(--c); transition: background-color .12s; }
+.pe-ics button:hover { background: var(--hover); }
+.pe-ics button.is-on { background: color-mix(in srgb, var(--c) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent); }
+.pe-ics svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.pe-ics i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+.pe-folder { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px 0 10px; border: 1px solid var(--hair); border-radius: 8px; font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 12.5px; }
+.pe-folder span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe-folder span.is-none { color: var(--muted); font-family: inherit; }
+.pe-folder button { flex: none; height: 24px; padding: 0 8px; border-radius: 6px; color: var(--muted); font-family: var(--font, inherit); font-size: 13px; }
+.pe-folder button:hover { background: var(--hover); color: var(--fg); }
+/* フォルダはいくつでも：一覧（× で外す）、その下に Add folder… と Create new… */
+.pe-fl { display: flex; flex-direction: column; gap: 4px; }
+.pe-folder button.x { display: grid; place-items: center; width: 24px; padding: 0; }
+.pe-folder button.x svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.pe-new { flex: none; padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: color-mix(in srgb, var(--accent) 85%, var(--fg)); font-family: var(--font, inherit); font-size: 11.5px; font-style: normal; }
+.pe-fadd { display: flex; gap: 4px; }
+.pe-fadd button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: 7px; color: var(--muted); font-size: 13px; }
+.pe-fadd button:hover { background: var(--hover); color: var(--fg); }
+.pe-fadd svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.pe-gh { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px; border-radius: 7px; color: var(--fg); font-size: 13px; text-align: left; }
+.pe-gh:hover { background: var(--hover); }
+.pe-gh i { display: grid; flex: none; place-items: center; width: 15px; height: 15px; border: 1.5px solid var(--faint); border-radius: 4px; }
+.pe-gh.is-on i { border-color: var(--accent); background: var(--accent); }
+.pe-gh.is-on i::after { content: ""; width: 7px; height: 4px; margin-top: -2px; border: solid #fff; border-width: 0 0 1.6px 1.6px; transform: rotate(-45deg); }
+.pe-gh small { margin-left: auto; color: var(--muted); font-size: 12px; }
+.pe-foot { display: flex; align-items: center; gap: 6px; padding: 2px 0 0; }
+.pe-arch { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 7px; color: var(--muted); font-size: 13.5px; }
+.pe-arch:hover { background: var(--hover); color: var(--fg); }
+.pe-arch svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.pe-btn { height: 28px; padding: 0 12px; border-radius: 8px; color: var(--muted); font-size: 13.5px; }
+.pe-btn:hover { background: var(--hover); color: var(--fg); }
+.pe-btn.is-pri { background: var(--fg); color: var(--card); }
+.pe-btn.is-pri:hover { opacity: .9; }
+.pe-btn:disabled { opacity: .4; cursor: default; }
+
+.app { position: relative; }
+
+/* プロジェクトの右クリックのメニュー（ほかのメニューと同じ部品） */
+.pe-layer > .pe-ctx { position: absolute; min-width: 220px; pointer-events: auto; }
+.pe-ctx .ak-mi { min-height: 34px; }
+.pe-ctx .ak-mi:focus-visible { outline: 0; background: var(--hover); }
+.pe-ctx .ak-mi:disabled { color: var(--muted); opacity: .55; cursor: default; }
+.pe-ctx .ak-mi:disabled:hover { background: none; }

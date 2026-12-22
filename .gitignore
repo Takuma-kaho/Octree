@@ -11,3 +11,8 @@ dist/
 # 秘密の値
 .env
 .env.*
+
+# 組み立てとテストが出すもの
+out/
+test-results/
+playwright-report/

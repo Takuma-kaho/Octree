@@ -1,0 +1,56 @@
+/* 色と文字。ライトとダークは OS に合わせる */
+:root {
+  color-scheme: light dark;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Segoe UI", sans-serif;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+
+  --card: #ffffff;
+  --popover: #ffffff;
+  --fg: #1c1b19;
+  --muted: #74726c;
+  --scrim: rgba(0, 0, 0, .16);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --card: #171717;
+    --popover: #1e1e1e;
+    --fg: #ececec;
+    --muted: #9a9a9a;
+    --scrim: rgba(0, 0, 0, .45);
+  }
+}
+
+/* 設定の Appearance で Light / Dark を選んだとき（System なら上の OS に合わせる） */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --fg: #1c1b19;
+  --muted: #74726c;
+  --scrim: rgba(0, 0, 0, .16);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --card: #171717;
+  --popover: #1e1e1e;
+  --fg: #ececec;
+  --muted: #9a9a9a;
+  --scrim: rgba(0, 0, 0, .45);
+}
+
+:root {
+  /* 上の帯とサイドバーの地。中身の面より、ほんの少しだけ色を乗せる */
+  --frame: color-mix(in srgb, var(--fg) 2.4%, var(--card));
+  --hair: color-mix(in srgb, var(--fg) 9%, transparent);
+  --hover: color-mix(in srgb, var(--fg) 6%, transparent);
+  --selected: color-mix(in srgb, var(--fg) 8%, transparent);
+  --faint: color-mix(in srgb, var(--fg) 16%, transparent);
+  --accent: #E8833A;   /* 未読の点、急ぎの優先度、知らせ */
+  --working: #3E9E6B;  /* 作業中 */
+  --ask: #8A7FD1;      /* 相談（バトンを渡さない会話） */
+  --record: #E0453A;   /* 録音中 */
+  --pop-shadow: 0 10px 28px -12px rgba(0, 0, 0, .45);
+  --line-strong: color-mix(in srgb, var(--fg) 22%, transparent);
+  --focus: color-mix(in srgb, var(--fg) 45%, transparent);
+}

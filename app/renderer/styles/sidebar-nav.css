@@ -1,0 +1,130 @@
+/* サイドバーの並び：Inbox → Projects → Recent → Settings */
+.brand { margin-bottom: 8px; }
+
+.side-nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  margin: 0 -4px;
+  padding: 0 4px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.side-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: var(--muted);
+  text-align: left;
+  transition: background-color .12s, color .12s;
+}
+.side-row:hover { background: var(--hover); color: var(--fg); }
+.side-row.is-current { background: var(--selected); color: var(--fg); }
+.side-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+.side-ic {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.side-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-count {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 見出し：押すと畳める */
+.side-label {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 18px 8px 4px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+}
+.side-label:hover { color: var(--fg); }
+.side-label:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 6px; }
+.side-chev {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform .18s var(--ease);
+}
+.side-label[aria-expanded="false"] .side-chev { transform: rotate(-90deg); }
+
+.side-group { display: flex; flex-direction: column; gap: 1px; }
+.side-group[hidden] { display: none; }
+
+/* プロジェクトの色 */
+.side-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin: 0 3px;
+  border-radius: 3px;
+  background: var(--c);
+}
+
+/* エンジンとつながる先のロゴ（shell/brand.js）。1色のロゴは文字の色に合わせる */
+.logo { display: block; width: 100%; height: 100%; }
+.logo.is-mono { color: var(--fg); }
+.src {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+}
+.src .logo { width: 15px; height: 15px; }
+
+.side-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hair);
+}
+.side-foot .side-row { flex: 1; min-width: 0; }
+.side-keys { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 7px; color: var(--muted); transition: background-color .12s, color .12s; }
+.side-keys:hover { background: var(--hover); color: var(--fg); }
+.side-keys:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.side-keys svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Projects の見出しの右の +（新しいプロジェクト）。＋の右端を、下の件数の右端にそろえる */
+.side-head { position: relative; display: flex; align-items: flex-end; }
+.side-head .side-label { flex: 1; }
+.side-add { position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--muted); opacity: .75; transition: background-color .12s, color .12s, opacity .12s; }
+.side-add:hover { background: var(--hover); color: var(--fg); opacity: 1; }
+.side-add:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; opacity: 1; }
+.side-add svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+/* 小窓で直しているプロジェクト */
+.side-row.is-editing { background: var(--hover); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-strong, var(--hair)); }

@@ -1,0 +1,240 @@
+/* 相談（右パネル）と新しいスレッドで共通の部品と動き：入力欄・モデルのポップアップ・許可・考え中・文が流れて出る
+   クラス名の ak- は相談の部品から始まった名前。どちらの画面でも同じものを使う（画面ごとに別の動きは作らない） */
+
+:root {
+  --ak-soft: color-mix(in srgb, var(--fg) 3.5%, transparent);
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  /* ドットのローダー */
+  --matrix-cycle: 1200ms;
+  --matrix-base: color-mix(in srgb, var(--fg) 18%, transparent);
+  --matrix-active: color-mix(in srgb, var(--fg) 78%, transparent);
+  /* 答えが流れて出る */
+  --stream-fade: 350ms;
+  --stream-blur: 1px;
+  --stream-ease: cubic-bezier(.22, 1, .36, 1);
+  /* 考え中の一言 */
+  --think-swap: 150ms;
+  --think-distance: 8px;
+  --think-blur: 2px;
+  --think-shimmer: 2000ms;
+}
+.ak-ic { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* エンジンの丸い印。地は白っぽく、ロゴは本物の色のまま */
+.ak-pav { display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--card); box-shadow: inset 0 0 0 1px var(--hair); }
+.ak-pav .logo { width: 12px; height: 12px; }
+
+/* 考え中：ドットのくるくると、入れ替わる一言（シマー） */
+.ak-think { display: flex; align-items: center; gap: 9px; height: 22px; }
+.t-matrix { display: grid; grid-template-columns: repeat(4, 2px); grid-auto-rows: 2px; gap: 2px; }
+.t-matrix i { display: block; background: var(--matrix-base); animation: t-matrix-pulse var(--matrix-cycle) ease-in-out infinite; animation-delay: calc(var(--d, 0) * 1ms); }
+@keyframes t-matrix-pulse { 0%, 45%, 100% { background-color: var(--matrix-base); } 15% { background-color: var(--matrix-active); } }
+.t-think { position: relative; display: inline-block; font-size: 14px; text-align: left; }
+.t-think-sizer { display: block; visibility: hidden; white-space: nowrap; }
+.t-think-text { position: absolute; top: 0; right: 0; left: 0; display: block; color: var(--muted); white-space: nowrap; transform: translateY(0); filter: blur(0); opacity: 1; transition: transform var(--think-swap) ease-in-out, filter var(--think-swap) ease-in-out, opacity var(--think-swap) ease-in-out; }
+.t-think-text::before { content: attr(data-text); position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(90deg, transparent 0%, transparent 40%, var(--fg) 50%, transparent 60%, transparent 100%); background-size: 400% 100%; background-repeat: no-repeat; -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; animation: t-think-shimmer var(--think-shimmer) linear infinite; }
+@keyframes t-think-shimmer { 0% { background-position: 100% 0; } 100% { background-position: 0% 0; } }
+.t-think-text.is-exit { transform: translateY(calc(var(--think-distance) * -1)); filter: blur(var(--think-blur)); opacity: 0; }
+.t-think-text.is-enter-start { transform: translateY(var(--think-distance)); filter: blur(var(--think-blur)); opacity: 0; transition: none; }
+
+/* 答えが少しずつ出る */
+.t-stream-w { opacity: 0; filter: blur(var(--stream-blur)); transition: opacity var(--stream-fade) var(--stream-ease), filter var(--stream-fade) var(--stream-ease); }
+.t-stream-w.is-in { opacity: 1; filter: blur(0); }
+
+/* 入力欄。＋ のトレイは、この後ろに重なる */
+.ak-cwrap { position: relative; flex: none; }
+.ak-comp { position: relative; z-index: 2; border: 1px solid var(--hair); border-radius: 14px; background: var(--card); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); transition: border-color .15s, box-shadow .15s; }
+.ak-comp:focus-within { border-color: var(--faint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fg) 6%, transparent); }
+.ak-comp.is-drag { border-color: var(--ask); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ask) 20%, transparent); }
+.ak-attrow { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 10px 0; }
+.ak-comp textarea { display: block; width: 100%; min-height: 40px; max-height: 140px; padding: 10px 12px 4px; border: 0; border-radius: 10px; outline: 0; background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 1.55; resize: none; }
+.ak-comp textarea::placeholder { color: var(--muted); }
+.ak-comp.is-rec textarea::placeholder { color: var(--record); }
+/* 聞き取った文が入った直後：ふわっと */
+.ak-comp textarea.is-popin { animation: ak-popin .5s var(--ease); }
+@keyframes ak-popin { 0% { background: transparent; transform: scale(.99); } 30% { background: color-mix(in srgb, var(--fg) 7%, transparent); transform: scale(1.004); } 100% { background: transparent; transform: none; } }
+.ak-tool { display: flex; align-items: center; gap: 2px; padding: 4px 6px 6px; }
+.ak-tb { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--muted); transition: background-color .15s, color .15s; }
+.ak-tb:hover, .ak-tb.is-on { background: var(--hover); color: var(--fg); }
+.ak-tb .ak-ic { width: 17px; height: 17px; transition: transform .2s var(--ease); }
+.ak-tb[data-ak-attach].is-on .ak-ic { transform: rotate(45deg); }
+.ak-send { display: grid; flex: none; place-items: center; width: 30px; height: 30px; margin-left: 2px; border-radius: 50%; background: var(--fg); color: var(--card); transition: opacity .15s; }
+.ak-send:disabled { opacity: .3; cursor: default; }
+.ak-send .ak-ic { width: 16px; height: 16px; }
+.ak-send.is-halt svg { width: 16px; height: 16px; fill: currentColor; }
+/* マイク：聞き取り中は赤くなって、白い縦棒が振れる（まわりに広がる動きはなし） */
+.ak-mic .wave { display: none; align-items: center; gap: 1.5px; height: 14px; }
+.ak-mic .wave i { width: 2px; height: 4px; border-radius: 2px; background: #fff; animation: ak-wave .8s ease-in-out infinite; }
+.ak-mic .wave i:nth-child(2) { animation-delay: .15s; }
+.ak-mic .wave i:nth-child(3) { animation-delay: .3s; }
+.ak-mic .wave i:nth-child(4) { animation-delay: .45s; }
+@keyframes ak-wave { 0%, 100% { height: 4px; } 50% { height: 13px; } }
+.ak-mic.is-rec, .ak-mic.is-rec:hover { background: var(--record); color: #fff; }
+.ak-mic.is-rec .wave { display: flex; }
+.ak-mic.is-rec .ak-ic { display: none; }
+
+/* つけたもの（ピン・成果物・画像） */
+.ak-ref { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 5px 0 4px; border: 1px solid color-mix(in srgb, var(--ask) 40%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--ask) 8%, var(--card)); font-size: 13px; white-space: nowrap; cursor: pointer; }
+.ak-ref.is-art { padding-left: 7px; border-color: var(--hair); background: var(--card); cursor: default; }
+.ak-ref.is-art .ak-ic { width: 15px; height: 15px; color: var(--muted); }
+.ak-ref .pin, .ak-tray .pin { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50% 50% 50% 3px; background: var(--ask); color: #fff; font-size: 11px; font-weight: 700; }
+.ak-ref .x { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; color: var(--muted); }
+.ak-ref .x:hover { background: var(--hover); color: var(--fg); }
+.ak-ref .x .ak-ic, .ak-thumb .x .ak-ic { width: 13px; height: 13px; }
+.ak-thumb { position: relative; flex: none; width: 52px; height: 40px; border: 1px solid var(--hair); border-radius: 8px; background: var(--ak-soft) center / cover no-repeat; }
+.ak-thumb .x { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; }
+
+/* ＋ と @ のトレイ：入力欄と同じ幅で、入力欄の後ろから重なって出る（地の色を変えて、カードが重なって見える） */
+.ak-tray { position: absolute; right: 0; bottom: calc(100% - 16px); left: 0; z-index: 1; padding: 8px 6px 22px; border: 1px solid var(--hair); border-radius: 14px; background: color-mix(in srgb, var(--fg) 5.5%, var(--card)); }
+.ak-tray.is-new { animation: ak-tray .26s var(--ease) both; }
+@keyframes ak-tray { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+.ak-tray .sec { padding: 2px 8px 4px; color: var(--muted); font-size: 12px; }
+.ak-tray button { display: flex; align-items: center; gap: 9px; width: 100%; height: 34px; padding: 0 8px; border-radius: 8px; font-size: 14px; text-align: left; }
+.ak-tray button:hover { background: var(--hover); }
+.ak-tray .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ak-tray .ak-ic { width: 17px; height: 17px; color: var(--muted); }
+.ak-tray .hr { height: 1px; margin: 5px 8px; background: var(--hair); }
+
+/* 入力欄のモデルのボタン */
+.ak-trig { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 240px; height: 30px; padding: 3px 8px 3px 4px; border-radius: 999px; font-size: 13.5px; white-space: nowrap; transition: background-color .12s; }
+.ak-trig:hover, .ak-trig.is-on { background: var(--hover); }
+.ak-trig .ak-pav { width: 22px; height: 22px; }
+.ak-trig .ak-pav .logo { width: 13px; height: 13px; }
+.ak-trig .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ak-trig .ef { color: var(--muted); }
+.ak-trig > .ak-ic { width: 13px; height: 13px; color: var(--muted); }
+.ak-trig .ak-bolt { margin: 0 -2px 0 -1px; }
+
+/* 稲妻（Fast）。光るのは稲妻だけで、まわりは光らせない */
+.ak-bolt { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; transition: fill .15s, stroke .15s; }
+.ak-trig .ak-bolt, [data-ak-speed="fast"]:hover .ak-bolt, [data-ak-speed="fast"].is-on .ak-bolt { fill: #F5B544; stroke: #F5B544; }
+.ak-bolt.is-zap { animation: ak-zap .5s cubic-bezier(.2, .9, .3, 1.3); }
+@keyframes ak-zap { 0% { transform: scale(.6) rotate(-12deg); } 45% { transform: scale(1.3) rotate(6deg); } 100% { transform: none; } }
+
+/* モデル：すりガラスのポップアップ。左にプロバイダー、まん中にモデル、右に考える深さ、下に速さと許可 */
+.ak-pop { position: absolute; right: -1px; bottom: calc(100% + 9px); z-index: 30; display: grid; grid-template-columns: 56px minmax(0, 1fr) 190px; grid-template-rows: minmax(0, 1fr) auto; width: min(600px, calc(100vw - 40px)); height: 410px; border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent); border-radius: 16px; background: color-mix(in srgb, var(--popover) 55%, transparent); box-shadow: 0 24px 60px -20px rgba(0, 0, 0, .55); -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6); }
+.ak-pop.is-new { animation: ak-pop .22s cubic-bezier(.2, .9, .3, 1.2) both; transform-origin: 70% 100%; }
+/* 開く向きで、出てくる向きだけ変える（下に開くときは --pop-dy を負にする） */
+@keyframes ak-pop { from { opacity: 0; transform: scale(.94) translateY(var(--pop-dy, 6px)); } to { opacity: 1; transform: none; } }
+.ak-pop .rail { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; border-right: 1px solid var(--hair); }
+.ak-pop .rail > button { position: relative; z-index: 1; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; color: var(--muted); transition: background-color .12s, color .12s; }
+.ak-pop .rail > button:hover { background: var(--hover); color: var(--fg); }
+.ak-pop .rail > button.is-on { color: var(--fg); }
+.ak-pop .rail > .seg-thumb { position: absolute; right: -1px; width: 2px; border-radius: 2px; background: #4C8DF6; transition: top .25s var(--ease), height .25s var(--ease); }
+.ak-pop .rail .ak-pav { width: 26px; height: 26px; }
+.ak-pop .rail .ak-pav .logo { width: 15px; height: 15px; }
+.ak-star { width: 21px; height: 21px; fill: currentColor; }
+.ak-pop .rail .hr { width: 24px; height: 1px; margin: 2px 0; background: var(--hair); }
+.ak-pop .ml { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px 12px; border-right: 1px solid var(--hair); }
+.ak-pop .ms { display: flex; flex: none; align-items: center; gap: 8px; height: 40px; padding: 0 2px; border-bottom: 1px solid var(--faint); color: var(--muted); transition: border-color .15s; }
+.ak-pop .ms:focus-within { border-bottom-color: #4C8DF6; }
+.ak-pop .ms input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--fg); font: inherit; font-size: 14.5px; }
+.ak-pop .ms input::placeholder { color: var(--muted); }
+.ak-pop .mr { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding-top: 8px; overflow-y: auto; }
+.ak-mline { position: relative; flex: none; }
+.ak-mrow { display: flex; align-items: center; gap: 9px; width: 100%; height: 38px; padding: 0 8px; border-radius: 8px; font-size: 14.5px; text-align: left; transition: background-color .12s; }
+.ak-mline:hover .ak-mrow { background: var(--hover); }
+.ak-mrow .glyph { display: grid; flex: none; place-items: center; width: 18px; height: 18px; }
+.ak-mrow .glyph .logo { width: 15px; height: 15px; }
+.ak-mrow .mn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ak-mrow .chk { flex: none; color: var(--muted); font-size: 13.5px; }
+.ak-mrow::after { content: ""; flex: none; order: 1; width: 26px; }
+/* お気に入りの ☆：行に乗せたとき（キーで選んだとき）だけ、番号の左に出る。入れたものは塗る。置き場所はいつも空けておき、行は動かない */
+.ak-fav { position: absolute; top: 5px; right: 46px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: var(--muted); opacity: 0; transition: opacity .12s, background-color .12s, color .12s; }
+.ak-mline:hover .ak-fav, .ak-fav:focus-visible, .ak-mrow:focus-visible + .ak-fav { opacity: 1; }
+.ak-fav:hover { background: var(--hover); color: var(--fg); }
+.ak-fav .ak-star { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
+.ak-fav.is-on .ak-star { fill: currentColor; }
+.ak-mrow kbd { flex: none; order: 2; min-width: 32px; margin-left: auto; text-align: center; border-color: transparent; background: color-mix(in srgb, var(--fg) 7%, transparent); }
+.ak-mnone { padding: 10px 8px; color: var(--muted); font-size: 13.5px; }
+.ak-pop .rs { display: flex; flex-direction: column; min-width: 0; padding: 8px 10px; }
+.ak-pop .rh { display: flex; flex: none; align-items: center; gap: 10px; height: 40px; padding: 0 4px; border-bottom: 1px solid var(--hair); color: var(--muted); font-size: 14.5px; }
+.ak-pop .rh span { margin-left: auto; overflow: hidden; font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
+.ak-pop .rr { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; }
+.ak-rrow { display: flex; align-items: center; height: 36px; padding: 0 8px; border-radius: 8px; font-size: 14.5px; text-align: left; transition: background-color .12s; }
+.ak-rrow:hover { background: var(--hover); }
+.ak-rrow .d { margin-left: auto; color: var(--muted); font-size: 13px; }
+.ak-rrow .chk { margin-left: auto; font-size: 13.5px; }
+.ak-rrow .d + .chk { margin-left: 8px; }
+.ak-pop .bar { display: flex; grid-column: 1 / -1; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--hair); }
+
+/* 切り替え（Standard / Fast、許可）：下じきが滑って動く */
+.ak-seg { position: relative; display: flex; padding: 2px; border-radius: 9px; background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.ak-seg > .seg-thumb { position: absolute; top: 2px; bottom: 2px; border-radius: 7px; background: color-mix(in srgb, var(--fg) 12%, transparent); transition: left .25s var(--ease), width .25s var(--ease); }
+.ak-seg > button { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0 11px; border-radius: 7px; color: var(--muted); font-size: 14px; transition: color .15s; }
+.ak-seg > button:hover, .ak-seg > button.is-on { color: var(--fg); }
+.ak-seg.is-icons { display: grid; grid-template-columns: repeat(4, 1fr); }
+.ak-seg.is-icons > button { height: 30px; padding: 0; }
+.ak-seg.is-icons .ak-ic { width: 17px; height: 17px; }
+
+/* 許可（Permissions） */
+.ak-pop .perm { position: relative; margin-left: auto; }
+.permbtn { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px; color: color-mix(in srgb, var(--fg) 85%, transparent); font-size: 14px; transition: background-color .12s; }
+.permbtn:hover, .permbtn.is-on { background: var(--hover); }
+.permbtn .ak-ic { width: 16px; height: 16px; }
+.permbtn .ak-ic:last-child { width: 13px; height: 13px; color: var(--muted); transition: transform .2s; }
+.permbtn.is-on .ak-ic:last-child { transform: rotate(180deg); }
+.ak-perm { position: absolute; right: 0; bottom: calc(100% + 10px); width: 340px; padding: 12px 12px 14px; border: 1px solid color-mix(in srgb, var(--fg) 13%, transparent); border-radius: 12px; background: var(--popover); box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .55); }
+.ak-perm.is-new { animation: ak-pop .2s cubic-bezier(.2, .9, .3, 1.2) both; transform-origin: 90% 100%; }
+.ak-perm h5 { margin: 0 0 8px; color: var(--muted); font-size: 13.5px; font-weight: 500; }
+.ak-perm .pname { margin-top: 11px; font-size: 15px; font-weight: 500; }
+.ak-perm .pdesc { margin-top: 2px; color: var(--muted); font-size: 13.5px; }
+
+/* 小さいメニュー（プロジェクト・優先度・任せ方など）：許可の小窓と同じすりガラスと開き方。下に開くのがふつう、.is-up で上に */
+.ak-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; min-width: 230px; padding: 6px; border: 1px solid color-mix(in srgb, var(--fg) 13%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--popover) 97%, transparent); box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .55); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); --pop-dy: -6px; }
+.ak-menu.is-new { animation: ak-pop .2s cubic-bezier(.2, .9, .3, 1.2) both; transform-origin: 20% 0; }
+.ak-menu.is-right { right: 0; left: auto; }
+.ak-menu.is-right.is-new { transform-origin: 80% 0; }
+.ak-menu.is-up { top: auto; bottom: calc(100% + 6px); --pop-dy: 6px; }
+.ak-menu.is-up.is-new { transform-origin: 20% 100%; }
+.ak-menu.is-wide { min-width: 300px; }
+.ak-menu h5 { margin: 0; padding: 4px 8px 6px; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.ak-mi { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 8px; border-radius: 8px; font-size: 14px; text-align: left; transition: background-color .12s; }
+.ak-mi:hover { background: var(--hover); }
+.ak-mi > .ak-ic { width: 16px; height: 16px; color: var(--muted); }
+.ak-mi .tx { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.ak-mi .tx small { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
+.ak-mi .chk { margin-left: auto; font-size: 13.5px; }
+.ak-mi .dot { flex: none; width: 8px; height: 8px; margin: 0 5px; border-radius: 2.5px; background: var(--c); }
+.ak-menu .hr { height: 1px; margin: 5px 8px; background: var(--hair); }
+/* 優先度・プロジェクトを選ぶメニュー（Inbox の旗、案件の画面、その他メニューで共通） */
+.pri-menu { min-width: 200px; }
+.pri-menu .ak-mi { min-height: 32px; }
+.pri-note { padding: 2px 8px 4px; color: var(--muted); font-size: 12.5px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .t-stream-w { opacity: 1; filter: none; }
+}
+
+/* 入力欄が狭いときは、考える深さを隠し、モデル名は省略する（送るはいつも右端に残す） */
+.ak-comp { container-type: inline-size; }
+.ak-tool .ak-trig { flex: 0 1 auto; }
+.ak-tool .ak-send, .ak-tool .ak-mic { flex: none; }
+@container (max-width: 340px) { .ak-tool .ak-trig .ef { display: none; } }
+
+/* 長い一覧のメニュー（時刻など）。今の値を真ん中に出す */
+.ak-menu.is-scroll { max-height: 280px; overflow-y: auto; }
+/* 曜日をいくつでも選ぶボタン（New thread のくり返し、設定の Automations） */
+.nt-days { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.nt-days button { min-width: 30px; height: 28px; padding: 0 6px; border: 1px solid var(--hair); border-radius: 7px; color: var(--muted); font-size: 12.5px; transition: background-color .12s, color .12s, border-color .12s; }
+.nt-days button:hover { border-color: var(--faint); color: var(--fg); }
+.nt-days button.is-on { border-color: var(--fg); background: var(--fg); color: var(--card); }
+.nt-num { font-variant-numeric: tabular-nums; }
+/* メニューの左の印は、どれも幅18pxに置く（線画16・棒17・色の四角8・色つきの線画14）。名前の頭がそろう */
+.ak-mi > .ak-ic { flex: none; margin: 0 1px; }
+.ak-mi > .pri-bars { flex: none; margin: 0 .5px; }
+.ak-mi > .is-ic { margin: 0 2px !important; }
+.st-dd .pri-bars { flex: none; margin: 0 1px; }
+.st-dd .pri-bars { transform: scale(.88); transform-origin: 50% 70%; }
+
+/* ---- 選択肢は1行に収める。メニューの幅は、押したボタンでなく中身に合わせる ---- */
+.ak-menu { width: max-content; max-width: min(460px, calc(100vw - 32px)); }
+.ak-mi .tx { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ak-mi .tx small { display: block; white-space: normal; text-wrap: balance; }
+
+/* ---- 権限：乗せたものの説明に切り替わる。4つを重ねて置くので、高さは変わらない ---- */
+.ak-perm-d { display: grid; }
+.ak-perm-d > div { grid-area: 1 / 1; visibility: hidden; }
+.ak-perm-d > .is-on { visibility: visible; }
+.ak-perm-d > [data-perm-d="full"] .pname { color: #E8664E; }
+.ak-perm .ak-seg button:not(.is-on):hover { border-radius: 7px; background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg); }

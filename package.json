@@ -1,0 +1,38 @@
+{
+  "name": "octree",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A decision interface for working with AI agents",
+  "type": "module",
+  "main": "out/main/index.js",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json && tsc -p tsconfig.test.json",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:e2e": "electron-vite build && playwright test",
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "10",
+    "@playwright/test": "1.66",
+    "@types/node": "24",
+    "electron": "45.8.2",
+    "electron-vite": "6.0.0",
+    "eslint": "10",
+    "eslint-config-prettier": "^10.2.0",
+    "prettier": "3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vite": "7.3.8",
+    "vitest": "5"
+  }
+}

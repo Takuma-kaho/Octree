@@ -1,0 +1,52 @@
+import { BrowserWindow, nativeTheme, shell } from "electron";
+import { join } from "node:path";
+import { APP_ORIGIN } from "./protocol";
+import { keepBounds, loadBounds, MIN_SIZE } from "./window-state";
+
+const devUrl = process.env["ELECTRON_RENDERER_URL"];
+
+// 押したリンクは、いつものブラウザで開く。http(s) のほかは開かない
+function openOutside(url: string): void {
+  if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+}
+
+export function createWindow(): BrowserWindow {
+  const mac = process.platform === "darwin";
+  const win = new BrowserWindow({
+    ...loadBounds(),
+    ...MIN_SIZE,
+    show: false,
+    title: "Octree",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#141414" : "#f3f3f2",
+    // 窓のボタンは OS のもの。場所は試作品の上の帯に合わせる
+    ...(mac
+      ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 14, y: 13 } }
+      : { titleBarStyle: "hidden" as const, titleBarOverlay: { height: 40, color: "#00000000" } }),
+    webPreferences: {
+      preload: join(import.meta.dirname, "../preload/index.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      spellcheck: false
+    }
+  });
+
+  keepBounds(win);
+  win.once("ready-to-show", () => win.show());
+
+  // 画面が外のページに移ること、新しい窓を開くことを止める（セキュリティ設計書 5-3）
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    openOutside(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (event, url) => {
+    event.preventDefault();
+    openOutside(url);
+  });
+  win.webContents.on("will-attach-webview", (event) => event.preventDefault());
+
+  const query = `?os=${mac ? "mac" : "other"}`;
+  void win.loadURL(devUrl ? `${devUrl}/${query}` : `${APP_ORIGIN}/${query}`);
+  return win;
+}
