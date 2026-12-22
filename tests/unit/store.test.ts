@@ -1,0 +1,238 @@
+import { describe, expect, it, vi } from "vitest";
+import type { OctreeEvent } from "@shared/events";
+import type { OpName } from "@shared/ops";
+import type { ItemDetail, ItemSummary, Message } from "@shared/model/item";
+import type { Overview } from "@shared/model/world";
+import { createBackend } from "../../app/main/ops/entry";
+import { createStore, once, type Change, type Port } from "../../app/renderer/store";
+
+// 中身は本物の裏から取り、届く順番だけをテストで決める
+const { overview, source } = (() => {
+  const backend = createBackend({ clock: () => 1_800_000_000_000 });
+  const read = <T>(op: OpName, input: object): T => {
+    const reply = backend.call(op, input);
+    if (!reply.ok) throw Error(reply.error.hint);
+    return reply.value as T;
+  };
+  const got = {
+    overview: read<Overview>("get_overview", {}),
+    source: {
+      D01: read<ItemDetail>("get_item", { item_id: "itm_D01" }),
+      P01: read<ItemDetail>("get_item", { item_id: "itm_P01" })
+    }
+  };
+  backend.close();
+  return got;
+})();
+
+function harness() {
+  let send: (event: OctreeEvent) => void = () => {};
+  const waiting: { op: string; input: unknown; done: (value: unknown) => void; fail: (e: Error) => void }[] =
+    [];
+  const port: Port = {
+    call: (op, input) =>
+      new Promise((done, fail) => waiting.push({ op, input, done: done as (value: unknown) => void, fail })),
+    listen: (listener) => {
+      send = listener;
+      return () => {};
+    }
+  };
+  const store = createStore(port);
+  const changes: Change["type"][] = [];
+  store.on((c) => changes.push(c.type));
+  // いちばん古い、答えを待っている呼び出しに答える
+  const answer = async (value: unknown): Promise<void> => {
+    waiting.shift()?.done(value);
+    await flush();
+  };
+  const flush = (): Promise<void> => new Promise((done) => setTimeout(done));
+  const ready = async (): Promise<void> => {
+    const started = store.start();
+    await answer(structuredClone(overview));
+    await started;
+  };
+  return { store, waiting, answer, flush, ready, changes, send: (e: OctreeEvent) => send(e) };
+}
+const change = (id: string, values: Partial<ItemSummary>): ItemSummary => {
+  const item = overview.items.find((x) => x.id === id);
+  if (!item) throw Error(id);
+  return { ...item, ...values };
+};
+const say = (d: ItemDetail, seq: number, body: string): Message => {
+  const [first] = d.messages;
+  if (!first) throw Error("no message");
+  return { ...first, id: `msg_new_${seq}`, seq, body };
+};
+
+describe("画面の写し（store）", () => {
+  it("全部を受け取る前に届いたできごとも、なくさない", async () => {
+    const { store, answer, send } = harness();
+    const started = store.start();
+    send({ type: "item.changed", item: change("itm_D01", { title: "あとの題" }) });
+    await answer(structuredClone(overview));
+    await started;
+    expect(store.item("itm_D01")?.title).toBe("あとの題");
+  });
+
+  it("隠したものと、送るまで待っているものは、一覧に出さない", async () => {
+    const { store, ready, send } = harness();
+    await ready();
+    const n = store.listed().length;
+    send({ type: "item.changed", item: change("itm_D01", { state: "hidden" }) });
+    send({
+      type: "send.waiting",
+      send: {
+        outbound_id: "out_x",
+        item_id: "itm_D04",
+        to: "佐藤",
+        body: "はい",
+        send_at: 0,
+        undo_id: "out_x"
+      }
+    });
+    expect(store.listed()).toHaveLength(n - 2);
+    send({ type: "send.ended", outbound_id: "out_x", item_id: "itm_D04", result: "returned" });
+    expect(store.listed()).toHaveLength(n - 1);
+  });
+
+  it("送れなかったら、待っているものから外して、送れなかったことを伝える", async () => {
+    const { store, ready, send, changes } = harness();
+    await ready();
+    send({ type: "send.ended", outbound_id: "out_x", item_id: "itm_D04", result: "failed" });
+    expect(changes).toContain("send_failed");
+    expect(store.data.waiting_sends).toEqual([]);
+  });
+
+  it("操作の答えが先に届いても、できごとが先に届いても、新しいほうが残る", async () => {
+    const { store, ready, answer, send } = harness();
+    await ready();
+    const first = store.call("set_priority", { item_id: "itm_D01", priority: "low" });
+    await answer({ item: change("itm_D01", { priority: "low" }), undo: null, learned: null });
+    await first;
+    expect(store.item("itm_D01")?.priority).toBe("low");
+
+    const second = store.call("set_priority", { item_id: "itm_D01", priority: "medium" });
+    // 答えより先に、さらに新しい変更のできごとが届いた
+    send({ type: "item.changed", item: change("itm_D01", { priority: "urgent" }) });
+    await answer({ item: change("itm_D01", { priority: "medium" }), undo: null, learned: null });
+    await second;
+    expect(store.item("itm_D01")?.priority).toBe("urgent");
+  });
+
+  it("作ったものは、できごとを待たずに読める", async () => {
+    const { store, ready, answer } = harness();
+    await ready();
+    const project = {
+      id: "prj_new",
+      name: "新しい",
+      color: "#4F7BE0",
+      icon: "dot",
+      archived: false,
+      folders: []
+    };
+    const made = store.call("save_project", {
+      id: null,
+      name: "新しい",
+      color: "#4F7BE0",
+      icon: "dot",
+      folders: []
+    });
+    await answer({ project });
+    await made;
+    expect(store.project("prj_new")).toEqual(project);
+  });
+
+  it("断られた操作は、写しを変えない", async () => {
+    const { store, ready, waiting, changes } = harness();
+    await ready();
+    const before = structuredClone(store.data);
+    const failed = store.call("mark_done", { item_id: "itm_D01" });
+    waiting.shift()?.fail(new Error("duplicate"));
+    await expect(failed).rejects.toThrow("duplicate");
+    expect(store.data).toEqual(before);
+    expect(changes).toEqual([]);
+  });
+
+  it("開いている案件の中身が変わったら取り直し、開いていないものは取りに行かない", async () => {
+    const { store, ready, answer, waiting, send } = harness();
+    await ready();
+    send({ type: "item.detail_changed", item_id: "itm_D01" });
+    expect(waiting).toHaveLength(0);
+    const opened = store.load("itm_D01");
+    await answer(source.D01);
+    await opened;
+    send({ type: "item.detail_changed", item_id: "itm_D01" });
+    expect(waiting.map((w) => w.op)).toEqual(["get_item"]);
+    await answer({ ...source.D01, current_from_seq: 1 });
+    expect(store.detail("itm_D01")?.current_from_seq).toBe(1);
+    store.release("itm_D01");
+    send({ type: "item.detail_changed", item_id: "itm_D01" });
+    expect(waiting).toHaveLength(0);
+  });
+
+  it("古い get_item の答えは、あとから頼んだ答えを上書きしない", async () => {
+    const { store, ready, waiting, flush } = harness();
+    await ready();
+    const [one, two] = [store.load("itm_D01"), store.load("itm_D01")];
+    const [first, second] = waiting.splice(0);
+    second?.done({ ...source.D01, current_from_seq: 2 });
+    await flush();
+    first?.done({ ...source.D01, current_from_seq: 9 });
+    await Promise.all([one, two]);
+    expect(store.detail("itm_D01")?.current_from_seq).toBe(2);
+  });
+
+  it("閉じたあとに届いた get_item の答えは、残さない", async () => {
+    const { store, ready, answer } = harness();
+    await ready();
+    const opened = store.load("itm_D01");
+    store.release("itm_D01");
+    await answer(source.D01);
+    await opened;
+    expect(store.detail("itm_D01")).toBeUndefined();
+  });
+
+  it("取り直しているあいだに届いた1通をなくさず、もう一度取りに行く", async () => {
+    const { store, ready, answer, waiting, send } = harness();
+    await ready();
+    const opened = store.load("itm_P01");
+    await answer(source.P01);
+    await opened;
+    send({ type: "item.detail_changed", item_id: "itm_P01" });
+    const message = say(source.P01, 99, "新しい一文");
+    send({ type: "thread.message", item_id: "itm_P01", message });
+    await answer(source.P01); // この1通より前に作られた答え
+    expect(store.detail("itm_P01")?.messages.at(-1)?.body).toBe("新しい一文");
+    expect(waiting.map((w) => w.op)).toEqual(["get_item"]);
+    await answer({ ...source.P01, messages: [...source.P01.messages, message] });
+    expect(store.detail("itm_P01")?.messages.filter((m) => m.id === message.id)).toHaveLength(1);
+    expect(waiting).toHaveLength(0);
+  });
+
+  it("同じ id の1通は、足さずに入れ替える", async () => {
+    const { store, ready, answer, send } = harness();
+    await ready();
+    const opened = store.load("itm_P01");
+    await answer(source.P01);
+    await opened;
+    const n = source.P01.messages.length;
+    send({ type: "thread.message", item_id: "itm_P01", message: say(source.P01, 99, "書きかけ") });
+    send({ type: "thread.message", item_id: "itm_P01", message: say(source.P01, 99, "書き終わり") });
+    expect(store.detail("itm_P01")?.messages).toHaveLength(n + 1);
+    expect(store.detail("itm_P01")?.messages.at(-1)?.body).toBe("書き終わり");
+  });
+});
+
+it("同じ名前の仕事は、前のものが終わるまで2回目を受けない", async () => {
+  let finish = (): void => {};
+  const work = vi.fn(() => new Promise<string>((done) => (finish = () => done("ok"))));
+  const first = once("item:1", work);
+  expect(await once("item:1", work)).toBeUndefined();
+  finish();
+  expect(await first).toBe("ok");
+  void once("item:1", work);
+  expect(work).toHaveBeenCalledTimes(2);
+  // 断られても、次は受ける
+  await expect(once("item:2", () => Promise.reject(new Error("no")))).rejects.toThrow("no");
+  expect(await once("item:2", () => Promise.resolve(1))).toBe(1);
+});

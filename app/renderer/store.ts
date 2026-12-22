@@ -1,0 +1,253 @@
+// 裏から受け取ったものの写し。画面はここから読み、変えるときは call で操作を呼ぶ（内部設計書 3-2）
+// - 自分では何も決めない。変わるのは、できごとと、操作の答えが届いたときだけ
+// - 案件の中身（detail）は開いたものだけ持つ。閉じたら release で手放す
+import type { AskTurn, ItemDetail, ItemSummary } from "@shared/model/item";
+import type { Settings } from "@shared/model/settings";
+import type { Automation, Connector, EngineInfo, Overview, Project } from "@shared/model/world";
+import type { Engine } from "@shared/codes";
+import type { OctreeEvent } from "@shared/events";
+import type { OpInput, OpName, OpOutput } from "@shared/ops";
+import { api } from "./api";
+
+// 描き直しのきっかけ。何が変わったか
+export type Change =
+  | { type: "items" }
+  | { type: "world" }
+  | { type: "settings"; before: Settings }
+  | { type: "detail"; id: string }
+  | { type: "sends" }
+  | { type: "send_failed"; id: string; to: string }
+  | { type: "deleted" };
+
+export interface Port {
+  call<N extends OpName>(op: N, input: OpInput<N>): Promise<OpOutput<N>>;
+  listen(listener: (event: OctreeEvent) => void): () => void;
+}
+export interface Store {
+  readonly data: Overview;
+  start(): Promise<void>;
+  on(listener: (change: Change) => void): () => void;
+  call<N extends OpName>(op: N, input: OpInput<N>): Promise<OpOutput<N>>;
+  detail(id: string): ItemDetail | undefined;
+  load(id: string): Promise<ItemDetail>;
+  release(id: string): void;
+  item(id: string | null | undefined): ItemSummary | undefined;
+  // 一覧に出すもの。隠したものと、送るまで待っているもの（知らせで見せる）は入れない
+  listed(): ItemSummary[];
+  project(id: string | null | undefined): Project | undefined;
+  connector(id: string | null | undefined): Connector | undefined;
+  engine(engine: Engine | undefined): EngineInfo | undefined;
+  automation(id: string | null | undefined): Automation | undefined;
+}
+
+// 同じ id なら入れ替え、なければ後ろに足す
+function put<T extends { id: string }>(list: T[], value: T): T[] {
+  return list.some((x) => x.id === value.id)
+    ? list.map((x) => (x.id === value.id ? value : x))
+    : [...list, value];
+}
+
+// 操作の答えに入っている1つと、それが並ぶ一覧
+const LISTS = [
+  ["project", "projects"],
+  ["connector", "connectors"],
+  ["engine", "engines"],
+  ["server", "mcp_servers"],
+  ["app", "client_apps"],
+  ["rule", "rules"],
+  ["automation", "automations"]
+] as const;
+
+// 操作の答えのうち、写しに入れるもの
+type Answer = Partial<
+  {
+    item: ItemSummary;
+    turn: AskTurn;
+    // get_storage では、設定ではなく大きさ（数）が入る
+    settings: Settings | number;
+    policies: Overview["policies"];
+  } & { [L in (typeof LISTS)[number] as L[0]]: Overview[L[1]][number] | null }
+>;
+
+export function createStore(port: Port): Store {
+  let data: Overview | null = null;
+  // 全部を受け取る前に届いたできごと
+  const early: OctreeEvent[] = [];
+  const listeners = new Set<(change: Change) => void>();
+  const details = new Map<string, ItemDetail>();
+  // いちばん新しい get_item の番号。古い答えは捨てる
+  const asked = new Map<string, number>();
+  // 取りに行っているあいだに、中身のできごとが届いた案件
+  const touched = new Set<string>();
+  // できごとで最後に変わったのが、何番目のできごとか。操作の答えのほうが古いときに、上書きしないため
+  let count = 0;
+  const changedAt = new Map<string, number>();
+  const touch = (key: string): void => void changedAt.set(key, ++count);
+  const now = (): Overview => {
+    if (!data) throw new Error("store is not ready");
+    return data;
+  };
+  const emit = (change: Change): void => listeners.forEach((listener) => listener(change));
+
+  function setItem(item: ItemSummary): void {
+    now().items = put(now().items, item);
+    const d = details.get(item.id);
+    if (d) details.set(item.id, { ...d, item });
+    emit({ type: "items" });
+  }
+  function setSettings(settings: Settings): void {
+    const before = now().settings;
+    now().settings = settings;
+    emit({ type: "settings", before });
+  }
+  function edit(id: string, change: (d: ItemDetail) => ItemDetail): void {
+    touched.add(id);
+    const d = details.get(id);
+    if (!d) return;
+    details.set(id, change(d));
+    emit({ type: "detail", id });
+  }
+
+  function receive(event: OctreeEvent): void {
+    if (!data) {
+      early.push(event);
+      return;
+    }
+    switch (event.type) {
+      case "item.changed":
+        touch(event.item.id);
+        return setItem(event.item);
+      case "item.detail_changed":
+        // 開いているものだけ取り直す。ほかは、開くときに取りに行く
+        if (details.has(event.item_id)) load(event.item_id).catch(() => {});
+        return;
+      case "thread.message":
+        return edit(event.item_id, (d) => ({ ...d, messages: put(d.messages, event.message) }));
+      case "ask.changed":
+        return edit(event.item_id, (d) => ({
+          ...d,
+          ask: { ...d.ask, turns: put(d.ask.turns, event.turn) }
+        }));
+      case "send.waiting":
+        data.waiting_sends = [
+          ...data.waiting_sends.filter((s) => s.outbound_id !== event.send.outbound_id),
+          event.send
+        ];
+        return emit({ type: "sends" });
+      case "send.ended": {
+        data.waiting_sends = data.waiting_sends.filter((s) => s.outbound_id !== event.outbound_id);
+        emit({ type: "sends" });
+        const item = store.item(event.item_id);
+        if (event.result === "failed" && item)
+          emit({ type: "send_failed", id: item.id, to: item.sender ?? item.title });
+        return;
+      }
+      case "settings.changed":
+        touch("settings");
+        return setSettings(event.settings);
+      case "world.changed":
+        Object.keys(event.lists).forEach(touch);
+        Object.assign(data, event.lists);
+        return emit({ type: "world" });
+      case "data.deleted":
+        return emit({ type: "deleted" });
+    }
+  }
+
+  async function load(id: string): Promise<ItemDetail> {
+    const mine = (asked.get(id) ?? 0) + 1;
+    asked.set(id, mine);
+    touched.delete(id);
+    const d = await port.call("get_item", { item_id: id });
+    // あとから頼んだほうが新しい。こちらの答えは使わない
+    if (asked.get(id) !== mine) return details.get(id) ?? d;
+    const old = details.get(id);
+    details.set(id, d);
+    if (touched.has(id)) {
+      // 答えより新しいできごとだったかもしれないので、届いた1通は残したまま、もう一度取りに行く
+      const newer = old?.messages.filter((m) => m.seq > (d.messages.at(-1)?.seq ?? 0)) ?? [];
+      details.set(id, { ...d, messages: [...d.messages, ...newer] });
+      void load(id).catch(() => {});
+    }
+    if (old) emit({ type: "detail", id });
+    return details.get(id) ?? d;
+  }
+
+  // 操作の答えと、そのできごとは、どちらが先に届くか決まっていない。
+  // 答えを受けた画面がすぐに読めるよう、答えに入っているものも写しに入れる。もう新しいできごとが届いていたら使わない
+  function accept(out: Answer, start: number, item_id?: string): void {
+    const isNew = (key: string): boolean => (changedAt.get(key) ?? 0) <= start;
+    const { item, settings, turn, policies } = out;
+    if (item && isNew(item.id)) setItem(item);
+    if (typeof settings === "object" && isNew("settings")) setSettings(settings);
+    if (turn)
+      for (const [id, d] of details)
+        if (id === item_id || d.ask.turns.some((t) => t.id === turn.id))
+          edit(id, (x) => ({ ...x, ask: { ...x.ask, turns: put(x.ask.turns, turn) } }));
+    const lists: Record<string, unknown> = policies && isNew("policies") ? { policies } : {};
+    for (const [one, list] of LISTS) {
+      const value = out[one];
+      if (value && isNew(list)) lists[list] = put<{ id: string }>(now()[list], value);
+    }
+    if (!Object.keys(lists).length) return;
+    Object.assign(now(), lists);
+    emit({ type: "world" });
+  }
+
+  const store: Store = {
+    get data() {
+      return now();
+    },
+    async start() {
+      port.listen(receive);
+      const overview = await port.call("get_overview", {});
+      data = overview;
+      early.splice(0).forEach(receive);
+    },
+    on(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    async call(op, input) {
+      const start = count;
+      const out = await port.call(op, input);
+      accept(out as Answer, start, "item_id" in input ? String(input.item_id) : undefined);
+      return out;
+    },
+    detail: (id) => details.get(id),
+    load,
+    release(id) {
+      details.delete(id);
+      // 取りに行っている途中の答えも、もう要らない
+      asked.set(id, (asked.get(id) ?? 0) + 1);
+    },
+    item: (id) => now().items.find((x) => x.id === id),
+    listed() {
+      const waiting = new Set(now().waiting_sends.map((s) => s.item_id));
+      return now().items.filter((x) => x.state !== "hidden" && !waiting.has(x.id));
+    },
+    project: (id) => now().projects.find((p) => p.id === id),
+    connector: (id) => now().connectors.find((c) => c.id === id),
+    engine: (engine) => now().engines.find((e) => e.engine === engine),
+    automation: (id) => now().automations.find((a) => a.id === id)
+  };
+  return store;
+}
+
+export const store = createStore({
+  call: (op, input) => api.call(op, input),
+  listen: (listener) => window.octree.on(listener)
+});
+
+// 同じボタンを続けて押しても、前のものが終わるまで2回目は受けない
+const running = new Set<string>();
+export const isRunning = (key: string): boolean => running.has(key);
+export async function once<T>(key: string, work: () => Promise<T>): Promise<T | undefined> {
+  if (running.has(key)) return undefined;
+  running.add(key);
+  try {
+    return await work();
+  } finally {
+    running.delete(key);
+  }
+}
