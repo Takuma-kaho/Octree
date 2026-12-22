@@ -1,5 +1,5 @@
 import type { ItemSummary } from "@shared/model/item";
-import { insert, update, one, json, run, type Row } from "../db";
+import { id as newId, insert, update, one, json, run, type Row } from "../db";
 import { setCount } from "../db/learning";
 import { reindex } from "../db/search";
 import { rules } from "../db/world";
@@ -72,6 +72,15 @@ export function undo(ctx: Context, key: string, returning = false, failed = fals
   );
   if (send) {
     update(db, "outbound", String(send.id), { state: "cancelled" });
+    if (returning && !failed)
+      insert(db, "logs", {
+        id: newId("log"),
+        actor: "system",
+        op: "send_cancelled",
+        target_kind: "outbound",
+        target_id: send.id,
+        at: now
+      });
     if (!failed)
       events.push({ type: "send.ended", outbound_id: String(send.id), item_id: itemId, result: "returned" });
   }

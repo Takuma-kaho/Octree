@@ -9,7 +9,7 @@ import { publish } from "../events";
 import type { Review } from "../policy";
 import { handlers } from "./items";
 import { changed, fail, Failure, getItem, type Context } from "./context";
-import { fakeSender, processOne, type Sender } from "./outbox";
+import { fakeSender, processOne, restartGrace, type Sender } from "./outbox";
 import { saveReplyDraft } from "./decisions";
 
 interface Options {
@@ -73,7 +73,9 @@ export function createBackend(options: Options = {}) {
   const { clock = Date.now, review, emit } = options;
   const db = openDatabase(options.path);
   try {
-    seed(db, clock(), options.language ?? "en");
+    const now = clock();
+    seed(db, now, options.language ?? "en");
+    restartGrace(db, now);
   } catch (error) {
     db.close();
     throw error;

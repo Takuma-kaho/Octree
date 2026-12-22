@@ -73,6 +73,8 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
     case "reply_by_voice": {
       const body = op.input.body.trim();
       if (!body && (op.name !== "reply" || !op.input.attachments.length)) fail("invalid_request");
+      if (item.origin === "connector" && !item.connector_id)
+        fail("not_connected", "Reconnect this account first.");
       const status = "Sent to " + recipient(d);
       if (item.connector_id)
         return {
@@ -125,9 +127,9 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
       if (option.result_text === "Marked done") p.outcome = "marked_done";
       if (option.next_state === "done" && ["send_reply", "merge", "comment", "post"].includes(kind)) {
         p.external = kind;
-        p.connector = String(
-          required(one(db, "SELECT connector_id FROM options WHERE id=?", option.id)?.connector_id)
-        );
+        const account = one(db, "SELECT connector_id FROM options WHERE id=?", option.id)?.connector_id;
+        if (typeof account !== "string") fail("not_connected", "Reconnect this account first.");
+        p.connector = account;
       }
       return p;
     }
@@ -273,12 +275,11 @@ function send(
   const { db, now, opId, route, caller } = ctx;
   const { item, draft } = d;
   const account = required(p.connector);
-  const connection = required(one(db, "SELECT * FROM connectors WHERE id=?", account));
-  // デモのマージはエンジンの作業。受信が期限切れの見本でも決められる。
+  const connection = one(db, "SELECT * FROM connectors WHERE id=?", account);
+  // 本人の判断は受け付け、期限切れで送れない場合は送信結果で差し戻す（処理ロジック5-2）。
   if (
-    !connection.enabled ||
-    (connection.state !== "connected" &&
-      !(p.external === "merge" && item.source === "claude_code" && connection.state === "expired"))
+    !connection?.enabled ||
+    (connection.state !== "connected" && !(caller.actor === "user" && connection.state === "expired"))
   )
     fail("not_connected", "Reconnect this account first.");
   const key = id("out");
@@ -316,9 +317,18 @@ function send(
       type: "send.waiting",
       send: required(waitingSends(db).find((s) => s.outbound_id === key))
     });
-  if (p.external === "send_reply" && !delegated) {
-    const original =
-      draft && one(db, "SELECT original_body FROM messages WHERE id=?", draft.message_id)?.original_body;
+  if (
+    draft &&
+    p.external === "send_reply" &&
+    p.option?.id === d.proposal?.options[0]?.id &&
+    op.name === "decide" &&
+    !delegated
+  ) {
+    const original = one(
+      db,
+      "SELECT original_body FROM messages WHERE id=?",
+      draft.message_id
+    )?.original_body;
     recordSend(ctx, item, prev, !!original && p.body === original);
     if (
       item.source === "gmail" &&
@@ -369,7 +379,7 @@ export function decide(ctx: Context, op: Input) {
     kind: p.kind,
     decided_by: caller.actor === "user" ? "user" : "policy",
     policy_id: delegated ? route.policy_id : null,
-    reply_text: p.body ?? null,
+    reply_text: p.external === "post" ? null : (p.body ?? null),
     reply_route: op.name.startsWith("reply") ? replyRoute : null,
     commit_at: until,
     at: now
@@ -382,6 +392,12 @@ export function decide(ctx: Context, op: Input) {
   if (p.external) send(ctx, d, p, previous, key, until, op);
   else if (p.state === "in_progress" || replyRoute === "new_thread_with_summary")
     startWork(ctx, d, p, previous, until, op);
+  // 音声の表示は送信後の結果と分ける（処理ロジック5-3）。
+  if (op.name === "reply_by_voice") {
+    p.state = "in_progress";
+    p.status = "Transcribing reply";
+    p.outcome = undefined;
+  }
   // 自動送信は受領確認まで完了扱いにしない。
   const pending = delegated && p.external;
   update(db, "items", item.id, {

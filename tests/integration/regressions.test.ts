@@ -14,7 +14,7 @@ it("同じ相手でも別アカウントの許可は引き継がない", () => {
 it("先に聞くへ変更すると自動返信だけを下書きに戻す", () => {
   const { call, advance, events, db } = fixture();
   call("set_policy", { ...person, level: "grace" });
-  call("reply", { item_id: "itm_D04", body: "ありがとうございます", choice: null, attachments: [] });
+  call("decide", { item_id: "itm_D04", option_id: "opt_D04_1", draft_body: null });
   advance(6000);
   const [send] = call("get_overview", {}).waiting_sends;
   if (!send) throw Error("送信待ちがない");
@@ -30,6 +30,9 @@ it("先に聞くへ変更すると自動返信だけを下書きに戻す", () =
     item_id: send.item_id,
     result: "returned"
   });
+  expect(db.prepare("SELECT op FROM logs WHERE target_id=?").get(send.outbound_id)?.op).toBe(
+    "send_cancelled"
+  );
   advance(30000);
   expect(db.prepare("SELECT state FROM outbound WHERE item_id=?").get(send.item_id)?.state).toBe("cancelled");
   expect(db.prepare("SELECT count(*) n FROM demo_deliveries").get()?.n).toBe(1);

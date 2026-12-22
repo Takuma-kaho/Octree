@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { Trust } from "@shared/codes";
 import { all, one, id, insert, json, update, transaction, type Db, type Row } from "../db";
+import { saveDraft } from "../db/items";
 import { claim, complete } from "../db/effects";
 import { authorize, identify } from "../db/access";
 import { arrive, demoReview } from "../demo/arrival";
 import { undo } from "./undo";
-import { changed, required, type Context } from "./context";
+import { changed, getItem, required, type Context } from "./context";
 
 export interface Delivery {
   idempotency_key: string;
@@ -80,6 +81,25 @@ function allowed(ctx: Context, send: Row) {
   }
 }
 const selects = "SELECT o.*,d.decided_by,d.policy_id FROM outbound o JOIN decisions d ON d.id=o.decision_id ";
+// 閉じている間に取り消しの機会がなくならないよう、未着手の猶予だけを取り直す（処理ロジック5-1）。
+export function restartGrace(db: Db, now: number) {
+  const until = now + 30000;
+  transaction(db, () => {
+    for (const row of all(
+      db,
+      `SELECT o.id,o.decision_id,e.id effect_id
+      FROM outbound o JOIN undo_changes u ON u.id=o.decision_id
+      JOIN effect_outbox e ON e.op_id=u.op_id
+      WHERE o.level='grace' AND o.state='waiting' AND u.undone_at IS NULL
+        AND e.kind='send_outbound' AND e.status='pending'`
+    )) {
+      update(db, "outbound", String(row.id), { send_after: until });
+      update(db, "decisions", String(row.decision_id), { commit_at: until });
+      update(db, "undo_changes", String(row.decision_id), { until });
+      update(db, "effect_outbox", String(row.effect_id), { available_at: until });
+    }
+  });
+}
 export function reviewWaiting(ctx: Context) {
   const returned: string[] = [];
   for (const send of all(ctx.db, selects + "WHERE o.state='waiting' AND d.decided_by='policy'")) {
@@ -171,24 +191,30 @@ export function processOne(ctx: Context, sender: Sender) {
   transaction(db, () => {
     if (!complete(db, key, owner, external ? "succeeded" : "failed", now)) return;
     const result = external ? "sent" : "failed";
-    if (send.decided_by === "policy") {
-      const itemId = String(send.item_id);
-      if (external) {
-        const final = z
-          .object({ result_text: z.string(), outcome: z.string().nullable() })
-          .parse(json(send.payload));
-        update(db, "items", itemId, {
-          state: "done",
-          work_state: null,
-          state_changed_at: now,
-          ai_line: final.result_text,
-          outcome: final.outcome
-        });
-        changed(ctx, itemId, true);
-      } else {
-        update(db, "outbound", String(send.id), { state: "waiting" });
-        undo(ctx, String(send.id), true, true);
-      }
+    const itemId = String(send.item_id);
+    const payload = z
+      .object({
+        op: z.string(),
+        body: z.string(),
+        result_text: z.string(),
+        outcome: z.string().nullable()
+      })
+      .parse(json(send.payload));
+    if (!external) {
+      // 判断を戻すと返信文は履歴から消えるため、先に本人の文を下書きに残す。
+      if (send.decided_by === "user" && send.kind === "send_reply" && payload.body)
+        saveDraft(db, getItem(db, itemId), payload.body, now, { actor: "user" });
+      update(db, "outbound", String(send.id), { state: "waiting" });
+      undo(ctx, String(send.id), true, true);
+    } else if (send.decided_by === "policy" || payload.op === "reply_by_voice") {
+      update(db, "items", itemId, {
+        state: "done",
+        work_state: null,
+        state_changed_at: now,
+        ai_line: payload.result_text,
+        outcome: payload.outcome
+      });
+      changed(ctx, itemId, true);
     }
     update(db, "outbound", String(send.id), {
       state: result,
