@@ -1,0 +1,15 @@
+out
+dist
+node_modules
+pnpm-lock.yaml
+test-results
+playwright-report
+# 見本。凍結しているので整えない
+prototype
+docs
+# 訳の表は1行に9言語。折り返すと読めなくなる
+app/renderer/locales
+# 試作品から写したまま、まだ TypeScript に直していないもの
+app/renderer/**/*.js
+app/renderer/**/*.css
+app/renderer/index.html

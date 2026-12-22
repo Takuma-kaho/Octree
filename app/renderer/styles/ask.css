@@ -1,0 +1,91 @@
+/* S02 案件の右パネル「Ask」（相談のサイドチャット）の中身。外枠と見出しは item.css */
+
+.itm-ask { container: ask / inline-size; }
+.ak-me.is-new, .ak-ai.is-new { animation: itm-up .25s var(--ease) both; }
+
+/* 会話 */
+.ak-msgs { display: flex; flex: 1; flex-direction: column; gap: 16px; min-height: 0; padding: 14px 12px 16px; overflow-y: auto; }
+.ak-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: auto 0; color: var(--muted); font-size: 13.5px; line-height: 1.6; text-align: center; }
+.ak-empty b { color: var(--fg); font-size: 15px; font-weight: 600; }
+/* 何を読んで答えるか（はじめの画面だけ） */
+.ak-uses { max-width: 300px; font-size: 13px; }
+.ak-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin-top: 12px; }
+.ak-chips button { height: 26px; padding: 0 10px; border: 1px solid var(--hair); border-radius: 999px; background: var(--card); color: color-mix(in srgb, var(--fg) 80%, transparent); font-size: 13px; transition: background-color .15s, color .15s; }
+.ak-chips button:hover { background: var(--hover); color: var(--fg); }
+
+.ak-me { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; align-self: flex-end; max-width: 88%; }
+.ak-atts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+.ak-bub { padding: 7px 11px; border: 1px solid var(--hair); border-radius: 13px 13px 4px 13px; background: var(--card); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.ak-ai { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.ak-who { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.ak-who b { font-weight: 600; }
+
+/* 答えの中身 */
+.ak-md { color: color-mix(in srgb, var(--fg) 92%, transparent); font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.ak-md > * { margin: 0 0 8px; }
+.ak-md > *:last-child { margin-bottom: 0; }
+.ak-md h4 { margin: 4px 0 6px; font-size: 14.5px; font-weight: 600; }
+.ak-md ul, .ak-md ol { padding-left: 18px; }
+.ak-md li { margin: 2px 0; }
+.ak-md b { font-weight: 600; }
+.ak-md code { padding: 1px 5px; border: 1px solid var(--hair); border-radius: 5px; background: var(--ak-soft); font-family: var(--mono); font-size: 12.5px; }
+.ak-md a { color: color-mix(in srgb, var(--ask) 85%, var(--fg)); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--ask) 40%, transparent); text-underline-offset: 2px; }
+.ak-md table { width: 100%; overflow: hidden; border: 1px solid var(--hair); border-radius: 9px; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.ak-md th, .ak-md td { padding: 6px 8px; border-top: 1px solid var(--hair); font-weight: 400; text-align: left; }
+.ak-md th { border-top: 0; background: var(--ak-soft); color: var(--muted); font-weight: 500; }
+.ak-md .math { display: block; margin: 12px 0; overflow-x: auto; font-size: 15.5px; text-align: center; }
+.ak-md pre { position: relative; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--hair); border-radius: 9px; background: var(--ak-soft); font-family: var(--mono); font-size: 12.5px; line-height: 1.6; white-space: pre; }
+.ak-md pre .lang { position: absolute; top: 6px; right: 8px; color: var(--muted); font-size: 11px; }
+.tk-k { color: #c678dd; }
+.tk-s { color: #4f9a3c; }
+.tk-f { color: #3d8fd6; }
+.tk-c { color: var(--muted); }
+.ak-md blockquote { padding: 2px 0 2px 10px; border-left: 2px solid var(--faint); color: var(--muted); }
+.ak-md .cite { display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin: 0 1px; padding: 0 4px; border-radius: 5px; background: var(--selected); color: var(--muted); font-size: 11px; vertical-align: 2px; }
+.ak-sources { display: flex; flex-wrap: wrap; gap: 5px; color: var(--muted); font-size: 12.5px; }
+.ak-sources span { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid var(--hair); border-radius: 6px; }
+
+/* 途中で止めた印 */
+.ak-cut { color: var(--muted); font-size: 13px; }
+/* 答えの下の操作（アイコンだけ）。いちばん新しい答えは出したまま、ほかは乗せたときだけ */
+.ak-acts { display: flex; gap: 2px; margin-left: -5px; opacity: 0; transition: opacity .2s; }
+.ak-ai:hover .ak-acts, .ak-ai.is-last .ak-acts { opacity: 1; }
+.ak-acts button { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; color: var(--muted); }
+.ak-acts button:hover { background: var(--hover); color: var(--fg); }
+.ak-acts .ak-ic { width: 16px; height: 16px; }
+
+/* 直したあとの見た目（絵で答える）。描いている間はドットがきらめく */
+.ak-gen { position: relative; width: 100%; min-height: 200px; overflow: hidden; border: 1px solid var(--hair); border-radius: 12px; background: var(--ak-soft); }
+.ak-gen .dots { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(36, 1fr); grid-template-rows: repeat(27, 1fr); padding: 10px; transition: opacity .5s ease; }
+.ak-gen .dots i { width: 2px; height: 2px; align-self: center; justify-self: center; border-radius: .5px; background: color-mix(in srgb, var(--fg) 12%, transparent); animation: ak-twinkle 1800ms ease-in-out infinite; animation-delay: calc(var(--d) * 1ms); }
+@keyframes ak-twinkle { 0%, 55%, 100% { background: color-mix(in srgb, var(--fg) 12%, transparent); } 20% { background: color-mix(in srgb, var(--fg) 70%, transparent); } }
+.ak-gen .img { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 46px; background: var(--card); clip-path: circle(0% at 50% 50%); transition: clip-path 900ms var(--ease); }
+.ak-gen.is-revealed .img { clip-path: circle(80% at 50% 50%); }
+.ak-gen.is-revealed .dots { opacity: 0; }
+.ak-gen.is-stopped .dots i { animation-play-state: paused; }
+.ak-gen h5 { margin: 0 0 2px; font-size: 14px; }
+.ak-gen .f { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 11px; }
+.ak-gen .f span { height: 17px; border: 1px solid var(--hair); border-radius: 5px; }
+.ak-gen .f.is-new { color: color-mix(in srgb, var(--working) 80%, var(--fg)); }
+.ak-gen .f.is-new span { border-color: color-mix(in srgb, var(--working) 60%, transparent); background: color-mix(in srgb, var(--working) 8%, transparent); }
+.ak-gen .b { display: grid; place-items: center; height: 22px; margin-top: 2px; border-radius: 6px; background: var(--fg); color: var(--card); font-size: 12px; }
+.ak-gen .lab { position: absolute; bottom: 10px; left: 10px; z-index: 2; display: flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 999px; background: var(--popover); box-shadow: var(--pop-shadow); color: var(--muted); font-size: 12.5px; }
+.ak-gen .lab .ak-ic { width: 14px; height: 14px; color: var(--working); }
+
+/* 入力欄の中身は agent-ui.css（新しいスレッドと共通） */
+.itm-ask .ak-cwrap { margin: 0 10px 10px; }
+.ak-me .ak-ref { padding-right: 9px; }
+.ak-me .ak-thumb { width: 72px; height: 54px; }
+
+/* 細いときは、考える深さの名前を省いて、モデル名を残す */
+@container ask (max-width: 350px) {
+  .ak-trig .ef { display: none; }
+}
+
+/* モデルのポップアップを開いているあいだは、右パネルを前に出す */
+.itm-ask:has(.ak-pop) { position: relative; z-index: 8; }
+
+@media (prefers-reduced-motion: reduce) {
+  .itm-ask *, .itm-ask *::before { animation: none !important; transition: none !important; }
+}
