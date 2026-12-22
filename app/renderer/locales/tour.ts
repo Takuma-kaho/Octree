@@ -11,6 +11,7 @@ export const TOUR: readonly StringRow[] = [
   ["Try again", "もう一度", "再试一次", "再試一次", "다시 해보기", "Repetir", "Repetir", "Recommencer", "Noch einmal"],
   ["What you tried", "試したこと", "你试过的操作", "你試過的操作", "해 본 것", "Lo que probaste", "O que você testou", "Ce que vous avez essayé", "Das hast du ausprobiert"],
   ["Approved a merge", "マージを承認した", "批准了合并", "核准了合併", "병합을 승인함", "Aprobaste una fusión", "Aprovou uma mesclagem", "Fusion approuvée", "Zusammenführung genehmigt"],
+  ["Asked for tests first", "先にテストを頼んだ", "要求先添加测试", "要求先新增測試", "테스트를 먼저 추가해 달라고 함", "Pediste pruebas primero", "Pediu testes primeiro", "Tests demandés d’abord", "Erst Tests angefordert"],
   ["Stopped and resumed work", "作業を止めて、続けた", "停止并继续了工作", "停止並繼續了工作", "작업을 멈췄다가 이어감", "Detuviste y reanudaste un trabajo", "Parou e retomou um trabalho", "Travail arrêté puis repris", "Arbeit gestoppt und fortgesetzt"],
   ["Hid an office notice", "会社のお知らせを隠した", "隐藏了公司通知", "隱藏了公司通知", "회사 공지를 숨김", "Ocultaste un aviso de la oficina", "Ocultou um aviso do escritório", "Annonce du bureau masquée", "Büro-Hinweis ausgeblendet"],
   ["Sent a reply", "返信を送った", "发送了回复", "傳送了回覆", "답장을 보냄", "Enviaste una respuesta", "Enviou uma resposta", "Réponse envoyée", "Antwort gesendet"],

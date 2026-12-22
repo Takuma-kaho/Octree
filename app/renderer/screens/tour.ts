@@ -3,7 +3,7 @@
 // - 上に進み具合と「Skip practice」、左下に「Back」。どこにも送らず、設定も変えない
 // - 文は locales/tour.ts。[↵] のような印は、キーの形にして出す
 import type { SourceKey } from "../data/demo";
-import { blurActive, keysOf, near, need, targetOf } from "../shell/dom";
+import { blurActive, near, need, targetOf } from "../shell/dom";
 import { sourceMark } from "../shell/sidebar-nav";
 import { appMark, APP_NAME } from "../shell/app-mark";
 import { esc, ic, IC, av, haltBtn } from "../shell/agent-ui";
@@ -11,6 +11,7 @@ import { priBars, priMenu, PRI_NAME, type PriChoice } from "../shell/pri-menu";
 import { mountScenery, type SceneryName } from "../shell/scenery";
 import { prefs } from "../shell/prefs";
 import { t as tr } from "../shell/i18n";
+import { triedLines } from "./tour-tried";
 
 const OK = ic('<path d="M3.5 8.5l3 3 6-7"/>');
 const ICON = {
@@ -77,15 +78,6 @@ const PAGES: [Page, ...Page[]] = [
   ["end", 8, "You’re all set", "That was a sample, and nothing was sent. Now set up yours."]
 ];
 const STEPS = 9;
-const DID: Partial<Record<PageKey, string>> = {
-  decide: "Approved a merge",
-  stop: "Stopped and resumed work",
-  why: "Hid an office notice",
-  send: "Sent a reply",
-  talk: "Replied by voice",
-  pri: "Moved urgent work up",
-  ask: "Asked before deciding"
-};
 
 type SampleRow = [src: SourceKey, who: string, title: string, pri: PriChoice];
 const rows: SampleRow[] = [
@@ -137,6 +129,7 @@ export function initTour({ root, onDone }: { root: HTMLElement; onDone: () => vo
   let at = 0,
     st: PageState = {},
     did = new Set<PageKey>(),
+    picked = 0, // 決めるページで、最後に選んだほう（戻って選び直したら、あとのほう）
     timer = 0,
     busy = false;
   const host = document.createElement("div");
@@ -178,9 +171,8 @@ export function initTour({ root, onDone }: { root: HTMLElement; onDone: () => vo
     ask: () =>
       `${agent("wants to run a command")}<p class="itm-q">Run npm install sharp?</p>${st.asked ? `<div class="tr-ask"><div class="ak-me"><div class="ak-bub">Is this package safe?</div></div><div class="ak-ai"><div class="ak-who">${av("claude")}<b>Opus 5.5</b></div><div class="ak-md">It’s a widely used package for shrinking images. Installing it adds about 30 MB to the project.</div></div></div><div class="tr-f">${btn("next", "Next", "↵")}</div>` : `<div class="tr-dock">${bar("Allow once", "ask", true)}</div>`}`,
     end: () =>
-      `<h3>What you tried</h3><ul class="tr-did">${keysOf(DID)
-        .filter((k) => did.has(k))
-        .map((k) => `<li>${OK}${DID[k] ?? ""}</li>`)
+      `<h3>What you tried</h3><ul class="tr-did">${triedLines(did, picked)
+        .map((line) => `<li>${OK}${line}</li>`)
         .join(
           ""
         )}</ul><div class="tr-f is-l">${btn("finish", "Set up my inbox", "↵")}<button type="button" class="tr-skip" data-tr="again">Try again</button></div>`
@@ -266,7 +258,7 @@ export function initTour({ root, onDone }: { root: HTMLElement; onDone: () => vo
     }
   }
   function pick(): void {
-    st.hit = st.sel || 0;
+    st.hit = picked = st.sel || 0;
     render();
     next(420);
   }
