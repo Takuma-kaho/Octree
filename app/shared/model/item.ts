@@ -38,6 +38,14 @@ export const ItemSummary = z.object({
 });
 export type ItemSummary = z.infer<typeof ItemSummary>;
 
+// 送ったあとに見せる形（中身は持たない）
+export const AttachmentView = z.object({
+  kind: z.enum(["pin", "artifact", "image", "file"]),
+  name: z.string(),
+  src: z.string().nullable()
+});
+export type AttachmentView = z.infer<typeof AttachmentView>;
+
 // 1通。連絡、エンジンの報告、作業の記録、実行したコマンド、結果の一行
 export const Message = z.object({
   id: z.string(),
@@ -62,6 +70,8 @@ export const Message = z.object({
     .object({ line: z.string(), summary: z.string(), output: z.string(), exit_code: z.number().nullable() })
     .nullable(),
   work: z.object({ kind: C.WorkKind, count: z.number().int().nullable() }).nullable(),
+  // 頼んだとき、返信したときに付けたもの
+  attachments: z.array(AttachmentView),
   trust: C.Trust,
   at: Time
 });
@@ -144,14 +154,6 @@ export const Attachment = z.discriminatedUnion("kind", [
 ]);
 export type Attachment = z.infer<typeof Attachment>;
 
-// 送ったあとに見せる形（中身は持たない）
-export const AttachmentView = z.object({
-  kind: z.enum(["pin", "artifact", "image", "file"]),
-  name: z.string(),
-  src: z.string().nullable()
-});
-export type AttachmentView = z.infer<typeof AttachmentView>;
-
 export const AskTurn = z.object({
   id: z.string(),
   seq: z.number().int(),
@@ -190,6 +192,8 @@ export const ItemDetail = z.object({
   sending: SendingChoice.nullable(),
   decision: Decision.nullable(),
   run: Run.nullable(),
+  // 自動の作業で始まったとき、または始めるときにくり返しを付けたとき
+  automation_id: z.string().nullable(),
   pins: z.array(Pin),
   ask: z.object({
     // 相談役が読むものと、すぐ聞ける質問

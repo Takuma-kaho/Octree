@@ -93,7 +93,7 @@ export const ArtifactContent = z.discriminatedUnion("kind", [
     account_name: z.string(),
     account: z.string(),
     // AI が作った画像の案と、選んでいる番号
-    images: z.array(ImageRef),
+    images: z.array(z.object({ name: z.string(), src: ImageRef })),
     chosen_image: z.number().int()
   }),
   z.object({ kind: z.literal("file"), src: ImageRef, size: z.number().int() })

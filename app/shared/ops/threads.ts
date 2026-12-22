@@ -24,7 +24,9 @@ export const threadOps = {
         priority: C.Priority.nullable(),
         mode: C.Mode,
         choice: ModelChoice,
-        repeat: Repeat.nullable()
+        repeat: Repeat.nullable(),
+        // くり返しが「似たものが来たとき」のときの条件。null なら、書いた文から決める
+        match_text: z.string().nullable()
       })
       .refine((v) => v.text.trim() !== "" || v.attachments.length > 0, "text or attachments"),
     output: z.object({ item: ItemSummary, automation: Automation.nullable() }),

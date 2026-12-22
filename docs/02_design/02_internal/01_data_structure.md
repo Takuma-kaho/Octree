@@ -103,6 +103,7 @@
 | `label` | text | | 名前の横の小さな文字（「wants to run a command」など） |
 | `headline` | text | | 大きく出す一文（問い） |
 | `failed` | bool | 必 | 失敗を知らせる1通か |
+| `attachments` | json | | 付けたもの（種類、名前、files/ からの場所） |
 | `kind` | text | 必 | 1通の種類（コード定義書 4章） |
 | `body` | text | | 本文。段落は空行で分ける |
 | `to` | text | | 下書き・送った返事の宛先 |
