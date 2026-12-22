@@ -1,0 +1,65 @@
+import type { Automation } from "@shared/model/world";
+import type { OpParsed } from "@shared/ops";
+import { id, insert, one, run, update } from "../db";
+import { automations } from "../db/world";
+import { automationFiles } from "./attachments";
+import { fail, required, type Context } from "./context";
+import { nextRun } from "./schedule";
+
+export function notifyJobs({ db, events }: Context) {
+  const list = automations(db);
+  events.push({ type: "world.changed", lists: { automations: list } });
+  return list;
+}
+export function saveJob(
+  ctx: Context,
+  input: OpParsed<"save_automation">,
+  first?: { item: string; files: Automation["attachments"] }
+) {
+  const { db, now } = ctx;
+  const { repeat: r, choice, mode, enabled, project_id } = input;
+  const key = input.id ?? id("aut"),
+    text = input.text.trim();
+  const old = input.id === null ? null : required(automations(db).find((a) => a.id === key));
+  if (project_id !== null) required(one(db, "SELECT id FROM projects WHERE id=?", project_id));
+  const kept = input.keep_attachments.map((src) => required(old?.attachments.find((f) => f.src === src)));
+  const files = first?.files ?? [...kept, ...automationFiles(db, key, input.attachments)];
+  if (!text && !files.length) fail("invalid_request", "Describe the work or attach a file.");
+  const due = nextRun(r, now);
+  const unchanged = old && old.enabled && JSON.stringify(r) === JSON.stringify(old.repeat);
+  const values = {
+    text,
+    files,
+    ...choice,
+    mode,
+    enabled,
+    project_id,
+    trigger: r.kind === "similar" ? "similar" : "schedule",
+    repeat: r.kind,
+    days: r.days,
+    time: r.time,
+    date: r.date,
+    every: r.every,
+    match: r.kind === "similar" && input.match_text ? { text: input.match_text } : null,
+    next_run_at: !enabled ? null : unchanged ? old.next_run_at : due
+  };
+  if (old) {
+    if (!enabled || !unchanged || old.match_text !== input.match_text)
+      run(db, "DELETE FROM demo_matches WHERE automation_id=?", key);
+    update(db, "automations", key, values);
+  } else
+    insert(db, "automations", {
+      ...values,
+      id: key,
+      sort: one(db, "SELECT coalesce(min(sort),0)-1 n FROM automations")!.n,
+      first_item_id: first?.item ?? null,
+      last_run_at: first ? now : null
+    });
+  return { automation: required(notifyJobs(ctx).find((a) => a.id === key)) };
+}
+export function removeJob(ctx: Context, key: string) {
+  run(ctx.db, "UPDATE items SET automation_id=NULL WHERE automation_id=?", key);
+  if (!run(ctx.db, "DELETE FROM automations WHERE id=?", key).changes) fail("not_found");
+  notifyJobs(ctx);
+  return {};
+}

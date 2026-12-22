@@ -98,7 +98,8 @@ export class Storage {
     if (this.temporary) rmSync(this.dir, { recursive: true, force: true });
   }
   write(owner: string, key: string, ext: string, data: Buffer) {
-    if (!/^[a-zA-Z0-9_-]+$/.test(owner)) throw Error("保存先が不正です");
+    if (!/^[a-zA-Z0-9_-]+$/.test(owner) || !/^art_[a-zA-Z0-9_-]+$/.test(key) || !/^[a-z0-9]{1,12}$/.test(ext))
+      throw Error("保存先が不正です");
     mkdirSync(this.root, { recursive: true, mode: 0o700 });
     if (!lstatSync(this.root).isDirectory()) throw Error("保存先が不正です");
     mkdirSync(join(this.root, owner), { recursive: true, mode: 0o700 });
@@ -114,7 +115,9 @@ export class Storage {
       "files",
       "copies",
       "secrets",
-      ...readdirSync(this.dir).filter((n) => /^app\.db\.v\d+\.[\da-f-]+\.bak$/.test(n))
+      ...readdirSync(this.dir).filter((n) =>
+        /^app\.db\.v\d+\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.bak$/.test(n)
+      )
     ]) {
       const from = join(this.dir, name);
       if (!existsSync(from)) continue;
@@ -124,9 +127,14 @@ export class Storage {
       this.cleanup.push(() => rmSync(to, { recursive: true, force: true }));
     }
   }
-  finish(committed: boolean) {
-    const actions = committed ? this.cleanup.slice() : this.rollback.slice().reverse();
-    this.rollback.length = this.cleanup.length = 0;
-    for (const action of actions) action();
+  // 通知を受けて再度操作が呼ばれても、外側の書き込みを巻き戻さない。
+  begin() {
+    const start = this.rollback.length,
+      end = this.cleanup.length;
+    return (committed: boolean) => {
+      const rollback = this.rollback.splice(start);
+      const cleanup = this.cleanup.splice(end);
+      for (const action of committed ? cleanup : rollback.reverse()) action();
+    };
   }
 }

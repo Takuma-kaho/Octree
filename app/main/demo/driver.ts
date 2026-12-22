@@ -1,3 +1,4 @@
+import { services } from "../ops/services";
 import type { OctreeEvent } from "@shared/events";
 import { run, transaction, type Db } from "../db";
 import { clientApps } from "../db/world";
@@ -7,6 +8,14 @@ import { publish } from "../events";
 export function deliver(db: Db, now: number, emit?: (event: OctreeEvent) => void) {
   const events: OctreeEvent[] = [];
   transaction(db, () => {
+    services(db).engine.stream({
+      db,
+      now,
+      events,
+      caller: { actor: "system" },
+      route: { result: "allow" },
+      opId: "demo"
+    });
     if (
       run(
         db,

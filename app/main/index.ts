@@ -36,7 +36,8 @@ if (!app.requestSingleInstanceLock()) {
         dialogs: {
           chooseFolder: () => dialog.showOpenDialogSync({ properties: ["openDirectory"] })?.[0] ?? null,
           saveExport: (defaultPath) =>
-            dialog.showSaveDialogSync({ defaultPath, filters: [{ name: "ZIP", extensions: ["zip"] }] }) ?? null
+            dialog.showSaveDialogSync({ defaultPath, filters: [{ name: "ZIP", extensions: ["zip"] }] }) ??
+            null
         },
         language: Language.catch("en").parse(
           app

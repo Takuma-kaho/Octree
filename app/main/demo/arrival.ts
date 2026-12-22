@@ -1,3 +1,4 @@
+import { matchArrival } from "./matches";
 import { record } from "../db/receipts";
 import { OPS } from "@shared/ops";
 import { id, insert, update } from "../db";
@@ -64,6 +65,7 @@ export function arrive(ctx: Context, sourceId: string) {
       send_label: m.send_label ?? null
     });
   }
+  matchArrival(db, key);
   insert(db, "proposals", {
     id: proposalId,
     item_id: key,

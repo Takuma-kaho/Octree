@@ -1,0 +1,73 @@
+import type { Attachment, AttachmentView } from "@shared/model/item";
+import type { Automation } from "@shared/model/world";
+import { id, insert, one, update, type Db } from "../db";
+import { imageType, readAttachment } from "../files/storage";
+import { fail, getItem, required } from "./context";
+import { services } from "./services";
+
+type Upload = Extract<Attachment, { data: string }>;
+type Saved = Automation["attachments"][number];
+const limit = 10 * 1024 * 1024;
+function decode(data: string) {
+  if (data.length > 4 * Math.ceil(limit / 3)) fail("invalid_request", "Choose a file up to 10 MiB.");
+  const bytes = Buffer.from(data, "base64");
+  if (bytes.length > limit || bytes.toString("base64") !== data)
+    fail("invalid_request", "Check the file and its size.");
+  return bytes;
+}
+function save(db: Db, owner: string, a: Upload | Saved, message?: string | null) {
+  const storage = services(db).storage;
+  const name = a.name.split(/[/\\]/).at(-1)?.replaceAll("\0", "") || "file";
+  const bytes = "data" in a ? decode(a.data) : readAttachment(storage.root, a.src.slice(5));
+  const type = imageType(bytes);
+  if (a.kind === "image" && !type) fail("invalid_request", "Choose a PNG, JPEG or WebP image.");
+  const key = id("art");
+  const ext = type ?? /\.([a-z0-9]{1,12})$/i.exec(name)?.[1]?.toLowerCase() ?? "bin";
+  const path = storage.write(owner, key, ext, bytes);
+  const src = "file:" + path;
+  // 相談と自動の作業の添付は、元の案件の成果物に混ぜない。
+  if (message !== undefined) {
+    const data =
+      a.kind === "image"
+        ? { kind: a.kind, caption: name, images: [{ label: name, src }] }
+        : { kind: a.kind, src, size: bytes.length };
+    insert(db, "artifacts", {
+      id: key,
+      item_id: owner,
+      message_id: message,
+      kind: a.kind,
+      name,
+      data,
+      file_path: path,
+      trust: "user"
+    });
+  }
+  return { key, view: { kind: a.kind, name, src } };
+}
+export function automationFiles(db: Db, owner: string, files: Attachment[]): Saved[] {
+  return files.map((a) => {
+    if (!("data" in a)) fail("invalid_request", "Attach an image or file.");
+    return save(db, owner, a).view;
+  });
+}
+export function attach(db: Db, item: string, a: Attachment | Saved, message?: string | null): AttachmentView {
+  if (a.kind === "pin") {
+    const pin = required(one(db, "SELECT * FROM pins WHERE item_id=? AND id=?", item, a.pin_id));
+    update(db, "pins", a.pin_id, { sent: true });
+    return { kind: "pin", name: "Pin " + String(pin.n), src: a.pin_id };
+  }
+  if (a.kind === "artifact") {
+    const art = required(one(db, "SELECT * FROM artifacts WHERE item_id=? AND id=?", item, a.artifact_id));
+    return { kind: a.kind, name: String(art.name || art.kind), src: a.artifact_id };
+  }
+  return save(db, item, a, message).view;
+}
+// 既存の判断の行列には、ファイル本体の代わりに参照だけを渡す。
+export function replyAttachments(db: Db, item: string, files: Attachment[]): Attachment[] {
+  if (files.length) getItem(db, item);
+  return files.map((a) => {
+    if ("data" in a) return { kind: "artifact", artifact_id: save(db, item, a, null).key };
+    attach(db, item, a);
+    return a;
+  });
+}

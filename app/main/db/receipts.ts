@@ -6,8 +6,11 @@ import { id, insert, one, type Db } from ".";
 import type { Caller, Route } from "../policy";
 
 // 入力検査後の引数で比べる。照合のために本文を複製しない。
+// 鍵の欄は、目印だけでも総当たりで当てられるので、比べる元からも外す（connect の fields、save_mcp の secret）
+const SECRET_INPUTS = new Set(["fields", "secret"]);
 export function inputHash(input: Record<string, unknown>) {
-  return createHash("sha256").update(JSON.stringify(input)).digest("hex");
+  const open = Object.entries(input).filter(([name]) => !SECRET_INPUTS.has(name));
+  return createHash("sha256").update(JSON.stringify(open)).digest("hex");
 }
 export function receipt(db: Db, key: string) {
   const prior = one(db, "SELECT * FROM op_receipts WHERE op_id=?", key);
