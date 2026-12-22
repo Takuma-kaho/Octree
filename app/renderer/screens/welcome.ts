@@ -1,10 +1,12 @@
 // はじめて開いたとき：この1枚だけ。上から、見つかったエンジン・つなぐアプリ・作業するフォルダ
 // - 練習（tour.ts）のあとに出る。どれも飛ばせる。あとから設定で変えられる
 // - 文での説明は置かない。状態（Ready・Sign in・Connected）だけを見せる
-import { ENGINES } from "../data/demo-settings";
-import { CONNECTIONS, SOURCES, type AppKey } from "../data/demo";
-import { ic, av, PROVIDERS } from "../shell/agent-ui";
+import type { Service } from "@shared/codes";
+import { SOURCES } from "../data/labels";
+import { once, store } from "../store";
+import { ic, av, engineName } from "../shell/agent-ui";
 import { esc, near, need, oneOf } from "../shell/dom";
+import { failed } from "../shell/failure";
 import { sourceMark } from "../shell/sidebar-nav";
 import { appMark } from "../shell/app-mark";
 import { mountScenery } from "../shell/scenery";
@@ -15,12 +17,12 @@ const OK = ic('<path d="M3.5 8.5l3 3 6-7"/>'),
   FOLDER = ic(
     '<path d="M2.5 4.8a1.2 1.2 0 0 1 1.2-1.2h2.6l1.4 1.5h4.6a1.2 1.2 0 0 1 1.2 1.2v5.4a1.2 1.2 0 0 1-1.2 1.2H3.7a1.2 1.2 0 0 1-1.2-1.2Z"/>'
   );
-const APPS: AppKey[] = ["gmail", "slack", "github", "x"];
+const APPS: Service[] = ["gmail", "slack", "github", "x"];
 
 // onConnect(src)：アプリをつなぐ小窓を開く。onDone(folders)：Inbox へ。選んだフォルダは、1つずつプロジェクトになる
 export interface WelcomeOptions {
   root: HTMLElement;
-  onConnect: (src: AppKey) => void;
+  onConnect: (src: Service) => void;
   onDone: (folders: string[]) => void;
 }
 export interface Welcome {
@@ -30,9 +32,9 @@ export interface Welcome {
   isOpen: () => boolean;
 }
 export function initWelcome({ root, onConnect, onDone }: WelcomeOptions): Welcome {
-  // codexIn：Codex にサインインしたか。busy：ブラウザを待っているエンジン
-  const st: { codexIn: boolean; busy: string | null; folders: string[] } = {
-    codexIn: false,
+  // signedIn：この画面でサインインしたエンジン。busy：ブラウザを待っているエンジン
+  const st: { signedIn: Set<string>; busy: string | null; folders: string[] } = {
+    signedIn: new Set(),
     busy: null,
     folders: []
   };
@@ -40,15 +42,19 @@ export function initWelcome({ root, onConnect, onDone }: WelcomeOptions): Welcom
   host.className = "wl-scene";
   const scene = mountScenery(host, "elder"); // 練習の最後の「大きな木」の続き
   const ready = '<span class="wl-ok">' + OK + "Ready</span>";
-  const before = new Set(CONNECTIONS.map((c) => c.id));
-  const linked = (src: AppKey): boolean => CONNECTIONS.some((c) => c.source === src && !before.has(c.id));
+  const before = new Set(store.data.connectors.map((c) => c.id));
+  const linked = (src: Service): boolean =>
+    store.data.connectors.some((c) => c.service === src && !before.has(c.id));
 
   // end：足したフォルダが見えるように、下まで送る
   function render(end = false): void {
-    const eng = ENGINES.filter((g) => !g.missing)
+    // 見本のデータでは、どのエンジンもサインイン済み。はじめて開いたときの流れを見せるため、
+    // Codex だけは、この画面で押すまで「Sign in」にしておく
+    const eng = store.data.engines
+      .filter((g) => g.state !== "not_installed")
       .map((g) => {
-        const out = g.id === "codex" && !st.codexIn;
-        return `<div class="wl-row">${av(g.p)}<b>${PROVIDERS[g.p].name}</b><span class="v">v${g.ver}</span><span class="grow"></span>${st.busy === g.id ? '<span class="v">Waiting for your browser</span>' : out ? `<button type="button" class="st-btn is-sm" data-wl-in="${g.id}">Sign in</button>` : ready}</div>`;
+        const out = g.state === "signed_out" || (g.engine === "codex" && !st.signedIn.has(g.id));
+        return `<div class="wl-row">${av(g.engine)}<b>${engineName(g.engine)}</b><span class="v">v${esc(g.version ?? "")}</span><span class="grow"></span>${st.busy === g.id ? '<span class="v">Waiting for your browser</span>' : out ? `<button type="button" class="st-btn is-sm" data-wl-in="${esc(g.id)}">Sign in</button>` : ready}</div>`;
       })
       .join("");
     const apps = APPS.map(
@@ -67,24 +73,30 @@ export function initWelcome({ root, onConnect, onDone }: WelcomeOptions): Welcom
     const at = (s: string): HTMLElement | null => near(e, s);
     const s = at("[data-wl-in]");
     if (s) {
-      st.busy = s.dataset.wlIn ?? null;
+      const g = store.data.engines.find((x) => x.id === s.dataset.wlIn);
+      if (!g || st.busy) return;
+      st.busy = g.id;
       render();
       return void setTimeout(() => {
-        st.busy = null;
-        st.codexIn = true;
-        render();
+        store
+          .call("sign_in_engine", { engine_id: g.id })
+          .then(() => st.signedIn.add(g.id), failed(engineName(g.engine)))
+          .finally(() => {
+            st.busy = null;
+            render();
+          });
       }, 1300);
     }
     const a = at("[data-wl-app]");
     const app = oneOf(APPS, a?.dataset.wlApp);
     if (app) return onConnect(app);
-    if (at("[data-wl-folder]")) {
-      st.folders.push(
-        ["~/Developer/memo-app", "~/Developer/kissa-minato", "~/Developer/blog"][st.folders.length] ||
-          `~/Developer/folder-${st.folders.length + 1}`
-      );
-      return render(true);
-    }
+    if (at("[data-wl-folder]"))
+      return void once("folder", () => store.call("choose_folder", {})).then((out) => {
+        // 選ばずにやめたか、もう足してあるものなら、何もしない
+        if (!out?.path || st.folders.includes(out.path)) return;
+        st.folders.push(out.path);
+        render(true);
+      }, failed("Folders"));
     const r = at("[data-wl-rm]");
     if (r) {
       st.folders.splice(Number(r.dataset.wlRm), 1);
@@ -110,7 +122,7 @@ export function initWelcome({ root, onConnect, onDone }: WelcomeOptions): Welcom
     root.hidden = false;
     need(document, "#app").classList.add("is-welcome");
     render();
-    scene.show(prefs.scenery);
+    scene.show(prefs().scenery);
   }
   function close(): void {
     if (root.hidden) return;
