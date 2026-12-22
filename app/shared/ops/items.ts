@@ -1,0 +1,229 @@
+import { z } from "zod";
+import * as C from "../codes";
+import { Artifact } from "../model/artifact";
+import { Attachment, ItemDetail, ItemSummary, ModelChoice } from "../model/item";
+import { Settings } from "../model/settings";
+import { Overview, Rule } from "../model/world";
+import { defineOp, HUMAN } from "./define";
+
+const ItemId = z.object({ item_id: z.string() });
+
+// 取り消せるもの。until を過ぎたら取り消せない（操作一覧 4章）
+export const Undo = z.object({ id: z.string(), until: z.number().int() });
+const Changed = z.object({ item: ItemSummary, undo: Undo.nullable() });
+// 学習した決まりができたときは、それも返す
+const ChangedAndLearned = Changed.extend({ learned: Rule.nullable() });
+
+// 当たったところ。[始まり, 終わり) を、返した文の中の位置で
+const Ranges = z.array(z.tuple([z.number().int(), z.number().int()]));
+
+export const itemOps = {
+  get_overview: defineOp({
+    about: "Everything the app window needs when it opens.",
+    input: z.object({}),
+    output: Overview,
+    callers: HUMAN,
+    effect: "read",
+    errors: []
+  }),
+  list_items: defineOp({
+    about:
+      "List items by state, newest first. Use this to see what is waiting for the user or in progress. Follow next_cursor for more, and use get_item to read one.",
+    input: z.object({
+      state: C.ItemState.nullable(),
+      project_id: z.string().nullable(),
+      cursor: z.string().nullable()
+    }),
+    output: z.object({ items: z.array(ItemSummary), next_cursor: z.string().nullable() }),
+    callers: { human: true, ai: "view", auto: false },
+    effect: "read",
+    errors: ["invalid_request"]
+  }),
+  get_item: defineOp({
+    about:
+      "Read one item: its messages, the open question with its options, the draft, and artifacts. Use it before acting on an item.",
+    input: ItemId,
+    output: ItemDetail,
+    callers: { human: true, ai: "view", auto: false },
+    effect: "read",
+    errors: ["not_found"]
+  }),
+  search: defineOp({
+    about:
+      "Find items by words in the title, sender, messages, drafts and replies. Words separated by spaces must all match. Letter case, width and kana type are ignored.",
+    input: z.object({ query: z.string().max(200) }),
+    output: z.object({
+      items: z.array(
+        z.object({
+          item: ItemSummary,
+          title_ranges: Ranges,
+          sender_ranges: Ranges,
+          // 題に当たらず本文に当たったとき、その前後の文
+          excerpt: z.object({ text: z.string(), ranges: Ranges }).nullable()
+        })
+      ),
+      projects: z.array(z.object({ project_id: z.string(), name_ranges: Ranges }))
+    }),
+    callers: { human: true, ai: "view", auto: false },
+    effect: "read",
+    errors: ["invalid_request"]
+  }),
+  decide: defineOp({
+    about:
+      "Choose one option of the open question. When the item has a draft, the first option sends it; pass the edited text in draft_body. Permission requests from an engine cannot be answered here.",
+    input: ItemId.extend({ option_id: z.string(), draft_body: z.string().nullable() }),
+    output: Changed,
+    callers: { human: true, ai: "work", auto: false },
+    effect: "decision",
+    errors: ["not_found", "duplicate", "invalid_request", "human_only", "not_connected"]
+  }),
+  answer_request: defineOp({
+    about: "Answer a permission request from an engine.",
+    input: ItemId.extend({ request_id: z.string(), option_id: z.string() }),
+    output: Changed,
+    callers: HUMAN,
+    effect: "root",
+    errors: ["not_found", "duplicate", "invalid_request"]
+  }),
+  reply: defineOp({
+    about:
+      "Reply to an item in your own words. To a person it is sent through the connected service; to an agent it continues the work.",
+    input: ItemId.extend({
+      body: z.string(),
+      attachments: z.array(Attachment),
+      // エンジンへの返信だけ。別のエンジンなら、要約を渡して新しいスレッドになる
+      choice: ModelChoice.nullable()
+    }),
+    output: Changed.extend({ route: C.ReplyRoute, new_item_id: z.string().nullable() }),
+    callers: { human: true, ai: "work", auto: false },
+    effect: "external",
+    errors: ["not_found", "duplicate", "invalid_request", "not_connected", "agent_unavailable"]
+  }),
+  reply_by_voice: defineOp({
+    about: "Send what the user said as a reply.",
+    input: ItemId.extend({ body: z.string().min(1) }),
+    output: Changed,
+    callers: HUMAN,
+    effect: "external",
+    errors: ["not_found", "duplicate", "not_connected", "agent_unavailable"]
+  }),
+  save_draft: defineOp({
+    about: "Write or replace the reply draft of an item. Nothing is sent.",
+    input: ItemId.extend({ body: z.string() }),
+    output: z.object({ item: ItemSummary }),
+    callers: { human: true, ai: "suggest", auto: true },
+    effect: "reversible",
+    errors: ["not_found", "too_large"]
+  }),
+  mark_done: defineOp({
+    about: "Close an item that needs nothing more. From an agent this works only on report-only items.",
+    input: ItemId,
+    output: Changed,
+    callers: { human: true, ai: "work", auto: false },
+    effect: "reversible",
+    errors: ["not_found", "duplicate", "not_allowed"]
+  }),
+  hide: defineOp({
+    about: "Hide an item that did not need the user. A reason becomes a rule for similar items.",
+    input: ItemId.extend({ reason: z.string().nullable() }),
+    output: ChangedAndLearned,
+    callers: { human: true, ai: false, auto: true },
+    effect: "reversible",
+    errors: ["not_found", "duplicate"]
+  }),
+  undo: defineOp({
+    about: "Take back the last change while it can still be undone.",
+    input: z.object({ undo_id: z.string() }),
+    output: z.object({ item: ItemSummary }),
+    callers: HUMAN,
+    effect: "root",
+    errors: ["not_found", "timeout"]
+  }),
+  set_priority: defineOp({
+    about: "Change how high an item is listed. Use urgent only when waiting would cause harm.",
+    input: ItemId.extend({ priority: C.Priority }),
+    output: ChangedAndLearned,
+    callers: { human: true, ai: "work", auto: true },
+    effect: "reversible",
+    errors: ["not_found"]
+  }),
+  move_to_project: defineOp({
+    about: "Move an item to another project. Use list_projects to find the project.",
+    input: ItemId.extend({ project_id: z.string() }),
+    output: z.object({ item: ItemSummary }),
+    callers: { human: true, ai: "work", auto: true },
+    effect: "reversible",
+    errors: ["not_found"]
+  }),
+  set_mode: defineOp({
+    about: "Change what happens when a thread finishes.",
+    input: ItemId.extend({ mode: C.Mode }),
+    output: z.object({ item: ItemSummary }),
+    callers: HUMAN,
+    effect: "reversible",
+    errors: ["not_found"]
+  }),
+  mark_read: defineOp({
+    about: "Mark an item as read when the user opens it.",
+    input: ItemId,
+    output: z.object({ item: ItemSummary }),
+    callers: HUMAN,
+    effect: "reversible",
+    errors: ["not_found"]
+  }),
+  mark_unread: defineOp({
+    about: "Mark an item as unread again.",
+    input: ItemId,
+    output: z.object({ item: ItemSummary }),
+    callers: HUMAN,
+    effect: "reversible",
+    errors: ["not_found"]
+  }),
+  mark_project_read: defineOp({
+    about: "Mark every item of a project as read.",
+    input: z.object({ project_id: z.string() }),
+    output: z.object({ changed: z.number().int() }),
+    callers: HUMAN,
+    effect: "reversible",
+    errors: ["not_found"]
+  }),
+  open_in_source: defineOp({
+    about: "Open the item in the app it came from.",
+    input: ItemId,
+    output: z.object({}),
+    callers: HUMAN,
+    effect: "reversible",
+    errors: ["not_found", "not_connected"]
+  }),
+  set_view: defineOp({
+    about: "Change how the Inbox is sorted and grouped.",
+    input: z.object({
+      changes: Settings.pick({
+        sort_to_decide: true,
+        sort_others: true,
+        group_by: true,
+        show_fyi: true
+      }).partial()
+    }),
+    output: z.object({ settings: Settings }),
+    callers: HUMAN,
+    effect: "reversible",
+    errors: ["invalid_request"]
+  }),
+  get_artifact: defineOp({
+    about: "Read one artifact of an item: a diff, a table, a plan, test results and so on.",
+    input: z.object({ artifact_id: z.string() }),
+    output: Artifact,
+    callers: { human: true, ai: "view", auto: false },
+    effect: "read",
+    errors: ["not_found"]
+  }),
+  dismiss_notice: defineOp({
+    about: "Hide the notice above the Inbox.",
+    input: z.object({ notice_id: z.string() }),
+    output: z.object({}),
+    callers: HUMAN,
+    effect: "reversible",
+    errors: ["not_found"]
+  })
+};

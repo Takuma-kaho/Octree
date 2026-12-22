@@ -1,0 +1,201 @@
+import { z } from "zod";
+import * as C from "../codes";
+import { Artifact } from "./artifact";
+
+const Time = z.number().int(); // UTC のミリ秒
+
+export const ModelChoice = z.object({
+  engine: C.Engine,
+  model: z.string(),
+  effort: C.Effort,
+  speed: C.Speed,
+  permission: C.Permission
+});
+export type ModelChoice = z.infer<typeof ModelChoice>;
+
+// 一覧の1行
+export const ItemSummary = z.object({
+  id: z.string(),
+  state: C.ItemState,
+  origin: C.ItemOrigin,
+  source: C.Source,
+  connector_id: z.string().nullable(),
+  sender: z.string().nullable(),
+  title: z.string(),
+  // AI の一言。決めたあとは結果の一行。人や AI が書いた文か、訳の表にある英語
+  ai_line: z.string().nullable(),
+  reason: C.Reason,
+  prep: C.Prep,
+  priority: C.Priority,
+  priority_source: C.PrioritySource,
+  project_id: z.string().nullable(),
+  mode: C.Mode.nullable(),
+  work_state: C.WorkState.nullable(),
+  outcome: C.Outcome.nullable(),
+  unread: z.boolean(),
+  arrived_at: Time,
+  state_changed_at: Time
+});
+export type ItemSummary = z.infer<typeof ItemSummary>;
+
+// 1通。連絡、エンジンの報告、作業の記録、実行したコマンド、結果の一行
+export const Message = z.object({
+  id: z.string(),
+  seq: z.number().int(),
+  kind: C.MessageKind,
+  author_kind: C.AuthorKind,
+  author_name: z.string().nullable(),
+  author_address: z.string().nullable(),
+  author_color: z.string().nullable(),
+  // エンジンが書いたときのエンジンとモデル
+  engine: C.Engine.nullable(),
+  model: z.string().nullable(),
+  // 名前の横の小さな文字（"wants to run a command" など）
+  label: z.string().nullable(),
+  // 大きく出す一文（問い）
+  headline: z.string().nullable(),
+  // 本文。段落は空行で分ける
+  body: z.string().nullable(),
+  to: z.string().nullable(),
+  failed: z.boolean(),
+  command: z
+    .object({ line: z.string(), summary: z.string(), output: z.string(), exit_code: z.number().nullable() })
+    .nullable(),
+  work: z.object({ kind: C.WorkKind, count: z.number().int().nullable() }).nullable(),
+  trust: C.Trust,
+  at: Time
+});
+export type Message = z.infer<typeof Message>;
+
+// next_state が needs_decision の選択肢は、決めずに返信の欄を開く（「自分で書く」など）
+export const Option = z.object({
+  id: z.string(),
+  label: z.string(),
+  next_kind: C.NextKind,
+  next_state: C.ItemState,
+  result_text: z.string(),
+  recommended: z.boolean()
+});
+export const Proposal = z.object({
+  id: z.string(),
+  question: z.string(),
+  recommend_reason: z.string().nullable(),
+  options: z.array(Option)
+});
+export type Option = z.infer<typeof Option>;
+export type Proposal = z.infer<typeof Proposal>;
+
+export const EngineRequest = z.object({
+  id: z.string(),
+  kind: C.RequestKind,
+  state: C.RequestState,
+  // 選択肢のIDと、エンジンに返す答え
+  answers: z.array(z.object({ option_id: z.string(), answer: C.RequestAnswer }))
+});
+
+export const Draft = z.object({
+  message_id: z.string(),
+  to: z.string(),
+  body: z.string(),
+  send_label: z.string(),
+  engine: C.Engine.nullable()
+});
+
+// 任せる範囲（P14）。人への返信の下書きにだけ付く
+export const SendingChoice = z.object({
+  connector_id: z.string(),
+  target: z.string(),
+  level: C.SendLevel,
+  // 続けて直さずに送った回数。すすめるときだけ suggested が入る
+  streak: z.number().int(),
+  suggested: C.SendLevel.nullable()
+});
+export type SendingChoice = z.infer<typeof SendingChoice>;
+
+export const Decision = z.object({
+  id: z.string(),
+  kind: C.DecisionKind,
+  decided_by: C.DecidedBy,
+  chosen_label: z.string().nullable(),
+  reply_text: z.string().nullable(),
+  at: Time
+});
+
+export const Pin = z.object({
+  id: z.string(),
+  artifact_id: z.string(),
+  n: z.number().int(),
+  page: z.number().int(),
+  path: z.string(),
+  fx: z.number(),
+  fy: z.number(),
+  x: z.number(),
+  y: z.number(),
+  sent: z.boolean()
+});
+export type Pin = z.infer<typeof Pin>;
+
+// 相談や頼みごとに付けるもの。画像とファイルの中身は base64 で渡し、裏で files/ に置く
+export const Attachment = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("pin"), pin_id: z.string() }),
+  z.object({ kind: z.literal("artifact"), artifact_id: z.string() }),
+  z.object({ kind: z.literal("image"), name: z.string(), mime: z.string(), data: z.string() }),
+  z.object({ kind: z.literal("file"), name: z.string(), mime: z.string(), data: z.string() })
+]);
+export type Attachment = z.infer<typeof Attachment>;
+
+// 送ったあとに見せる形（中身は持たない）
+export const AttachmentView = z.object({
+  kind: z.enum(["pin", "artifact", "image", "file"]),
+  name: z.string(),
+  src: z.string().nullable()
+});
+export type AttachmentView = z.infer<typeof AttachmentView>;
+
+export const AskTurn = z.object({
+  id: z.string(),
+  seq: z.number().int(),
+  question: z.string(),
+  attachments: z.array(AttachmentView),
+  answer: z.string(),
+  // demo_html はデモの答えだけ。本物のエンジンの答えは markdown で、画面が安全な形に直して出す
+  format: z.enum(["markdown", "demo_html"]),
+  state: C.AskState,
+  engine: C.Engine,
+  model: z.string(),
+  at: Time
+});
+export type AskTurn = z.infer<typeof AskTurn>;
+
+export const Run = z.object({
+  id: z.string(),
+  state: C.RunState,
+  choice: ModelChoice,
+  // 順番待ちの理由
+  waiting_for: z.string().nullable(),
+  folder_path: z.string().nullable(),
+  separate_copy: z.boolean()
+});
+export type Run = z.infer<typeof Run>;
+
+export const ItemDetail = z.object({
+  item: ItemSummary,
+  messages: z.array(Message),
+  // この番号より前は「前のやり取り」にたたむ
+  current_from_seq: z.number().int(),
+  artifacts: z.array(Artifact),
+  proposal: Proposal.nullable(),
+  request: EngineRequest.nullable(),
+  draft: Draft.nullable(),
+  sending: SendingChoice.nullable(),
+  decision: Decision.nullable(),
+  run: Run.nullable(),
+  pins: z.array(Pin),
+  ask: z.object({
+    // 相談役が読むものと、すぐ聞ける質問
+    reads: z.string(),
+    suggestions: z.array(z.string()),
+    turns: z.array(AskTurn)
+  })
+});
+export type ItemDetail = z.infer<typeof ItemDetail>;

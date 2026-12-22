@@ -1,0 +1,96 @@
+import { z } from "zod";
+import * as C from "../codes";
+import { Attachment, ItemSummary, Message, ModelChoice } from "../model/item";
+import { Automation, Repeat } from "../model/world";
+import { defineOp, HUMAN } from "./define";
+
+const ItemId = z.object({ item_id: z.string() });
+const AutomationId = z.object({ automation_id: z.string() });
+
+export const threadOps = {
+  start_thread: defineOp({
+    about:
+      "Start new work with an agent. Say what to do and how to know it is finished. The permission cannot be stronger than your own.",
+    input: z
+      .object({
+        text: z.string(),
+        attachments: z.array(Attachment),
+        // null は Auto（書いた文から決める）
+        project_id: z.string().nullable(),
+        // null はプロジェクトのはじめのフォルダ、"all" はすべて
+        folder_id: z.string().nullable(),
+        separate_copy: z.boolean(),
+        // null は Agent decides
+        priority: C.Priority.nullable(),
+        mode: C.Mode,
+        choice: ModelChoice,
+        repeat: Repeat.nullable()
+      })
+      .refine((v) => v.text.trim() !== "" || v.attachments.length > 0, "text or attachments"),
+    output: z.object({ item: ItemSummary, automation: Automation.nullable() }),
+    callers: { human: true, ai: "work", auto: true },
+    effect: "reversible",
+    errors: ["invalid_request", "not_found", "over_limit", "agent_unavailable", "usage_exhausted"]
+  }),
+  reply_thread: defineOp({
+    about:
+      "Ask a thread to continue, change direction, or do more. A stopped or finished thread starts working again.",
+    input: ItemId.extend({ body: z.string(), attachments: z.array(Attachment), choice: ModelChoice }),
+    output: z.object({ item: ItemSummary, message: Message }),
+    callers: { human: true, ai: "work", auto: false },
+    effect: "reversible",
+    errors: ["not_found", "invalid_request", "over_limit", "agent_unavailable", "usage_exhausted"]
+  }),
+  stop_run: defineOp({
+    about: "Stop the work of an item right away. Nothing it queued is sent.",
+    input: ItemId,
+    output: z.object({ item: ItemSummary }),
+    callers: HUMAN,
+    effect: "root",
+    errors: ["not_found"]
+  }),
+  resume_run: defineOp({
+    about: "Continue stopped work from where it was.",
+    input: ItemId,
+    output: z.object({ item: ItemSummary }),
+    callers: HUMAN,
+    effect: "root",
+    errors: ["not_found", "agent_unavailable"]
+  }),
+  save_automation: defineOp({
+    about: "Create or change work that starts by itself. A new one waits for its next time.",
+    input: z.object({
+      id: z.string().nullable(),
+      text: z.string(),
+      attachments: z.array(Attachment),
+      // 直すとき、残す添付（Automation.attachments の src）
+      keep_attachments: z.array(z.string()),
+      repeat: Repeat,
+      match_text: z.string().nullable(),
+      mode: C.Mode,
+      choice: ModelChoice,
+      project_id: z.string().nullable(),
+      enabled: z.boolean()
+    }),
+    output: z.object({ automation: Automation }),
+    callers: HUMAN,
+    effect: "reversible",
+    errors: ["not_found", "invalid_request"]
+  }),
+  delete_automation: defineOp({
+    about: "Delete an automation. Threads it started stay.",
+    input: AutomationId,
+    output: z.object({}),
+    callers: HUMAN,
+    effect: "reversible",
+    errors: ["not_found"]
+  }),
+  run_automation: defineOp({
+    about: "Run an automation now, without changing its next time.",
+    input: AutomationId,
+    output: z.object({ automation: Automation, item: ItemSummary }),
+    callers: { human: true, ai: false, auto: true },
+    effect: "reversible",
+    errors: ["not_found", "agent_unavailable", "usage_exhausted"]
+  })
+};
