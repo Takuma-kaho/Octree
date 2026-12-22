@@ -604,7 +604,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     const { to, body, engine, send_label } = d.draft;
     drawnDraft = body;
     const open = waits(x);
-    return `<div class="itm-draft"><div class="to">To ${esc(to)}</div><div class="tx" ${open ? 'contenteditable="true" ' : ""}spellcheck="false" data-draft>${esc(edits.get(x.id) ?? body)}</div><div class="df">${engine ? `${sourceMark(engine)}<span>Drafted by ${engineName(engine)}</span>` : ""}<span class="grow"></span>${open ? `<span class="sendgrp">${d.sending ? `<span class="snd-host">${sendChip(d.sending)}</span>` : ""}<button type="button" class="itm-sendb" data-senddraft>${esc(send_label)} <kbd>⌘↵</kbd></button></span>` : ""}</div></div>`;
+    return `<div class="itm-draft"><div class="to">To ${esc(to)}</div><div class="tx" ${open ? 'contenteditable="true" ' : ""}spellcheck="false" data-draft>${esc(edits.get(x.id) ?? body)}</div><div class="df">${engine ? `${sourceMark(engine)}<span>Drafted by ${engineName(engine)}</span>` : ""}<span class="grow"></span>${open ? `<span class="sendgrp">${d.sending ? `<span class="snd-host">${sendChip(d.sending)}</span>` : ""}<button type="button" class="itm-sendb" data-opt="0">${esc(send_label)} <kbd>⌘↵</kbd></button></span>` : ""}</div></div>`;
   }
   function docHtml(x: ItemSummary): string {
     const d = detail(x);
@@ -1643,6 +1643,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     paneIdx = null;
     full = false;
     layout();
+    if (root.contains(document.activeElement)) blurActive();
     root.hidden = true;
     // 取りに行っている途中の答えで、もう一度開かないように
     newTurn();
@@ -1764,7 +1765,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     }
     if (sh) return renderSend(!root.querySelector<HTMLElement>(".snd-menu"));
     if (root.querySelector<HTMLElement>(".snd-menu")) renderSend(false);
-    if (t.closest("[data-senddraft]")) return sendDraft();
+    if (t.closest(".itm-sendb")) return sendDraft();
     const o = t.closest<HTMLElement>("[data-opt]");
     if (o) return decide(Number(o.dataset.opt));
     // 下の選択肢の行：選んでいる行をもう一度押すと決める

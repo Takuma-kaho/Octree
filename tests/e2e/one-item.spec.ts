@@ -1,7 +1,6 @@
 import type { Page } from "@playwright/test";
-import { DatabaseSync } from "node:sqlite";
-import { join } from "node:path";
 import {
+  arrive,
   call,
   closeSettings,
   enterInbox,
@@ -251,34 +250,9 @@ test("前の問いが受けられるのを待つあいだに書いた次の問�
   await expect(field).toHaveValue("ふたつめ");
 });
 
-test("待っている送信は、2件あっても両方が見えて、1件ずつ止められる", async ({ dataDir }) => {
-  // 返信を送ったあとに届く見本のメールを、2通にする（ふつうは1通だけ）
-  let app = await launch(dataDir);
-  let page = await app.firstWindow();
+test("待っている送信は、2件あっても両方が見えて、1件ずつ止められる", async ({ page, dataDir }) => {
   await enterInbox(page);
-  await call(page, "set_policy", {
-    connector_id: "con_01",
-    target: "佐藤 美咲",
-    kind: "send_reply",
-    level: "grace"
-  });
-  const { proposal } = await get(page, "itm_D04");
-  await call(page, "decide", {
-    item_id: "itm_D04",
-    option_id: proposal?.options[0]?.id,
-    draft_body: null
-  });
-  await app.close();
-  const db = new DatabaseSync(join(dataDir, "app.db"));
-  db.exec(`UPDATE outbound SET send_after=0;
-    UPDATE effect_outbox SET available_at=0 WHERE kind='send_outbound';
-    UPDATE effect_outbox SET available_at=1 WHERE kind='demo_arrival';
-    INSERT INTO effect_outbox (id,op_id,kind,payload,available_at,status,created_at)
-      SELECT 'eff_two',op_id,kind,payload,available_at,status,created_at FROM effect_outbox WHERE kind='demo_arrival'`);
-  db.close();
-
-  app = await launch(dataDir);
-  page = await app.firstWindow();
+  await arrive(page, dataDir, 2);
   const front = page.locator(".snd-toast"),
     rest = page.locator(".snd-rest .row");
   await expect(front).toHaveCount(1);
@@ -323,7 +297,6 @@ test("待っている送信は、2件あっても両方が見えて、1件ずつ
   await page.keyboard.press("o");
   await expect(title(page)).toHaveText("写真をもう1枚送りました");
   await expect(page.locator(".toast-layer > *")).toHaveCount(0);
-  await app.close();
 });
 
 test("キーの一覧や検索を重ねているあいだ、O と Z は後ろの案件に効かない", async ({ page }) => {

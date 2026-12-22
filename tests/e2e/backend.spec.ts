@@ -1,7 +1,20 @@
 import type { Page } from "@playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { call, closeSettings, enterInbox, expect, get, launch, openSettings, row, test } from "./app";
+import {
+  arrive,
+  call,
+  called,
+  closeSettings,
+  enterInbox,
+  expect,
+  get,
+  launch,
+  openSettings,
+  row,
+  shape,
+  test
+} from "./app";
 
 // 試作品にあった障害と、裏とつないだことで守りたいこと（画面詳細設計 1-2）
 async function setLevel(page: Page, level: string): Promise<void> {
@@ -25,6 +38,17 @@ test("送る段階は、案件が届いたアカウントだけに効く", async
   await connectGmail(page);
   await closeSettings(page);
   await setLevel(page, "grace");
+  // 残ったのは、案件が届いたアカウントの、選んだ段階だけ
+  const { connector_id } = (await get(page, "itm_D04")).item;
+  const { connectors, policies } = await call<{
+    connectors: { id: string; service: string }[];
+    policies: { connector_id: string; target: string | null; kind: string; level: string }[];
+  }>(page, "get_overview", {});
+  expect(connectors.filter((c) => c.service === "gmail")).toHaveLength(2);
+  expect(policies.filter((p) => p.target === "佐藤 美咲" && p.kind === "send_reply")).toEqual([
+    expect.objectContaining({ connector_id, level: "grace" })
+  ]);
+  expect(connector_id).toBe("con_01");
 
   await openSettings(page, "apps");
   const gmail = page.locator('.st-mi[data-st-app]:has([class*="src-gmail"])');
@@ -37,14 +61,14 @@ test("送る段階は、案件が届いたアカウントだけに効く", async
   expect(problems).toEqual([]);
 });
 
-test("30秒待っているあいだに「先に聞く」へ戻すと、送らずに下書きつきで判断待ちへ戻る", async ({ page }) => {
+test("30秒待っているあいだに「先に聞く」へ戻すと、送らずに下書きつきで判断待ちへ戻る", async ({
+  page,
+  dataDir
+}) => {
   await enterInbox(page);
-  await setLevel(page, "grace");
-  await page.locator(".itm-sendb").click();
-  await expect(page.locator(".snd-toast")).toBeVisible({ timeout: 15_000 });
+  await arrive(page, dataDir);
   await expect(page.locator("[data-sendin]")).toHaveText(/^0:[23]\d$/);
   // 待っているあいだは、どの一覧にも出さない
-  await page.locator("#navBack").click();
   await page.locator('.ibx-tab[data-tab="progress"]').click();
   await expect(page.locator(".ibx-row", { hasText: "写真をもう1枚送りました" })).toHaveCount(0);
 
@@ -58,11 +82,9 @@ test("30秒待っているあいだに「先に聞く」へ戻すと、送らず
   await expect(page.locator("[data-draft]")).toContainText("トップの2枚目に入れて");
 });
 
-test("待っている送信は、O で送らずに開く", async ({ page }) => {
+test("待っている送信は、O で送らずに開く", async ({ page, dataDir }) => {
   await enterInbox(page);
-  await setLevel(page, "grace");
-  await page.locator(".itm-sendb").click();
-  await expect(page.locator(".snd-toast")).toBeVisible({ timeout: 15_000 });
+  await arrive(page, dataDir);
   await page.keyboard.press("o");
   await expect(page.locator(".itm-title")).toHaveText("写真をもう1枚送りました");
   await expect(page.locator(".snd-toast")).toHaveCount(0);
@@ -78,10 +100,20 @@ test("半角カナの「ｱﾌﾟﾘ」で「アプリ」が見つかり、当�
   expect(new Set(marks)).toEqual(new Set(["アプリ"]));
 });
 
-test("検索は、あとから打った言葉の結果だけを出す", async ({ page }) => {
+test("検索は、あとから打った言葉の結果だけを出す", async ({ app, page }) => {
   await enterInbox(page);
   await page.keyboard.press("Meta+k");
   const input = page.locator("#searchInput");
+  // 先に打った言葉の答えが、あとから届く
+  await shape(app, { search: { waits: [500, 0] } });
+  await input.fill("写真");
+  await input.fill("請求書");
+  const first = page.locator(".sr-row").first();
+  await expect(first).toContainText("先月分の請求書がまだ");
+  await page.waitForTimeout(600);
+  await expect(first).toContainText("先月分の請求書がまだ");
+  await expect(page.locator(".sr-row", { hasText: "写真" })).toHaveCount(0);
+  await input.fill("");
   await input.fill("写真");
   await input.fill("請求書");
   await page.keyboard.press("Enter");
@@ -253,7 +285,7 @@ test("理由を書いて隠したあとに取り消すと、覚えた決まり�
   await expect(page.locator(".st-doc")).not.toContainText("通知は不要");
 });
 
-test("断られたら、案件はその場に残り、理由が出る", async ({ page }) => {
+test("断られたら、案件はその場に残り、理由が出る", async ({ app, page }) => {
   await enterInbox(page);
   await call(page, "sign_out_engine", { engine_id: "agt_01" });
   await row(page, "itm_D11").click();
@@ -262,11 +294,13 @@ test("断られたら、案件はその場に残り、理由が出る", async ({
   await expect(page.locator(".itm-title")).toHaveText("予約フォームの試作品");
   await expect(page.locator("#pager")).toHaveText("7 / 15");
   await call(page, "sign_in_engine", { engine_id: "agt_01" });
-  // 2回続けて押しても、決めるのは1件だけ
+  // 2回続けて押しても、決めるのは1件だけ。裏が2回目を断るからではなく、画面が1回しか頼まない
+  await shape(app, { decide: { wait: 150 } });
   await page.locator(".itm-op.is-on").dblclick();
   await expect(page.locator("#pager")).toHaveText("7 / 14");
   await page.waitForTimeout(300);
   await expect(page.locator("[data-undo]")).toHaveCount(2);
+  expect(await called(app, "decide")).toBe(1);
   expect((await get(page, "itm_D12")).item.state).toBe("needs_decision");
 });
 
@@ -365,5 +399,10 @@ test("決めたこと、設定、送っていない返信は、閉じて開い�
   await expect(page.locator(".tr-card.is-open")).toBeVisible();
   await enterInbox(page);
   await expect(page.locator(".ibx-row")).toHaveCount(15);
+  // 前に書いた文も、どこにも残っていない
+  await row(page, "itm_D02").click();
+  await page.keyboard.press("r");
+  await expect(page.locator("[data-replyin]")).toHaveValue("");
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("C の案をもう少し見たい");
   await app.close();
 });

@@ -64,7 +64,7 @@ import {
   thinkHtml,
   swapThinkText
 } from "../shell/agent-ui";
-import { esc, fieldAt, hits, inputAt, must, near, need, oneOf, targetOf } from "../shell/dom";
+import { blurActive, esc, fieldAt, hits, inputAt, must, near, need, oneOf, targetOf } from "../shell/dom";
 import { projMark } from "../shell/project-mark";
 
 const IC = {
@@ -921,6 +921,8 @@ ${esc(e.out)}</pre></details>`;
     newTurn();
     menu = null;
     rec = false;
+    // 隠れた欄にカーソルが残っていると、すぐ次に押したキーがそこへ入る
+    if (root.contains(document.activeElement)) blurActive();
     root.hidden = true;
     syncThink();
     leave();

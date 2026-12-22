@@ -1,5 +1,6 @@
 import { test as base, _electron, type ElectronApplication, type Page } from "@playwright/test";
 import { mkdtempSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -64,12 +65,13 @@ export const called = (app: ElectronApplication, op: string): Promise<number> =>
   );
 
 export type Detail = {
-  item: { id: string; state: string; unread: boolean; priority: string; ai_line: string | null };
+  item: { id: string; state: string; connector_id: string | null; unread: boolean };
   draft: { body: string } | null;
-  decision: { reply_text: string | null; option_id: string | null } | null;
+  decision: { reply_text: string | null } | null;
   proposal: { options: { id: string; next_kind: string }[] } | null;
   messages: { author_kind: string; body: string | null; attachments: { name: string }[] }[];
-  ask: { turns: { question: string; answer: string; state: string }[] };
+  ask: { turns: { question: string; answer: string; state: string; attachments: { name: string }[] }[] };
+  automation_id: string | null;
   run: { folder_path: string | null; separate_copy: boolean; choice: { model: string } } | null;
 };
 export const get = (page: Page, item_id: string): Promise<Detail> =>
@@ -114,6 +116,8 @@ export { expect } from "@playwright/test";
 
 // はじめての練習と、はじめて開いたときの画面を通り抜けて、Inbox まで進む
 export async function enterInbox(page: Page): Promise<void> {
+  // はじめてだけの知らせは、右上のボタンに重なるので出さない
+  await page.evaluate(() => localStorage.setItem("octree.keysTip.v1", "1"));
   await page.locator(".tr-skipall").click();
   await page.locator("[data-wl-go]").click();
   await page.locator(".ibx-row").first().waitFor();
@@ -126,5 +130,35 @@ export async function openSettings(page: Page, at: string): Promise<void> {
 export async function closeSettings(page: Page): Promise<void> {
   await page.locator("[data-st-close]").click();
   await page.locator("#settings").waitFor({ state: "hidden" });
+}
+// 動いているアプリのデータを、外から直す（待ち時間を縮める、ふつうは起きない形にする）
+export function edit(dataDir: string, sql: string): void {
+  const db = new DatabaseSync(join(dataDir, "app.db"));
+  db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=OFF; ${sql}`);
+  db.close();
+}
+// 佐藤さんへの返信を「30秒後に送る」にして送り、続きのメールをすぐに n 通届かせる（ふつうは、少しあとに1通だけ）
+export async function arrive(page: Page, dataDir: string, n = 1): Promise<void> {
+  const item_id = "itm_D04";
+  await call(page, "set_policy", {
+    connector_id: "con_01",
+    target: "佐藤 美咲",
+    kind: "send_reply",
+    level: "grace"
+  });
+  const option_id = (await get(page, item_id)).proposal?.options[0]?.id;
+  await call(page, "decide", { item_id, option_id, draft_body: null });
+  edit(
+    dataDir,
+    `BEGIN IMMEDIATE;
+    UPDATE outbound SET send_after=0;
+    UPDATE effect_outbox SET available_at=0 WHERE kind='send_outbound';
+    WITH RECURSIVE more(i) AS (SELECT 1 WHERE ${n}>1 UNION ALL SELECT i+1 FROM more WHERE i<${n - 1})
+      INSERT INTO effect_outbox (id,op_id,kind,payload,available_at,status,created_at)
+      SELECT 'eff_more_'||i,op_id,kind,payload,1,status,created_at FROM effect_outbox, more WHERE kind='demo_arrival';
+    UPDATE effect_outbox SET available_at=1 WHERE kind='demo_arrival';
+    COMMIT`
+  );
+  await page.locator(".snd-toast").waitFor();
 }
 export const row = (page: Page, id: string) => page.locator(`.ibx-row[data-id="${id}"]`);

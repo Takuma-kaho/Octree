@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { OctreeEvent } from "@shared/events";
 import type { ImmediateOp } from "../../app/main/ops/registry";
-import type { ItemDetail, ItemSummary, Message } from "@shared/model/item";
+import type { AskTurn, ItemDetail, ItemSummary, Message, ModelChoice } from "@shared/model/item";
 import type { Overview } from "@shared/model/world";
 import { createBackend } from "../../app/main/ops/entry";
 import { createStore, once, type Change, type Port } from "../../app/renderer/store";
@@ -27,11 +27,18 @@ const { overview, source } = (() => {
 
 function harness() {
   let send: (event: OctreeEvent) => void = () => {};
-  const waiting: { op: string; input: unknown; done: (value: unknown) => void; fail: (e: Error) => void }[] =
-    [];
+  const waiting: {
+    op: string;
+    input: unknown;
+    op_id: string | undefined;
+    done: (value: unknown) => void;
+    fail: (e: Error) => void;
+  }[] = [];
   const port: Port = {
-    call: (op, input) =>
-      new Promise((done, fail) => waiting.push({ op, input, done: done as (value: unknown) => void, fail })),
+    call: (op, input, op_id) =>
+      new Promise((done, fail) =>
+        waiting.push({ op, input, op_id, done: done as (value: unknown) => void, fail })
+      ),
     listen: (listener) => {
       send = listener;
       return () => {};
@@ -62,6 +69,14 @@ const say = (d: ItemDetail, seq: number, body: string): Message => {
   const [first] = d.messages;
   if (!first) throw Error("no message");
   return { ...first, id: `msg_new_${seq}`, seq, body };
+};
+
+const CHOICE: ModelChoice = {
+  engine: "claude_code",
+  model: "Opus 5.5",
+  effort: "medium",
+  speed: "standard",
+  permission: "ask"
 };
 
 describe("画面の写し（store）", () => {
@@ -242,6 +257,73 @@ describe("画面の写し（store）", () => {
     await answer({ ...source.P01, messages: [...source.P01.messages, message] });
     expect(store.detail("itm_P01")?.messages.filter((m) => m.id === message.id)).toHaveLength(1);
     expect(waiting).toHaveLength(0);
+  });
+
+  it("相談の1往復も、できごとのほうが新しければ、あとから届いた答えで戻さない", async () => {
+    const { store, ready, answer, waiting, send, flush } = harness();
+    await ready();
+    const opened = store.load("itm_D01");
+    await answer(source.D01);
+    await opened;
+    const item_id = "itm_D01";
+    const turn = (state: AskTurn["state"]): AskTurn => ({
+      id: "ask_1",
+      seq: 1,
+      question: "なぜ？",
+      attachments: [],
+      engine: "claude_code",
+      model: "Opus",
+      answer: "",
+      format: "markdown",
+      state,
+      at: 1
+    });
+    const states = (): string[] | undefined => store.detail(item_id)?.ask.turns.map((t) => t.state);
+    const asked = store.call("stop_ask", { turn_id: "ask_1", shown_answer: "" });
+    send({ type: "ask.changed", item_id, turn: turn("answering") });
+    send({ type: "ask.changed", item_id, turn: turn("stopped") });
+    await answer({ turn: turn("answering") });
+    await asked;
+    expect(states()).toEqual(["stopped"]);
+    // 取り直した中身が、できごとより前に作られていても同じ
+    const again = store.load(item_id);
+    send({ type: "ask.changed", item_id, turn: turn("stopped") });
+    await answer({ ...source.D01, ask: { ...source.D01.ask, turns: [turn("answering")] } });
+    await again;
+    expect(states()).toEqual(["stopped"]);
+    waiting.splice(0);
+    await flush();
+  });
+
+  it("答えが届かなかったものは、同じ番号で送り直し、いまの中身を取り直す", async () => {
+    const { store, ready, answer, waiting, flush } = harness();
+    await ready();
+    const input = { item_id: "itm_P01", body: "続けて", attachments: [], choice: CHOICE };
+    const lose = async (work: Promise<unknown>): Promise<string | undefined> => {
+      const failed = expect(work).rejects.toThrow("lost");
+      const sent = waiting.shift();
+      sent?.fail(new Error("lost"));
+      await failed;
+      return sent?.op_id;
+    };
+    const first = await lose(store.send("reply_thread", input, "thread:itm_P01"));
+    expect(first).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+    // 書きかえた文は、別のもの
+    const other = await lose(store.send("reply_thread", { ...input, body: "やめて" }, "thread:itm_P01"));
+    expect(other).not.toBe(first);
+    const again = store.send("reply_thread", { ...input, body: "やめて" }, "thread:itm_P01");
+    expect(waiting[0]?.op_id).toBe(other);
+    // はじめに受けたときの答え。そのあとに終わっている
+    await answer({ item: change("itm_P01", { work_state: "working" }), message: source.P01.messages[0] });
+    expect(waiting.map((w) => w.op)).toEqual(["get_item"]);
+    await answer({ ...source.P01, item: change("itm_P01", { state: "done", work_state: null }) });
+    await again;
+    expect(store.item("itm_P01")?.state).toBe("done");
+    // 答えが届いたあとの同じ文は、新しく送る
+    void store.send("reply_thread", { ...input, body: "やめて" }, "thread:itm_P01");
+    expect(waiting[0]?.op_id).not.toBe(other);
+    waiting.shift()?.done({ item: change("itm_P01", {}) });
+    await flush();
   });
 
   it("同じ id の1通は、足さずに入れ替える", async () => {
