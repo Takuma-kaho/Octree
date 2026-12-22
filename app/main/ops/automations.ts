@@ -46,7 +46,8 @@ export function saveJob(
     repeat: r.kind,
     days: r.days,
     time: r.time,
-    date: r.date,
+    // 日にちは文字の列。数のまま渡すと「1.0」になって、入らない
+    date: r.date === null ? null : String(r.date),
     every: r.every,
     match: r.kind === "similar" && input.match_text ? { text: input.match_text } : null,
     next_run_at: !enabled ? null : unchanged ? old.next_run_at : due

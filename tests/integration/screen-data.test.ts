@@ -109,3 +109,21 @@ it("エンジンを調べると、調べた時刻が変わる。アプリの版�
     /^http:\/\/127\.0\.0\.1:\d+\/mcp$/
   );
 });
+
+it.each([1, 28, "last"] as const)("毎月 %s 日の自動の作業を作れて、同じ日にちが返る", (date) => {
+  const { call } = fixture();
+  const repeat: Repeat = { kind: "monthly", days: [], date, every: null, time: "9:00" };
+  const { automation } = call("save_automation", {
+    id: null,
+    text: "請求書を作る",
+    attachments: [],
+    keep_attachments: [],
+    repeat,
+    match_text: null,
+    mode: "ask_first",
+    choice,
+    project_id: null,
+    enabled: true
+  });
+  expect(automation.repeat).toEqual(repeat);
+});
