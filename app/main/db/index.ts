@@ -3,6 +3,8 @@ import { existsSync, statSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from "node:sqlite";
 import { initial } from "./migrations/001-initial";
 
+import { sending } from "./migrations/002-sending";
+
 export type Db = DatabaseSync;
 export type Row = Record<string, SQLOutputValue>;
 export const id = (prefix: string) => prefix + "_" + randomUUID();
@@ -18,7 +20,7 @@ export function transaction<T>(db: Db, work: () => T): T {
   }
 }
 
-export function openDatabase(path = ":memory:", migrations = [initial]): Db {
+export function openDatabase(path = ":memory:", migrations = [initial, sending]): Db {
   const existing = path !== ":memory:" && existsSync(path) && statSync(path).size > 0;
   const db = new DatabaseSync(path);
   try {

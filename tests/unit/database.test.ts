@@ -14,8 +14,9 @@ it("既存のDBを更新前にコピーし失敗時は全体を戻す", () => {
     expect(one(db, "PRAGMA foreign_keys")?.foreign_keys).toBe(1);
     expect(() => db.exec("INSERT INTO logs(id,actor,op,at) VALUES ('x','unknown','reply',1)")).toThrow();
     db.exec("INSERT INTO logs(id,actor,op,at) VALUES ('x','user','reply',1)");
+    expect(() => db.exec("INSERT INTO settings VALUES ('notify',json_quote('unknown'),1)")).toThrow();
     db.close();
-    expect(() => openDatabase(path, ["", "DELETE FROM logs", "INVALID SQL"])).toThrow();
+    expect(() => openDatabase(path, ["", "", "DELETE FROM logs", "INVALID SQL"])).toThrow();
     for (const file of [path, join(dir, readdirSync(dir).find((f) => f.endsWith(".bak")) ?? "")]) {
       const copy = openDatabase(file);
       expect(one(copy, "SELECT op FROM logs")?.op).toBe("reply");

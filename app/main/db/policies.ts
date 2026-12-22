@@ -36,7 +36,15 @@ export function setPolicy(db: Db, input: OpParsed<"set_policy">, now: number) {
     op,
     kind
   );
-  const values = { level, covers_untrusted: target !== null && op === "reply" };
+  const addresses = all(
+    db,
+    `SELECT DISTINCT m.author_address FROM messages m JOIN items i ON i.id=m.item_id
+    WHERE m.author_kind='person' AND m.author_name=? AND i.connector_id=? AND i.deleted_at IS NULL`,
+    input.target,
+    connector_id
+  );
+  const target_address = addresses.length === 1 ? (addresses[0]?.author_address ?? null) : null;
+  const values = { level, target_address, covers_untrusted: !!target_address && op === "reply" };
   if (old) update(db, "policies", String(old.id), values);
   else
     insert(db, "policies", {
