@@ -77,8 +77,12 @@ export function createStore(port: Port): Store {
   const details = new Map<string, ItemDetail>();
   // いちばん新しい get_item の番号。古い答えは捨てる
   const asked = new Map<string, number>();
-  // 取りに行っているあいだに、中身のできごとが届いた案件
+  // いま取りに行っているもの（いちばん新しいもの）
+  const loading = new Map<string, Promise<ItemDetail>>();
+  // 取りに行っているあいだに、1通や相談が届いた案件
   const touched = new Set<string>();
+  // 取りに行っているあいだに、中身が変わった案件。答えが変わる前のものかもしれないので、使わずに取り直す
+  const stale = new Set<string>();
   // できごとで最後に変わったのが、何番目のできごとか。操作の答えのほうが古いときに、上書きしないため
   let count = 0;
   const changedAt = new Map<string, number>();
@@ -120,6 +124,7 @@ export function createStore(port: Port): Store {
       case "item.detail_changed":
         // 開いているものだけ取り直す。ほかは、開くときに取りに行く
         if (details.has(event.item_id)) load(event.item_id).catch(() => {});
+        else if (loading.has(event.item_id)) stale.add(event.item_id);
         return;
       case "thread.message":
         return edit(event.item_id, (d) => ({ ...d, messages: put(d.messages, event.message) }));
@@ -154,13 +159,27 @@ export function createStore(port: Port): Store {
     }
   }
 
-  async function load(id: string): Promise<ItemDetail> {
+  function load(id: string): Promise<ItemDetail> {
     const mine = (asked.get(id) ?? 0) + 1;
     asked.set(id, mine);
-    touched.delete(id);
-    const d = await port.call("get_item", { item_id: id });
-    // あとから頼んだほうが新しい。こちらの答えは使わない
-    if (asked.get(id) !== mine) return details.get(id) ?? d;
+    const work = fetchDetail(id, mine).finally(() => {
+      if (loading.get(id) === work) loading.delete(id);
+    });
+    loading.set(id, work);
+    return work;
+  }
+  async function fetchDetail(id: string, mine: number): Promise<ItemDetail> {
+    let d: ItemDetail, start: number;
+    do {
+      touched.delete(id);
+      stale.delete(id);
+      start = count;
+      d = await port.call("get_item", { item_id: id });
+      // あとから頼んだほうが新しい。こちらの答えは使わず、そちらを待つ
+      if (asked.get(id) !== mine) return loading.get(id) ?? details.get(id) ?? d;
+    } while (stale.has(id));
+    // 一覧の1行は、できごとで届いたもののほうが新しいことがある
+    if ((changedAt.get(id) ?? 0) > start) d = { ...d, item: store.item(id) ?? d.item };
     const old = details.get(id);
     details.set(id, d);
     if (touched.has(id)) {
@@ -218,6 +237,7 @@ export function createStore(port: Port): Store {
     load,
     release(id) {
       details.delete(id);
+      loading.delete(id);
       // 取りに行っている途中の答えも、もう要らない
       asked.set(id, (asked.get(id) ?? 0) + 1);
     },

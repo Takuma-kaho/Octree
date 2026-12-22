@@ -182,6 +182,41 @@ describe("画面の写し（store）", () => {
     expect(store.detail("itm_D01")?.current_from_seq).toBe(2);
   });
 
+  it("取りに行っているあいだに中身が変わったら、答えを使わずに取り直す", async () => {
+    const { store, ready, answer, waiting, send } = harness();
+    await ready();
+    const opened = store.load("itm_D01");
+    send({ type: "item.detail_changed", item_id: "itm_D01" });
+    await answer({ ...source.D01, current_from_seq: 1 }); // 変わる前に作られた答え
+    expect(store.detail("itm_D01")).toBeUndefined();
+    expect(waiting.map((w) => w.op)).toEqual(["get_item"]);
+    await answer({ ...source.D01, current_from_seq: 2 });
+    expect((await opened).current_from_seq).toBe(2);
+    expect(store.detail("itm_D01")?.current_from_seq).toBe(2);
+    expect(waiting).toHaveLength(0);
+  });
+
+  it("あとから取りに行ったものがあれば、先に頼んだほうも、その新しい答えを受け取る", async () => {
+    const { store, ready, waiting, flush } = harness();
+    await ready();
+    const [one, two] = [store.load("itm_D01"), store.load("itm_D01")];
+    const [first, second] = waiting.splice(0);
+    first?.done({ ...source.D01, current_from_seq: 1 });
+    await flush();
+    expect(store.detail("itm_D01")).toBeUndefined();
+    second?.done({ ...source.D01, current_from_seq: 2 });
+    expect((await Promise.all([one, two])).map((d) => d.current_from_seq)).toEqual([2, 2]);
+  });
+
+  it("取りに行っているあいだに届いた一覧の1行は、古い答えの1行で戻さない", async () => {
+    const { store, ready, answer, send } = harness();
+    await ready();
+    const opened = store.load("itm_D01");
+    send({ type: "item.changed", item: change("itm_D01", { state: "done" }) });
+    await answer(source.D01);
+    expect((await opened).item.state).toBe("done");
+  });
+
   it("閉じたあとに届いた get_item の答えは、残さない", async () => {
     const { store, ready, answer } = harness();
     await ready();
