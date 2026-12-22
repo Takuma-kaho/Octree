@@ -64,3 +64,19 @@ it("段階変更の記録が失敗したら取り消しも通知も確定しな�
   expect(call("get_overview", {}).waiting_sends).toEqual([send]);
   expect(call("get_item", { item_id: send.item_id }).sending?.level).toBe("grace");
 });
+
+it("連続回数は同じ相手でもアカウントごとに数える", () => {
+  const { db, call } = fixture();
+  const item_id = "itm_D04";
+  const streak = () => call("get_item", { item_id }).sending?.streak;
+  expect(streak()).toBe(5);
+  db.exec(`INSERT INTO connectors(id,service,account_label,state,enabled,feed,agents_allowed)
+    VALUES ('con_alt','gmail','personal','connected',1,'reply',1);
+    UPDATE items SET connector_id='con_alt' WHERE id='itm_D04';
+    UPDATE options SET connector_id='con_alt' WHERE id='opt_D04_1'`);
+  expect(streak()).toBe(0);
+  call("decide", { item_id, option_id: "opt_D04_1", draft_body: null });
+  expect(streak()).toBe(1);
+  db.exec("UPDATE items SET connector_id='con_01' WHERE id='itm_D04'");
+  expect(streak()).toBe(5);
+});

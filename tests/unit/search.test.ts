@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { ranges, fold, search } from "../../app/main/db/search";
+import { fixture } from "../integration/fixture";
+import { ranges, fold, search, reindex } from "../../app/main/db/search";
 import { openDatabase } from "../../app/main/db";
 import { seed } from "../../app/main/demo/seed";
 import { overview } from "../../app/main/db/world";
@@ -27,4 +28,28 @@ it("全案件の詳細と一覧が読め、短い語も長い語もANDで絞り�
   expect(search(db, "ＩＰＨＯＮＥ mac").items[0]?.excerpt?.text).toContain("iPhone");
   expect(search(db, "%_").items).toEqual([]);
   db.close();
+});
+
+it("題・相手・本文の順で、各組の中は新着順にする", () => {
+  const { db, call } = fixture();
+  const word = "一致する語";
+  const ids = ["itm_D01", "itm_D02", "itm_D03", "itm_D04", "itm_D05", "itm_D06"];
+  for (const [i, id] of ids.entries()) {
+    db.prepare("UPDATE items SET arrived_at=?,title=?,sender_name=? WHERE id=?").run(
+      i,
+      i < 2 ? word : "題",
+      i >= 2 && i < 4 ? word : "相手",
+      id
+    );
+    db.prepare("UPDATE messages SET body=? WHERE item_id=?").run(word, id);
+    reindex(db, id);
+  }
+  expect(call("search", { query: word }).items.map((r) => r.item.id)).toEqual([
+    ids[1],
+    ids[0],
+    ids[3],
+    ids[2],
+    ids[5],
+    ids[4]
+  ]);
 });

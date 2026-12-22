@@ -119,12 +119,9 @@ export function search(db: Db, query: string): OpOutput<"search"> {
         excerpt: missing.length ? excerpt(lines(db, item.id), missing) : null
       };
     });
-  if (words.length)
-    items.sort(
-      (a, b) =>
-        Number(!!b.title_ranges.length) - Number(!!a.title_ranges.length) ||
-        b.item.arrived_at - a.item.arrived_at
-    );
+  const rank = (hit: (typeof items)[number]) =>
+    hit.title_ranges.length ? 0 : hit.sender_ranges.length ? 1 : 2;
+  if (words.length) items.sort((a, b) => rank(a) - rank(b) || b.item.arrived_at - a.item.arrived_at);
   const projects = words.length
     ? all(db, "SELECT * FROM projects WHERE state='active' ORDER BY sort")
         .filter((p) => words.every((w) => fold(String(p.name)).includes(w)))

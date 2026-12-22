@@ -1,3 +1,4 @@
+import { OPS } from "@shared/ops";
 import { expect, it } from "vitest";
 import { fixture } from "./fixture";
 import { createBackend } from "../../app/main/ops/entry";
@@ -139,4 +140,80 @@ it("エンジンを変えた返信の取り消しでは新しい案件も消え�
   call("undo", { undo_id: result.undo!.id });
   expect(call("get_overview", {}).items).toHaveLength(24);
   expect(call("reply_by_voice", { item_id: "itm_D01", body: "続きをお願い" }).item.state).toBe("in_progress");
+});
+
+it("読み取りはID付きでも本文・ログ・受け付け記録を残さず、再読時に最新の値を返す", () => {
+  const { invoke, db } = fixture();
+  const read = () => invoke("get_item", { item_id }, undefined, "op_read");
+  expect(read().ok).toBe(true);
+  expect(invoke("get_overview", {}).ok).toBe(true);
+  expect(one(db, "SELECT 1 FROM logs")).toBeUndefined();
+  expect(one(db, "SELECT 1 FROM op_receipts")).toBeUndefined();
+  expect(invoke("save_draft", { item_id, body: "新しい文" }).ok).toBe(true);
+  expect(read()).toMatchObject({ ok: true, value: { draft: { body: "新しい文" } } });
+  expect(one(db, "SELECT 1 FROM op_receipts")).toBeUndefined();
+});
+
+it("引数が違う再試行は断り、照合用に本文を残さない", () => {
+  const { invoke, db, call } = fixture();
+  const body = "内容を記録しない";
+  const first = invoke("save_draft", { item_id, body, op_id: "op_draft" });
+  expect(first.ok).toBe(true);
+  expect(invoke("save_draft", { body, item_id }, undefined, "op_draft")).toEqual(first);
+  expect(invoke("save_draft", { item_id, body: "別の文" }, undefined, "op_draft")).toMatchObject({
+    ok: false,
+    error: { code: "duplicate" }
+  });
+  expect(call("get_item", { item_id }).draft?.body).toBe(body);
+  expect(JSON.stringify(one(db, "SELECT * FROM op_receipts WHERE op_id='op_draft'"))).not.toContain(body);
+});
+
+it("同じ操作IDを別の作業や別の主体から再利用できない", () => {
+  const { invoke } = fixture();
+  const input = { item_id, priority: "high" };
+  const agent = { actor: "agent", id: "run_P01" } as const;
+  expect(invoke("set_priority", input, agent, "op_same").ok).toBe(true);
+  expect(invoke("set_priority", input, { actor: "user" }, "op_user").ok).toBe(true);
+  expect(invoke("set_priority", input, { actor: "system" }, "op_user")).toMatchObject({
+    ok: false,
+    error: { code: "duplicate" }
+  });
+  for (const caller of [{ actor: "agent", id: "run_D01" }, { actor: "user" }] as const) {
+    expect(invoke("set_priority", input, caller, "op_same")).toMatchObject({
+      ok: false,
+      error: { code: "duplicate" }
+    });
+  }
+});
+
+it("ほかのアプリを許可しない設定は有効なアプリにも即時に効く", () => {
+  const { call, invoke } = fixture();
+  const read = () => invoke("get_item", { item_id }, { actor: "other_app", id: "cli_01" });
+  expect(read().ok).toBe(true);
+  call("set_setting", { changes: { allow_other_apps: false } });
+  expect(read()).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+});
+
+it.each(["list_items", "search"] as const)("%s はAI利用をオフにした接続を含めない", (op) => {
+  const { invoke, db } = fixture();
+  const input =
+    op === "search" ? { query: "佐藤" } : { state: "needs_decision", project_id: null, cursor: null };
+  const read = () => {
+    const result = invoke(op, input, { actor: "agent", id: "run_P01" });
+    if (!result.ok) throw Error(result.error.code);
+    return op === "search"
+      ? OPS.search.output.parse(result.value).items.map((hit) => hit.item.id)
+      : OPS.list_items.output.parse(result.value).items.map((item) => item.id);
+  };
+  expect(read()).toContain(item_id);
+  db.exec("UPDATE connectors SET agents_allowed=0 WHERE id='con_01'");
+  expect(read()).not.toContain(item_id);
+});
+
+it("NULを含む検索語は入力エラーとして返す", () => {
+  const { invoke } = fixture();
+  expect(invoke("search", { query: "文字\0列" })).toMatchObject({
+    ok: false,
+    error: { code: "invalid_request" }
+  });
 });

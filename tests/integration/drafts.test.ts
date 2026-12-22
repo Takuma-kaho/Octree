@@ -41,10 +41,9 @@ it("既存の下書きにも書き手と案件の弱い方の印を引き継ぐ"
 
 it.each(["itm_D01", "itm_D07"])("%s で返信先のない下書きを作らせない", (item_id) => {
   const { call, invoke } = fixture();
-  expect(invoke("save_draft", { item_id, body: "確認" })).toMatchObject({
-    ok: false,
-    error: { code: "invalid_request", hint: expect.stringMatching(/recipient/i) }
-  });
+  const result = invoke("save_draft", { item_id, body: "確認" });
+  expect(result).toMatchObject({ ok: false, error: { code: "invalid_request" } });
+  if (!result.ok) expect(result.error.hint).toMatch(/recipient/i);
   expect(call("get_item", { item_id }).draft).toBeNull();
 });
 
@@ -61,10 +60,9 @@ it.each(["save_draft", "reply", "decide"] as const)("%s で本人の下書きを
   const n = events.length;
   const input =
     op === "decide" ? { item_id, option_id: "opt_D04_1", draft_body: replacement.body } : replacement;
-  expect(invoke(op, input, agent)).toMatchObject({
-    ok: false,
-    error: { code: "not_allowed", hint: expect.stringMatching(/user/i) }
-  });
+  const result = invoke(op, input, agent);
+  expect(result).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+  if (!result.ok) expect(result.error.hint).toMatch(/user/i);
   expect(call("get_item", { item_id }).draft?.body).toBe(mine.body);
   expect(events).toHaveLength(n);
 });
@@ -97,4 +95,23 @@ it("AIの提案同士は本人が編集するまで更新できる", () => {
     value: { status: "waiting_for_user" }
   });
   expect(call("get_item", { item_id }).draft?.body).toBe("提案を修正");
+});
+
+it("名指し許可でも下書きの宛先が元の相手と違えば自動送信しない", () => {
+  const backend = createBackend({ review: () => true });
+  try {
+    const { call, db } = backend;
+    expect(
+      call("set_policy", { connector_id: "con_01", kind: "send_reply", target: "佐藤 美咲", level: "direct" })
+        .ok
+    ).toBe(true);
+    db.exec(`UPDATE messages SET "to"='other@example.org' WHERE kind='draft' AND item_id='itm_D04'`);
+    expect(call("reply", replacement, agent)).toMatchObject({
+      ok: true,
+      value: { status: "waiting_for_user" }
+    });
+    expect(one(db, "SELECT 1 FROM outbound WHERE item_id=?", item_id)).toBeUndefined();
+  } finally {
+    backend.close();
+  }
 });

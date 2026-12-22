@@ -56,6 +56,7 @@ export const handlers: Handlers = {
       )
     ),
   search({ db, caller }, { query }) {
+    if (query.includes("\0")) fail("invalid_request", "Remove the null character from the search text.");
     const result = search(db, query);
     if (caller.actor !== "user") {
       const allowed = new Set(

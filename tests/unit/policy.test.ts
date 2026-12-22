@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { route, type Context, type Rule, type Action } from "../../app/main/policy";
+import { route, selectRule, type Context, type Rule, type Action } from "../../app/main/policy";
 import { OPS } from "@shared/ops";
 const action: Action = {
   op: "reply",
@@ -73,4 +73,10 @@ it("権限を上げるスレッドと無効な接続を断る", () => {
     })
   ).toMatchObject({ code: "over_limit" });
   expect(route({ ...context, connector: null })).toMatchObject({ code: "not_allowed" });
+});
+
+it("任せる行の選択時にアカウントと相手をそれぞれ照合する", () => {
+  expect(selectRule(action, [rule])?.id).toBe(rule.id);
+  expect(selectRule(action, [{ ...rule, connector_id: "02" }])).toBeNull();
+  expect(selectRule(action, [{ ...rule, target: "B" }])).toBeNull();
 });
