@@ -68,6 +68,8 @@ function node(live: Node, a: Node, b: Node): void {
     if (live === document.activeElement && live instanceof HTMLElement && live.isContentEditable) return;
     attributes(live, a, b);
     children(live, a, b);
+    // 書きはじめた欄の文は、中の文字を直しても変わらない。覚えている文と、見えている文をそろえる
+    if (live instanceof HTMLTextAreaElement && live.value !== b.textContent) live.value = b.textContent;
   } else if (live instanceof Text && a instanceof Text && b instanceof Text) live.data = b.data;
   else live.parentNode?.replaceChild(document.importNode(b, true), live);
 }

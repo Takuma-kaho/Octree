@@ -5,6 +5,8 @@ import type { Ref } from "./composer";
 export interface Draft {
   text: string;
   refs: Ref[];
+  // 新しいスレッドの箱で選んだもの（読むときに、いまも選べるかを確かめる：shell/box-choices）
+  choices?: unknown;
 }
 const KEY = "octree.drafts.v1";
 // 大きな画像まで残すと、ほかの書きかけが入らなくなる。閉じたときに残すのは、このくらいまで
@@ -22,7 +24,11 @@ try {
   if (typeof saved === "object" && saved !== null)
     for (const [key, v] of Object.entries(saved) as [string, unknown][])
       if (typeof v === "object" && v !== null && "text" in v && typeof v.text === "string" && "refs" in v)
-        all.set(key, { text: v.text, refs: Array.isArray(v.refs) ? v.refs.filter(isRef) : [] });
+        all.set(key, {
+          text: v.text,
+          refs: Array.isArray(v.refs) ? v.refs.filter(isRef) : [],
+          ...("choices" in v && { choices: v.choices })
+        });
 } catch {
   // 読めなければ、書きかけなしで始める
 }
@@ -34,7 +40,7 @@ export function flushDrafts(): void {
   let room = ROOM;
   const keep = [...all].map(([key, d]) => [
     key,
-    { text: d.text, refs: d.refs.filter((r) => !("data" in r) || (room -= r.data.length) >= 0) }
+    { ...d, refs: d.refs.filter((r) => !("data" in r) || (room -= r.data.length) >= 0) }
   ]);
   try {
     localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(keep)));
@@ -46,7 +52,7 @@ const save = (): void => {
   timer ||= window.setTimeout(flushDrafts, 300);
 };
 
-// key：reply:案件 / ask:案件 / new
+// key：reply:案件 / ask:案件 / thread:案件（スレッドの返信） / new
 export const draftOf = (key: string): Draft => all.get(key) ?? { text: "", refs: [] };
 export function setDraft(key: string, change: Partial<Draft>): void {
   const next = { ...draftOf(key), ...change };
@@ -55,6 +61,15 @@ export function setDraft(key: string, change: Partial<Draft>): void {
   save();
 }
 export const dropDraft = (key: string): void => setDraft(key, { text: "", refs: [] });
+// 裏が受けたもの（sent）だけを消す。受けるのを待つあいだに書き足した文と、つけ足したものは残す
+const sameRef = (a: Ref, b: Ref): boolean => a === b || ("id" in a && "id" in b && a.id === b.id);
+export function dropSent(key: string, sent: Pick<Draft, "text" | "refs">): void {
+  const { text, refs } = draftOf(key);
+  setDraft(key, {
+    text: text.startsWith(sent.text) ? text.slice(sent.text.length).trimStart() : text,
+    refs: refs.filter((r) => !sent.refs.some((s) => sameRef(r, s)))
+  });
+}
 // もう書く場所のないものを捨てる
 export function pruneDrafts(stays: (key: string) => boolean): void {
   for (const key of all.keys()) if (!stays(key)) all.delete(key);
