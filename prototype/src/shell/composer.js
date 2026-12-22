@@ -9,6 +9,7 @@ import { esc, IC, micHtml, sendHtml } from "./agent-ui.js";
 // - input：入力欄につける印（例 data-askin）。キーの動きは各画面がこれで見分ける
 // - tray：＋ のトレイ（trayHtml の結果）。開いていなければ空
 // - picker：モデルの部品。null ならモデルを出さない
+// - noSend：送る（↑）を出さない（決めるボタンが別にあるとき。自動の作業を作る画面）
 export function composerHtml(o) {
   const refs = o.refs || [];
   const text = o.text || "";
@@ -22,7 +23,7 @@ export function composerHtml(o) {
           ${o.picker ? o.picker.trigHtml(!!o.modelOn) : ""}
           <span class="grow"></span>
           ${micHtml(o.rec)}
-          ${sendHtml(text.trim() || refs.length)}
+          ${o.noSend ? "" : o.halt && !text.trim() && !refs.length ? o.halt : sendHtml(text.trim() || refs.length)}
         </div>
       </div>
       ${o.modelOn && o.picker ? o.picker.html(o.anim) : ""}

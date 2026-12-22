@@ -11,12 +11,13 @@ import { DETAILS } from "../data/demo-detail.js";
 import { SUGGESTIONS, guessProject, guessPriority, WORK_LOG, THINK_STATES, REPLY_ANSWER, HEARD, HISTORY } from "../data/demo-thread.js";
 import { sourceMark } from "../shell/sidebar-nav.js";
 import { captureSegs, playSegs } from "../shell/seg.js";
+import { PRI_NAME, priBars } from "../shell/pri-menu.js";
 import { composerHtml as composer, trayHtml as tray } from "../shell/composer.js";
 import { mountScene } from "../shell/pixel-scene.js";
 import { isSendKey, prefs, timeLabel } from "../shell/prefs.js";
 import { REPEAT, DAYS, TIMES, DATES, EVERY, freshRepeat, repeatLabel, repeatShort, nextRun, dateShort, everyName, toggleDay, timeFromKeys, centerCurrent } from "../shell/repeat.js";
 import { AUTOMATIONS } from "../data/demo-settings.js";
-import { esc, ic, IC as BASE_IC, av, PROVIDERS, createModelPicker, pickByNumber, micHtml, sendHtml, bindMotionCleanup, thinkHtml, swapThinkText, streamIn } from "../shell/agent-ui.js";
+import { esc, ic, IC as BASE_IC, av, PROVIDERS, createModelPicker, pickByNumber, micHtml, sendHtml, haltBtn, bindMotionCleanup, thinkHtml, swapThinkText, streamIn } from "../shell/agent-ui.js";
 import { projMark } from "../shell/project-mark.js";
 
 const IC = {
@@ -40,8 +41,7 @@ const MODES = [
   { id: "act_and_notify", name: "Just notify", desc: "Finishes, then leaves a summary", icon: ic('<path d="M4.5 11V7.6a3.5 3.5 0 0 1 7 0V11l1 1.1h-9Z"/><path d="M6.8 13.7a1.3 1.3 0 0 0 2.4 0"/>') },
   { id: "background", name: "Background", desc: "Finishes quietly. Shows up in Done", icon: ic('<path d="M12.8 9.9A5.2 5.2 0 1 1 6.1 3.2a4.2 4.2 0 0 0 6.7 6.7Z"/>') }
 ];
-const PRI = [["urgent", "Urgent", 4], ["high", "High", 3], ["mid", "Medium", 2], ["low", "Low", 1]];
-const bars = (n) => `<span class="pri-bars p${n}" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`;
+const PRI = ["urgent", "high", "mid", "low"].map((k) => [k, PRI_NAME[k]]);
 
 // 頼んだ文から、短い題を作る（デモ）
 function titleOf(text) {
@@ -109,7 +109,8 @@ export function initNewThread({ root, onChrome, onExit, onChange, onOpenSettings
       picker,
       modelOn: menu === "model",
       anim,
-      file: "data-ntfile"
+      file: "data-ntfile",
+      halt: kind === "dock" ? haltHtml(T(), "ak-send") : ""
     });
   }
 
@@ -123,7 +124,7 @@ export function initNewThread({ root, onChrome, onExit, onChange, onOpenSettings
     }
     if (kind === "pri") {
       // 送る前だけ「Agent decides」（送ると、書いた文から決まった優先度になる）
-      return `<div class="${cls}" style="min-width:220px" role="menu"><h5>Priority</h5>${PRI.map(([k, n, b]) => `<button type="button" class="ak-mi" data-ntset="pri|${k}">${bars(b)}<span class="tx">${n}</span>${check(o.pri === k)}</button>`).join("")}${view === "new" ? `<div class="hr"></div><button type="button" class="ak-mi" data-ntset="pri|agent">${IC.spark}<span class="tx">Agent decides<small>Set from what you write</small></span>${check(o.pri === "agent")}</button>` : ""}</div>`;
+      return `<div class="${cls}" style="min-width:220px" role="menu"><h5>Priority</h5>${PRI.map(([k, n]) => `<button type="button" class="ak-mi" data-ntset="pri|${k}">${priBars(k)}<span class="tx">${n}</span>${check(o.pri === k)}</button>`).join("")}${view === "new" ? `<div class="hr"></div><button type="button" class="ak-mi" data-ntset="pri|agent">${priBars("agent")}<span class="tx">Agent decides<small>Set from what you write</small></span>${check(o.pri === "agent")}</button>` : ""}</div>`;
     }
     // 作業するフォルダ（プロジェクトにいくつかあるとき）と、別のコピーで作業するか
     if (kind === "folder") {
@@ -171,7 +172,7 @@ export function initNewThread({ root, onChrome, onExit, onChange, onOpenSettings
     return {
       folder: view === "new" && F.length ? btn("folder", `${o.folder === "all" ? IC.folders : IC.folder}<span class="nt-mono">${esc(fname)}</span>${o.copy ? `<span class="nt-copy" title="Separate copy">${IC.copy}</span>` : ""}`, "Folder", false) : "",
       proj: btn("proj", projLabel(o.proj), "Project", false),
-      pri: btn("pri", p ? `${bars(p[2])}${p[1]}` : `${bars(0)}Agent decides`, "Priority", rightSide),
+      pri: btn("pri", `${priBars(o.pri)}${p ? p[1] : "Agent decides"}`, "Priority", rightSide),
       mode: btn("mode", `${m.icon}${m.name}`, "When it’s done", rightSide)
     };
   }
@@ -235,14 +236,17 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     return entryHtml(seg.head) + nowHtml + restHtml;
   }
 
+  // 止める・続ける（動いている作業は、いつでもここで止められる）
+  const haltHtml = (t, cls = "nt-halt") => { const s = statusOf(t.id); return t.person || !(t.working || s === "stopped") ? "" : haltBtn(s === "stopped", cls, "data-nthalt"); };
+
   function threadHtml(anim) {
     const t = T();
     const b = setBtns("nt-tag", anim, false);
     const st = statusOf(t.id);
     // 人とのやり取りで終わったもの（返事を送った・完了にした）は、ここからは続けない
-    const dock = t.person && st === "done" ? "" : dockOpen ? composerHtml("dock", anim) : `<button type="button" class="nt-replypill${dockFresh ? " is-in" : ""}" data-ntdock>Reply…</button>`;
+    const dock = t.person && st === "done" ? "" : dockOpen ? composerHtml("dock", anim) : `<button type="button" class="nt-replypill${dockFresh ? " is-in" : ""}" data-ntdock>Reply…</button>${haltHtml(t)}`;
     const endE = st === "done" ? t.items.find((e) => e.k === "done") : null;
-    const tag = st === "done" ? `<span class="nt-tag is-done">${IC.check}${esc(endE?.text || "Done")}</span>` : st === "queued" ? `<span class="nt-tag is-queued">${IC.clock}Queued</span>` : '<span class="nt-tag is-status">In progress</span>';
+    const tag = st === "done" ? `<span class="nt-tag is-done">${IC.check}${esc(endE?.text || "Done")}</span>` : st === "queued" ? `<span class="nt-tag is-queued">${IC.clock}Queued</span>` : st === "stopped" ? '<span class="nt-tag is-stopped">Stopped</span>' : '<span class="nt-tag is-status">In progress</span>';
     return `<div class="nt-scroll"><div class="nt-doc${entering ? " is-entering" : ""}">
         <h1 class="nt-title">${esc(t.title)}</h1>
         <div class="nt-tags">${tag}${b.pri}${b.proj}${t.person ? "" : b.mode}${t.repeat ? `<button type="button" class="nt-tag is-repeat" data-ntautolink title="${esc(repeatLabel(t.repeat))} · Open in Automations">${IC.repeat}${esc(repeatShort(t.repeat))}</button>` : ""}</div>
@@ -318,9 +322,10 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
   async function pump(t) {
     if (t.running) return;
     t.running = true;
-    while (t.queue.length) {
+    while (t.queue.length && statusOf(t.id) !== "stopped") {
       const e = t.queue[0];
       await new Promise((r) => setTimeout(r, e.delay ?? 1300));
+      if (statusOf(t.id) === "stopped") break; // 止めたら、続けるまで先へ進まない
       t.queue.shift();
       // 設定の Show the work が When it’s finished なら、終わるまでためておく（考え中だけ出す）
       if (prefs.stream === "done") { (t.held ||= []).push(e); continue; }
@@ -355,6 +360,7 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
       const t = T();
       // Done から続きを頼んだら、In progress に戻す
       const x = ITEMS.find((y) => y.id === t.id);
+      if (x?.work === "Stopped") { x.work = "Working"; t.working = true; onChange?.(); } // 返事を送ったら、続きから動く
       if (x && x.state !== "progress") { x.state = "progress"; x.work = "Working"; x.ai = text.slice(0, 40) || x.ai; t.working = true; onChange?.(); }
       if (x?.work === "Queued") t.working = false;
       t.items.push(sent);
@@ -381,7 +387,7 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     // 今の1回目はこのスレッド。次からは自動で始まる（設定の Automations に並ぶ）
     if (set.repeat) {
       const r = set.repeat;
-      AUTOMATIONS.unshift({ id: ++autoSeq, text: text || title, kind: r.freq === "like" ? "like" : "sched", when: repeatLabel(r), status: ["Last ran just now", nextRun(r)].filter(Boolean).join(" · "), mode: set.mode, on: true, thread: id });
+      AUTOMATIONS.unshift({ id: ++autoSeq, text: text || title, kind: r.freq === "like" ? "like" : "sched", repeat: r, when: repeatLabel(r), status: ["Last ran just now", nextRun(r)].filter(Boolean).join(" · "), mode: set.mode, refs: sent.refs, engine: picker.snapshot(), on: true, thread: id });
     }
     onChange?.();
     cur = id;
@@ -433,7 +439,7 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
   // HISTORY にあればそれを、この画面で決めた案件なら「問い → 決めたこと → そのあと」を並べる
   function statusOf(id) {
     const x = ITEMS.find((y) => y.id === id);
-    return x?.state === "done" ? "done" : x?.work === "Queued" ? "queued" : "progress";
+    return x?.state === "done" ? "done" : x?.work === "Queued" ? "queued" : x?.work === "Stopped" ? "stopped" : "progress";
   }
   function fromItem(id) {
     const x = ITEMS.find((y) => y.id === id);
@@ -453,7 +459,7 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     }
     items.forEach((e) => { if (e.k === "head") e.model = { ...model, p: e.p || p, name: PROVIDERS[e.p || p].models[0] }; });
     return { id, title: x.title, proj: x.proj, pri: x.pri || "mid", mode: x.mode || "ask_first", repeat: null, model, person, items,
-      working: x.state === "progress" && x.work !== "Queued", ti: 0, running: false, queue: [] };
+      working: x.state === "progress" && x.work === "Working", ti: 0, running: false, queue: [] };
   }
   function openThread(id) {
     if (!threads[id]) {
@@ -461,6 +467,8 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
       if (!t) return;
       threads[id] = t;
     }
+    // 一覧で止めた・続けたあとに開いたとき
+    { const x = ITEMS.find((y) => y.id === id); if (x?.state === "progress") threads[id].working = x.work === "Working"; }
     // 続けて頼むときのモデルは、そのスレッドを動かしているもの
     if (!threads[id].person) picker.model = { ...threads[id].model };
     view = "thread";
@@ -533,6 +541,16 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     }
     const ur = t.closest("[data-ntunref]");
     if (ur) { refs.splice(Number(ur.dataset.ntunref), 1); return render(true); }
+    if (t.closest("[data-nthalt]")) {
+      const th = T(), x = ITEMS.find((y) => y.id === th.id);
+      if (!x) return;
+      x.work = x.work === "Stopped" ? "Working" : "Stopped";
+      th.working = x.work === "Working";
+      onChange?.();
+      render();
+      if (th.working) pump(th);
+      return;
+    }
     if (t.closest("[data-ntdock]")) { dockOpen = true; dockFresh = true; draft = ""; return render(true); }
     if (menu && !t.closest(".ak-menu, .ak-pop, .ak-tray")) { menu = null; repStep = false; repPage = null; render(); }
   });
@@ -548,8 +566,10 @@ ${e.out.map(esc).join("\n")}</pre></details>`;
     if (!t.matches("[data-ntin]")) return;
     draft = t.value;
     fit(t);
-    const s = root.querySelector("[data-ak-send]");
-    if (s) s.disabled = !draft.trim() && !refs.length;
+    const s = root.querySelector("[data-ak-send], .ak-tool [data-nthalt]");
+    const halt = view === "thread" && !draft.trim() && !refs.length ? haltHtml(T(), "ak-send") : "";
+    if (s && (halt || s.matches("[data-nthalt]"))) s.outerHTML = halt || sendHtml(true);
+    else if (s) s.disabled = !draft.trim() && !refs.length;
     root.querySelector(".nt-sugg")?.classList.toggle("is-hidden", !!draft.trim());
   });
 

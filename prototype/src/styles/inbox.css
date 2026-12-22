@@ -310,3 +310,6 @@
 .ibx-list.is-two .ibx-title, .ibx-list.is-two .ibx-ai { overflow: hidden; text-overflow: ellipsis; }
 .ibx-list.is-two .ibx-ai { font-size: 13.5px; }
 .ibx-list.is-two .ibx-name { align-self: center; }
+
+.ibx-work.is-stopped::before { border-radius: 1.5px; background: var(--muted); animation: none; }
+.ibx-hb.is-halt svg { fill: currentColor; stroke: none; }

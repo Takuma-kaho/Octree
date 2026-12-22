@@ -66,9 +66,10 @@ const ICON = {
   hideMi: '<svg class="ak-ic" viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z"/><circle cx="8" cy="8" r="1.8"/><path d="M3 13 13 3"/></svg>'
 };
 const wave = () => `<span class="itm-wave">${Array.from({ length: 10 }, (_, i) => `<i style="animation-delay:${i * 70}ms"></i>`).join("")}</span>`;
-// 録音中の帯（下と右の相談で同じ見た目）。スペース長押しなら「離して送る」、マイクのボタンで始めたら「押して送る」
+// 録音中の帯。スペース長押しなら「離して送る」、マイクのボタンで始めたら「押して送る」。Edit（R）なら送らずに、聞き取った文を返信の欄に入れる
+const vside = (attr, name, key, d) => `<button type="button" class="voice-side" ${attr} aria-label="${name}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg><span>${name}</span> <kbd>${key}</kbd></button>`;
 const voiceBar = (click) =>
-  `<div class="voice-bar"><button type="button" class="voice-cancel" data-vcancel>Cancel <kbd>esc</kbd></button><button type="button" class="voice-rec" data-vsend>${wave()}<span>${click ? "Click to send" : "Release to send"}</span><span class="voice-time" data-vtime>0:00</span></button></div>`;
+  `<div class="voice-bar">${vside("data-vcancel", "Cancel", "esc", "M4 4l8 8M12 4l-8 8")}<button type="button" class="voice-rec" data-vsend>${wave()}<span class="lb">${click ? "Click to send" : "Release to send"}</span><span class="voice-time" data-vtime>0:00</span></button>${vside("data-vedit", "Edit", "R", "M11.2 2.8a1.4 1.4 0 0 1 2 2L6 12l-2.7.7.7-2.7Z")}</div>`;
 
 // ---------- 成果物（本文の中） ----------
 // 成果物ごとの見え方。view：グラフか表か。v：選んでいる画像の案。made：作った案の数。mode：写真の比べ方。folded：たたんだファイル
@@ -726,6 +727,8 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     }
     if (mode === "voice") {
       target.innerHTML = voiceBar(rec?.click);
+      // 訳したあとの幅で見て、入らなければ両脇をアイコンだけにする
+      requestAnimationFrame(() => { const b = target.querySelector(".voice-bar"); b?.classList.toggle("is-tight", b.scrollWidth > target.parentElement.clientWidth - 24); });
       return;
     }
     const sel = selIdx(x);
@@ -1179,6 +1182,20 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     if (send) handOff("Transcribing reply", "progress");
     else renderDock();
   }
+  // 録音を止めて、聞き取った文を返信の欄に入れる（書きかけがあれば、その後ろに足す）。直してから送る
+  const eat = new Set(); // Space と R を押したまま欄に移っても、離すまで文字を入れない
+  function editVoice() {
+    const x = item();
+    if (!rec || !x) return;
+    if (!rec.click) eat.add(" ");
+    clearInterval(rec.timer);
+    rec = null;
+    const v = (replyDrafts[x.id] || "").trimEnd();
+    replyDrafts[x.id] = v ? `${v} ${HEARD.reply}` : HEARD.reply;
+    mode = "reply";
+    renderDock();
+    root.querySelector("[data-replyin]")?.classList.add("is-popin");
+  }
 
   // ---------- 開く・閉じる ----------
   function open(id, ids) {
@@ -1363,6 +1380,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     if (t.closest("[data-ak-mic]") && rec) stopVoice(false);
     if (t.closest("[data-vsend]")) return stopVoice(true);
     if (t.closest("[data-vcancel]")) return stopVoice(false);
+    if (t.closest("[data-vedit]")) return editVoice();
     if (t.closest("[data-done]")) return handOff("Marked done", "done");
     if (t.closest("[data-hide]")) return openWhy();
     const hm = t.closest("[data-hmore]");
@@ -1393,6 +1411,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     if (document.querySelector(".search-scrim:not([hidden])")) return;
     const t = e.target;
     const typing = t.matches?.("input, textarea, [contenteditable='true']");
+    if (e.repeat && eat.has(e.key)) return e.preventDefault();
 
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
@@ -1426,7 +1445,11 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     if (typing) return;
 
     if (e.key === " ") { e.preventDefault(); if (!e.repeat) startVoice(); return; }
-    if (rec) { if (e.key === "Escape") stopVoice(false); return; }
+    if (rec) {
+      if (e.key === "Escape") stopVoice(false);
+      else if (e.key.toLowerCase() === "r") { e.preventDefault(); eat.add(e.key); editVoice(); }
+      return;
+    }
     if (askPanel.isRecording()) { if (e.key === "Escape") askPanel.stopRec(false); return; }
 
     if (/^[1-9]$/.test(e.key)) {
@@ -1465,6 +1488,7 @@ export function initItem({ root, layer, moreBtn, onExit, onChange, onChrome }) {
     }
   });
   document.addEventListener("keyup", (e) => {
+    eat.delete(e.key);
     if (e.key !== " ") return;
     if (rec && !rec.click) { e.preventDefault(); stopVoice(true); }
     else if (askPanel.isHolding()) { e.preventDefault(); askPanel.stopRec(true); }

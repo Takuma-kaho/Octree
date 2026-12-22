@@ -1,7 +1,7 @@
 # ファイル仕様書
 
 状態：たたき台
-最終更新：2026-12-21
+最終更新：2026-12-22
 
 ## 1. 目的・方針
 
@@ -99,13 +99,13 @@
 
 ## 6. FL4 ほかのアプリへのつなぎ方
 
-設定の Other apps に出して、ユーザーがコピーする。受け付け口の住所は `http://localhost:7425/mcp`（7425 が使われていたら別の番号）。
+設定の Other apps の「Connect an app」に出して、ユーザーがコピーする。受け付け口の住所は `http://127.0.0.1:7425/mcp`（7425 が使われていたら別の番号。IPv6 との食い違いを避けるため `127.0.0.1` を使う）。`<鍵>` はアプリごとに作る。画面では伏せ、コピーしたときだけ中身を入れる。
 
 | アプリ | 貼るもの |
 |---|---|
-| Claude Code（ターミナル） | `claude mcp add --transport http <名前> http://localhost:7425/mcp` |
-| Cursor | 設定の MCP に `{"mcpServers": {"<名前>": {"url": "http://localhost:7425/mcp"}}}` |
-| Claude Desktop | 設定ファイルに `{"mcpServers": {"<名前>": {"command": "npx", "args": ["mcp-remote", "http://localhost:7425/mcp"]}}}` |
+| Claude Code（ターミナル） | `claude mcp add --transport http <名前> http://127.0.0.1:7425/mcp --header "Authorization: Bearer <鍵>"` |
+| Cursor | 設定の MCP に `{"mcpServers": {"<名前>": {"url": "http://127.0.0.1:7425/mcp", "headers": {"Authorization": "Bearer <鍵>"}}}}` |
+| Claude Desktop | 設定ファイルに `{"mcpServers": {"<名前>": {"command": "npx", "args": ["mcp-remote", "http://127.0.0.1:7425/mcp", "--header", "Authorization: Bearer <鍵>"]}}}` |
 
 ## 7. FL5 成果物と添付ファイル
 

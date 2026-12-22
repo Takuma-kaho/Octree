@@ -7,6 +7,7 @@
 // 画面ごとに別の動きは作らず、ここの部品を使う
 
 import { logo } from "./brand.js";
+import { prefs, savePrefs } from "./prefs.js";
 
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 export const ic = (d) => `<svg class="ak-ic" viewBox="0 0 16 16">${d}</svg>`;
@@ -43,7 +44,13 @@ export const PROVIDERS = {
     efforts: ["Low", "Medium", "High", "XHigh"]
   }
 };
-export const FAVORITES = [["claude", "Opus 5.5"], ["codex", "GPT-5.5"]];
+// お気に入りのモデル（どの入力欄でも同じ）。一覧の行に乗せると出る ☆ で入れる・外す
+const isFav = (k) => prefs.favModels.includes(k);
+const favList = () => prefs.favModels.map((k) => k.split("|")).filter(([p, n]) => PROVIDERS[p]?.models.includes(n));
+function toggleFav(k) {
+  prefs.favModels = isFav(k) ? prefs.favModels.filter((x) => x !== k) : [...prefs.favModels, k];
+  savePrefs();
+}
 export const DEFAULT_EFFORT = "Medium";
 export const av = (p) => `<span class="ak-pav">${logo(PROVIDERS[p].logo)}</span>`;
 
@@ -54,7 +61,38 @@ export const PERMS = [
   { id: "auto", name: "Auto", desc: "Approve routine actions; still ask for the rest.", icon: ic('<path d="M8 2 13 4v3.5c0 3-2.3 5-5 6.5-2.7-1.5-5-3.5-5-6.5V4Z"/><path d="m5.8 8 1.6 1.6 2.9-3.2"/>') },
   { id: "full", name: "Full access", desc: "Allow commands and edits without prompts.", icon: ic('<path d="M8 2 13 4v3.5c0 3-2.3 5-5 6.5-2.7-1.5-5-3.5-5-6.5V4Z"/><path d="M2.5 2.5l11 11"/>') }
 ];
+// 新しいスレッドのはじめの権限（設定の Providers で変える）。入力欄で変えたら、そちらを使う
+export const PERM_DEFAULT = { claude: "auto", codex: "auto" };
 export const permOf = (id) => PERMS.find((p) => p.id === id) || PERMS[0];
+
+// アイコンに乗せる（キーで移る）と、下の説明がそれに変わる。離すと、選んでいるものに戻る
+const showPerm = (e) => {
+  const box = document.querySelector(".ak-perm");
+  if (!box) return;
+  const b = e.target.closest?.(".ak-perm [data-ak-perm]");
+  if (!b && e.target.closest?.(".ak-perm .ak-seg")) return; // アイコンのすき間では変えない
+  const id = b?.dataset.akPerm || box.dataset.cur;
+  box.querySelectorAll("[data-perm-d]").forEach((d) => d.classList.toggle("is-on", d.dataset.permD === id));
+};
+document.addEventListener("pointerover", showPerm);
+document.addEventListener("focusin", showPerm);
+
+// 開いたメニューが横にはみ出すなら、入るところまで寄せる（box：はみ出してはいけない枠）
+export function keepInside(m, box) {
+  const fit = () => {
+    if (!m.isConnected) return;
+    m.style.translate = "";
+    const b = box.getBoundingClientRect();
+    const k = m.getBoundingClientRect().width / m.offsetWidth || 1;
+    m.style.maxWidth = `min(460px, ${Math.floor(b.width / k) - 16}px)`;
+    const r = m.getBoundingClientRect();
+    let dx = Math.min(0, b.right - 8 - r.right);
+    if (r.left + dx < b.left + 8) dx = b.left + 8 - r.left;
+    if (dx) m.style.translate = `${dx / k}px 0`;
+  };
+  fit();
+  requestAnimationFrame(fit); // 訳したあとの幅で、もう一度
+}
 
 // ---------- モデルのボタンとポップアップ ----------
 // 画面ごとに1つ作る。クリックは picker.click(t) に渡し、true が返ったら描き直す
@@ -62,7 +100,8 @@ export function createModelPicker() {
   const m = {
     model: { p: "claude", name: "Opus 5.5", effort: DEFAULT_EFFORT },
     fast: false,
-    perm: "ask",
+    picked: null, // 入力欄で選んだ権限。なければエンジンごとのはじめの値
+    get perm() { return this.picked ?? PERM_DEFAULT[this.model.p]; },
     permOpen: false,
     permShown: false,
     tab: "claude", // 一覧で見ているプロバイダー（fav はお気に入り）
@@ -70,15 +109,21 @@ export function createModelPicker() {
     zap: false // Fast にした直後だけ、稲妻を跳ねさせる
   };
 
+  // 選んだものを残す・戻す（自動の作業など、あとで同じモデルと権限で動かすもの）
+  m.snapshot = () => ({ model: { ...m.model }, fast: m.fast, picked: m.picked });
+  m.restore = (s) => { m.model = { ...s.model }; m.fast = s.fast; m.picked = s.picked; m.tab = s.model.p; };
+
   m.rows = () => {
     const q = m.mQuery.trim().toLowerCase();
-    const list = (m.tab === "fav" ? FAVORITES : PROVIDERS[m.tab].models.map((n) => [m.tab, n])).filter(([p, n]) => PROVIDERS[p].label(n).toLowerCase().includes(q));
-    if (!list.length) return '<div class="ak-mnone">No models found</div>';
+    const all = m.tab === "fav" ? favList() : PROVIDERS[m.tab].models.map((n) => [m.tab, n]);
+    const list = all.filter(([p, n]) => PROVIDERS[p].label(n).toLowerCase().includes(q));
+    if (!list.length) return `<div class="ak-mnone">${all.length ? "No models found" : "No favorites yet"}</div>`;
     return list
       .map(([p, n], i) => {
         const on = m.model.p === p && m.model.name === n;
         const glyph = `<span class="glyph">${logo(PROVIDERS[p].logo)}</span>`;
-        return `<button type="button" class="ak-mrow" role="option" aria-selected="${on}" data-ak-pick="${p}|${esc(n)}">${glyph}<span class="mn">${esc(PROVIDERS[p].label(n))}</span>${on ? '<span class="chk">✓</span>' : ""}<kbd>⌘${i + 1}</kbd></button>`;
+        const key = `${p}|${n}`, fav = isFav(key), tip = fav ? "Remove from favorites" : "Add to favorites";
+        return `<div class="ak-mline"><button type="button" class="ak-mrow" role="option" aria-selected="${on}" data-ak-pick="${esc(key)}">${glyph}<span class="mn">${esc(PROVIDERS[p].label(n))}</span>${on ? '<span class="chk">✓</span>' : ""}<kbd>⌘${i + 1}</kbd></button><button type="button" class="ak-fav${fav ? " is-on" : ""}" data-ak-fav="${esc(key)}" aria-pressed="${fav}" aria-label="${tip}" title="${tip}">${IC.star}</button></div>`;
       })
       .join("");
   };
@@ -100,7 +145,7 @@ export function createModelPicker() {
         <div class="ak-seg" data-seg="ak-speed"><button type="button" class="${m.fast ? "" : "is-on"}" data-ak-speed="standard">Standard</button><button type="button" class="${m.fast ? "is-on" : ""}" data-ak-speed="fast">${IC.bolt}Fast</button></div>
         <div class="perm">
           <button type="button" class="permbtn${m.permOpen ? " is-on" : ""}" data-ak-permbtn aria-expanded="${m.permOpen}">${pm.icon}<span>${pm.name}</span>${IC.up}</button>
-          ${m.permOpen ? `<div class="ak-perm${permAnim ? " is-new" : ""}${m.perm === "full" ? " is-full" : ""}" role="dialog" aria-label="Permissions"><h5>Permissions</h5><div class="ak-seg is-icons" data-seg="ak-perm">${PERMS.map((p) => `<button type="button" class="${p.id === m.perm ? "is-on" : ""}" data-ak-perm="${p.id}" aria-label="${p.name}" title="${p.name}">${p.icon}</button>`).join("")}</div><div class="pname">${pm.name}</div><div class="pdesc">${pm.desc}</div></div>` : ""}
+          ${m.permOpen ? `<div class="ak-perm${permAnim ? " is-new" : ""}" data-cur="${m.perm}" role="dialog" aria-label="Permissions"><h5>Permissions</h5><div class="ak-seg is-icons" data-seg="ak-perm">${PERMS.map((p) => `<button type="button" class="${p.id === m.perm ? "is-on" : ""}" data-ak-perm="${p.id}" aria-label="${p.name}">${p.icon}</button>`).join("")}</div><div class="ak-perm-d">${PERMS.map((p) => `<div class="${p.id === m.perm ? "is-on" : ""}" data-perm-d="${p.id}"><div class="pname">${p.name}</div><div class="pdesc">${p.desc}</div></div>`).join("")}</div></div>` : ""}
         </div>
       </div>
     </div>`;
@@ -122,6 +167,8 @@ export function createModelPicker() {
   m.click = (t, isOpen) => {
     const tb = t.closest("[data-ak-tab]");
     if (tb) { m.tab = tb.dataset.akTab; return true; }
+    const fv = t.closest("[data-ak-fav]");
+    if (fv) { toggleFav(fv.dataset.akFav); return true; }
     const pk = t.closest("[data-ak-pick]");
     if (pk) { const [p, n] = pk.dataset.akPick.split("|"); m.pick(p, n); return true; }
     const ef = t.closest("[data-ak-effort]");
@@ -130,7 +177,7 @@ export function createModelPicker() {
     if (sp) { const next = sp.dataset.akSpeed === "fast"; m.zap = next && !m.fast; m.fast = next; return true; }
     if (t.closest("[data-ak-permbtn]")) { m.permOpen = !m.permOpen; return true; }
     const pm = t.closest("[data-ak-perm]");
-    if (pm) { m.perm = pm.dataset.akPerm; return true; }
+    if (pm) { m.picked = pm.dataset.akPerm; return true; }
     if (m.permOpen && isOpen && !t.closest(".ak-perm")) { m.permOpen = false; return true; }
     return false;
   };
@@ -167,6 +214,12 @@ export function pickByNumber(e, root) {
 // ---------- 入力欄のボタン ----------
 export const micHtml = (rec) =>
   `<button type="button" class="ak-tb ak-mic${rec ? " is-rec" : ""}" data-ak-mic aria-label="${rec ? "Stop and insert" : "Talk"}" title="${rec ? "Stop and insert" : "Talk"}">${IC.mic}<span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>`;
+// 止める（■）・続ける（▶）。動いているものがある場所には必ず置く（進行中の一覧・スレッド・相談で同じもの）
+export const haltBtn = (stopped, cls, attr) => {
+  const name = stopped ? "Continue" : "Stop";
+  const mark = stopped ? '<path d="M5.8 4.2v7.6L12 8Z"/>' : '<rect x="4.5" y="4.5" width="7" height="7" rx="1.4"/>';
+  return `<button type="button" class="${cls} is-halt" ${attr} title="${name}" aria-label="${name}"><svg viewBox="0 0 16 16" aria-hidden="true">${mark}</svg></button>`;
+};
 export const sendHtml = (enabled) => `<button type="button" class="ak-send" data-ak-send aria-label="Send"${enabled ? "" : " disabled"}>${IC.send}</button>`;
 
 // 動きが終わったら印を外す（稲妻・聞き取った文が入った直後）
@@ -233,12 +286,21 @@ export function prepStream(root, atomic = "") {
   return [...root.querySelectorAll(".t-stream-w")];
 }
 // 流して出す。slow に当たるもの（表・絵など）は少し間をあける。scroller を渡すと、ときどき下まで送る
-export async function streamIn(node, { atomic = "", slow = "", scroller = null } = {}) {
+// from：ここまでは出し終えたものとして、続きから。onStep(n)：n 個まで出した。alive()：false になったら、そこで止める
+export async function streamIn(node, { atomic = "", slow = "", scroller = null, from = 0, onStep = null, alive = null } = {}) {
   const units = prepStream(node, atomic);
-  for (const u of units) {
-    if (!node.isConnected) break;
+  units.slice(0, from).forEach((u) => u.classList.add("is-in"));
+  for (let i = from; i < units.length; i++) {
+    const u = units[i];
+    if (!node.isConnected || (alive && !alive())) break;
     u.classList.add("is-in");
+    onStep?.(i + 1);
     await wait(slow && u.matches(slow) ? 140 : 16);
     if (scroller && Math.random() < 0.1) scroller.scrollTop = scroller.scrollHeight;
   }
+}
+// 途中で止めた文：n 個目までを残し、まだ出していないものと、空になった段落や行を消す
+export function cutStream(node, n, atomic) {
+  prepStream(node, atomic).forEach((u, i) => (i < n ? u.classList.add("is-in") : u.remove()));
+  [...node.querySelectorAll("*")].reverse().forEach((e) => { if (!e.matches("br") && !e.textContent.trim() && !e.closest(atomic)) e.remove(); });
 }

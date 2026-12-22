@@ -46,7 +46,7 @@ function showInboxChrome() {
   $("chromeInbox").hidden = false;
   $("chromeItem").hidden = true;
   $("viewOptions").hidden = false;
-  $("newThreadTop").classList.remove("is-on");
+  $("newThreadTop").hidden = false;
   $("navBack").disabled = true;
   setInboxTitle(inbox.currentTitle());
 }
@@ -79,8 +79,9 @@ function setThreadChrome({ view, title, done }) {
   $("inbox").hidden = true;
   $("chromeInbox").hidden = false;
   $("chromeItem").hidden = true;
+  // 並べ方は一覧だけ。New thread は、もうその画面にいるときは出さない
   $("viewOptions").hidden = true;
-  $("newThreadTop").classList.toggle("is-on", view === "new");
+  $("newThreadTop").hidden = view === "new";
   $("navBack").disabled = false;
   $("pageTitle").innerHTML =
     view === "new"

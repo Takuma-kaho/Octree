@@ -15,6 +15,7 @@
 .itm-doc.is-entering { animation: itm-up .28s var(--ease) both; }
 @keyframes itm-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes itm-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
+/* 右のパネルは backwards で動かす。both だと動き終わっても効果が残り、中から開くモデルの選択のぼかしがパネルの外に届かない */
 @keyframes itm-slide { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
 @keyframes itm-blink { 50% { opacity: .25; } }
 
@@ -128,25 +129,26 @@
 .itm-replywrap { width: min(520px, calc(100cqw - 40px)); }
 
 /* 音声：下と右の相談で同じ見た目（赤） */
-.voice-bar { display: flex; align-items: center; gap: 8px; white-space: nowrap; animation: itm-pop .18s var(--ease) both; }
-.voice-cancel { display: flex; flex: none; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--hair); border-radius: 999px; background: var(--popover); box-shadow: var(--pop-shadow); color: var(--fg); font-size: 14px; }
-.voice-cancel:hover { background: var(--hover); }
-.voice-cancel kbd { padding: 0; border: 0; background: none; }
+.voice-bar { display: flex; max-width: 100%; align-items: center; gap: 8px; white-space: nowrap; animation: itm-pop .18s var(--ease) both; }
+.voice-side { display: flex; flex: none; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--hair); border-radius: 999px; background: var(--popover); box-shadow: var(--pop-shadow); color: var(--fg); font-size: 14px; }
+.voice-side:hover { background: var(--hover); }
+.voice-side kbd { padding: 0; border: 0; background: none; }
+.voice-side svg { display: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.voice-bar.is-tight .voice-side { justify-content: center; width: 36px; padding: 0; }
+.voice-bar.is-tight .voice-side svg { display: block; }
+.voice-bar.is-tight .voice-side :is(span, kbd) { display: none; }
+.voice-bar.is-tight .voice-rec { min-width: 0; }
+.voice-rec .lb { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .voice-rec { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 18px; border-radius: 999px; background: var(--record); color: #fff; font-size: 14.5px; font-weight: 500; box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--record) 70%, transparent); transition: filter .15s; }
 .voice-rec:hover { filter: brightness(1.08); }
 .voice-time { font-variant-numeric: tabular-nums; opacity: .9; }
 .itm-wave { display: flex; align-items: center; gap: 2px; height: 16px; }
 .itm-wave i { width: 2px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .85); animation: itm-wave .9s ease-in-out infinite both; }
 @keyframes itm-wave { 0%, 100% { height: 3px; } 50% { height: 14px; } }
-.ask-voice { margin: 0 10px 10px; }
-.ask-voice .voice-bar { width: 100%; min-width: 0; }
-.ask-voice .voice-cancel { box-shadow: none; }
-.ask-voice .voice-rec { flex: 1; min-width: 0; gap: 8px; padding: 0 14px; justify-content: space-between; box-shadow: none; }
-.ask-voice .itm-wave { flex: none; }
 
 /* 相談（右のサイドチャット）。中身の見た目は ask.css */
 .itm-ask { display: none; flex: 0 1 var(--ask-w, 340px); flex-direction: column; min-width: 300px; border-left: 1px solid var(--hair); background: color-mix(in srgb, var(--fg) 2.5%, var(--card)); }
-.item.is-asking .itm-ask { display: flex; animation: itm-slide .22s var(--ease) both; }
+.item.is-asking .itm-ask { display: flex; animation: itm-slide .22s var(--ease) backwards; }
 .ask-h { display: flex; flex: none; align-items: center; gap: 8px; height: 44px; padding: 0 6px 0 14px; border-bottom: 1px solid var(--hair); }
 .ask-h b { font-size: 14.5px; font-weight: 600; }
 .ask-wait { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
@@ -187,7 +189,7 @@
 .item.is-full .itm-left { display: none; }
 
 .itm-pane { position: relative; display: none; flex: 1 1 0; flex-direction: column; min-width: 400px; container-type: inline-size; border-left: 1px solid var(--hair); background: color-mix(in srgb, var(--fg) 3%, var(--card)); }
-.item.has-pane .itm-pane { display: flex; animation: itm-slide .22s var(--ease) both; }
+.item.has-pane .itm-pane { display: flex; animation: itm-slide .22s var(--ease) backwards; }
 .item.is-full .itm-pane { border-left: 0; animation: none; }
 .pane-h { display: flex; flex: none; align-items: center; gap: 6px; height: 44px; padding: 0 6px 0 14px; border-bottom: 1px solid var(--hair); background: var(--card); }
 .pane-title { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
@@ -303,7 +305,6 @@ button.pane-chip svg { width: 13px; height: 13px; fill: none; stroke: currentCol
 #itemMore.is-on { background: var(--hover); color: var(--fg); }
 .itm-mm { min-width: 280px; }
 .itm-mm .ak-mi .tx { white-space: nowrap; }
-.itm-mm .ak-mi > .pri-bars, .itm-mm .ak-mi > .dot { flex: none; margin: 0 2px; }
 .itm-mm .ak-mi .sub { color: var(--muted); font-size: 13px; white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
 .itm-mm .ak-mi .chev-r { width: 13px; height: 13px; margin-left: -4px; }
 .itm-meta .pri-bars { width: 14px; height: 10px; gap: 1.5px; }

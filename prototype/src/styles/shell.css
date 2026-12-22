@@ -83,6 +83,7 @@
   -webkit-app-region: no-drag;
 }
 .chrome-btn:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+.chrome-btn[hidden], .chrome-action[hidden] { display: none; }
 .chrome-btn:disabled { opacity: .4; cursor: default; }
 .chrome-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .chrome-btn svg {
@@ -127,7 +128,7 @@
 .chrome-group { display: flex; flex: none; align-items: center; gap: 2px; -webkit-app-region: no-drag; }
 .chrome-group[hidden] { display: none; }
 .chrome-pager { padding: 0 6px; color: var(--muted); font-size: 13.5px; font-variant-numeric: tabular-nums; }
-.chrome-btn.is-circle { margin-left: 4px; border: 1px solid var(--hair); border-radius: 50%; }
+.chrome-btn[aria-haspopup="menu"][aria-expanded="true"] { background: var(--hover); color: var(--fg); }
 
 .chrome-action {
   display: flex;
@@ -144,7 +145,7 @@
   transition: background-color .15s, color .15s;
   -webkit-app-region: no-drag;
 }
-.chrome-action:hover, .chrome-action.is-on { background: var(--hover); color: var(--fg); }
+.chrome-action:hover { background: var(--hover); color: var(--fg); }
 .chrome-action:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .chrome-action svg {
   width: 16px;

@@ -42,6 +42,7 @@
 | `agents` | T16 エージェント | エンジン（一意） |
 | `mcp_servers` | T17 MCPサーバー | — |
 | `client_apps` | T18 ほかのアプリ | 鍵の目印（一意） |
+| `policies` | T28 任せる範囲 | 操作とコネクター、状態 |
 | `automations` | T19 自動の作業 | 状態と次に動く日時 |
 | `rules` | T20 学習した決まり | 種類と状態 |
 | `logs` | T21 記録 | 日時、対象 |
@@ -78,7 +79,7 @@
 | `priority_source` | text | 必 | `ai`・`user`・`learned` |
 | `project_id` | text | | |
 | `mode` | text | | 任せ方（エンジンの案件） |
-| `work_state` | text | | `working`・`queued`（進行中のとき） |
+| `work_state` | text | | `working`・`queued`・`stopped`（進行中のとき） |
 | `outcome` | text | | 結果の一行のコード |
 | `unread` | bool | 必 | |
 | `arrived_at` | int | 必 | 届いた日時 |
@@ -99,6 +100,7 @@
 | `to` | text | | 下書き・送った返事の宛先 |
 | `command` | json | | 実行したコマンド：コマンド、結果の要約、出力、終わり方 |
 | `work` | json | | 作業の記録：種類、数 |
+| `trust` | text | 必 | 出どころの印：`user`・`local_workspace`・`external_untrusted` |
 | `at` | int | 必 | |
 
 ### 3-3. `proposals`・`options`
@@ -117,10 +119,12 @@
 | `proposal_id` | text | | |
 | `option_id` | text | | |
 | `kind` | text | 必 | `approve`・`instruct`・`reply`・`done`・`hide` |
+| `decided_by` | text | 必 | `user`・`policy`（任せる範囲で進めた）。どちらの場合も1行残す |
+| `policy_id` | text | | `policy` のとき、使った行 |
 | `reply_text` | text | | 返信の文、隠した理由 |
 | `reply_route` | text | | `same_thread`・`new_thread_with_summary` |
 | `undone_at` | int | | 取り消した日時 |
-| `commit_at` | int | 必 | 取り消せなくなる日時（決めた日時＋4秒） |
+| `commit_at` | int | 必 | 取り消せなくなる日時（人が決めたときは＋4秒、`grace` のときは待ち時間のあと、`direct` は決めた日時） |
 | `at` | int | 必 | |
 
 ### 3-5. `requests`
@@ -134,8 +138,11 @@
 | `id` | text | 必 | `out_…` |
 | `item_id` | text | 必 | |
 | `decision_id` | text | 必 | |
+| `run_id` | text | | 作業から生まれたとき（止める操作で一括取り消しに使う） |
 | `connector_id` | text | 必 | |
 | `kind` | text | 必 | 返信、投稿、コメント、マージ など |
+| `level` | text | 必 | どの段階で進めたか：`human_first`・`grace`・`direct` |
+| `trust` | text | 必 | もとになった文の出どころの印 |
 | `to` | text | | |
 | `payload` | json | 必 | 送る中身 |
 | `state` | text | 必 | `waiting`・`sending`・`sent`・`failed`・`cancelled` |
@@ -149,13 +156,15 @@
 
 | 表 | 項目 |
 |---|---|
-| `artifacts` | `id`、`item_id`、`message_id`、`kind`（成果物の種類）、`name`、`data`（json：小さな中身）、`file_path`（files/ からの場所）、`pages`（json：ページの名前） |
+| `artifacts` | `id`、`item_id`、`message_id`、`trust`（出どころの印）、`kind`（成果物の種類）、`name`、`data`（json：小さな中身）、`file_path`（files/ からの場所）、`pages`（json：ページの名前） |
 | `pins` | `id`、`artifact_id`、`item_id`、`n`（表示の番号）、`page`、`path`（部品の場所）、`fx`・`fy`（部品の中の位置 0〜1）、`x`・`y`（部品がないときの位置 %）、`sent`（bool）、`created_at` |
-| `ask_turns` | `id`、`item_id`、`seq`、`question`、`refs`（json：ピン、画像、成果物）、`answer`、`model`、`at`、`deleted_at` |
+| `ask_turns` | `id`、`item_id`、`seq`、`question`、`refs`（json：ピン、画像、成果物）、`answer`、`state`（`answering`・`done`・`stopped`）、`model`、`at`、`deleted_at` |
 
 ### 3-8. `runs`
 
-`id`、`item_id`、`agent_id`、`model`、`effort`、`speed`、`permission`、`ask_before`（json）、`folder_id`、`copy_path`（別のコピーの場所）、`session_id`（エンジンの中の会話のID）、`state`（`queued`・`working`・`waiting_user`・`succeeded`・`failed`・`cancelled`）、`started_at`、`ended_at`
+`id`、`item_id`、`agent_id`、`started_by`（`user`・`automation`・`run`・`client_app`）、`parent_id`（始めた作業かアプリのID）、`model`、`effort`、`speed`、`permission`（始めた作業やアプリの上限より強くできない）、`trust`（読んだものの中で、いちばん信用の低い印）、`folder_id`、`copy_path`（別のコピーの場所）、`session_id`（エンジンの中の会話のID）、`state`（`queued`・`working`・`waiting_user`・`stopped`・`succeeded`・`failed`・`cancelled`）、`started_at`、`stopped_at`、`ended_at`
+
+- 作業ごとの受け付け口の鍵は、メモリの中だけに持ち、ここには書かない
 
 ### 3-9. プロジェクトとつながる先
 
@@ -165,22 +174,23 @@
 | `project_folders` | `id`、`project_id`、`path`、`seq`、`created_by_app`（bool）、`github_repo` |
 | `connectors` | `id`、`service`、`account_label`、`state`、`enabled`（bool）、`feed`、`agents_allowed`（bool）、`checked_at`、`connect_method`（`cli_login`・`browser_login`・`app_password`・`api_key`）、`secret_ref`（`secrets/` のファイルの名前） |
 | `connector_scopes` | `connector_id`、`scope`、`selected`（bool） |
-| `agents` | `id`、`engine`、`version`、`latest_version`、`state`、`plan_label`、`hidden_models`（json）、`ask_before`（json）、`checked_at` |
+| `agents` | `id`、`engine`、`version`、`latest_version`、`state`、`plan_label`、`hidden_models`（json）、`default_permission`（`ask`・`edits`・`auto`・`full`。はじめは `auto`）、`checked_at` |
 | `mcp_servers` | `id`、`name`、`url`、`command`（json）、`local`（bool）、`state`、`enabled`（bool）、`found_in`、`secret_ref` |
-| `client_apps` | `id`、`name`、`token_hash`、`allowed_at`、`last_request_at` |
+| `client_apps` | `id`、`kind`（`claude_code`・`cursor`・`claude_desktop`・`other`）、`name`、`token_hash`、`level`（`view`・`suggest`・`work`）、`enabled`（bool）、`key_expires_at`（はじめて使われたら空にする）、`connected_at`、`last_used_at`、`deleted_at` |
+| `policies` | `id`、`op`（`send`・`reply`・`decide`）、`kind`（返信、投稿、マージなど。空ならすべて）、`connector_id`、`target`（json：相手、チャンネル、リポジトリ）、`project_id`、`level`（`human_first`・`grace`・`direct`）、`covers_untrusted`（bool：相手と種類を名指しで任せたもの）、`state`、`created_at` |
 
 ### 3-10. 自動の作業・決まり・記録・設定
 
 | 表 | 項目 |
 |---|---|
-| `automations` | `id`、`text`、`trigger`（`schedule`・`similar`）、`repeat`（コード定義書 10章）、`days`（json：曜日）、`date`（`1`〜`28`・`last`）、`every`（時間）、`time`（30分刻み）、`match`（json：似たものの条件）、`mode`、`model`（json）、`project_id`、`enabled`（bool）、`last_run_at`、`next_run_at`、`first_item_id` |
+| `automations` | `id`、`text`、`trigger`（`schedule`・`similar`）、`repeat`（コード定義書 10章）、`days`（json：曜日）、`date`（`1`〜`28`・`last`）、`every`（時間）、`time`（30分刻み）、`match`（json：似たものの条件）、`mode`、`model`・`effort`・`speed`・`permission`（`runs` と同じ）、`files`（json：付けたもの）、`project_id`、`enabled`（bool）、`last_run_at`、`next_run_at`、`first_item_id` |
 | `rules` | `id`、`kind`、`source`、`text`（人が読む文）、`condition`（json：機械が読む条件）、`effect`（json：隠す、優先度、おすすめ）、`state`、`hits`、`last_hit_at`、`origin_item_id`、`created_at` |
 | `logs` | `id`、`actor`、`op`、`target_kind`、`target_id`、`diff`（json：要るものだけ）、`at` |
 | `settings` | `key`、`value`（json）、`updated_at` |
 | `sync_state` | `connector_id`、`cursor`（どこまで取り込んだか）、`state`、`retry_at`、`last_error` |
 | `search_index` | FTS5。`item_id`、`title`、`body`、`sender`、`project` |
 | `op_receipts` | `op_id`（一意）、`op`、`actor`、`accepted_at`、`status`、`result`（json）、`error` |
-| `effect_outbox` | `id`、`op_id`、`kind`（`send_outbound`・`answer_request`・`prompt_engine`・`remove_copy` など）、`payload`（json）、`status`（`pending`・`running`・`succeeded`・`failed`・`cancelled`）、`attempts`、`available_at`、`lease_owner`、`lease_expires_at`、`last_error`、`created_at`、`completed_at` |
+| `effect_outbox` | `id`、`op_id`、`run_id`（作業に結びつくとき）、`kind`（`send_outbound`・`answer_request`・`prompt_engine`・`remove_copy` など）、`payload`（json）、`status`（`pending`・`running`・`succeeded`・`failed`・`cancelled`）、`attempts`、`available_at`、`lease_owner`、`lease_expires_at`、`last_error`、`created_at`、`completed_at` |
 | `run_events` | `seq`（増える番号）、`run_id`、`event_type`、`payload`（json）、`at` |
 
 ## 4. 決まり
@@ -188,6 +198,9 @@
 | 決まり | 中身 |
 |---|---|
 | 1回の判断で変えるもの | `decisions` を足し、`items`・`proposals`・`requests`・`outbound` を1回の書き込みで変える |
+| 出どころの印 | 弱い順に `external_untrusted` ＜ `local_workspace` ＜ `user`。いくつかのものから作ったら、いちばん弱い印を引き継ぐ。印を強くする操作は作らない |
+| 任せる範囲 | 当たる行がなければ `human_first`。いくつも当たったら、相手 → 種類 → プロジェクト → コネクターの順に、細かく決めたものを使う。同じ細かさなら、きつい方 |
+| 止める | `runs.state` と `items.work_state` を `stopped` にし、その `run_id` に結びつく、まだ始まっていない `effect_outbox` と `outbound` を `cancelled` にする。1回の書き込みで行う |
 | 取り消し | `decisions.undone_at` を入れ、変えたものを元に戻す。`outbound` と、まだ始まっていない `effect_outbox` は `cancelled` にする |
 | ピンの番号 | 送っていないピンを消したら、同じ成果物の送っていないピンの `n` を詰める |
 | 設定の値 | 中の値はコード定義書 13章の値。画面の短い書き方は使わない |

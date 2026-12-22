@@ -15,13 +15,11 @@ export const APP_CATALOG = {
 
 // エンジン（設定の Agents › Providers）。p は agent-ui.js の PROVIDERS のキー
 export const ENGINES = [
-  // usage：[名前, 使った割合, 戻る時刻]。ask：作業の途中で To decide に聞きに来ること
+  // usage：[名前, 使った割合, 戻る時刻]
   { id: "cc", p: "claude", ver: "2.4.1", latest: "2.4.1", account: "minato.cafe@gmail.com", plan: "Claude Max", on: true, hidden: ["Haiku 5.5"],
-    usage: [["Every 5 hours", 62, "Resets at 16:00"], ["This week", 31, "Resets Monday"]],
-    ask: { install: true, delete: true, outside: true, cmd: false, net: false } },
+    usage: [["Every 5 hours", 62, "Resets at 16:00"], ["This week", 31, "Resets Monday"]] },
   { id: "codex", p: "codex", ver: "0.9.2", latest: "0.9.4", account: "minato.cafe@gmail.com", plan: "ChatGPT Plus", on: true, hidden: [],
-    usage: [["Every 5 hours", 18, "Resets at 15:20"], ["This week", 84, "Resets Thursday"]],
-    ask: { install: true, delete: true, outside: true, cmd: false, net: false } },
+    usage: [["Every 5 hours", 18, "Resets at 15:20"], ["This week", 84, "Resets Thursday"]] },
   { id: "opencode", name: "OpenCode", missing: true, install: "npm i -g opencode-ai" }
 ];
 
@@ -35,29 +33,30 @@ export const FOUND_MCP = [
   { id: "sentry", where: "https://mcp.sentry.dev/mcp", from: "Claude Code, Codex" }
 ];
 
-// 外のエージェント（Other apps）。住所と、つなぎ方
+// ほかのアプリ（Other apps）。level：どこまでできるか（view | suggest | work）
 export const OUTSIDE = {
-  address: "http://localhost:7425/mcp",
+  key: "oct_7Kq2vXfR9mTzB4nL",
   clients: [
-    { id: "cursor", name: "Cursor", last: "2h ago" },
-    { id: "term", name: "Claude Code (Terminal)", last: "yesterday" }
+    { id: "cursor", logo: "cursor", name: "Cursor", level: "suggest", on: true, last: "2h ago" },
+    { id: "term", logo: "cc", name: "Claude Code (Terminal)", level: "work", on: true, last: "yesterday" }
   ],
+  // [名前, ロゴ, どこに貼るか, 貼るもの（{key} に鍵が入る）]
   howto: {
-    cc: ["Claude Code", "Run this in Terminal", "claude mcp add --transport http octree http://localhost:7425/mcp"],
-    cursor: ["Cursor", "Cursor Settings › MCP › Add, then paste", '{\n  "mcpServers": {\n    "octree": { "url": "http://localhost:7425/mcp" }\n  }\n}'],
-    desktop: ["Claude Desktop", "Settings › Developer › Edit Config, then paste", '{\n  "mcpServers": {\n    "octree": {\n      "command": "npx",\n      "args": ["mcp-remote", "http://localhost:7425/mcp"]\n    }\n  }\n}']
+    cc: ["Claude Code", "cc", "Run this in Terminal", 'claude mcp add --transport http octree http://127.0.0.1:7425/mcp --header "Authorization: Bearer {key}"'],
+    cursor: ["Cursor", "cursor", "Cursor Settings › MCP › Add, then paste", '{\n  "mcpServers": {\n    "octree": {\n      "url": "http://127.0.0.1:7425/mcp",\n      "headers": { "Authorization": "Bearer {key}" }\n    }\n  }\n}'],
+    desktop: ["Claude Desktop", "cc", "Settings › Developer › Edit Config, then paste", '{\n  "mcpServers": {\n    "octree": {\n      "command": "npx",\n      "args": ["mcp-remote", "http://127.0.0.1:7425/mcp", "--header", "Authorization: Bearer {key}"]\n    }\n  }\n}']
   }
 };
 
 // 自動の作業。kind: like（似たものが来たとき）| sched（決まった時刻）
 export const AUTOMATIONS = [
-  { id: 1, text: "テストが止まった原因を調べて、直す案を出す", kind: "like", when: "GitHub でテストが止まったとき", status: "Last ran 2d ago", mode: "ask_first", on: true },
-  { id: 2, text: "予約のメールに、空き状況を入れた返事の下書きを作る", kind: "like", when: "Gmail に予約のメールが来たとき", status: "Last ran 5h ago", mode: "ask_first", on: true },
-  { id: 3, text: "今週終わった作業を、短い報告にまとめる", kind: "sched", when: "Fridays at 17:00", status: "Next Fri 17:00", mode: "act_and_notify", on: true }
+  { id: 1, text: "テストが止まった原因を調べて、直す案を出す", kind: "like", when: "GitHub でテストが止まったとき", repeat: { freq: "like" }, status: "Last ran 2d ago", mode: "ask_first", on: true },
+  { id: 2, text: "予約のメールに、空き状況を入れた返事の下書きを作る", kind: "like", when: "Gmail に予約のメールが来たとき", repeat: { freq: "like" }, status: "Last ran 5h ago", mode: "ask_first", on: true },
+  { id: 3, text: "今週終わった作業を、短い報告にまとめる", kind: "sched", when: "Fridays at 17:00", repeat: { freq: "week", days: ["fri"], time: "17:00" }, status: "Next Fri 17:00", mode: "act_and_notify", on: true }
 ];
 export const AUTOMATION_EXAMPLES = [
-  { id: "t1", text: "依存パッケージを最新にして、テストが通ったらまとめる", kind: "sched", when: "Mondays at 9:00", status: "Next Mon 9:00" },
-  { id: "t2", text: "新しい Issue にラベルを付けて、短く要約する", kind: "like", when: "GitHub に新しい Issue が来たとき", status: "Never run" }
+  { id: "t1", text: "依存パッケージを最新にして、テストが通ったらまとめる", kind: "sched", when: "Mondays at 9:00", repeat: { freq: "week", days: ["mon"], time: "9:00" }, status: "Next Mon 9:00" },
+  { id: "t2", text: "新しい Issue にラベルを付けて、短く要約する", kind: "like", when: "GitHub に新しい Issue が来たとき", repeat: { freq: "like" }, status: "Never run" }
 ];
 
 // 覚えた決まり。kind: hide | priority | recommendation
@@ -110,5 +109,6 @@ export const NEWS = {
 };
 export const LICENSES = [
   { name: "Vite", license: "MIT License", note: "Builds the app. Not included in it.", url: "https://github.com/vitejs/vite" },
-  { name: "Logos", license: "CC0 1.0", note: "Logos of the apps and engines you connect.", url: "https://github.com/gilbarbara/logos" }
+  { name: "Logos", license: "CC0 1.0", note: "Logos of the apps and engines you connect.", url: "https://github.com/gilbarbara/logos" },
+  { name: "Simple Icons", license: "CC0 1.0", note: "Logos of the apps and engines you connect.", url: "https://github.com/simple-icons/simple-icons" }
 ];

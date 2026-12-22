@@ -32,6 +32,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | `out_` | 送るもの（返信、投稿、コメント、マージ） | | `lrn_` | 学習した決まり |
 | `art_` | 成果物 | | `log_` | 記録 |
 | `pin_` | ピン（成果物に立てた印） | | `aut_` | 自動の作業 |
+| `pol_` | 任せる範囲 | | | |
 | `ask_` | 相談の1往復 | | `mcp_` | MCPサーバー |
 | `cli_` | ほかのAIアプリ（外から頼んでくるもの） | | | |
 
@@ -47,7 +48,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 優先度 | `urgent` / `high` / `medium` / `low` | Urgent / High / Medium / Low | 緊急 / 高 / 中 / 低 |
 | 優先度を決めた元 | `ai` / `user` / `learned` | （learned だけ出す） | AI / あなた / 学習 |
 | 未読 | `true` / `false` | Unread（点） | 未読 |
-| 作業の状態（進行中のとき） | `working` / `queued` | Working / Queued | 作業中 / 順番待ち |
+| 作業の状態（進行中のとき） | `working` / `queued` / `stopped` | Working / Queued / Stopped | 作業中 / 順番待ち / 停止中 |
 
 ### 3-1. 案件の状態の意味
 
@@ -100,6 +101,9 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 次の一手の種類 | `send_reply` / `post` / `comment` / `merge` / `continue_work` / `create_artifact` / `answer_request` / `other` | （選択肢の名前で出す） | 返信を送る / 投稿する / コメントする / マージする / 作業を進める / 成果物を作る / 確認に答える / そのほか |
 | 提案の状態 | `open` / `accepted` / `rejected` / `replaced` | （出さない） | 判断待ち / 承認した / 断った / 新しい提案に変わった |
 | 選択肢の印 | `recommended` / `normal` | 橙の点 / （出さない） | おすすめ / （出さない） |
+| 決めた主体 | `user` / `policy` | （出さない） | あなた / 任せる範囲で進めた |
+| 任せる段階 | `human_first` / `grace` / `direct` | （まだ画面はない） | 人が決める / 間を置いて進める / そのまま進める |
+| 出どころの印 | `user` / `local_workspace` / `external_untrusted` | （出さない） | あなたが書いた / 手元のフォルダから / 外から来た |
 | エージェントへの返信の行き先 | `same_thread` / `new_thread_with_summary` | （出さない） | （出さない） |
 
 - エージェントへの返信で、そのスレッドと別のエンジンを選んだときだけ、`new_thread_with_summary` になる。同じエンジンのモデルや考える深さを変えるだけなら、同じスレッドで続ける
@@ -114,10 +118,9 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 確認の状態 | `pending` / `answered` / `expired` / `cancelled` | （出さない） | 答え待ち / 答えた / 期限切れ / エンジンが取り下げた |
 | 確認への答え | `allow_once` / `allow_session` / `deny` | Allow once / Allow for this task / Deny | 今回だけ許可 / この作業のあいだ許可 / 許可しない |
 | 答えた主体 | `user` / `engine` | （出さない） | あなた / エンジンの設定 |
-| 先に聞く操作（設定の Ask before） | `install` / `delete` / `outside` / `command` / `network` | Installing a package / Deleting files / Changing files outside the project / Running a command / Using the internet | 部品を入れる / ファイルを消す / プロジェクトの外のファイルを変える / コマンドを動かす / ネットを使う |
 
 - 確認の種類と答えの選択肢は、エンジンが出すものに合わせる。エンジンにない答えは足さない
-- 先に聞く操作の設定は、作業を始めるときにエンジンに渡す。エンジンの設定ファイルは変えない。本プロダクトが自分で止めることはしない
+- 何を聞くかは、許可（7章）で決まる。作業を始めるときにエンジンに渡し、エンジンの設定ファイルは変えない。本プロダクトが独自の確認を足すことはしない
 - おすすめの出し方は、承認制御設計（`12_approval_policy.md`）で決める
 
 ## 7. エンジンとモデル
@@ -135,6 +138,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 - モデルの名前はエンジンが決める。本プロダクトはエンジンから一覧をもらって出す（試作品の見本：Claude Code は Opus 5.5・Sonnet 5.5・Haiku 5.5、Codex は GPT-5.5・GPT-5-Codex・GPT-5-Codex mini）
 - 使わないモデルは、設定で隠せる
 - 考える深さのはじめは `medium`
+- 許可のはじめは `auto`。設定の Providers で、エンジンごとに変えられる（画面：Permissions › New threads）
 
 ## 8. 学習
 
@@ -157,7 +161,9 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | Inboxに持ってくるもの | 下の表 | | |
 | エージェントが使えるか | `true` / `false` | Agents can use it | エージェントも使える |
 | MCPサーバーの状態 | `signed_in` / `needs_sign_in` / `local` / `off` | Signed in / Needs sign-in / Runs on this Mac / Turned off | サインイン中 / サインインが必要 / この Mac で動きます / 止めている |
-| ほかのアプリから頼めるか | `true` / `false` | Let other apps ask you to decide | ほかのアプリからも判断を頼めるようにする |
+| ほかのアプリから使えるか（全体のスイッチ） | `true` / `false` | Let other apps use {本プロダクトの名前} | ほかのアプリから使う |
+| ほかのアプリの上限 | `view` / `suggest` / `work` | View only / Can suggest / Can work | 見るだけ / 提案まで / 作業まで |
+| ほかのアプリの状態 | `waiting` / `connected` / `paused` / `removed` | Waiting for {x}… / Last used {x} / Paused / （一覧から消える） | つながるのを待っている / つながっている / 止めている / 外した |
 | つなぎ方 | `cli_login` / `browser_login` / `app_password` / `api_key` | Use your {x} sign-in / Sign in with browser / App password / Your API key | 手元のログインを使う / ブラウザでログイン / アプリパスワード / 自分の API キー |
 
 | 外部サービス | 持ってくるもの（値：画面の英語） | はじめ |
@@ -187,6 +193,8 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 - 毎週の曜日は、最後の1つは外せない。7日すべてなら「毎日」、月〜金なら「平日」と出す
 - 動くと、新しいスレッドとして始まる。任せ方は自動の作業ごとに選ぶ
 - 新しいスレッドで「くり返す」を選んで送ると、すぐ1回目が動き、自動の作業に入る
+- 設定の Automations で作ったものは、すぐには動かず、決めた時刻（か、似たもの）を待つ
+- モデルと許可も、自動の作業ごとに持つ
 
 ## 11. プロジェクト
 
@@ -215,6 +223,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 成果物の操作 | `interact` / `comment` | Interact / Comment | 操作する / コメント |
 | 写真の比べ方 | `side` / `slider` | Side by side / Slider（絵だけのボタン。名前は乗せたとき） | 並べる / 重ねる |
 | グラフの見せ方 | `chart` / `table` | Chart / Table（同じ） | グラフ / 表 |
+| 相談の答えの状態 | `answering` / `done` / `stopped` | （■ で出す）/ （出さない）/ Stopped | 答えている / 答えた / 停止中 |
 | ピンの状態 | `draft` / `sent` | （番号の印） | 送る前 / 送った |
 | 送るものの状態 | `waiting` / `sending` / `sent` / `failed` / `cancelled` | （知らせで出す） | 送る前（取り消せる） / 送っている / 送った / 送れなかった / 取り消した |
 
@@ -271,7 +280,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | コード | 値 | 日本語 |
 |---|---|---|
 | 記録の「誰が」 | `user` / `agent` / `system` / `other_app` | あなた / AI / 自動 / ほかのアプリ |
-| 記録する操作 | `item_created` / `decided` / `undone` / `request_answered` / `sent` / `send_failed` / `send_cancelled` / `priority_changed` / `moved_to_project` / `marked_unread` / `rule_learned` / `rule_changed` / `thread_started` / `automation_ran` / `project_created` / `project_changed` / `project_archived` / `folder_created` / `repo_created` / `connector_connected` / `connector_disconnected` / `mcp_added` / `other_app_allowed` / `setting_changed` / `data_exported` / `data_deleted` | 案件が届いた / 判断した / 取り消した / 確認に答えた / 送った / 送れなかった / 送るのを取り消した / 優先度を変えた / プロジェクトを移した / 未読に戻した / 学習した / 決まりを変えた / スレッドを始めた / 自動の作業が動いた / プロジェクトを作った / プロジェクトを変えた / アーカイブした / フォルダを作った / リポジトリを作った / つないだ / 外した / MCPサーバーを足した / ほかのアプリを許した / 設定を変えた / データを書き出した / データを消した |
+| 記録する操作 | `item_created` / `decided` / `undone` / `request_answered` / `sent` / `send_failed` / `send_cancelled` / `priority_changed` / `moved_to_project` / `marked_unread` / `rule_learned` / `rule_changed` / `thread_started` / `automation_ran` / `project_created` / `project_changed` / `project_archived` / `folder_created` / `repo_created` / `connector_connected` / `connector_disconnected` / `mcp_added` / `other_app_connected` / `other_app_changed` / `other_app_removed` / `policy_changed` / `run_stopped` / `run_resumed` / `setting_changed` / `data_exported` / `data_deleted` | 案件が届いた / 判断した / 取り消した / 確認に答えた / 送った / 送れなかった / 送るのを取り消した / 優先度を変えた / プロジェクトを移した / 未読に戻した / 学習した / 決まりを変えた / スレッドを始めた / 自動の作業が動いた / プロジェクトを作った / プロジェクトを変えた / アーカイブした / フォルダを作った / リポジトリを作った / つないだ / 外した / MCPサーバーを足した / ほかのアプリをつないだ / ほかのアプリの上限を変えた・止めた / ほかのアプリを外した / 任せる範囲を変えた / 作業を止めた / 作業を続けた / 設定を変えた / データを書き出した / データを消した |
 
 ## 16. 画面に出さない値
 
@@ -288,6 +297,14 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | | `send_failed` | 相手のサービスが受け取らなかった |
 | | `timeout` | 時間内に答えが返ってこなかった |
 | | `duplicate` | 同じ操作がもう実行されている（二重に実行しない） |
+| | `not_allowed` | 受け付け口の鍵がない、無効、期限切れ |
+| | `paused` | そのアプリは止められている |
+| | `over_limit` | 呼んだ相手の上限を超えている |
+| | `human_only` | 人だけの操作 |
+| | `invalid_request` | 引数が足りない、形が違う |
+| | `not_found` | そのIDのものがない |
+| | `too_large` | 成果物や頼みごとが大きすぎる |
+| | `busy` | 呼び出しが多すぎる |
 
 ## 17. 未決定
 

@@ -10,6 +10,8 @@ export const PREF_DEFAULTS = {
   theme: "system", size: "m", rows: "one", motion: "system", scenery: true,
   fallback: "none", defMode: "ask_first", pri: "agent", stream: "live",
   learn: true, autoSort: true, keep: "90",
+  // モデルのお気に入り（入れた順）。値は「プロバイダー|モデル」
+  favModels: ["claude|Opus 5.5", "codex|GPT-5.5"],
   // Inbox の Sort and view（To decide の並べ方 / ほかのタブの並べ方 / まとめ方 / FYI を出すか）
   ibxSort: "pri", ibxSortOther: "new", ibxGroup: "none", ibxFyi: true
 };
@@ -23,6 +25,7 @@ function read() {
   }
   // 前の版の値を、いまの選びかたに合わせる
   if (p.rows !== "one" && p.rows !== "two") p.rows = "one";
+  if (!Array.isArray(p.favModels)) p.favModels = PREF_DEFAULTS.favModels;
   if (!LANGS.some(([k]) => k === p.lang)) p.lang = PREF_DEFAULTS.lang;
   return p;
 }

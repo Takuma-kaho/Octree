@@ -6,6 +6,7 @@ import { captureSegs, playSegs } from "../shell/seg.js";
 import { projMark } from "../shell/project-mark.js";
 import { learnFromHide, learnFromPriority } from "../data/demo-settings.js";
 import { PRI, PRI_NAME, priMenu } from "../shell/pri-menu.js";
+import { haltBtn } from "../shell/agent-ui.js";
 const TABS = [
   ["decide", "To decide"],
   ["progress", "In progress"],
@@ -129,7 +130,7 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
         tab === "decide"
           ? bars(x.pri)
           : tab === "progress"
-            ? `<span class="ibx-work${x.work === "Queued" ? " is-queued" : ""}">${x.work}</span>`
+            ? `<span class="ibx-work${x.work === "Queued" ? " is-queued" : x.work === "Stopped" ? " is-stopped" : ""}">${x.work}</span>`
             : "";
       const unread = tab === "decide" && x.unread;
       return `${head}<li class="ibx-row${i === sel ? " is-sel" : ""}${priFor === x.id ? " is-menu" : ""}${x.worth ? " is-low" : ""}${unread ? " is-unread" : ""}" data-i="${i}" data-id="${x.id}" style="--i:${i}">
@@ -145,7 +146,9 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
                 <button type="button" class="ibx-hb" title="Mark done  E" aria-label="Mark done" data-act="done">${ICON.done}</button>
                 <button type="button" class="ibx-hb" title="Hide  X" aria-label="Hide" data-act="hide">${ICON.hide}</button>
               </span>`
-            : ""
+            : tab === "progress" && x.work !== "Queued"
+              ? `<span class="ibx-hover">${haltBtn(x.work === "Stopped", "ibx-hb", 'data-act="halt"')}</span>`
+              : ""
         }
       </li>`;
     }).join("");
@@ -386,6 +389,7 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
     const r = e.target.closest(".ibx-row");
     if (!r) return;
     const a = e.target.closest("[data-act]");
+    if (a?.dataset.act === "halt") { const x = visible()[Number(r.dataset.i)]; x.work = x.work === "Stopped" ? "Working" : "Stopped"; return renderList(false); }
     if (a) return a.dataset.act === "pri" ? togglePri(Number(r.dataset.i)) : a.dataset.act === "done" ? markDone(Number(r.dataset.i)) : openWhy(Number(r.dataset.i));
     if (e.target.closest(".ibx-hb")) return;
     openRow(Number(r.dataset.i));

@@ -43,5 +43,32 @@ export function playSegs(root, prev = new Map()) {
     }
     put(pos);
     t.dataset.pos = to;
+    // 英語で描いてから訳すので、文字の幅が変わる。訳したあとにもう一度合わせる
+    requestAnimationFrame(() => {
+      if (!on.isConnected || !on.classList.contains("is-on") || !on.offsetWidth) return;
+      const p2 = y ? [on.offsetTop + inset, on.offsetHeight - inset * 2] : [on.offsetLeft + inset, on.offsetWidth - inset * 2];
+      if (p2.join(",") === t.dataset.pos) return;
+      put(p2);
+      t.dataset.pos = p2.join(",");
+    });
+  });
+}
+
+// オン・オフのスイッチ：描き直しで部品が入れ替わるので、前の位置から滑らせる
+export function captureSwitches(root) {
+  const prev = new Map();
+  root.querySelectorAll('[role="switch"]').forEach((b) => prev.set(b.dataset.stSw, b.classList.contains("is-on")));
+  return prev;
+}
+export function playSwitches(root, prev) {
+  root.querySelectorAll('[role="switch"]').forEach((b) => {
+    const was = prev.get(b.dataset.stSw), on = b.classList.contains("is-on");
+    if (was === undefined || was === on) return;
+    // 前の位置に置くあいだは、動きを切る（切らないと、置く動きと打ち消し合って滑らない）
+    b.classList.add("is-still");
+    b.classList.toggle("is-on", was);
+    void b.offsetWidth;
+    b.classList.remove("is-still");
+    b.classList.toggle("is-on", on);
   });
 }
