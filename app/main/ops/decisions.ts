@@ -337,7 +337,7 @@ export function decide(ctx: Context, op: Input) {
       state_changed_at: item.state_changed_at
     },
     proposal: proposal?.id,
-    request: p.request
+    request: d.request?.id
   };
   const learned = p.kind === "hide" ? learnHide(ctx, item, previous, p.body ?? "") : null;
   if (learned) p.status = "Hidden · rule learned";
@@ -353,7 +353,7 @@ export function decide(ctx: Context, op: Input) {
     proposal_id: proposal?.id ?? null,
     option_id: p.option?.id ?? null,
     kind: p.kind,
-    decided_by: delegated ? "policy" : "user",
+    decided_by: caller.actor === "user" ? "user" : "policy",
     policy_id: delegated ? route.policy_id : null,
     reply_text: p.body ?? null,
     reply_route: op.name.startsWith("reply") ? replyRoute : null,
@@ -363,6 +363,7 @@ export function decide(ctx: Context, op: Input) {
   if (proposal) update(db, "proposals", proposal.id, { state: p.option ? "accepted" : "rejected" });
   if (p.request)
     update(db, "requests", p.request, { state: "answered", answered_by: "user", answer: p.answer ?? null });
+  else if (d.request) update(db, "requests", d.request.id, { state: "cancelled" });
   if (p.request && p.answer && p.option) learnAnswer(ctx, item, previous, p.request, p.option.label);
   if (p.external) send(ctx, d, p, previous, key, until, op);
   else if (p.state === "in_progress" || replyRoute === "new_thread_with_summary")

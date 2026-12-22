@@ -46,13 +46,18 @@ export function undo(ctx: Context, key: string, returning = false, failed = fals
   )
     fail("timeout", "The undo period has ended. Open the item to review it.");
   const prev = json(entry.previous) as Change;
+  // 判断と優先度は別の列を戻す。新しい同種の変更や同じ学習回数だけを守る。
   if (
     !returning &&
     one(
       db,
-      `SELECT 1 FROM undo_changes WHERE undone_at IS NULL AND rowid>(SELECT rowid FROM undo_changes WHERE id=?) AND (item_id=? OR json_extract(previous,'$.counter')=?)`,
+      `SELECT 1 FROM undo_changes WHERE undone_at IS NULL
+       AND rowid>(SELECT rowid FROM undo_changes WHERE id=?)
+       AND ((item_id=? AND (json_type(previous,'$.item.priority') IS NOT NULL)=?)
+         OR json_extract(previous,'$.counter')=?)`,
       id,
       itemId,
+      Number(prev.item.priority !== undefined),
       prev.counter ?? null
     )
   )
