@@ -352,7 +352,8 @@ setTimeout(() => {
 }, 1200);
 
 // ---------- 裏からのできごと ----------
-// 文字の大きさ・動き・テーマは画面全体に効かせる。言語・時刻・行・送るキーは、全部の画面を描き直す
+// 文字の大きさ・動き・テーマは画面全体に効かせる。時刻・行・送るキーは、このあとの update で変わったところだけが直る
+// （はじめから描き直すと、書いている途中の欄が閉じてしまう）
 function onSettings(before: Settings): void {
   const now = prefs();
   const changed = (...keys: (keyof Settings)[]): boolean => keys.some((k) => before[k] !== now[k]);
@@ -362,11 +363,6 @@ function onSettings(before: Settings): void {
     tour.refresh();
   }
   if (changed("text_size", "reduce_motion", "scenery")) thread.refresh();
-  if (changed("inbox_rows", "time_format", "send_key", "language")) {
-    inbox.refresh();
-    item.refresh();
-    thread.refresh();
-  }
 }
 let wiped = false;
 store.on((change) => {

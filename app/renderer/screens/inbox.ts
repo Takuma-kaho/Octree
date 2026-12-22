@@ -173,7 +173,12 @@ export function initInbox({
     );
   }
 
+  // 絞っていたところの最後の1件が片づいたら、絞り込みもやめる（印が消えて、外せなくなるため）
+  function freeFilter(): void {
+    if (source !== "all" && !inTab().some((x) => x.source === source)) source = "all";
+  }
   function renderChips(draw: Draw = paint): void {
+    freeFilter();
     const base = inTab();
     draw(
       chipsEl,
@@ -387,6 +392,7 @@ export function initInbox({
     )
       .then((out) => {
         if (!out) return;
+        freeFilter();
         select(Math.min(Math.max(i, 0), visible().length - 1));
         renderTabs();
         renderChips();
