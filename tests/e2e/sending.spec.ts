@@ -43,7 +43,7 @@ test("送る選択肢のない案件の下書きも、「送る」と ⌘↵ で
     else {
       // 画面で直した文が送られる
       await page.locator("[data-draft]").click();
-      await page.keyboard.press("Meta+a");
+      await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("直した文");
       await page.keyboard.press("Meta+Enter");
     }

@@ -177,7 +177,7 @@ test("送るのは画面に出ている下書きだけ。見ているあいだ�
   await page.waitForTimeout(500);
   expect(await stateOf(page, "itm_D04")).toBe("needs_decision");
   // 自分で直した文は、よそから変わっても残り、そのまま送られる
-  await page.keyboard.press("Meta+a");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("自分で直した文");
   await outside("よそで書かれた文");
   await page.waitForTimeout(350);
@@ -353,7 +353,7 @@ test("スレッドの返信、新しいスレッドの箱で選んだもの、�
   await page.locator('.ibx-tab[data-tab="decide"]').click();
   await row(page, "itm_D04").click();
   await page.locator("[data-draft]").click();
-  await page.keyboard.press("Meta+a");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("閉じる直前の文");
   await app.close();
 

@@ -158,6 +158,8 @@ test("フォーカスのあるボタンの Enter は、そのボタンだけを�
 test("話しているあいだに検索や設定を重ねたら、閉じてから Space を離しても送らない", async ({ page }) => {
   await enterInbox(page);
   await row(page, MAIL).click();
+  // 開く前に押した Space は、一覧のもの。遅い機械でも、開いてから押す
+  await expect(page.locator("#item")).toBeVisible();
   // 重ねたときに、もうやめている。閉じてから離しても同じ
   for (const [open, at] of [
     ["Meta+k", "#search"],

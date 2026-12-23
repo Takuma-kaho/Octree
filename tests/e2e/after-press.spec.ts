@@ -185,7 +185,7 @@ test("変換の途中で答えが届いても、確定した文だけが欄に�
   // 待つあいだに空にして書いた文は、同じ文字で始まっていても別の文
   await field(page).fill("続けて");
   await page.keyboard.press("Enter");
-  await page.keyboard.press("Meta+a");
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Backspace");
   await page.keyboard.type("続けて確認して");
   await expect(page.locator(".nt-you", { hasText: "続けて" })).toHaveCount(2);
