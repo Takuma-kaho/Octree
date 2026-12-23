@@ -598,7 +598,7 @@ ${esc(e.out)}</pre></details>`;
     const s = statusOf(x.id);
     return isPerson(x) || !(x.work_state === "working" || s === "stopped")
       ? ""
-      : haltBtn(s === "stopped", cls, "data-nthalt");
+      : haltBtn(s === "stopped", cls, "data-nthalt", "S");
   };
 
   function threadHtml(anim: boolean): string {
@@ -613,7 +613,7 @@ ${esc(e.out)}</pre></details>`;
       ? ""
       : dockOpen
         ? composerHtml("dock", anim)
-        : `<button type="button" class="nt-replypill${dockFresh ? " is-in" : ""}" data-ntdock>Reply…</button>${haltHtml(t)}`;
+        : `<button type="button" class="nt-replypill${dockFresh ? " is-in" : ""}" data-ntdock title="Reply  R">Reply…</button>${haltHtml(t)}`;
     const tag =
       st === "done"
         ? `<span class="nt-tag is-done">${IC.check}${esc(x.ai_line || "Done")}</span>`
@@ -983,6 +983,12 @@ ${esc(e.out)}</pre></details>`;
   }
 
   // ---------- 操作 ----------
+  function halt(): void {
+    const x = T().item;
+    void once(`run:${x.id}`, () =>
+      store.call(x.work_state === "stopped" ? "resume_run" : "stop_run", { item_id: x.id })
+    ).catch(failed(x.title, { engine: engineOf(x.source) }));
+  }
   root.addEventListener("click", (e) => {
     const t = targetOf(e);
     if (!t) return;
@@ -1126,12 +1132,7 @@ ${esc(e.out)}</pre></details>`;
       setBox({ refs: box().refs.filter((_, i) => i !== Number(ur.dataset.ntunref)) });
       return render(true);
     }
-    if (t.closest("[data-nthalt]")) {
-      const x = T().item;
-      return void once(`run:${x.id}`, () =>
-        store.call(x.work_state === "stopped" ? "resume_run" : "stop_run", { item_id: x.id })
-      ).catch(failed(x.title, { engine: engineOf(x.source) }));
-    }
+    if (t.closest("[data-nthalt]")) return halt();
     if (t.closest("[data-ntdock]")) {
       dockOpen = true;
       dockFresh = true;
@@ -1257,6 +1258,11 @@ ${esc(e.out)}</pre></details>`;
       dockOpen = true;
       dockFresh = true;
       render(true);
+    }
+    // ボタンが出ているときだけ
+    if (e.key.toLowerCase() === "s" && root.querySelector("[data-nthalt]")) {
+      e.preventDefault();
+      halt();
     }
   });
 

@@ -288,6 +288,19 @@
 .keys-tip .tr .x:hover { background: var(--hover); }
 .keys-tip .tr .x svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 
+/* 消す・外す前の確認（どの画面からでも、いちばん手前の真ん中に1枚） */
+.cf { position: absolute; inset: 0; z-index: 210; display: grid; place-items: center; background: var(--scrim); animation: itm-fadein .15s ease both; }
+.cf-box { width: 300px; max-width: calc(100% - 32px); padding: 16px; border: 1px solid var(--hair); border-radius: 13px; background: var(--popover); box-shadow: 0 24px 50px -26px rgba(0, 0, 0, .6); animation: itm-pop .18s var(--ease) both; }
+.cf-box b { display: block; font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; }
+.cf-box p { margin: 5px 0 0; color: var(--record); font-size: 13px; }
+.cf-f { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.cf-btn { height: 30px; padding: 0 12px; border: 1px solid var(--hair); border-radius: 8px; font-size: 13px; white-space: nowrap; transition: background-color .12s, opacity .12s; }
+.cf-btn:hover:where(:not(:disabled)) { background: var(--hover); }
+.cf-btn.is-red { border-color: transparent; background: var(--record); color: #fff; }
+.cf-btn.is-red:hover:where(:not(:disabled)) { background: color-mix(in srgb, var(--record) 88%, #000); }
+.cf-btn:disabled { opacity: .4; cursor: default; }
+.cf-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
 /* プロジェクトを作る・直す小窓（サイドバーの + と右クリック、設定の Projects から） */
 .pe-layer { position: absolute; inset: 0; z-index: 200; pointer-events: none; }
 .pe-layer > .pe { position: absolute; top: 0; left: 0; width: 300px; min-width: 0; padding: 10px; pointer-events: auto; }
@@ -336,9 +349,9 @@
 .pe-arch:hover { background: var(--hover); color: var(--fg); }
 .pe-arch svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .pe-btn { height: 28px; padding: 0 12px; border-radius: 8px; color: var(--muted); font-size: 13.5px; }
-.pe-btn:hover { background: var(--hover); color: var(--fg); }
+.pe-btn:hover:where(:not(:disabled)) { background: var(--hover); color: var(--fg); }
 .pe-btn.is-pri { background: var(--fg); color: var(--card); }
-.pe-btn.is-pri:hover { opacity: .9; }
+.pe-btn.is-pri:hover:where(:not(:disabled)) { opacity: .9; }
 .pe-btn:disabled { opacity: .4; cursor: default; }
 
 .app { position: relative; }

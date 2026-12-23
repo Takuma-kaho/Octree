@@ -111,6 +111,7 @@ export const SETTINGS: readonly StringRow[] = [
   ["Account", "アカウント", "账户", "帳號", "계정", "Cuenta", "Conta", "Compte", "Konto"],
   ["Uses the plan you already pay for. To use another account, sign out and sign in again.", "すでに払っているプランを使います。別のアカウントにするときは、サインアウトしてサインインし直してください。", "使用你已付费的方案。要换账户，请退出后重新登录。", "使用你已付費的方案。要換帳號，請登出後重新登入。", "이미 결제한 요금제를 사용합니다. 다른 계정을 쓰려면 로그아웃 후 다시 로그인하세요.", "Usa el plan que ya pagas. Para usar otra cuenta, cierra sesión y vuelve a entrar.", "Usa o plano que você já paga. Para usar outra conta, saia e entre de novo.", "Utilise l’offre que vous payez déjà. Pour un autre compte, déconnectez-vous puis reconnectez-vous.", "Nutzt das Abo, das du schon bezahlst. Für ein anderes Konto ab- und wieder anmelden."],
   ["Sign out", "サインアウト", "退出登录", "登出", "로그아웃", "Cerrar sesión", "Sair", "Se déconnecter", "Abmelden"],
+  ["Sign out of {x}?", "{x}からサインアウトしますか？", "退出 {x}？", "登出 {x}？", "{x}에서 로그아웃할까요?", "¿Cerrar sesión en {x}?", "Sair do {x}?", "Se déconnecter de {x} ?", "Von {x} abmelden?"],
   ["Sign in", "サインイン", "登录", "登入", "로그인", "Iniciar sesión", "Entrar", "Se connecter", "Anmelden"],
   ["New threads can’t use it until you sign in.", "サインインするまで、新しいスレッドでは使えません。", "登录前，新会话无法使用它。", "登入前，新對話無法使用它。", "로그인하기 전에는 새 스레드에서 쓸 수 없습니다.", "Los hilos nuevos no pueden usarlo hasta que inicies sesión.", "Novas conversas não podem usá-lo até você entrar.", "Les nouveaux fils ne peuvent pas l’utiliser avant votre connexion.", "Neue Threads können es erst nach der Anmeldung nutzen."],
   ["Waiting for your browser", "ブラウザを待っています", "正在等待浏览器", "正在等待瀏覽器", "브라우저를 기다리는 중", "Esperando a tu navegador", "Aguardando seu navegador", "En attente du navigateur", "Warte auf deinen Browser"],
@@ -178,6 +179,8 @@ export const SETTINGS: readonly StringRow[] = [
   ["Enter to save", "Enter で保存", "Enter 保存", "Enter 儲存", "Enter로 저장", "Enter para guardar", "Enter para salvar", "Entrée pour enregistrer", "Enter zum Sichern"],
   ["esc to cancel", "esc でやめる", "esc 取消", "esc 取消", "esc로 취소", "esc para cancelar", "esc para cancelar", "esc pour annuler", "esc zum Abbrechen"],
   ["Rule deleted", "ルールを削除しました", "已删除规则", "已刪除規則", "규칙을 삭제했습니다", "Regla eliminada", "Regra excluída", "Règle supprimée", "Regel gelöscht"],
+  ["Delete this rule?", "このルールを削除しますか？", "删除这条规则？", "刪除這條規則？", "이 규칙을 삭제할까요?", "¿Eliminar esta regla?", "Excluir esta regra?", "Supprimer cette règle ?", "Diese Regel löschen?"],
+  ["Delete this automation?", "この自動の作業を削除しますか？", "删除此自动化？", "刪除此自動化？", "이 자동화를 삭제할까요?", "¿Eliminar esta automatización?", "Excluir esta automação?", "Supprimer cette automatisation ?", "Diese Automation löschen?"],
   ["You wrote this", "自分で書いたルール", "你自己写的", "你自己寫的", "직접 작성함", "La escribiste tú", "Você escreveu", "Écrite par vous", "Von dir geschrieben"],
   ["Your reason for hiding “{x}”", "「{x}」を非表示にしたときの理由", "隐藏“{x}”时的理由", "隱藏「{x}」時的理由", "“{x}”을(를) 숨긴 이유", "Tu motivo para ocultar “{x}”", "Seu motivo para ocultar “{x}”", "Votre raison de masquer « {x} »", "Dein Grund, „{x}“ auszublenden"],
 
@@ -225,6 +228,7 @@ export const SETTINGS: readonly StringRow[] = [
   ["Kept in your Mac’s Keychain", "Mac のキーチェーンに保管します", "保存在 Mac 的钥匙串中", "儲存在 Mac 的鑰匙圈中", "Mac 키체인에 보관", "Guardado en el llavero de tu Mac", "Guardado nas Chaves do Mac", "Conservé dans le trousseau de votre Mac", "Im Schlüsselbund deines Macs gespeichert"],
   ["Another account", "別のアカウント", "其他账户", "其他帳號", "다른 계정", "Otra cuenta", "Outra conta", "Autre compte", "Weiteres Konto"],
   ["Disconnect", "接続を解除", "断开连接", "中斷連線", "연결 해제", "Desconectar", "Desconectar", "Déconnecter", "Trennen"],
+  ["Disconnect {x}?", "{x}の接続を解除しますか？", "断开 {x}？", "中斷 {x}？", "{x} 연결을 해제할까요?", "¿Desconectar {x}?", "Desconectar {x}?", "Déconnecter {x} ?", "{x} trennen?"],
   ["Mail that needs a reply", "返信が要るメール", "需要回复的邮件", "需要回覆的郵件", "답장이 필요한 메일", "Correo que necesita respuesta", "E-mails que precisam de resposta", "E-mails à répondre", "Mails, die eine Antwort brauchen"],
   ["All new mail", "新しいメールすべて", "所有新邮件", "所有新郵件", "모든 새 메일", "Todo el correo nuevo", "Todos os e-mails novos", "Tous les nouveaux e-mails", "Alle neuen Mails"],
   ["Nothing", "なし", "无", "無", "없음", "Nada", "Nada", "Rien", "Nichts"],
@@ -311,7 +315,7 @@ export const SETTINGS: readonly StringRow[] = [
   ["Danger zone", "注意が必要な操作", "危险操作", "危險操作", "위험 구역", "Zona de peligro", "Zona de perigo", "Zone dangereuse", "Gefahrenbereich"],
   ["Delete all data", "すべてのデータを削除", "删除所有数据", "刪除所有資料", "모든 데이터 삭제", "Eliminar todos los datos", "Excluir todos os dados", "Supprimer toutes les données", "Alle Daten löschen"],
   ["Removes items, decisions, and learned rules from this computer.", "このコンピュータから、案件・判断・ルールを削除します。", "从此电脑中删除事项、决定和学到的规则。", "從此電腦中刪除事項、決定和學到的規則。", "이 컴퓨터에서 항목, 결정, 학습한 규칙을 지웁니다.", "Borra elementos, decisiones y reglas aprendidas de este ordenador.", "Remove itens, decisões e regras aprendidas deste computador.", "Supprime éléments, décisions et règles apprises de cet ordinateur.", "Entfernt Einträge, Entscheidungen und gelernte Regeln von diesem Computer."],
-  ["Delete everything? This can’t be undone.", "すべて消しますか？元に戻せません。", "删除全部内容？此操作无法撤销。", "刪除全部內容？此動作無法復原。", "모두 삭제할까요? 되돌릴 수 없습니다.", "¿Eliminarlo todo? No se puede deshacer.", "Excluir tudo? Não dá para desfazer.", "Tout supprimer ? C’est irréversible.", "Alles löschen? Das lässt sich nicht rückgängig machen."],
+  ["Delete all data?", "すべてのデータを削除しますか？", "删除所有数据？", "刪除所有資料？", "모든 데이터를 삭제할까요?", "¿Eliminar todos los datos?", "Excluir todos os dados?", "Supprimer toutes les données ?", "Alle Daten löschen?"],
   ["Delete…", "削除…", "删除…", "刪除…", "삭제…", "Eliminar…", "Excluir…", "Supprimer…", "Löschen …"],
 
   // About

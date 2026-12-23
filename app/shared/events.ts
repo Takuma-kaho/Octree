@@ -35,5 +35,7 @@ export type OctreeEvent =
   | { type: "send.ended"; outbound_id: string; item_id: string; result: "sent" | "returned" | "failed" }
   | { type: "settings.changed"; settings: Settings }
   | { type: "world.changed"; lists: Partial<WorldLists> }
+  // 窓がフルスクリーンになった・戻った（窓のボタンの場所を空けるか）。画面を読み終えたときにも、いまの形を知らせる
+  | { type: "window.changed"; fullscreen: boolean }
   // すべて消した。はじめから開き直す
   | { type: "data.deleted" };

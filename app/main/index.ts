@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, session } from "electron";
 import { join } from "node:path";
+import type { OctreeEvent } from "@shared/events";
 import { IPC_CALL, IPC_EVENT } from "@shared/ipc";
 import { Language } from "@shared/model/settings";
 import { startClock } from "./clock";
@@ -29,6 +30,11 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
     let win: BrowserWindow | undefined;
     const devUrl = app.isPackaged ? undefined : process.env["ELECTRON_RENDERER_URL"];
+    // 自分の画面だけに流す
+    const emit = (event: OctreeEvent): void => {
+      if (win && !win.isDestroyed() && isOwnOrigin(win.webContents.getURL(), devUrl))
+        win.webContents.send(IPC_EVENT, event);
+    };
     let backend: ReturnType<typeof createBackend>;
     try {
       backend = createBackend({
@@ -55,10 +61,7 @@ if (!app.requestSingleInstanceLock()) {
             .replace(/^zh-(TW|HK)$/, "zh-Hant")
             .replace(/^([a-z]{2})-[A-Z]{2}$/, "$1")
         ),
-        emit: (event) => {
-          if (win && !win.isDestroyed() && isOwnOrigin(win.webContents.getURL(), devUrl))
-            win.webContents.send(IPC_EVENT, event);
-        }
+        emit
       });
     } catch {
       // 例外には個人のパスが含まれ得る。窓がなくても終了して次回の起動を妨げない。
@@ -96,9 +99,9 @@ if (!app.requestSingleInstanceLock()) {
       ipcMain.removeHandler(IPC_CALL);
       backend.close();
     });
-    win = createWindow();
+    win = createWindow(emit);
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) win = createWindow();
+      if (BrowserWindow.getAllWindows().length === 0) win = createWindow(emit);
     });
   });
 

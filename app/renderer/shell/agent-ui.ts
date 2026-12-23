@@ -347,12 +347,13 @@ export function pickByNumber(e: KeyboardEvent, root: ParentNode): boolean {
 export const micHtml = (rec: boolean): string =>
   `<button type="button" class="ak-tb ak-mic${rec ? " is-rec" : ""}" data-ak-mic aria-label="${rec ? "Stop and insert" : "Talk"}" title="${rec ? "Stop and insert" : "Talk"}">${IC.mic}<span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>`;
 // 止める（■）・続ける（▶）。動いているものがある場所には必ず置く（進行中の一覧・スレッド・相談で同じもの）
-export const haltBtn = (stopped: boolean, cls: string, attr: string): string => {
+// key：吹き出しに添えるキー（相談と練習にはない）
+export const haltBtn = (stopped: boolean, cls: string, attr: string, key = ""): string => {
   const name = stopped ? "Continue" : "Stop";
   const mark = stopped
     ? '<path d="M5.8 4.2v7.6L12 8Z"/>'
     : '<rect x="4.5" y="4.5" width="7" height="7" rx="1.4"/>';
-  return `<button type="button" class="${cls} is-halt" ${attr} title="${name}" aria-label="${name}"><svg viewBox="0 0 16 16" aria-hidden="true">${mark}</svg></button>`;
+  return `<button type="button" class="${cls} is-halt" ${attr} title="${name}${key && `  ${key}`}" aria-label="${name}"><svg viewBox="0 0 16 16" aria-hidden="true">${mark}</svg></button>`;
 };
 export const sendHtml = (enabled: boolean): string =>
   `<button type="button" class="ak-send" data-ak-send aria-label="Send"${enabled ? "" : " disabled"}>${IC.send}</button>`;

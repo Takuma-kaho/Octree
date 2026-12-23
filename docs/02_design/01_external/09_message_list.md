@@ -1,7 +1,7 @@
 # メッセージ一覧
 
 状態：たたき台
-最終更新：2026-12-22
+最終更新：2026-12-23
 
 ## 1. 目的・方針
 
@@ -43,8 +43,15 @@
 | ID | 英語 | 日本語 | 出すとき |
 |---|---|---|---|
 | C01 | Why didn’t this need you? — Add a reason to hide similar ones too | なぜ要らなかった？ — 書くと、次から似たものも隠します | 非表示にするとき（書かなくてもよい。学習がオフなら、欄には「任意」だけ） |
-| C02 | Delete everything? This can’t be undone. | すべて消しますか？元に戻せません。 | すべて消すとき |
+| C02 | Delete all data? | すべてのデータを削除しますか？ | すべて消すとき（C04 も出す） |
 | C03 | An agent is still working. Quit anyway? | エージェントがまだ作業中です。終わりますか？ | 終わる前に聞く設定がオンで、作業中のとき |
+| C04 | This can’t be undone. | この操作は元に戻せません。 | 元に戻せないもの（C02・C05〜C07）の題の下 |
+| C05 | Delete this automation? | この自動の作業を削除しますか？ | 自動の作業を消すとき |
+| C06 | Delete this rule? | このルールを削除しますか？ | 決まりを消すとき |
+| C07 | Remove {x}? | {x}を外しますか？ | MCP サーバーを消すとき |
+| C08 | Remove {x}? | {x}を外しますか？ | ほかのアプリを外すとき（C04 は出さない） |
+| C09 | Disconnect {x}? | {x}の接続を解除しますか？ | つないだアプリを外すとき |
+| C10 | Sign out of {x}? | {x}からサインアウトしますか？ | エンジンからサインアウトするとき |
 
 ## 4. お知らせ（I）
 
@@ -64,7 +71,7 @@
 | I11 | Created {x} — Ready to use with Git / Also on GitHub · Private | {x} を作りました — Git ですぐ使えます／GitHub にも作りました · 非公開 | なし |
 | I12 | {x} connected — Things start coming into Inbox | {x} をつなぎました — Inbox に届きはじめます | なし |
 | I13 | {x} reconnected — Things come into Inbox again | {x} をつなぎ直しました — また Inbox に届きます | なし |
-| I14 | {x} disconnected — Nothing comes in from it now | {x} を外しました — もう届きません | なし |
+| I14 | {x} disconnected — Nothing comes in from it now | {x} の接続を解除しました — もう届きません | なし |
 | I15 | Signed in to {x} / Signed out of {x} | {x} にサインインしました／サインアウトしました | なし |
 | I16 | {x} added — Every agent can use it / Sign in to finish | {x} を足しました — どのエージェントも使えます／サインインして仕上げてください | なし |
 | I17 | Automation added — {x} | 自動の作業を足しました — {x} | なし |

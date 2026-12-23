@@ -18,7 +18,8 @@ const SETS: Record<ScreenKey, [name: string, rows: KeyRow[] | (() => KeyRow[])]>
       ["Open", ["↵"]],
       ["Done", ["E"]],
       ["Hide", ["X"]],
-      ["Undo", ["Z"]]
+      ["Undo", ["Z"]],
+      ["Stop / Continue", ["S"]]
     ]
   ],
   item: [
@@ -42,6 +43,7 @@ const SETS: Record<ScreenKey, [name: string, rows: KeyRow[] | (() => KeyRow[])]>
       ["Send", prefs().send_key === "cmd_enter" ? ["⌘", "↵"] : ["↵"]],
       ["New line", prefs().send_key === "cmd_enter" ? ["↵"] : ["⇧", "↵"]],
       ["Reply", ["R"]],
+      ["Stop / Continue", ["S"]],
       ["Back", ["esc"]]
     ]
   ]

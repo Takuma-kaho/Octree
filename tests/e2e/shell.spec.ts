@@ -1,4 +1,4 @@
-import { enterInbox, expect, test } from "./app";
+import { enterInbox, expect, openSettings, test } from "./app";
 
 test("はじめての練習から Inbox まで進み、案件を開ける", async ({ page, problems }) => {
   await expect(page.locator("#tour")).toBeVisible();
@@ -46,4 +46,73 @@ test("外のページへの移動と、新しい窓を止める", async ({ app, 
     .toEqual(["https://example.com/new", "https://example.com/move"]);
   expect(page.url()).toBe(before);
   expect(app.windows()).toHaveLength(1);
+});
+
+test("フルスクリーンのあいだだけ、左上のボタンを左端へ詰める", async ({ app, page }) => {
+  // 本当には切り替えず、窓が知らせたことにする
+  const say = (name: "enter-full-screen" | "leave-full-screen", full: boolean): Promise<void> =>
+    app.evaluate(
+      ({ BrowserWindow }, [event, now]) => {
+        const [win] = BrowserWindow.getAllWindows();
+        if (!win) throw new Error("window");
+        win.isFullScreen = () => now;
+        win.emit(event);
+      },
+      [name, full] as const
+    );
+  const mac = (await page.locator("html").getAttribute("data-os")) === "mac";
+  const left = (selector: string): Promise<number> =>
+    page.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().left));
+  const names = await left(".tr-name");
+  await say("enter-full-screen", true);
+  await expect.poll(() => left(".tr-name")).toBe(mac ? 18 : names);
+  await say("leave-full-screen", false);
+  await expect.poll(() => left(".tr-name")).toBe(names);
+
+  await enterInbox(page);
+  const [toggle, back] = [await left("#sidebarToggle"), await left("#navBack")];
+  await say("enter-full-screen", true);
+  await expect.poll(() => left("#sidebarToggle")).toBe(mac ? 14 : toggle);
+  // サイドバーと同じ幅の右は、動かない
+  expect(await left("#navBack")).toBe(back);
+  // 開き直しても、いまの形に合わせる
+  await page.reload();
+  await expect(page.locator(".ibx-row").first()).toBeVisible();
+  await expect.poll(() => left("#sidebarToggle")).toBe(mac ? 14 : toggle);
+  await say("leave-full-screen", false);
+  await expect.poll(() => left("#sidebarToggle")).toBe(toggle);
+});
+
+test("押せないボタンは、乗せても見た目が変わらない", async ({ page }) => {
+  await enterInbox(page);
+  const same = async (selector: string): Promise<void> => {
+    const b = page.locator(selector);
+    await expect(b).toBeDisabled();
+    const look = (): Promise<string[]> =>
+      b.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return [s.opacity, s.color, s.backgroundColor, s.borderTopColor];
+      });
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(200);
+    const before = await look();
+    await b.hover({ force: true });
+    // 色の変わる動き（0.15秒まで）が終わってから見る
+    await page.waitForTimeout(250);
+    expect(await look(), selector).toEqual(before);
+  };
+  await page.locator("#sideAddProject").click();
+  await same("[data-pe-save]");
+  await page.keyboard.press("Escape");
+  await page.locator('[data-nav="project"][data-id="prj_01"]').click();
+  await page.locator("#viewOptions").click();
+  await same('[data-vgroup="project"]');
+  await page.keyboard.press("Escape");
+  await openSettings(page, "rules");
+  await page.locator("[data-st-newrule]").first().click();
+  await same("[data-st-addrule]");
+  await page.keyboard.press("Escape");
+  await page.locator('.st-toc [data-st-page="other"]').click();
+  await page.locator('[data-st-sw="allow_other_apps"]').click();
+  await same('[data-st-dlg="connect"]');
 });

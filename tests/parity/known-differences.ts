@@ -7,7 +7,8 @@ export type KnownDifferenceId =
   | "search-halfwidth-kana-dakuten"
   | "recent-follows-what-was-opened"
   | "storage-shows-real-sizes"
-  | "background-thread-shows-its-mode";
+  | "background-thread-shows-its-mode"
+  | "keys-list-has-stop";
 
 export type KnownDifference = {
   id: KnownDifferenceId;
@@ -102,6 +103,14 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     intendedAppBehavior: "デモデータ仕様書 3章のとおり「裏で」を出す",
     affectedScenes: ["thread-C05"],
     allowedSelectors: ['[data-ntmenu="mode"]']
+  },
+  {
+    id: "keys-list-has-stop",
+    summary: "キーの一覧（Inbox）に、進行中の作業を止める・続ける S を載せる",
+    prototypeBehavior: "止める・続けるキーがなく、一覧にもない",
+    intendedAppBehavior: "選んでいる進行中の行に S が効くので、Inbox のキーの最後（6つ目）に出す",
+    affectedScenes: ["keys-inbox"],
+    allowedSelectors: ["#keys h6:nth-of-type(1) + .kg > div:nth-child(6)"]
   }
 ];
 
