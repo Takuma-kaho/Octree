@@ -3,10 +3,12 @@ import type { Priority } from "@shared/codes";
 import type { ItemSummary } from "@shared/model/item";
 import type { Settings } from "@shared/model/settings";
 import { SOURCES } from "../data/labels";
-import { store } from "../store";
+import { once, store } from "../store";
 import { esc } from "./dom";
 import { projMark } from "./project-mark";
 import { prefs } from "./prefs";
+import { undoFailed } from "./failure";
+import { toast } from "./toast";
 
 // agent_decides：まだ決まっていない（AIが決める）。棒はぜんぶ薄い
 export type PriChoice = Settings["default_priority"];
@@ -34,6 +36,29 @@ export const learnedLine = (x: ItemSummary, to: Priority): string =>
   x.sender
     ? `From now on, ${x.sender} arrives as ${PRI_NAME[to]}`
     : `From now on, items from ${SOURCES[x.source].name} arrive as ${PRI_NAME[to]}`;
+
+// それを知らせる。取り消すと、ルールも消える。back：戻したあとにすること
+export function tellLearned(
+  x: ItemSummary,
+  to: Priority,
+  undo_id: string | undefined,
+  back: () => void = () => {}
+): void {
+  const undo = (): void =>
+    void once(`undo:${undo_id}`, () => store.call("undo", { undo_id: undo_id ?? "" })).then((out) => {
+      if (!out) return;
+      shown.close();
+      back();
+    }, undoFailed(x.title));
+  const shown = toast(learnedLine(x, to), `Priority: ${PRI_NAME[to]}`, {
+    wrap: true,
+    ...(undo_id !== undefined && {
+      button: '<button type="button" data-undo><kbd>Z</kbd>Undo</button>',
+      line: true,
+      undo
+    })
+  });
+}
 
 // cls：is-right / is-up / is-new など、置き方と出方
 export const priMenu = (

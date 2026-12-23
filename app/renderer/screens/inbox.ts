@@ -140,6 +140,7 @@ export function initInbox({
   // ---------- 非表示にしたもの。store には理由も、前に隠したものもないので、変わるたびに一覧を取り直す ----------
   let hidden: OpOutput<"list_hidden">["items"] = [];
   let hiddenKey: string | null = null;
+  let hiddenAsked = 0;
   // 新しく隠した順。戻したものは、取り直すのを待たずに外す
   const hiddenItems = (): ItemSummary[] =>
     hidden
@@ -152,16 +153,17 @@ export function initInbox({
       .join();
     if (key === hiddenKey) return;
     hiddenKey = key;
+    const mine = ++hiddenAsked;
     store.call("list_hidden", {}).then(
       (out) => {
-        // あとから変わっていたら、そちらの答えを使う
-        if (hiddenKey !== key) return;
+        // あとから変わっていたら、そちらの答えを使う（同じものを隠し直すと、理由だけが変わる）
+        if (hiddenAsked !== mine) return;
         hidden = out.items;
         update();
       },
       () => {
         // 次に何かが変わったときに、もう一度取る
-        if (hiddenKey === key) hiddenKey = null;
+        if (hiddenAsked === mine) hiddenKey = null;
       }
     );
   }
@@ -606,6 +608,8 @@ export function initInbox({
   });
   hiddenBtnEl.addEventListener("click", (e) => {
     if (!near(e, "[data-hidden]")) return;
+    newTurn();
+    closeWhy();
     hiddenOn = !hiddenOn;
     source = "all";
     pick(-1);

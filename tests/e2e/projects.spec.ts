@@ -1,5 +1,17 @@
 import type { ElectronApplication, Page } from "@playwright/test";
-import { call, called, closeSettings, edit, enterInbox, expect, openSettings, shape, test } from "./app";
+import {
+  call,
+  called,
+  closeSettings,
+  edit,
+  enterInbox,
+  expect,
+  openSettings,
+  row,
+  sentTo,
+  shape,
+  test
+} from "./app";
 
 // プロジェクトを足す・変える（画面レイアウト P09）と、フォルダの場所の見せ方
 type Project = {
@@ -363,4 +375,73 @@ test("長い場所は、前を省略して最後の名前を残す。乗せる�
   // 短いものは、全部見えているので出さない
   await page.locator('[data-path="~/Developer/kissa-minato"]').focus();
   await expect(tip).toBeHidden();
+});
+
+test("名前を決めた ↵ を続けて押しても、開いている案件のメールは送らない", async ({ page, dataDir }) => {
+  await enterInbox(page);
+  await row(page, "itm_D04").click();
+  await expect(page.locator("#item .itm-title")).toBeVisible();
+  await menu(page, "prj_02", "name");
+  await page.keyboard.type("ミナト");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(250);
+  expect(sentTo(dataDir, "itm_D04")).toEqual([]);
+  expect((await one(page, "prj_02"))?.name).toBe("ミナト");
+});
+
+test("作っているあいだに名前を直したら同じもの、全部を打ちかえたら別のもの。答えが届かなくても、直した名前で残る", async ({
+  app,
+  page
+}) => {
+  await enterInbox(page);
+  const go = page.locator("[data-pe-go]");
+  await shape(app, { create_folder: { wait: 300 } });
+  await start(page);
+  await from(page, "new");
+  await field(page, "name").fill("Alpha");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(" one");
+  await expect(go).toBeEnabled();
+  // できたあとで全部を消して書いたら、できたものの名前は変えずに、もう1つ作る
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("Beta");
+  await expect(page.locator(".pe-path")).toHaveText("~/Developer/beta");
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  const named = async (): Promise<string[]> =>
+    (await projects(page)).flatMap((p) => (p.id.length > 6 ? [`${p.name} ${p.folders[0]?.path ?? ""}`] : []));
+  expect(await named()).toEqual(["Alpha ~/Developer/alpha", "Beta ~/Developer/beta"]);
+
+  await shape(app, { create_project: { lose: 1 } });
+  await start(page);
+  await from(page, "new");
+  await field(page, "name").fill("Gama");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".pe-dlg .st-err")).toBeVisible();
+  await field(page, "name").fill("Gamma");
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  expect((await named()).at(-1)).toBe("Gamma ~/Developer/gama");
+  expect(await named()).toHaveLength(3);
+});
+
+test("色を続けて変えて、答えを待つあいだに開き直しても、最後に押した色が選ばれている", async ({
+  app,
+  page
+}) => {
+  await enterInbox(page);
+  await shape(app, { update_project: { wait: 300 } });
+  await menu(page, "prj_01", "look");
+  const color = (c: string) => page.locator(`[data-pe-color="${c}"]`);
+  await color("#B7793B").click();
+  await color("#D4A72C").click();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+  await menu(page, "prj_01", "look");
+  await expect(color("#D4A72C")).toHaveClass("is-on");
+  await expect.poll(async () => (await one(page, "prj_01"))?.color).toBe("#D4A72C");
+  await page.waitForTimeout(100);
+  await expect(color("#D4A72C")).toHaveClass("is-on");
 });

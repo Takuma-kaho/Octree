@@ -1,4 +1,4 @@
-import { call, enterInbox, expect, row, test } from "./app";
+import { call, enterInbox, expect, row, shape, test } from "./app";
 
 test("完了の右上から、非表示の一覧を見て戻せる。件数と絞り込みが合い、片づけるキーは効かない", async ({
   page
@@ -59,4 +59,30 @@ test("完了の右上から、非表示の一覧を見て戻せる。件数と�
   await expect(chip).toContainText("1");
   await page.keyboard.press("z");
   await expect(chip).toHaveCount(0);
+});
+
+test("開きかけのスレッドは、非表示の一覧に替えたら開かない。隠し直したら、新しい理由が出る", async ({
+  app,
+  page
+}) => {
+  await enterInbox(page);
+  await call(page, "hide", { item_id: "itm_D04", reason: null });
+  await page.locator('.ibx-tab[data-tab="done"]').click();
+  await shape(app, { get_item: { wait: 400 } });
+  await page.locator(".ibx-row").first().click();
+  await page.locator("[data-hidden]").click();
+  await page.waitForTimeout(600);
+  await expect(page.locator("#newThreadView")).toBeHidden();
+  await expect(row(page, "itm_D04")).toBeVisible();
+
+  await shape(app, { list_hidden: { waits: [600, 0, 0] } });
+  const item_id = "itm_D08";
+  await call(page, "hide", { item_id, reason: "前の理由" });
+  await page.waitForTimeout(100);
+  await call(page, "unhide", { item_id });
+  await page.waitForTimeout(100);
+  await call(page, "hide", { item_id, reason: "新しい理由" });
+  await expect(row(page, item_id)).toContainText("新しい理由");
+  await page.waitForTimeout(700);
+  await expect(row(page, item_id)).toContainText("新しい理由");
 });

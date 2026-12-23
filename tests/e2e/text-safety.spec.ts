@@ -102,7 +102,7 @@ test("データの文字は、どの画面に出ても文字のまま", async ({
     // 相談の答えは、案件ごとに違う形のものだけ見る（表・コード・下書きに入るもの）
     if (["itm_D01", "itm_D04", "itm_D11"].includes(id)) {
       await press("a");
-      await page.locator("[data-askin]").fill(MARK);
+      await page.locator("[data-askin]").fill(`Running ${MARK}`);
       await page.locator("[data-askin]").press("Enter");
       await page.locator("#item .ak-think").waitFor();
       hurry(dataDir);

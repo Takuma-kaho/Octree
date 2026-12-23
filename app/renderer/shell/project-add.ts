@@ -12,7 +12,8 @@ import { onKeys } from "./front";
 import { paint, repaint, whenTyped } from "./paint";
 import { agoLabel } from "./prefs";
 import { closes, dialogHtml, IC, nextColor, step, tell } from "./project-edit";
-import { hold, press, wrote } from "./send";
+import { hold, press, wrote, type Hold } from "./send";
+import { onePress } from "./press";
 import { tries } from "./tries";
 
 const LINK = ic(
@@ -35,8 +36,12 @@ interface Made {
   path: string;
   name: string;
   color: string;
-  // 残したあとで、待っているあいだに名前を直していた。続きは、できたものの名前を変える
+  // 残すように頼んだ。答えが届かなくても、できているかもしれない
+  asked?: boolean;
+  // 残したあとで、待っているあいだに名前を直していた。続きは、できたものの名前を変える。
+  // そのあとで全部を打ちかえたら（held.rewritten）、次に作るのは別のもの
   id?: string;
+  held?: Hold;
 }
 interface Adding {
   page: Page;
@@ -71,7 +76,7 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
     `<button type="button" class="pe-op" ${attrs}><span class="bx">${icon}</span><span class="tx">${name}<small>${desc}</small></span>${end}</button>`;
   // もう使っている名前なら、裏と同じように番号を付けて見せる
   function pathFor({ name, made }: Adding): string {
-    if (made?.from === "new") return made.path;
+    if (made?.from === "new" && !made.held?.rewritten) return made.path;
     if (!name.trim()) return "~/Developer/…";
     const used = new Set(store.data.projects.flatMap((p) => p.folders.map((f) => f.path))),
       base = `~/Developer/${folderName(name)}`;
@@ -130,6 +135,7 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
   }
   // ページを移ると、書いたものは残さない
   function go(page: Page): void {
+    st?.made?.held?.end();
     st = { page, name: "", url: "", query: "", repos: null, trouble: null, error: "", made: null };
     draw(true);
     if (page === "github") void loadRepos();
@@ -141,7 +147,11 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
     go("start");
   }
   function close(): void {
+    if (!st) return;
+    st.made?.held?.end();
     st = null;
+    // 続けて押した2回目を、後ろの画面に届かせない
+    onePress()();
     layer.replaceChildren();
   }
 
@@ -173,6 +183,8 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
   ): Promise<void> {
     const cur = st;
     if (!cur) return;
+    cur.made?.held?.end();
+    if (cur.made?.held?.rewritten) cur.made = null;
     const { page, url } = cur,
       here = (): boolean => st === cur,
       typed = cur.name.trim(),
@@ -188,12 +200,17 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
       }
       const { made } = cur,
         name = page === "new" ? typed : made.name;
-      const same = store.data.projects.filter((p) => p.folders.some((f) => f.path === made.path)),
+      // 前に頼んだときの答えが届いていなければ、もうできているかを裏に聞く
+      const all =
+          made.asked && !made.id ? (await store.call("list_projects", {})).projects : store.data.projects,
+        same = all.filter((p) => p.folders.some((f) => f.path === made.path)),
         old = same.find((p) => !p.archived) ?? same[0];
+      if (made.asked && old) made.id = old.id;
       let id = made.id ?? old?.id;
       if (made.id) await store.call("update_project", { project_id: made.id, changes: { name } });
       else if (old?.archived) await store.call("restore_project", { project_id: old.id });
       else if (!old) {
+        made.asked = true;
         const out = await press(KEY, { secret: true }).send("create_project", () => ({
           name,
           color: made.color,
@@ -208,7 +225,7 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
       // 待っているあいだに打ちかえていたら、次に作るのは別のもの。直しただけなら、できたものの続き
       const other = held.rewritten || cur.url !== url;
       if (other || cur.name.trim() === typed) cur.made = null;
-      else if (id) made.id = id;
+      else if (id) Object.assign(made, { id, held });
       if (!here() || other || cur.made) return;
       close();
       if (id) onAdded(id);
@@ -223,7 +240,7 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
       if (here()) cur.error = text;
       else tell(typed || cur.made?.name || "New project", text);
     } finally {
-      held.end();
+      if (cur.made?.held !== held || !here()) held.end();
       busy = null;
       whenTyped(draw);
     }

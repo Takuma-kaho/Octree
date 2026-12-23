@@ -1201,6 +1201,7 @@ export function initSettings({
           id: "auto" + a.id,
           lead: kindMark(a),
           t: esc(a.text),
+          own: true,
           d: `${esc(whenOf(a))} · ${busy === "auto" + a.id ? "Running…" : esc(statusOf(a))}`,
           c: `${dd("am" + a.id, modeItems, a.mode, anim, { sm: true })}${sw("auto" + a.id, a.enabled, "Turn on")}${more("ax" + a.id, [["edit", "Edit", IC.pen], ["run", "Run now", IC.play], ...(a.first_item_id && store.item(a.first_item_id) ? [["open", "Open first thread", IC.open] satisfies MoreItem] : []), "hr", ["del", "Delete", IC.trash, true]], anim)}`,
           cls: a.enabled ? "" : "is-off"
@@ -1256,7 +1257,7 @@ export function initSettings({
       row({
         id: "rule" + r.id,
         lead: r.kind === "priority" ? `<span class="st-mark">${priBars(levelOf(r.text))}</span>` : "",
-        t: `${esc(r.text)}${r.source !== "written" && !known.has(r.id) ? '<span class="st-new">New</span>' : ""}`,
+        t: `<span translate="no">${esc(r.text)}</span>${r.source !== "written" && !known.has(r.id) ? '<span class="st-new">New</span>' : ""}`,
         d: `${esc(r.origin)} · ${used(r)}`,
         c: `${sw("rule" + r.id, r.enabled, "Turn on")}${more("rm-" + r.id, [["edit", "Edit", IC.pen], "hr", ["delete", "Delete", IC.trash, true]], anim)}`,
         cls: r.enabled ? "" : "is-off"

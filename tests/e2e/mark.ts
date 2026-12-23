@@ -10,7 +10,9 @@ const WRITTEN = new Set([
   "items.sender_name",
   "messages.body",
   "messages.headline",
-  "projects.name"
+  "projects.name",
+  "automations.text",
+  "rules.text"
 ]);
 
 // 作業の記録（Read 14 files など）は、画面の言葉として訳す

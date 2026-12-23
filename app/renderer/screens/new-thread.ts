@@ -13,7 +13,7 @@ import { DOING, HEARD, SUGGESTIONS, THINK_STATES } from "../data/labels";
 import { once, store } from "../store";
 import { sourceMark } from "../shell/sidebar-nav";
 import { captureSegs, playSegs } from "../shell/seg";
-import { PRI_NAME, PRI_ORDER, priBars } from "../shell/pri-menu";
+import { PRI_NAME, PRI_ORDER, priBars, tellLearned } from "../shell/pri-menu";
 import { readBoxChoices, type BoxSettings } from "../shell/box-choices";
 import {
   commentsHtml,
@@ -891,12 +891,15 @@ ${esc(e.out)}</pre></details>`;
       else if (key === "mode") set.mode = mode ?? set.mode;
       return;
     }
-    const { id: item_id, title } = T().item;
+    const x = T().item,
+      { id: item_id, title } = x;
     const done =
       key === "proj"
         ? store.call("move_to_project", { item_id, project_id: val })
         : key === "pri" && pri
-          ? store.call("set_priority", { item_id, priority: pri })
+          ? store
+              .call("set_priority", { item_id, priority: pri })
+              .then((out) => out.learned && tellLearned(x, pri, out.undo?.id))
           : key === "mode" && mode
             ? store.call("set_mode", { item_id, mode })
             : null;

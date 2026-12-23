@@ -285,8 +285,10 @@ export function initAsk({
       )
       .join("");
     const head = `<div class="ak-who">${av(t.engine)}<b>${esc(t.model)}</b></div>`;
-    const body = t.answer ? `<div class="ak-md">${answerHtml(t)}</div>` : "";
-    return `<div class="ak-me${me}">${refs ? `<div class="ak-atts">${refs}</div>` : ""}${t.question ? `<div class="ak-bub">${esc(t.question)}</div>` : ""}</div>${
+    const body = t.answer
+      ? `<div class="ak-md"${t.format === "markdown" ? ' translate="no"' : ""}>${answerHtml(t)}</div>`
+      : "";
+    return `<div class="ak-me${me}">${refs ? `<div class="ak-atts">${refs}</div>` : ""}${t.question ? `<div class="ak-bub" translate="no">${esc(t.question)}</div>` : ""}</div>${
       t.state === "answering"
         ? `<div class="ak-ai${ai}" data-turn="${esc(t.id)}">${head}${thinkBox(thinkStates(x, t), p.ti)}</div>`
         : `<div class="ak-ai${ai}${last ? " is-last" : ""}" data-turn="${esc(t.id)}">${head}${body}${t.state === "stopped" ? '<div class="ak-cut">Stopped</div>' : ""}${p.streaming ? "" : actsHtml(t)}</div>`

@@ -60,13 +60,20 @@ for (;;) {
   }
 }
 applyLook();
-pruneDrafts((key) => {
-  const [kind, id] = key.split(":");
-  const state = store.item(id)?.state;
-  // スレッドの返信は、終わったあとでも続けて頼める
-  if (kind === "thread") return state !== undefined && state !== "hidden";
-  return kind === "new" || state === "needs_decision";
-});
+// 非表示のものは、はじめの一覧に入っていない。戻したときのために残す。分からなければ、何も捨てない
+store.call("list_hidden", {}).then(
+  ({ items }) => {
+    const hidden = new Set(items.map((x) => x.item.id));
+    pruneDrafts((key) => {
+      const [kind, id = ""] = key.split(":");
+      const state = store.item(id)?.state;
+      // スレッドの返信は、終わったあとでも続けて頼める
+      if (kind === "thread") return state !== undefined && state !== "hidden";
+      return kind === "new" || state === "needs_decision" || hidden.has(id);
+    });
+  },
+  () => {}
+);
 initPress();
 initFront();
 initToast();

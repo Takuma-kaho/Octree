@@ -191,3 +191,74 @@ test("人からの案件の差分には、＋ を出さない", async ({ page, d
   await expect(page.locator(".dif-ln").first()).toBeVisible();
   await expect(page.locator(".dif-add")).toHaveCount(0);
 });
+
+test("続けて押した ↵ で、返信も承認もしない。外した・消した・見えていないコメントは送らない", async ({
+  app,
+  page
+}) => {
+  await enterInbox(page);
+  await openDiff(page);
+  // ボタンにフォーカスを移して、↵ を続けて押す
+  for (const button of ["[data-difno]", "[data-difok]"]) {
+    await write(page, line(page, "new", 15), "ここを直して");
+    await page.locator(button).focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(200);
+    expect(await stateOf(page, ID)).toBe("needs_decision");
+    await expect(field(page)).toHaveCount(0);
+  }
+  await write(page, line(page, "new", 16), "ここも直して");
+  await page.keyboard.press("Enter");
+  // 書き直している途中で外したら、書いていた分も送らない
+  await mine(page).first().locator(".tx").click();
+  await field(page).fill("書き直し");
+  await chips(page).first().locator("[data-ak-unref]").click();
+  await expect(field(page)).toHaveCount(0);
+  // 全部消した欄が開いていれば、そのコメントは送らない
+  await mine(page).first().locator(".tx").click();
+  await field(page).fill("");
+  await reply(page).fill("文だけ");
+  await page.locator(".itm-replywrap [data-ak-send]").click();
+  await expect(page.locator(".itm-toast [data-undo]").first()).toBeVisible();
+  expect((await get(page, ID)).messages.at(-1)).toMatchObject({ body: "文だけ", comments: [] });
+  await page.locator(".itm-toast [data-undo]").last().click();
+  await expect(reply(page)).toHaveValue("文だけ");
+
+  // 狭い窓では、相談と差分はタブで入れ替わる。隠れた欄に書いたものは送らず、欄に残す
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(1100, 800));
+  await page.locator("#item .itm-title").click();
+  await page.keyboard.press("a");
+  await page.locator('#item .itm-doc [data-pane="0"]').click();
+  await write(page, line(page, "new", 15), "まだ途中");
+  await page.locator('.pane-tabs:visible [data-tab="ask"]').click();
+  await expect(field(page)).toBeHidden();
+  await reply(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".itm-toast [data-undo]").first()).toBeVisible();
+  expect((await get(page, ID)).messages.at(-1)).toMatchObject({ body: "文だけ", comments: [] });
+});
+
+test("返信とコメントの書きかけは、非表示にして開き直しても残り、戻すと続きから書ける", async ({
+  app,
+  page,
+  dataDir
+}) => {
+  await enterInbox(page);
+  await openDiff(page);
+  await writeTwo(page);
+  await reply(page).fill("途中の返信");
+  await call(page, "hide", { item_id: ID, reason: null });
+  await page.waitForTimeout(400);
+  await app.close();
+  const again = await launch(dataDir);
+  const next = await again.firstWindow();
+  await next.locator(".ibx-row").first().waitFor();
+  await next.waitForTimeout(500);
+  await call(next, "unhide", { item_id: ID });
+  await openDiff(next);
+  await expect(mine(next)).toHaveCount(2);
+  await next.keyboard.press("r");
+  await expect(reply(next)).toHaveValue("途中の返信");
+  await again.close();
+});

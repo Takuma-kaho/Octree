@@ -47,25 +47,30 @@ interface Flight {
   rewritten: boolean;
   // 書き直したのを、⌘Z で元の文に戻した
   undone?: boolean;
+  // 書き直す直前の文。⇧⌘Z でここから先へ進んだら、また書き直したことになる
+  from?: string;
 }
 const flying = new Map<string, Set<Flight>>();
 // 全部を選んで打ちかえると、欄はいちども空にならない。文をくらべても、文頭を直したのと見分けられないので、
 // 文が変わる直前に、全部が選ばれていたかを見る。どちらも、この入力のあいだだけ立てる
 let whole = false;
-let undoing = false; // ⌘Z・⇧⌘Z
+let undoing: "undo" | "redo" | null = null; // ⌘Z・⇧⌘Z
+let prior = ""; // 変わる直前の文
 if (typeof document !== "undefined") {
   const look = (e: Event): void => {
     // 変換の途中は、変換中の文が選ばれていることがある。変換のはじまりだけを見る
     if (e instanceof InputEvent && e.isComposing) return;
     const t = e.target;
-    undoing = e instanceof InputEvent && e.inputType.startsWith("history");
-    whole =
-      !undoing &&
-      (t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement) &&
-      !!t.value &&
-      t.selectionStart === 0 &&
-      t.selectionEnd === t.value.length;
-    if (whole || undoing) setTimeout(() => (whole = undoing = false));
+    const type = e instanceof InputEvent ? e.inputType : "";
+    undoing = type === "historyUndo" ? "undo" : type === "historyRedo" ? "redo" : null;
+    const field = t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement ? t : null;
+    prior = field?.value ?? "";
+    whole = !undoing && !!prior && field?.selectionStart === 0 && field.selectionEnd === prior.length;
+    if (whole || undoing)
+      setTimeout(() => {
+        whole = false;
+        undoing = null;
+      });
   };
   document.addEventListener("compositionstart", look, true);
   document.addEventListener("beforeinput", look, true);
@@ -80,15 +85,20 @@ export function wrote(key: string, { text, refs }: Written, left = false): void 
     for (const r of mine) {
       const back = !!r.text && text.startsWith(r.text);
       if (r.rewritten && back) Object.assign(r, { rewritten: false, undone: true });
-      else if (r.undone && !back) Object.assign(r, { rewritten: true, undone: false });
+      else if (r.undone && (!back || (undoing === "redo" && prior === r.from)))
+        Object.assign(r, { rewritten: true, undone: false });
     }
     return;
   }
+  // ふつうに書いたら、やり直すものはもうない
+  if (!undoing) for (const r of mine) r.undone = false;
   if (left || (text && !whole)) return;
   const nothing = !refs.length && !reading.has(key);
   if (!refs.length) tries.setAside(key);
   // 画像だけを送ったときは、その画像も外したら
-  for (const r of mine) if (r.text || nothing) r.rewritten = true;
+  for (const r of mine)
+    if ((r.text || nothing) && !r.rewritten)
+      Object.assign(r, { rewritten: true, undone: false, from: prior });
 }
 
 const sameRef = (a: Ref, b: Ref): boolean => a === b || ("id" in a && "id" in b && a.id === b.id);

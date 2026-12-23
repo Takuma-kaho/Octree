@@ -64,6 +64,17 @@ test("文頭を直しても同じ文、全部を打ちかえたら別の文。�
   for (let i = 0; i < 4 && (await asking(page).inputValue()) !== "あとで"; i++)
     await page.keyboard.press("ControlOrMeta+z");
   await expect(asking(page)).toHaveValue("");
+  // 打ちかえて、⌘Z で戻し、⇧⌘Z でやり直したら、また別の文。はじまりが同じでも、削らない
+  await asking(page).fill("ab");
+  await page.keyboard.press("Enter");
+  await retype(page, "abXYZ");
+  for (let i = 0; i < 6 && (await asking(page).inputValue()) !== "ab"; i++)
+    await page.keyboard.press("ControlOrMeta+z");
+  for (let i = 0; i < 6 && (await asking(page).inputValue()) !== "abXYZ"; i++)
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+  await page.waitForTimeout(500);
+  await expect(asking(page)).toHaveValue("abXYZ");
+  await asking(page).fill("");
   // 2枚目が先に読めて、答えも届かなかった
   await reads(page, { slow: { "one.png": 250 } });
   await shape(app, { ask: { lose: 1 } });
@@ -83,13 +94,13 @@ test("文頭を直しても同じ文、全部を打ちかえたら別の文。�
   await page.keyboard.press("Enter");
   await expect(asking(page)).toHaveValue("");
   const all = await turns(page);
-  expect(all.map((t) => t.question)).toEqual(["はじめ", "続けて", "あとで", "この2枚は？"]);
-  expect(all[3]?.attachments.map((a) => a.name)).toEqual(["one.png", "two.png"]);
+  expect(all.map((t) => t.question)).toEqual(["はじめ", "続けて", "あとで", "ab", "この2枚は？"]);
+  expect(all[4]?.attachments.map((a) => a.name)).toEqual(["one.png", "two.png"]);
   // 答えが届かないまま新しい会話にして、同じ問いをもう一度送る
   await shape(app, { ask: { lose: 1 }, reset_ask: { wait: 300 } });
   await asking(page).fill("何枚まで？");
   await page.keyboard.press("Enter");
-  await expect.poll(async () => (await turns(page)).length).toBe(5);
+  await expect.poll(async () => (await turns(page)).length).toBe(6);
   await expect(failure(page)).toBeVisible();
   await page.locator("[data-ak-new]").click();
   await asking(page).focus();

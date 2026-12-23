@@ -24,7 +24,7 @@ import { bindSash, readWidth, writeWidth } from "../shell/sash";
 import { captureSegs, playSegs } from "../shell/seg";
 import { projMark } from "../shell/project-mark";
 import { isSendKey } from "../shell/prefs";
-import { learnedLine, PRI_NAME, PRI_ORDER, priBars, priMenu, projMenu } from "../shell/pri-menu";
+import { PRI_NAME, PRI_ORDER, priBars, priMenu, projMenu, tellLearned } from "../shell/pri-menu";
 import { createModelPicker, DEFAULT_EFFORT, engineName, engineOf, keepInside } from "../shell/agent-ui";
 import { attachTo } from "../shell/attach";
 import { draftBox, draftOf, setDraft } from "../shell/drafts";
@@ -633,7 +633,8 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   // 前に閉じたとき、裏に残せていなかった直し。もう片づいたものは捨てる
   for (const id of edits.ids())
     if (waits(store.item(id))) void saveDraft(id).catch(() => {});
-    else edits.drop(id);
+    // 非表示のものは、はじめの一覧に入っていない。戻したときのために残す
+    else if (store.item(id)) edits.drop(id);
 
   function draftHtml(x: ItemSummary, d: ItemDetail): string {
     drawnDraft = null;
@@ -1277,20 +1278,8 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       (out) => {
         if (!out) return;
         redrawDoc();
-        const undo_id = out.learned ? out.undo?.id : undefined;
-        if (undo_id === undefined) return void notify(x.title, `Priority: ${PRI_NAME[to]}`);
-        const undo = (): void =>
-          void once(`undo:${undo_id}`, () => store.call("undo", { undo_id })).then((back) => {
-            if (!back) return;
-            shown.close();
-            if (item()?.id === x.id) redrawDoc();
-          }, undoFailed(x.title));
-        const shown = notify(learnedLine(x, to), `Priority: ${PRI_NAME[to]}`, {
-          button: '<button type="button" data-undo><kbd>Z</kbd>Undo</button>',
-          line: true,
-          wrap: true,
-          undo
-        });
+        if (!out.learned) return void notify(x.title, `Priority: ${PRI_NAME[to]}`);
+        tellLearned(x, to, out.undo?.id, () => item()?.id === x.id && redrawDoc());
       },
       failed(x.title)
     );
@@ -1469,8 +1458,8 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     renderPane(true);
     renderDock();
   }
-  // 続けて押した同じ ↵ で、返信まで送らないように
-  function addByKey(at: string): void {
+  // カーソルは返信の欄へ移る。続けて押した同じ ↵ で、返信まで送らないように
+  function addByPress(at: string): void {
     addComment(at);
     onePress()();
   }
@@ -1484,12 +1473,15 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       x = item();
     if (at === undefined || !x) return false;
     if (t.closest("[data-difcm]")) writeLine(x, at);
-    else if (t.closest("[data-difok]")) addComment(at);
-    else if (t.closest("[data-difno]")) closeLine(x, at);
-    else if (t.closest("[data-difrm]")) {
+    else if (t.closest("[data-difok]")) addByPress(at);
+    else if (t.closest("[data-difno]")) {
+      closeLine(x, at);
+      onePress()();
+    } else if (t.closest("[data-difrm]")) {
       setComment(x.id, at);
       renderPane(true);
       renderDock(true);
+      onePress()();
     } else return !!t.closest(".dif-cm");
     return true;
   }
@@ -1823,8 +1815,17 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     if (!canAct(x) || (!replyText(x).trim() && !replyRefs().length && !isReading(replyKey(x)))) return;
     syncReplyPicker(x);
     const choice = isAgent(x) ? replyPicker.choice() : null;
-    // 見えている欄に書き終えたコメントは、追加していなくても一緒に送る
-    paneEl.querySelectorAll<HTMLElement>("[data-difin]").forEach((t) => addComment(t.dataset.difin ?? ""));
+    // 見えている欄に書いたコメントは、追加していなくても一緒に送る。全部消してあれば、そのコメントは外す
+    paneEl.querySelectorAll<HTMLTextAreaElement>("[data-difin]").forEach((t) => {
+      const at = t.dataset.difin ?? "";
+      if (!t.checkVisibility({ visibilityProperty: true })) return;
+      if (t.value.trim()) addComment(at);
+      else {
+        setComment(x.id, at);
+        closeLine(x, at);
+      }
+    });
+    if (!replyText(x).trim() && !replyRefs().length && !isReading(replyKey(x))) return renderDock(true);
     // 欄のメニューと聞き取りは、押したときに閉じる。待ったあとに開いているものは、あとから開いたもの
     if (replyMenu || replyTray || replyRec) {
       replyMenu = replyTray = replyRec = false;
@@ -2003,7 +2004,12 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     const run = t.closest<HTMLElement>(".itm-replywrap [data-ak-unref]");
     if (run) {
       keepReply();
-      setReplyRefs(replyRefs().filter((_, i) => i !== Number(run.dataset.akUnref)));
+      const refs = replyRefs(),
+        off = refs[Number(run.dataset.akUnref)],
+        x = item();
+      setReplyRefs(refs.filter((r) => r !== off));
+      // 書き直している途中なら、その欄も閉じる（残すと、送るときにまた入る）
+      if (x && off?.kind === "comment") linesOf(x.id).delete(lineKey(off));
       renderPane(true);
       return renderDock();
     }
@@ -2274,7 +2280,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       if (typing && !replying && line === undefined && !near(e, "[data-draft]")) return;
       e.preventDefault();
       if (replying) replyNow();
-      else if (line !== undefined) addByKey(line);
+      else if (line !== undefined) addByPress(line);
       else sendDraft();
       return;
     }
@@ -2285,7 +2291,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       const x = shownItem();
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        addByKey(line);
+        addByPress(line);
       } else if (e.key === "Escape" && x) closeLine(x, line);
       return;
     }

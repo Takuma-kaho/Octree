@@ -77,6 +77,8 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
   // ---------- 変える ----------
   // 続けて変えたときは、前の答えを待ってから次を送る。いつも、最後に押したものになる
   const lines = new Map<string, Promise<unknown>>();
+  // 答えを待っているあいだの、色とアイコン。開き直しても、最後に押したものを見せる
+  const picked = new Map<string, Open["look"]>();
   function change(id: string, make: () => Changes): Promise<unknown> {
     const work = (lines.get(id) ?? Promise.resolve())
       .catch(() => {})
@@ -104,15 +106,20 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
   function look(part: Partial<Open["look"]>): void {
     const cur = st;
     if (!cur) return;
-    Object.assign(cur.look, part);
+    const { id, look: now } = cur;
+    Object.assign(now, part);
+    picked.set(id, now);
     draw();
-    change(cur.id, () => part).catch((error: unknown) => {
-      const p = store.project(cur.id);
-      // あとから押したものが、まだ残っていれば、そちらを待つ
-      if (p && !lines.has(cur.id)) cur.look = { color: p.color, icon: p.icon };
-      if (st === cur) draw();
-      refused(nameOf(cur.id))(error);
-    });
+    void change(id, () => part)
+      .catch(refused(nameOf(id)))
+      .then(() => {
+        // あとから押したものが、まだ残っていれば、そちらを待つ
+        if (lines.has(id)) return;
+        picked.delete(id);
+        const p = store.project(id);
+        if (p) Object.assign(now, { color: p.color, icon: p.icon });
+        draw();
+      });
   }
   async function addFolder({ id }: Open): Promise<void> {
     try {
@@ -236,7 +243,7 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
     close();
     const p = store.project(id);
     if (!p) return;
-    st = { id, place, part, look: { color: p.color, icon: p.icon } };
+    st = { id, place, part, look: picked.get(id) ?? { color: p.color, icon: p.icon } };
     if (part === "menu") paint(layer, menuHtml(st));
     else if (part === "name")
       paint(
@@ -251,7 +258,10 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
         .querySelector<HTMLElement>("[data-pe-act]:not(:disabled), .is-on")
         ?.focus({ preventScroll: true });
   }
-  function close(): void {
+  // 続けて押した2回目を、後ろの画面に届かせない（次の Enter が、開いている案件を決めてしまう）。
+  // toggle：同じボタンで閉じた。すぐにまた開ける
+  function close(toggle = false): void {
+    if (st && !toggle) onePress()();
     st = null;
     document
       .querySelectorAll("#sideProjects .is-editing, #settings .is-editing")
@@ -272,7 +282,7 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
 
   const openMenu: ProjectEditor["openMenu"] = (id, place, at) => {
     // 開いているあいだに同じボタンを押したら、閉じるだけ
-    if (st?.part === "menu" && st.id === id && at instanceof HTMLElement) return close();
+    if (st?.part === "menu" && st.id === id && at instanceof HTMLElement) return close(true);
     show(id, place, "menu");
     if (!st) return;
     if (at instanceof HTMLElement) {

@@ -299,6 +299,21 @@ test("同じ相手の優先度を2回変えると、次からどうなるかを�
   expect(await rules()).toBe(before);
 });
 
+test("スレッドで優先度を2回変えたときも、知らせが出て、Z で取り消せる", async ({ page }) => {
+  await enterInbox(page);
+  const item_id = "itm_P01";
+  await call(page, "set_priority", { item_id, priority: "urgent" });
+  await call(page, "set_priority", { item_id, priority: "medium" });
+  await page.locator('.ibx-tab[data-tab="progress"]').click();
+  await row(page, item_id).click();
+  await page.locator('[data-ntmenu="pri"]').click();
+  await page.locator('[data-ntset="pri|urgent"]').click();
+  await expect(page.locator(".itm-toast b")).toContainText("次から「緊急」で届きます");
+  await page.keyboard.press("z");
+  await expect(page.locator(".itm-toast")).toHaveCount(0);
+  await expect(page.locator('[data-ntmenu="pri"]')).toHaveText("中");
+});
+
 test("理由を書いて隠したあとに取り消すと、覚えた決まりも消える", async ({ page }) => {
   await enterInbox(page);
   const rules = async (): Promise<string[]> =>
