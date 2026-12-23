@@ -554,6 +554,9 @@ async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
         await page.locator('[data-st-menu="keep_done"]').click();
         findings.push(...(await inspectOpenMenus(page, lang, "settings-data-keep")));
         await page.keyboard.press("Escape");
+        await page.locator("[data-st-del]").click();
+        await checkScreenTexts("settings-data-confirm");
+        await page.locator("[data-cf-no]").click();
       }
     }
 
@@ -928,7 +931,7 @@ test.describe("アプリ単体の見回り（幅・9言語・動かないボタ�
               await app.page.locator(`.st-toc [data-st-page="${pg}"]`).click();
               await app.page.locator(".st-doc").waitFor({ state: "visible" });
             },
-            [".st-scheme.is-on", "[data-st-delyes]"]
+            [".st-scheme.is-on"]
           ))
         );
       }

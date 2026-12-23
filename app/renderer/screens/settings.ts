@@ -41,7 +41,8 @@ import { logo } from "../shell/brand";
 import { copyText, esc, fieldAt, inputAt, hits, keysOf, must, need, oneOf, targetOf } from "../shell/dom";
 import { failText } from "../shell/failure";
 import { attachTo } from "../shell/attach";
-import { onKeys } from "../shell/front";
+import { confirm, type Question } from "../shell/confirm";
+import { front, onKeys } from "../shell/front";
 import { letGo } from "../shell/previews";
 import { isReading, press, wrote, type Box } from "../shell/send";
 import { showToast } from "../shell/toast";
@@ -423,7 +424,6 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
   // ほかのアプリに渡した鍵。同じ相手なら、写し直しても作り直さない。小窓を閉じたら忘れる
   let made: { kind: HowtoKind; level: AppLevel; id: string; key: string; url: string } | null = null;
   let newAuto: AutoDraft | null = null; // 作っている・直している自動の作業（書きかけ）。ここで作ったものは今すぐは動かない
-  let confirmDel = false;
   let updateState: "idle" | "busy" | "done" = "idle";
   let ruleForm: RuleForm | null = null; // 決まりを書く・直す小窓
   let autoKeep: AutoDraft | null = null; // 途中で閉じた、書きかけの自動の作業
@@ -460,30 +460,43 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       ?.level ?? "human_first";
 
   // ---------- 裏に頼む ----------
-  // いまの画面のまま頼んで、できごとで描き直す。断られたら、理由を設定の中の知らせに出す
+  // いまの画面のまま頼んで、できごとで描き直す。終わったら true。同じ相手の、前の仕事の途中なら false
   // after の here：頼んだときの場所を、まだ見ているか。よそへ移っていたら、画面はそのままにする
-  function ask<T>(
-    key: string,
-    title: string,
-    work: () => Promise<T>,
-    after?: (out: T, here: boolean) => void
-  ): void {
+  type After<T> = (out: T, here: boolean) => void;
+  async function run<T>(key: string, work: () => Promise<T>, after?: After<T>): Promise<boolean> {
     const still = place();
-    once(key, work).then(
-      (out) => {
-        if (out === undefined) return;
-        const here = still();
-        after?.(out, here);
-        if (!here) return quiet();
-        // 中身の変わりは、できごとでもう描き直してある。目立たせる行や小窓があるときだけ、はじめから描く
-        whenTyped(() => {
-          if (!isOpen()) return;
-          if (!flash && !entering && shownDlg === dlg) quiet();
-          else render();
-        });
-      },
-      (error: unknown) => sorry(title, error)
-    );
+    const out = await once(key, work);
+    if (out === undefined) return false;
+    const here = still();
+    after?.(out, here);
+    if (!here) quiet();
+    // 中身の変わりは、できごとでもう描き直してある。目立たせる行や小窓があるときだけ、はじめから描く
+    else
+      whenTyped(() => {
+        if (!isOpen()) return;
+        if (!flash && !entering && shownDlg === dlg) quiet();
+        else render();
+      });
+    return true;
+  }
+  // 断られたら、理由を設定の中の知らせに出す
+  function ask<T>(key: string, title: string, work: () => Promise<T>, after?: After<T>): void {
+    run(key, work, after).catch((error: unknown) => sorry(title, error));
+  }
+  // 消す・外す前に、1枚はさむ。閉じたら、開いたボタン（from のセレクタ）に戻る。なくなっていたら、設定の小窓に
+  function sure<T>(
+    q: Pick<Question, "title" | "act" | "forever" | "name">,
+    from: string,
+    key: string,
+    work: () => Promise<T>,
+    after?: After<T>
+  ): void {
+    confirm({
+      ...q,
+      aim: { at: q.name },
+      work: () => run(key, work, after),
+      back: () => root.querySelector<HTMLElement>(from) ?? el?.modal ?? null
+    });
   }
   // いま見ている場所。終わるまでに時間のかかる仕事は、頼んだ場所にまだいるときだけ画面を変える
   let visit = 0;
@@ -1535,12 +1548,8 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
         row({
           id: "delete",
           t: "Delete all data",
-          d: confirmDel
-            ? "Delete everything? This can’t be undone."
-            : "Removes items, decisions, and learned rules from this computer.",
-          c: confirmDel
-            ? '<button type="button" class="st-btn is-sm" data-st-delno>Cancel</button><button type="button" class="st-btn is-sm is-pri is-danger" data-st-delyes>Delete</button>'
-            : '<button type="button" class="st-btn is-sm is-danger" data-st-del>Delete…</button>'
+          d: "Removes items, decisions, and learned rules from this computer.",
+          c: '<button type="button" class="st-btn is-sm is-danger" data-st-del>Delete…</button>'
         }),
         { cls: "is-danger" }
       )
@@ -1824,7 +1833,8 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
         i.focus();
         i.setSelectionRange(i.value.length, i.value.length);
       }
-    } else if (!root.contains(document.activeElement)) modal.focus({ preventScroll: true });
+    } else if (front() === "settings" && !root.contains(document.activeElement))
+      modal.focus({ preventScroll: true });
     entering = false;
   }
   function goPage(p: SettingsPage): void {
@@ -1832,7 +1842,6 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     menu = null;
     entering = true;
     q = "";
-    confirmDel = false;
     if (newAuto) closeAuto(true);
     mdDetail = false;
     if (navOpen) setNav(false);
@@ -2340,7 +2349,8 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     const ac = at("[data-st-act]");
     if (ac) {
       const m = menu ?? "",
-        act = ac.dataset.stAct;
+        act = ac.dataset.stAct,
+        dots = `[data-st-menu="${CSS.escape(m)}"]`;
       menu = null;
       const of = (head: string): string | undefined =>
         m.startsWith(head) ? m.slice(head.length) : undefined;
@@ -2360,9 +2370,10 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       if (a && act === "del") {
         // 消したあとで、同じ例からもう一度作れるように
         const ex = AUTOMATION_EXAMPLES.find((x) => x.text === a.text);
-        ask(
+        sure(
+          { title: "Delete this automation?", act: "Delete", forever: true, name: a.text },
+          dots,
           `auto:${a.id}`,
-          a.text,
           () => store.call("delete_automation", { automation_id: a.id }),
           () => ex && tries.forget(`auto-example:${ex.id}`)
         );
@@ -2372,7 +2383,9 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
         return onOpenThread(a.first_item_id);
       }
       if (app && act === "remove")
-        ask(`app:${app.id}`, app.name, () => store.call("remove_app", { app_id: app.id }));
+        sure({ title: `Remove ${app.name}?`, act: "Remove", name: app.name }, dots, `app:${app.id}`, () =>
+          store.call("remove_app", { app_id: app.id })
+        );
       if (s && act === "toggle")
         ask(`mcp:${s.id}`, s.name, () =>
           store.call("save_mcp", {
@@ -2384,16 +2397,23 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
             secret: null
           })
         );
-      if (s && act === "remove") ask(`mcp:${s.id}`, s.name, () => store.call("delete_mcp", { mcp_id: s.id }));
+      if (s && act === "remove")
+        sure(
+          { title: `Remove ${s.name}?`, act: "Remove", forever: true, name: s.name },
+          dots,
+          `mcp:${s.id}`,
+          () => store.call("delete_mcp", { mcp_id: s.id })
+        );
       if (s && act === "edit") {
         newForm(s);
         dlg = "addMcp";
       }
       if (r && act === "edit") return openRule(r);
       if (r && act === "delete")
-        ask(
+        sure(
+          { title: "Delete this rule?", act: "Delete", forever: true, name: "Rules" },
+          dots,
           `rule:${r.id}`,
-          "Rules",
           () => store.call("delete_rule", { rule_id: r.id }),
           () => toast("<b>Rule deleted</b>")
         );
@@ -2520,9 +2540,10 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     }
     const eo = engineBy(at("[data-st-engout]")?.dataset.stEngout);
     if (eo)
-      return ask(
+      return sure(
+        { title: `Sign out of ${engName(eo)}?`, act: "Sign out", name: engName(eo) },
+        `[data-st-engout="${CSS.escape(eo.id)}"]`,
         `eng:${eo.id}`,
-        engName(eo),
         () => store.call("sign_out_engine", { engine_id: eo.id }),
         () => toast(`<b>Signed out of ${engName(eo)}</b><div class="tr">${esc(eo.plan ?? "")}</div>`)
       );
@@ -2580,9 +2601,14 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     }
     const off = connBy(at("[data-st-off]")?.dataset.stOff);
     if (off)
-      return ask(
+      return sure(
+        {
+          title: `Disconnect ${SOURCES[off.service].name}?`,
+          act: "Disconnect",
+          name: SOURCES[off.service].name
+        },
+        `[data-st-off="${CSS.escape(off.id)}"]`,
         `con:${off.id}`,
-        SOURCES[off.service].name,
         () => store.call("disconnect", { connector_id: off.id }),
         () =>
           toast(
@@ -2679,16 +2705,14 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
           if (path) toast(`<b>Exported</b><div class="tr">${esc(path.split(/[/\\]/).pop() ?? path)}</div>`);
         }
       );
-    if (at("[data-st-del]")) {
-      confirmDel = true;
-      return render();
-    }
-    // すべて消す。消えたら data.deleted が届いて、はじめの練習から開き直す
-    if (at("[data-st-delyes]")) return ask("delete", "Delete all data", () => store.call("delete_all", {}));
-    if (at("[data-st-delno]")) {
-      confirmDel = false;
-      return render();
-    }
+    // 消えたら data.deleted が届いて、はじめの練習から開き直す
+    if (at("[data-st-del]"))
+      return sure(
+        { title: "Delete all data?", act: "Delete", forever: true, name: "Delete all data" },
+        "[data-st-del]",
+        "delete",
+        () => store.call("delete_all", {})
+      );
     if (at("[data-st-checkupd]")) {
       updateState = "busy";
       return later(

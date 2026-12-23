@@ -113,7 +113,6 @@
 .st-btn.is-ghost { border-color: transparent; background: none; }
 .st-btn.is-ghost:hover:where(:not(:disabled)) { background: var(--hover); }
 .st-btn.is-danger { color: var(--st-danger); }
-.st-btn.is-danger.is-pri { background: var(--st-danger); color: #fff; }
 .st-btn.is-sm { height: 28px; padding: 0 10px; font-size: 13px; }
 .st-btn .ak-ic { width: 14px; height: 14px; }
 .st-btn[disabled] { opacity: .45; cursor: default; }

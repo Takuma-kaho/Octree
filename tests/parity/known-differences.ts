@@ -8,7 +8,8 @@ export type KnownDifferenceId =
   | "recent-follows-what-was-opened"
   | "storage-shows-real-sizes"
   | "background-thread-shows-its-mode"
-  | "keys-list-has-stop";
+  | "keys-list-has-stop"
+  | "disconnect-wording";
 
 export type KnownDifference = {
   id: KnownDifferenceId;
@@ -111,6 +112,15 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     intendedAppBehavior: "選んでいる進行中の行に S が効くので、Inbox のキーの最後（6つ目）に出す",
     affectedScenes: ["keys-inbox"],
     allowedSelectors: ["#keys h6:nth-of-type(1) + .kg > div:nth-child(6)"]
+  },
+  {
+    id: "disconnect-wording",
+    summary: "つないだアプリの Disconnect の日本語を、確認の小窓の題と同じ「接続を解除」にする",
+    prototypeBehavior: "「接続を切る」と出す（確認の小窓はない）",
+    intendedAppBehavior: "ボタン → 確認（Gmailの接続を解除しますか？）→ 知らせを、同じ言葉でつなぐ",
+    // 小窓の後ろにも、同じページが見えている
+    affectedScenes: ["settings-page-apps", "settings-dialog-add-app", "settings-dialog-app-key"],
+    allowedSelectors: ["[data-st-off]"]
   }
 ];
 

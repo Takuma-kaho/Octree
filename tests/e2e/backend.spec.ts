@@ -262,6 +262,7 @@ test("外したアカウントをつなぎ直すと、その名前が出る。�
 
   await page.locator('[data-st-app="con_01"]').click();
   await page.locator('[data-st-off="con_01"]').click();
+  await page.locator("[data-cf-ok]").click();
   await expect(page.locator('[data-st-app="con_01"]')).toHaveCount(0);
   await page.locator('[data-st-dlg="addApp"]').click();
   await connectGmail(page);
@@ -398,7 +399,7 @@ test("決めたこと、設定、送っていない返信は、閉じて開い�
   // すべて消すと、はじめの練習から
   await openSettings(page, "data");
   await page.locator("[data-st-del]").click();
-  await page.locator("[data-st-delyes]").click();
+  await page.locator("[data-cf-ok]").click();
   await expect(page.locator(".tr-card.is-open")).toBeVisible();
   await enterInbox(page);
   await expect(page.locator(".ibx-row")).toHaveCount(15);
