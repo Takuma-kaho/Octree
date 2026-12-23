@@ -454,7 +454,10 @@ async function captureDomSnapshot(page: Page, allowedSelectors: readonly string[
       let node: Node | null = walker.nextNode();
       while (node) {
         const raw = node.nodeValue?.replace(/\s+/g, " ").trim() ?? "";
-        const parent = node.parentElement;
+        let parent = node.parentElement;
+        // 訳さない印のためだけの包み。文は、包みの外にあるものとして比べる
+        if (parent?.matches('span[translate="no"]:not([class], .ibx-group > *)'))
+          parent = parent.parentElement;
         if (raw && parent && !parent.closest("script, style, svg, .traffic") && isVisible(parent)) {
           const base = pathOf(parent);
           const n = (textCounts.get(base) ?? 0) + 1;

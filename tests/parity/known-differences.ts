@@ -288,6 +288,13 @@ export const COPY_CHANGES: readonly [enWas: string, en: string, jaWas: string, j
     "同じ相手で2回変えると、次から自動でその優先度になります。"
   ]
 ];
+// 見本のルールの文。日本語と英語が混ざっていたのを直した
+const RULE_CHANGES: readonly [was: string, now: string][] = [
+  ["佐藤 美咲さんのメールは High にする", "佐藤 美咲さんは「高」で届く"],
+  ["3回 High に上げた", "3回「高」に変えた"],
+  ["部品を入れる確認には「Allow once」をすすめる", "部品を入れる確認には「今回だけ許可」をすすめる"],
+  ["5回中5回 Allow once", "5回中5回「今回だけ許可」"]
+];
 // 試作品のソース1つに、書き直した文を入れる
 export function withNewCopy(code: string): string {
   return COPY_CHANGES.reduce(
@@ -296,7 +303,7 @@ export function withNewCopy(code: string): string {
         .replace(`["${enWas}", "${jaWas}"`, () => `["${en}", "${ja}"`)
         .replaceAll(`>${enWas}<`, () => `>${en}<`)
         .replaceAll(`placeholder="${enWas}"`, () => `placeholder="${en}"`),
-    code
+    RULE_CHANGES.reduce((text, [was, now]) => text.replace(`"${was}"`, () => `"${now}"`), code)
   );
 }
 
