@@ -450,6 +450,9 @@ export function initAsk({
     p.at = Infinity;
     // 流すために細かく分けた文を、もとの形に戻す
     node.innerHTML = answerHtml(t);
+    // 出たときの動きは、とっくに終わっている。印が残っていると、次に描き直したときの形とずれる
+    const ai = node.closest(".ak-ai");
+    [ai, ai?.previousElementSibling].forEach((x) => x?.classList.remove("is-new"));
     if (openFor(id)) render(true);
   }
 
