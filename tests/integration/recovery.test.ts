@@ -36,10 +36,24 @@ it("受領記録の更新済みDBからも移行し、閉じていた間の実�
             ]
           }
         });
+        expect(b.call("get_item", { item_id: "itm_D07" })).toMatchObject({
+          value: {
+            messages: [
+              {
+                label: null,
+                body: null,
+                image: null,
+                comments: [{ path: "src/a:b.ts", side: "new", line: 42, body: "移行前の指摘" }]
+              },
+              { label: "src/a.ts:3", body: "報告", comments: [] },
+              { label: "メモ:3行", body: "本文", comments: [] }
+            ]
+          }
+        });
         expect((await b.call("export_data", {})).ok).toBe(true);
         b.tick();
         expect(one(b.db, "SELECT count(*) n FROM items WHERE automation_id='aut_03'")?.n).toBe(1);
-        expect(one(b.db, "PRAGMA user_version")?.user_version).toBe(6);
+        expect(one(b.db, "PRAGMA user_version")?.user_version).toBe(7);
         expect(one(b.db, "PRAGMA foreign_key_check")).toBeUndefined();
       } finally {
         b.close();

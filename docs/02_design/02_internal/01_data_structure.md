@@ -1,7 +1,7 @@
 # データ構造設計
 
 状態：たたき台
-最終更新：2026-12-22
+最終更新：2026-12-23
 
 ## 1. 目的・方針
 
@@ -103,6 +103,8 @@
 | `label` | text | | 名前の横の小さな文字（「wants to run a command」など） |
 | `headline` | text | | 大きく出す一文（問い） |
 | `failed` | bool | 必 | 失敗を知らせる1通か |
+| `comments` | json | 必 | 差分の行へのコメントの配列（path、side、line、body）。既定は空配列 |
+| `image` | json | | 作業で作る画像（name、src）。描いている間の src は null |
 | `attachments` | json | | 付けたもの（種類、名前、files/ からの場所） |
 | `kind` | text | 必 | 1通の種類（コード定義書 4章） |
 | `body` | text | | 本文。段落は空行で分ける |
@@ -173,6 +175,7 @@
 
 `id`、`item_id`、`agent_id`、`started_by`（`user`・`automation`・`run`・`client_app`）、`parent_id`（始めた作業かアプリのID）、`model`、`effort`、`speed`、`permission`（始めた作業やアプリの上限より強くできない）、`trust`（読んだものの中で、いちばん信用の低い印）、`folder_id`、`copy_path`（別のコピーの場所）、`session_id`（エンジンの中の会話のID）、`state`（`queued`・`working`・`waiting_user`・`stopped`・`succeeded`・`failed`・`cancelled`）、`started_at`、`stopped_at`、`ended_at`
 
+- `doing` は現在の作業（JSON の kind と text）。作業中以外は null を返す。
 - 作業ごとの受け付け口の鍵は、メモリの中だけに持ち、ここには書かない
 
 ### 3-9. プロジェクトとつながる先
@@ -235,4 +238,4 @@
 
 - 段階1では、未配信の作業記録を `demo_messages`、相談の回答を `demo_answers` に配信予定時刻とともに持つ。受信時に条件の合った作業は `demo_matches` に置き、開始と同時に消す。作成を模擬したフォルダは `demo_folders` に置く。`automations` と `client_apps` の `sort` は新しいものを先頭に追加するために使う。接続鍵は再送しないので `connect_app` の受領記録には結果を残さない。
 - 添付ファイルの参照は `file:<案件ID>/<成果物ID>.<拡張子>`。未実行の自動の作業は案件IDの代わりに自動の作業のIDで保存し、実行ごとに新しい案件にコピーする。画面は `app://octree/files/` 以下で開く。画像以外はダウンロード専用。
-- 全消去の片付けが終わるまで `pending_reset` に1行残す。6版で投稿の画像を参照文字列から `{name, src}` に移す。相談を同じ条件で再開するため `ask_turns.effort` と `speed` を残す（旧版は medium・standard）。`demo_matches.attempts` と `retry_at` は再試行回数と次に試せる日時、`automations.time_zone` は次回日時の計算に使った地域。
+- 全消去の片付けが終わるまで `pending_reset` に1行残す。7版で本人の「パス:行番号」付きの1通を新しい側のコメントに移し、元のラベルと本文を空にする。6版で投稿の画像を参照文字列から `{name, src}` に移す。相談を同じ条件で再開するため `ask_turns.effort` と `speed` を残す（旧版は medium・standard）。`demo_matches.attempts` と `retry_at` は再試行回数と次に試せる日時、`automations.time_zone` は次回日時の計算に使った地域。

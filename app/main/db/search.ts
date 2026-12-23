@@ -50,7 +50,10 @@ export const sourceName = (item: ItemSummary) => names[item.source];
 function lines(db: Db, key: string) {
   return all(
     db,
-    `SELECT headline,body FROM messages WHERE item_id=? AND kind NOT IN ('work_log','command','outcome') UNION ALL SELECT NULL,reply_text FROM decisions WHERE item_id=? AND kind IN ('reply','instruct') AND undone_at IS NULL`,
+    `SELECT headline,body FROM messages WHERE item_id=? AND kind NOT IN ('work_log','command','outcome') UNION ALL
+    SELECT NULL,json_extract(c.value,'$.body') FROM messages m,json_each(m.comments) c WHERE m.item_id=?
+    UNION ALL SELECT NULL,reply_text FROM decisions WHERE item_id=? AND kind IN ('reply','instruct') AND undone_at IS NULL`,
+    key,
     key,
     key
   )

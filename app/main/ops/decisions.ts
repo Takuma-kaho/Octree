@@ -74,7 +74,18 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
     case "reply":
     case "reply_by_voice": {
       const body = op.input.body.trim();
-      if (!body && (op.name !== "reply" || !op.input.attachments.length)) fail("invalid_request");
+      const comments = op.name === "reply" ? op.input.comments : [];
+      if (!body && !comments.length && (op.name !== "reply" || !op.input.attachments.length))
+        fail("invalid_request");
+      if (comments.length) {
+        const paths = new Set(
+          d.artifacts.flatMap(({ content }) =>
+            content.kind === "code_change" ? content.files.map((f) => f.path) : []
+          )
+        );
+        if (item.connector_id || item.origin === "connector" || comments.some((c) => !paths.has(c.path)))
+          fail("invalid_request", "Comment on a changed file in this agent thread.");
+      }
       if (item.origin === "connector" && !item.connector_id)
         fail("not_connected", "Reconnect this account first.");
       const status = "Sent to " + recipient(d);
@@ -224,11 +235,13 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
       at: now
     });
   }
-  if (p.body) {
+  const comments = op.name === "reply" ? op.input.comments : [];
+  if (p.body !== undefined) {
     const message = appendMessage(db, key, {
       author_kind: "user",
       kind: "message",
       body: p.body,
+      comments,
       author_name: null,
       author_address: null,
       author_color: null,
@@ -258,6 +271,7 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
       answer: p.answer,
       option_id: p.option?.id,
       body: p.body,
+      comments,
       attachments: op.name === "reply" ? op.input.attachments : [],
       parent_item_id: prev.child ? item.id : null
     },

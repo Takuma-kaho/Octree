@@ -102,3 +102,55 @@ it("別の確認IDに同じ選択肢で答えることはできない", () => {
   });
   expect(call("get_item", input).request?.id).toBe("req_01");
 });
+
+const line = { path: "src/sync/queue.ts", side: "old", line: 13, body: "重複を避けて" } as const;
+const feedback = {
+  item_id: "itm_D01",
+  body: "",
+  attachments: [],
+  choice: null,
+  comments: [line, { ...line, side: "new" as const, line: 14, body: "順番を確認" }]
+};
+it("本文と差分の複数の指摘を一通で渡し、取り消すと検索からも消える", () => {
+  const { call, db } = fixture();
+  const key = { item_id: feedback.item_id };
+  const before = call("get_item", key);
+  const reply = { ...feedback, body: "修正をお願い" };
+  const sent = call("reply", reply);
+  const after = call("get_item", key);
+  expect(after.messages).toHaveLength(before.messages.length + 1);
+  expect(after.messages.at(-1)).toMatchObject({ body: reply.body, comments: reply.comments });
+  expect(
+    JSON.parse(String(one(db, "SELECT payload FROM effect_outbox WHERE kind='prompt_engine'")?.payload))
+  ).toMatchObject({ body: reply.body, comments: reply.comments });
+  const search = () => call("search", { query: line.body }).items;
+  expect(search()[0]?.excerpt?.text).toBe(line.body);
+  call("undo", { undo_id: sent.undo!.id });
+  expect(call("get_item", key)).toEqual(before);
+  expect(search()).toEqual([]);
+});
+it("コメントだけで別のエンジンに頼み、停止中は渡さず再開後に一度渡す", () => {
+  const { call, db, advance } = fixture();
+  const choice = call("get_item", { item_id: "itm_P02" }).run!.choice;
+  const sent = call("reply", { ...feedback, choice });
+  const key = { item_id: sent.new_item_id! };
+  expect(call("get_item", key).messages.at(-1)).toMatchObject({ body: "", comments: feedback.comments });
+  expect(call("search", { query: line.body }).items.map((h) => h.item.id)).toEqual([key.item_id]);
+  call("stop_run", key);
+  advance(5000);
+  expect(one(db, "SELECT 1 FROM run_events")).toBeUndefined();
+  call("resume_run", key);
+  advance(0);
+  expect(
+    one(db, "SELECT count(*) n FROM run_events WHERE json_array_length(payload,'$.comments')=2")?.n
+  ).toBe(1);
+});
+it("人宛て、別のパス、空の返信を断り、添付だけの返信は残す", () => {
+  const { call, invoke } = fixture();
+  for (const changes of [{ item_id }, { comments: [{ ...line, path: "missing" }] }, { comments: [] }])
+    expect(invoke("reply", { ...feedback, ...changes })).toMatchObject({
+      error: { code: "invalid_request" }
+    });
+  call("reply", { ...feedback, comments: [], attachments: [{ kind: "artifact", artifact_id: "art_D01_1" }] });
+  expect(call("get_item", { item_id: feedback.item_id }).messages.at(-1)?.attachments).toHaveLength(1);
+});

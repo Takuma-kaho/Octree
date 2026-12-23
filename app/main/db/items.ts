@@ -18,14 +18,17 @@ export function messages(db: Db, key: string) {
       failed: !!m.failed,
       command: json(m.command),
       work: json(m.work),
+      comments: json(m.comments),
+      image: json(m.image),
       attachments: json(m.attachments)
     })
   );
 }
-type NewMessage = Omit<Message, "id" | "seq" | "attachments"> & Partial<Pick<Message, "attachments">>;
+type Extras = "attachments" | "comments" | "image";
+type NewMessage = Omit<Message, "id" | "seq" | Extras> & Partial<Pick<Message, Extras>>;
 export function appendMessage(db: Db, itemId: string, message: NewMessage): Message {
   const seq = Number(one(db, "SELECT coalesce(max(seq),0)+1 n FROM messages WHERE item_id=?", itemId)?.n);
-  const value = { attachments: [], ...message, seq, id: id("msg") };
+  const value = { attachments: [], comments: [], image: null, ...message, seq, id: id("msg") };
   insert(db, "messages", { ...value, item_id: itemId });
   return value;
 }
@@ -74,7 +77,14 @@ export function currentRun(db: Db, key: string) {
     `SELECT r.*,a.engine,f.path folder_path FROM runs r JOIN agents a ON a.id=r.agent_id LEFT JOIN project_folders f ON f.id=r.folder_id WHERE r.item_id=? ORDER BY r.rowid DESC LIMIT 1`,
     key
   );
-  return r ? Run.parse({ ...r, choice: r, separate_copy: r.copy_path !== null }) : null;
+  return r
+    ? Run.parse({
+        ...r,
+        choice: r,
+        doing: r.state === "working" ? json(r.doing) : null,
+        separate_copy: r.copy_path !== null
+      })
+    : null;
 }
 function proposal(db: Db, key: string) {
   const p = one(db, "SELECT * FROM proposals WHERE item_id=? AND state='open'", key);
