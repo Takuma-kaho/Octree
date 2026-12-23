@@ -24,8 +24,11 @@ function sweep(): void {
   timer = 0;
   for (const r of gone) {
     const url = urls.get(r) ?? "";
-    // 描き直して消えるまで待つ
-    if (document.querySelector(`[style*="${url}"]`)) continue;
+    const at = [...document.querySelectorAll(`[style*="${url}"]`)];
+    // 見えているあいだは、描き直して消えるまで待つ
+    if (at.some((el) => el.checkVisibility())) continue;
+    // 隠れた画面は、次に開くまで描き直されない。待たずに、そこの絵も外す
+    at.forEach((el) => el.removeAttribute("style"));
     URL.revokeObjectURL(url);
     urls.delete(r);
     gone.delete(r);
