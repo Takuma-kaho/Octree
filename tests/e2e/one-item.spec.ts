@@ -394,7 +394,8 @@ test("選んだボタンの名前は、スレッドの中でも画面の言葉�
   const { items } = await call<{ items: { id: string; title: string }[] }>(page, "get_overview", {});
   const invoice = items.find((x) => x.title === "先月分の請求書がまだ");
   await row(page, invoice?.id ?? "").click();
-  await page.locator(".itm-op").first().click();
+  await expect(title(page)).toHaveText("先月分の請求書がまだ");
+  // 1つ目は、はじめから選ばれている。1回押すと決まる
   await page.locator(".itm-op.is-on").click();
   await expect(recent.first()).toHaveText("先月分の請求書がまだ");
   await recent.first().click();
