@@ -62,6 +62,7 @@
 | I09 | Opened in {x} | {x} で開きました | なし |
 | I10 | Archived {x} — Restore it in Settings › Projects | {x} をアーカイブしました — 設定の Projects で戻せます | なし |
 | I11 | Created {x} — Ready to use with Git / Also on GitHub · Private | {x} を作りました — Git ですぐ使えます／GitHub にも作りました · 非公開 | なし |
+| I11d | {題} — Moved back to To decide | {題} — 判断待ちに戻しました | なし（［開く］。非表示の一覧から戻したとき） |
 | I12 | {x} connected — Things start coming into Inbox | {x} をつなぎました — Inbox に届きはじめます | なし |
 | I13 | {x} reconnected — Things come into Inbox again | {x} をつなぎ直しました — また Inbox に届きます | なし |
 | I14 | {x} disconnected — Nothing comes in from it now | {x} を外しました — もう届きません | なし |

@@ -1,7 +1,7 @@
 // 画面の言語（9つ）。はじめは Mac の言語に合わせ、合わなければ English
 // - ボタン・メニュー・知らせの文字だけを切り替える。人やエージェントが書いた文（日本語の中身など）はそのまま
 // - 画面は英語で組み立て、出てきた文字をその場で訳す（locales/strings.ts の表。1行に9言語）
-//   変わる部分がある文は {n}（数）・{t}（時刻）・{x}（なんでも）の型で書く。{x} の中身も、表にあれば訳す
+//   変わる部分がある文は {n}（数）・{t}（時刻）・{own}（人が書いた名前や文。訳さない）・{x}（なんでも）の型で書く。{x} の中身も、表にあれば訳す
 // - 言語を変えたら、覚えておいた元の英語から全部訳し直す
 import type { Language } from "@shared/model/settings";
 import { STRINGS, COLS } from "../locales/strings";
@@ -94,7 +94,7 @@ function tr1(s: string, depth = 0): string {
     const val: Record<string, string> = {};
     names.forEach((n, i) => {
       const part = m[i + 1] ?? "";
-      val[n] = n === "n" || n === "t" ? part : tr1(part, depth + 1);
+      val[n] = ["n", "t", "own"].includes(n) ? part : tr1(part, depth + 1);
     });
     return tpl.replace(/\{(\w+)\}/g, (_, n: string) => val[n] ?? "");
   }

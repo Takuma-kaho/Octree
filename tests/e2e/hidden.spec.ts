@@ -1,0 +1,62 @@
+import { call, enterInbox, expect, row, test } from "./app";
+
+test("完了の右上から、非表示の一覧を見て戻せる。件数と絞り込みが合い、片づけるキーは効かない", async ({
+  page
+}) => {
+  await enterInbox(page);
+  const toast = page.locator("#toastLayer .itm-toast");
+  const chip = page.locator("[data-hidden]"),
+    tab = (name: string) => page.locator(`.ibx-tab[data-tab="${name}"]`);
+  await tab("done").click();
+  await expect(chip).toHaveCount(0);
+  await call(page, "hide", { item_id: "itm_D08", reason: "あとでまとめて見る" });
+  await call(page, "hide", { item_id: "itm_D04", reason: null });
+  await expect(chip).toContainText("2");
+  // 開き直しても残る
+  await page.reload();
+  await tab("done").click();
+  await chip.click();
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  const rows = page.locator(".ibx-row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toHaveAttribute("data-id", "itm_D04");
+  await expect(row(page, "itm_D08")).toContainText("理由：あとでまとめて見る");
+  await page.keyboard.press("j");
+  await page.keyboard.press("e");
+  await page.keyboard.press("x");
+  await expect(page.locator(".itm-why")).toHaveCount(0);
+  await expect(rows).toHaveCount(2);
+  // 来たところと、プロジェクトで絞る
+  await page.locator('.ibx-chips [data-src="github"]').click();
+  await expect(rows).toHaveCount(1);
+  await page.locator('[data-nav="project"][data-id="prj_02"]').click();
+  await expect(chip).toContainText("1");
+  await expect(rows).toHaveCount(1);
+  await page.locator('[data-nav="inbox"]').click();
+  await expect(rows).toHaveCount(2);
+  // もう一度押すと、完了に戻る
+  await chip.click();
+  await expect(row(page, "itm_D04")).toHaveCount(0);
+  await chip.click();
+  // ダブルクリックでも、戻るのは1件
+  await row(page, "itm_D04").locator('[data-act="restore"]').dblclick();
+  await expect(rows).toHaveCount(1);
+  await expect(toast).toContainText("判断待ちに戻しました");
+  await page.waitForTimeout(450);
+  await row(page, "itm_D08").locator('[data-act="restore"]').click();
+  await expect(page.locator(".ibx-empty")).toHaveText("非表示のものはありません");
+  await toast.locator("[data-sendopen]").click();
+  await expect(page.locator("#item")).toBeVisible();
+  await page.keyboard.press("Escape");
+  // 隠して取り消すと、件数も戻る
+  await tab("decide").click();
+  await row(page, "itm_D08").hover();
+  await row(page, "itm_D08").locator('[data-act="hide"]').click();
+  await expect(page.locator("[data-iwhyin]")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(row(page, "itm_D08")).toHaveCount(0);
+  await tab("done").click();
+  await expect(chip).toContainText("1");
+  await page.keyboard.press("z");
+  await expect(chip).toHaveCount(0);
+});
