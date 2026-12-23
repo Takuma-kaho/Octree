@@ -1,4 +1,4 @@
-// ボタンの名前とキーの吹き出し。data-tip="Reply|R" と書いた、下に並ぶ丸いボタン（案件・スレッド・Inbox の行）で同じものを使う
+// ボタンの名前とキーの吹き出し。data-tip="Reply|R" と書いた、下に並ぶ丸いボタン（案件・スレッド）で同じものを使う
 import { esc, near } from "./dom";
 
 const WAIT = 350;

@@ -333,7 +333,7 @@ export function initInbox({
                 <button type="button" class="ibx-hb" title="Hide  X" aria-label="Hide" data-act="hide">${ICON.hide}</button>
               </span>`
             : canHalt(x)
-              ? `<span class="ibx-hover">${haltBtn(x.work_state === "stopped", "ibx-hb", 'data-act="halt"', "S")}</span>`
+              ? `<span class="ibx-hover">${haltBtn(x.work_state === "stopped", "ibx-hb", 'data-act="halt"', null)}</span>`
               : ""
         }
       </li>`;

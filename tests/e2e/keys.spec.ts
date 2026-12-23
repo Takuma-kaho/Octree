@@ -394,10 +394,16 @@ test("S で、選んでいる行と開いているスレッドの作業を止め
   expect([await stop(), await go()]).toEqual([0, 0]);
   await pick("itm_P01");
   const halt = row(page, "itm_P01").locator('[data-act="halt"]');
-  await expect(halt).toHaveAttribute("data-tip", "Stop|S");
+  await expect(halt).toHaveAttribute("aria-label", "止める");
+  // 行のボタンには、案内を出さない
+  await row(page, "itm_P01").hover();
+  await halt.hover();
+  await page.waitForTimeout(500);
+  await expect(page.locator(".itm-tipf")).toBeHidden();
+  await expect(halt).not.toHaveAttribute("title");
   await page.keyboard.press("s");
   await expect(row(page, "itm_P01").locator(".ibx-work")).toHaveClass(/is-stopped/);
-  await expect(halt).toHaveAttribute("data-tip", "Continue|S");
+  await expect(halt).toHaveAttribute("aria-label", "続ける");
   await page.keyboard.press("s");
   await expect(row(page, "itm_P01").locator(".ibx-work")).not.toHaveClass(/is-stopped/);
   expect([await stop(), await go()]).toEqual([1, 1]);
