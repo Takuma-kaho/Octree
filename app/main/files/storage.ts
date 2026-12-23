@@ -10,26 +10,40 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import type { Repo } from "@shared/model/world";
 import { afterTransaction, all, one, type Db } from "../db";
 import { resolveInside } from "../safe-path";
 
 export interface Dialogs {
   chooseFolder(): string | null | Promise<string | null>;
   saveExport(name: string): string | null | Promise<string | null>;
-  createFolder(name: string, github: boolean): { path: string; github_repo: string | null };
+  createFolder(name: string): { path: string };
+  listRepos(now: number): Repo[];
+  cloneRepo(url: string, path: string): void;
 }
 export const demoDialogs: Dialogs = {
   chooseFolder: () => null,
   saveExport: () => null,
-  createFolder(name, github) {
+  createFolder(name) {
     const slug =
       name
         .trim()
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "") || "new-project";
-    return { path: "~/Developer/" + slug, github_repo: github ? slug : null };
-  }
+    return { path: "~/Developer/" + slug };
+  },
+  listRepos(now) {
+    const repo = (name: string, hours: number, privateRepo: boolean) => ({
+      name,
+      url: "https://github.com/memo-app/" + name,
+      private: privateRepo,
+      updated_at: now - hours * 3600000
+    });
+    return [repo("memo-app", 2, true), repo("minato-site", 24, true), repo("open-notes", 168, false)];
+  },
+  // 段階1では demo_folders に記録するだけで、通信もディスクへの書き込みもしない。
+  cloneRepo: () => {}
 };
 export function imageType(b: Buffer) {
   if (

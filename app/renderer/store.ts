@@ -136,6 +136,8 @@ export function createStore(port: Port): Store {
         if (details.has(event.item_id)) load(event.item_id).catch(() => {});
         else if (loading.has(event.item_id)) stale.add(event.item_id);
         return;
+      case "run.doing":
+        return edit(event.item_id, (d) => (d.run ? { ...d, run: { ...d.run, doing: event.doing } } : d));
       case "thread.message":
         return edit(event.item_id, (d) => ({ ...d, messages: put(d.messages, event.message) }));
       case "ask.changed":

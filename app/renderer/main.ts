@@ -308,7 +308,7 @@ async function addProjects(folders: string[]): Promise<void> {
   for (const path of folders.filter((f) => !used.has(f))) {
     const name = path.split(/[/\\]/).filter(Boolean).pop() ?? path;
     await store
-      .call("save_project", { id: null, name, color: nextColor(), icon: "dot", folders: [path] })
+      .call("create_project", { name, color: nextColor(), icon: "dot", folders: [path] })
       .catch(failed(name));
   }
 }

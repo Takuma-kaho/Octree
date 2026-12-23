@@ -358,7 +358,8 @@ test("日本語の変換を確定する Enter では、どの欄からも送ら�
     "comment_on_diff",
     "reply_thread",
     "start_thread",
-    "save_project"
+    "create_project",
+    "update_project"
   ])
     expect(await called(app, op), op).toBe(0);
   for (const op of ["save_rule", "connect", "decide", "mark_done"]) expect(await called(app, op), op).toBe(0);

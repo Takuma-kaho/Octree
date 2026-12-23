@@ -52,18 +52,19 @@ it("考え中を先に出し、回答の表示途中で止め、続けてから�
   ]);
 });
 it("考え中の停止とリセットは古い回答を届けない。下書きと汎用の回答を使い分ける", () => {
-  const { call, advance, events } = fixture();
+  const { call, advance, events: allEvents } = fixture();
+  const events = () => allEvents.filter((e) => e.type !== "run.doing");
   const { turn } = call("ask", { ...ask, item_id: "itm_D04", question: "不明" });
   const key = { turn_id: turn.id };
   call("stop_ask", { ...key, shown_answer: "" });
   advance(4000);
-  expect(events.at(-1)).toMatchObject({ type: "ask.changed", turn: { state: "stopped", answer: "" } });
+  expect(events().at(-1)).toMatchObject({ type: "ask.changed", turn: { state: "stopped", answer: "" } });
   const reply = call("use_as_reply", key);
   expect(reply.target).toBe("draft");
   expect(reply.body).toContain("写真ありがとうございます");
   call("resume_ask", key);
   advance(4000);
-  expect(events.at(-1)).toMatchObject({
+  expect(events().at(-1)).toMatchObject({
     turn: { answer: "<p>その点も含めて、判断に要る材料を確認しました。ほかに気になることはありますか？</p>" }
   });
   call("ask", { ...ask, item_id: "itm_D06" });
@@ -71,9 +72,9 @@ it("考え中の停止とリセットは古い回答を届けない。下書き�
   expect(call("get_item", { item_id: "itm_D06" }).ask.turns[0]?.answer).toContain("Go with this plan");
   call("ask", ask);
   call("reset_ask", { item_id: ask.item_id });
-  const n = events.length;
+  const n = events().length;
   advance(4000);
-  expect(events).toHaveLength(n);
+  expect(events()).toHaveLength(n);
 });
 it("送信済みのピンの番号は固定し、未送信だけを詰める", () => {
   const { call, invoke, advance } = fixture();

@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { Trust } from "@shared/codes";
 import { all, one, id, insert, json, update, transaction, type Db, type Row } from "../db";
-import { saveDraft } from "../db/items";
+import { services } from "./services";
+import { currentRun, messageFromRow, saveDraft } from "../db/items";
 import { claim, complete } from "../db/effects";
 import { authorize, identify } from "../db/access";
 import { arrive, demoReview } from "../demo/arrival";
@@ -115,6 +116,7 @@ function prepare(ctx: Context, owner: string) {
   const payload = z
     .object({
       item_id: z.string().optional(),
+      message_id: z.string().optional(),
       outbound_id: z.string().optional(),
       stopped: z.literal(1).optional()
     })
@@ -126,7 +128,23 @@ function prepare(ctx: Context, owner: string) {
     return true;
   }
   if (effect.kind !== "send_outbound") {
-    // 段階1はエンジンに渡すところまでを模擬する。
+    // 返信の取り消し期間が過ぎるまで、見本のエンジンも動かさない。
+    if (effect.kind === "prompt_engine" && payload.message_id && payload.item_id) {
+      const session = currentRun(db, payload.item_id);
+      const row = one(
+        db,
+        "SELECT * FROM messages WHERE id=? AND item_id=?",
+        payload.message_id,
+        payload.item_id
+      );
+      if (session && session.id === effect.run_id && row)
+        services(db).engine.prompt({
+          runId: session.id,
+          choice: session.choice,
+          message: messageFromRow(row),
+          now
+        });
+    }
     if (effect.run_id)
       insert(db, "run_events", {
         run_id: effect.run_id,

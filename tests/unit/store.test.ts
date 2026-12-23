@@ -145,8 +145,7 @@ describe("画面の写し（store）", () => {
       archived: false,
       folders: []
     };
-    const made = store.call("save_project", {
-      id: null,
+    const made = store.call("create_project", {
       name: "新しい",
       color: "#4F7BE0",
       icon: "dot",
@@ -367,4 +366,18 @@ it("同じ名前の仕事は、前のものが終わるまで2回目を受けな
   // 断られても、次は受ける
   await expect(once("item:2", () => Promise.reject(new Error("no")))).rejects.toThrow("no");
   expect(await once("item:2", () => Promise.resolve(1))).toBe(1);
+});
+
+it("作業の変化だけで開いた案件の現在の作業を入れ替える", async () => {
+  const { store, ready, answer, send, waiting } = harness();
+  await ready();
+  const item_id = "itm_P01";
+  const open = store.load(item_id);
+  await answer(source.P01);
+  await open;
+  for (const doing of [{ kind: "drawing" as const, text: "画像" }, null]) {
+    send({ type: "run.doing", item_id, doing });
+    expect(store.detail(item_id)?.run?.doing).toEqual(doing);
+  }
+  expect(waiting).toHaveLength(0);
 });

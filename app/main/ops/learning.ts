@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Priority } from "@shared/codes";
+import { RequestAnswer, type Priority } from "@shared/codes";
 import type { Rule } from "@shared/model/world";
 import type { ItemSummary } from "@shared/model/item";
 import { insert, id, all, one, json } from "../db";
@@ -44,13 +44,17 @@ function learn(
   return list.find((r) => r.id === change.rule_id) ?? null;
 }
 export function learnPriority(ctx: Context, item: ItemSummary, change: Learning, priority: Priority) {
-  if (!getSettings(ctx.db).learn || ctx.caller.actor !== "user" || item.priority === priority) return null;
+  const { learn: enabled, language } = getSettings(ctx.db);
+  if (!enabled || ctx.caller.actor !== "user" || item.priority === priority) return null;
   const who = item.sender ?? sourceName(item);
   const key = JSON.stringify(["priority", who, priority]);
   const n = count(ctx.db, key) + 1;
   remember(ctx, change, key, n);
   if (n !== 2) return null;
-  const label = priority.charAt(0).toUpperCase() + priority.slice(1);
+  const ja = language === "ja";
+  const label = ja
+    ? { urgent: "緊急", high: "高", medium: "中", low: "低" }[priority]
+    : priority.charAt(0).toUpperCase() + priority.slice(1);
   return learn(
     ctx,
     item,
@@ -58,20 +62,29 @@ export function learnPriority(ctx: Context, item: ItemSummary, change: Learning,
     {
       kind: "priority",
       source: "priority_change",
-      text: who + " のものは " + label + " にする",
-      origin: "2回 " + label + " に変えた"
+      text: ja ? `${who}${item.sender ? "さん" : ""}は「${label}」で届く` : `${who} arrives as ${label}`,
+      origin: ja ? `2回「${label}」に変えた` : `Changed to ${label} twice`
     },
     { sender: who },
     { priority }
   );
 }
 export function learnHide(ctx: Context, item: ItemSummary, change: Learning, text: string) {
-  if (!text || !getSettings(ctx.db).learn || ctx.caller.actor !== "user") return null;
+  const { learn: enabled, language } = getSettings(ctx.db);
+  if (!text || !enabled || ctx.caller.actor !== "user") return null;
   return learn(
     ctx,
     item,
     change,
-    { kind: "hide", source: "hide_reason", text, origin: "Your reason for hiding “" + item.title + "”" },
+    {
+      kind: "hide",
+      source: "hide_reason",
+      text,
+      origin:
+        language === "ja"
+          ? `「${item.title}」を非表示にしたときの理由`
+          : `Your reason for hiding “${item.title}”`
+    },
     { sender: item.sender, source: item.source, reason: text },
     { hide: true }
   );
@@ -90,7 +103,8 @@ export function learnAnswer(
   requestId: string,
   label: string
 ) {
-  if (!getSettings(ctx.db).learn || ctx.caller.actor !== "user") return null;
+  const { learn: enabled, language } = getSettings(ctx.db);
+  if (!enabled || ctx.caller.actor !== "user") return null;
   const request = one(ctx.db, "SELECT kind,detail,answer FROM requests WHERE id=?", requestId);
   if (!request?.answer) return null;
   const answers = all(
@@ -107,6 +121,13 @@ export function learnAnswer(
     return null;
   const detail = json(request.detail);
   const text = z.object({ text: z.string() }).safeParse(detail);
+  const subject = text.success ? text.data.text : item.title;
+  const ja = language === "ja";
+  const answer = ja
+    ? { allow_once: "今回だけ許可", allow_session: "この作業のあいだ許可", deny: "許可しない" }[
+        RequestAnswer.parse(request.answer)
+      ]
+    : label;
   return learn(
     ctx,
     item,
@@ -114,8 +135,8 @@ export function learnAnswer(
     {
       kind: "recommendation",
       source: "decision_history",
-      text: (text.success ? text.data.text : item.title) + " の確認には「" + label + "」をすすめる",
-      origin: "5回中5回 " + label
+      text: ja ? `${subject}の確認には「${answer}」をすすめる` : `Recommend “${answer}” for ${subject}`,
+      origin: ja ? `5回中5回「${answer}」` : `Chose “${answer}” 5 times in a row`
     },
     { kind: request.kind, detail },
     { answer: request.answer }
