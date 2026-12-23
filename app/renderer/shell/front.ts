@@ -41,10 +41,13 @@ function look(): { name: Front; el: HTMLElement | null } {
   for (const [name, selector] of OVER) {
     const el = document.querySelector<HTMLElement>(selector);
     if (!el) continue;
-    // 設定の中でも、手前にあるのは メニュー → 小窓 の順
+    // 設定や練習の中でも、手前にあるのは メニュー → 小窓 の順
     return {
       name,
-      el: name === "settings" ? (menuIn(el) ?? el.querySelector<HTMLElement>(".st-dlg") ?? el) : el
+      el:
+        name === "settings" || name === "tour"
+          ? (menuIn(el) ?? el.querySelector<HTMLElement>(".st-dlg") ?? el)
+          : el
     };
   }
   const why = document.querySelector<HTMLElement>(".itm-why");
@@ -56,6 +59,24 @@ function look(): { name: Front; el: HTMLElement | null } {
 export const front = (): Front => look().name;
 // 画面の全部を、何かで覆っているか
 export const covered = (): boolean => OVER.some(([name]) => name === front());
+
+// 何かが手前に出たら、その場で1回だけ呼ぶ（話しているあいだだけ使う）。返ったものを呼ぶと、見張るのをやめる。
+// menus：画面の中のメニューも数えるか
+export function whenCovered(then: () => void, menus = true): () => void {
+  const watch = new MutationObserver(() => {
+    const at = front();
+    if (at === "screen" || (at === "menu" && !menus)) return;
+    watch.disconnect();
+    then();
+  });
+  watch.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["hidden"]
+  });
+  return () => watch.disconnect();
+}
 
 // 押した1回の相手。button：フォーカスのあるボタンを Enter で押した（ほかには何も起こさない）
 const owner = new WeakMap<Event, Front | "button">();
@@ -118,9 +139,14 @@ function onKeydown(e: KeyboardEvent): void {
 export function initFront(): void {
   window.addEventListener("keydown", onKeydown, true);
   // マウスで押したボタンにフォーカスを残さない。続けて押した Enter は、画面のもの（決める、開く）
-  window.addEventListener("click", (e) => {
-    const b = targetOf(e)?.closest<HTMLElement>("button");
-    if (!e.detail || !b || b !== document.activeElement || b.matches(`${SASH}, .itm-ask *`)) return;
-    if (["screen", "menu", "welcome"].includes(front())) b.blur();
-  });
+  // ボタンが何かを開く前に手放す。開いたあとでは、後ろに残ったり、閉じたときに戻ってきたりする
+  window.addEventListener(
+    "click",
+    (e) => {
+      const b = targetOf(e)?.closest<HTMLElement>("button");
+      if (!e.detail || !b || b !== document.activeElement || b.matches(`${SASH}, .itm-ask *`)) return;
+      if (["screen", "menu", "welcome"].includes(front())) b.blur();
+    },
+    true
+  );
 }
