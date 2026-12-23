@@ -120,6 +120,8 @@ export { expect } from "@playwright/test";
 
 // はじめての練習と、はじめて開いたときの画面を通り抜けて、Inbox まで進む
 export async function enterInbox(page: Page): Promise<void> {
+  // 窓ができた直後は、まだ何も読みこんでいない（localStorage に触れない）ので、練習が出るまで待つ
+  await page.locator(".tr-skipall").waitFor();
   // はじめてだけの知らせは、右上のボタンに重なるので出さない
   await page.evaluate(() => localStorage.setItem("octree.keysTip.v1", "1"));
   await page.locator(".tr-skipall").click();
