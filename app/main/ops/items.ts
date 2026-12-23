@@ -9,6 +9,7 @@ import { changeSettings } from "../db/settings";
 import { changed, fail, getItem, required, type Context } from "./context";
 import { decide, priority, saveReplyDraft } from "./decisions";
 import { reviewWaiting } from "./outbox";
+import { move } from "./move";
 import { undo, unhide } from "./undo";
 
 type Supported = keyof typeof itemOps | "list_rules" | "list_projects" | "set_setting" | "set_policy";
@@ -132,11 +133,7 @@ export const handlers: Handlers = {
     saveReplyDraft(ctx, item, body);
     return { item: changed(ctx, item_id, true) };
   },
-  move_to_project(ctx, { item_id, project_id }) {
-    project(ctx.db, project_id);
-    update(ctx.db, "items", item_id, { project_id });
-    return { item: changed(ctx, item_id, true) };
-  },
+  move_to_project: move,
   set_mode(ctx, { item_id, mode }) {
     update(ctx.db, "items", item_id, { mode });
     return { item: changed(ctx, item_id) };

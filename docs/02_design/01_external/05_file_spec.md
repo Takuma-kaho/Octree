@@ -100,13 +100,15 @@
 
 ## 6. FL4 ほかのアプリへのつなぎ方
 
-設定の Other apps の「Connect an app」に出して、ユーザーがコピーする。受け付け口の住所は `http://127.0.0.1:7425/mcp`（7425 が使われていたら別の番号。IPv6 との食い違いを避けるため `127.0.0.1` を使う）。`<鍵>` はアプリごとに作る。画面では伏せ、コピーしたときだけ中身を入れる。
+設定の Providers の「Use Octree from outside」から出して、ユーザーがコピーする。受け付け口の住所は `http://127.0.0.1:7425/mcp`（7425 が使われていたら別の番号。IPv6 との食い違いを避けるため `127.0.0.1` を使う）。鍵は入れない。アプリがログインしに来て、ユーザーが許したときに、アプリへ直接渡す（セキュリティ設計 5-2）。
 
 | アプリ | 貼るもの |
 |---|---|
-| Claude Code（ターミナル） | `claude mcp add --transport http <名前> http://127.0.0.1:7425/mcp --header "Authorization: Bearer <鍵>"` |
-| Cursor | 設定の MCP に `{"mcpServers": {"<名前>": {"url": "http://127.0.0.1:7425/mcp", "headers": {"Authorization": "Bearer <鍵>"}}}}` |
-| Claude Desktop | 設定ファイルに `{"mcpServers": {"<名前>": {"command": "npx", "args": ["mcp-remote", "http://127.0.0.1:7425/mcp", "--header", "Authorization: Bearer <鍵>"]}}}` |
+| Claude Code（ターミナル） | `claude mcp add --transport http <名前> http://127.0.0.1:7425/mcp`、`claude mcp login <名前>` |
+| Codex（ターミナル） | `codex mcp add <名前> --url http://127.0.0.1:7425/mcp`、`codex mcp login <名前>` |
+| OpenCode（ターミナル） | `opencode mcp add <名前> --url http://127.0.0.1:7425/mcp`、`opencode mcp auth <名前>` |
+| Cursor | 設定の MCP に `{"mcpServers": {"<名前>": {"url": "http://127.0.0.1:7425/mcp"}}}` |
+| Claude Desktop | 設定ファイルに `{"mcpServers": {"<名前>": {"command": "npx", "args": ["mcp-remote", "http://127.0.0.1:7425/mcp"]}}}` |
 
 ## 7. FL5 成果物と添付ファイル
 

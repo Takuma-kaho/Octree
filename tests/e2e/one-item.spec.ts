@@ -395,6 +395,8 @@ test("選んだボタンの名前は、スレッドの中でも画面の言葉�
   const invoice = items.find((x) => x.title === "先月分の請求書がまだ");
   await row(page, invoice?.id ?? "").click();
   await expect(title(page)).toHaveText("先月分の請求書がまだ");
+  // 押した行と同じ場所に選択肢が出る。続けて押した2回目は受けないので、間を空ける（shell/press）
+  await page.waitForTimeout(450);
   // 1つ目は、はじめから選ばれている。1回押すと決まる
   await page.locator(".itm-op.is-on").click();
   await expect(recent.first()).toHaveText("先月分の請求書がまだ");

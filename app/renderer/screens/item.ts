@@ -22,6 +22,7 @@ import { sourceMark } from "../shell/sidebar-nav";
 import { initAsk, type AskPanel } from "./ask";
 import { bindSash, readWidth, writeWidth } from "../shell/sash";
 import { captureSegs, playSegs } from "../shell/seg";
+import { moveHold, moveTo } from "../shell/move";
 import { projMark } from "../shell/project-mark";
 import { hideTip } from "../shell/tip";
 import { isSendKey } from "../shell/prefs";
@@ -1224,7 +1225,8 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     if (menu === "metapri")
       return root.querySelector(".itm-prihost")?.insertAdjacentHTML("beforeend", priMenu(x.priority, cls));
     if (menu === "pri") moreEl.innerHTML = priMenu(x.priority, "is-right" + cls);
-    else if (menu === "proj") moreEl.innerHTML = projMenu(x.project_id, "is-right" + cls);
+    else if (menu === "proj")
+      moreEl.innerHTML = projMenu(x.project_id, "is-right" + cls, moveHold(detail(x)));
     else
       moreEl.innerHTML = `<div class="ak-menu is-right itm-mm${cls}" role="menu" aria-label="More">
         <button type="button" class="ak-mi" role="menuitem" data-mm="unread">${ICON.unread}<span class="tx">Mark as unread</span></button>
@@ -1259,15 +1261,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     const x = item();
     menu = null;
     renderMenu();
-    if (!x || x.project_id === id) return;
-    void once(`item:${x.id}`, () => store.call("move_to_project", { item_id: x.id, project_id: id })).then(
-      (out) => {
-        if (!out) return;
-        redrawDoc();
-        notify(x.title, `Moved to ${store.project(id)?.name ?? ""}`);
-      },
-      failed(x.title)
-    );
+    if (x) moveTo(detail(x), id);
   }
   function onMenuClick(e: Event): void {
     const x = item();

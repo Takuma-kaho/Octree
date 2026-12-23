@@ -13,7 +13,7 @@ import { DOING, HEARD, SUGGESTIONS, THINK_STATES } from "../data/labels";
 import { once, store } from "../store";
 import { sourceMark } from "../shell/sidebar-nav";
 import { captureSegs, playSegs } from "../shell/seg";
-import { PRI_NAME, PRI_ORDER, priBars, tellLearned } from "../shell/pri-menu";
+import { PRI_NAME, PRI_ORDER, priBars, holdNote, tellLearned } from "../shell/pri-menu";
 import { readBoxChoices, type BoxSettings } from "../shell/box-choices";
 import {
   commentsHtml,
@@ -69,6 +69,7 @@ import {
   swapThinkText
 } from "../shell/agent-ui";
 import { blurActive, esc, fieldAt, hits, inputAt, must, near, need, oneOf, targetOf } from "../shell/dom";
+import { moveHold, moveTo } from "../shell/move";
 import { projMark } from "../shell/project-mark";
 import { madeImage } from "./item-view";
 
@@ -168,7 +169,9 @@ type Entry =
   | { k: "sent"; to: string; text: string; at: number }
   // 終わったときの一行と、順番待ちの理由
   | { k: "done"; text: string; at: number }
-  | { k: "wait"; text: string };
+  | { k: "wait"; text: string }
+  // 別のプロジェクトへ移した記録
+  | { k: "moved"; name: string; path: string };
 type TextEntry = Extract<Entry, { k: "p" | "s" }>;
 type HeadEntry = Extract<Entry, { k: "head" }>;
 // エンジンの1回分（名前の行から、次のあなたの頼みまで）。途中で画像ができたら、そこで分ける（後ろは名前の行なし）
@@ -206,7 +209,8 @@ function entries(messages: Message[], x: ItemSummary): Entry[] {
       continue;
     }
     speaking = false;
-    if (m.kind === "outcome") out.push({ k: "done", text, at: m.at });
+    if (m.work?.kind === "moved") out.push({ k: "moved", name: m.label ?? "", path: m.body ?? "" });
+    else if (m.kind === "outcome") out.push({ k: "done", text, at: m.at });
     else if (m.author_kind === "person")
       out.push({ k: "from", who: m.author_name ?? "", src: x.source, text, at: m.at });
     else if (m.author_kind === "user")
@@ -411,15 +415,16 @@ export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThr
     const o = opts();
     const cls = `ak-menu${right ? " is-right" : ""}${anim ? " is-new" : ""}`;
     if (kind === "proj") {
+      const hold = view === "thread" ? moveHold(T()) : "";
       return `<div class="${cls}" role="menu"><h5>Project</h5>${store.data.projects
         .filter((p) => !p.archived)
         .map(
           ({ id: k, ...p }) =>
-            `<button type="button" class="ak-mi" data-ntset="proj|${esc(k)}">${projMark(p)}<span class="tx" translate="no">${esc(p.name)}</span>${check(o.proj === k)}</button>`
+            `<button type="button" class="ak-mi" data-ntset="proj|${esc(k)}"${hold && o.proj !== k ? " disabled" : ""}>${projMark(p)}<span class="tx" translate="no">${esc(p.name)}</span>${check(o.proj === k)}</button>`
         )
         .join(
           ""
-        )}${view === "new" ? `<div class="hr"></div><button type="button" class="ak-mi" data-ntset="proj|auto">${IC.spark}<span class="tx">Auto<small>Sort it from what you write</small></span>${check(o.proj === "auto")}</button>` : ""}</div>`;
+        )}${view === "new" ? `<div class="hr"></div><button type="button" class="ak-mi" data-ntset="proj|auto">${IC.spark}<span class="tx">Auto<small>Sort it from what you write</small></span>${check(o.proj === "auto")}</button>` : ""}${holdNote(hold)}</div>`;
     }
     if (kind === "pri") {
       // 送る前だけ「Agent decides」（送ると、書いた文から決まった優先度になる）
@@ -568,6 +573,8 @@ export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThr
     if (e.k === "done")
       return `<div class="nt-end is-done">${IC.check}<span>${esc(e.text)}</span><span class="t">${ago(e.at)}</span></div>`;
     if (e.k === "wait") return `<div class="nt-end is-wait">${IC.clock}<span>${esc(e.text)}</span></div>`;
+    if (e.k === "moved")
+      return `<div class="nt-end">${projMark(store.data.projects.find((p) => p.name === e.name))}<span>Moved to ${esc(e.name)}</span><code>${esc(e.path)}</code><span>Works here from your next message</span></div>`;
     if (e.k === "you")
       return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">${e.auto ? "Automation · " : ""}${ago(e.at)}</span></div>${e.refs.length ? `<div class="ak-attrow">${e.refs.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("")}</div>` : ""}${e.text ? `<p${e.chosen ? "" : ' translate="no"'}>${esc(e.text)}</p>` : ""}${commentsHtml(e.notes)}</div>`;
     if (e.k === "img") {
@@ -910,18 +917,17 @@ ${esc(e.out)}</pre></details>`;
       else if (key === "mode") set.mode = mode ?? set.mode;
       return;
     }
+    if (key === "proj") return moveTo(T(), val);
     const x = T().item,
       { id: item_id, title } = x;
     const done =
-      key === "proj"
-        ? store.call("move_to_project", { item_id, project_id: val })
-        : key === "pri" && pri
-          ? store
-              .call("set_priority", { item_id, priority: pri })
-              .then((out) => out.learned && tellLearned(x, pri, out.undo?.id))
-          : key === "mode" && mode
-            ? store.call("set_mode", { item_id, mode })
-            : null;
+      key === "pri" && pri
+        ? store
+            .call("set_priority", { item_id, priority: pri })
+            .then((out) => out.learned && tellLearned(x, pri, out.undo?.id))
+        : key === "mode" && mode
+          ? store.call("set_mode", { item_id, mode })
+          : null;
     done?.catch(failed(title));
   }
 

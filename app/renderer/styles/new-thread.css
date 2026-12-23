@@ -60,6 +60,9 @@ button.nt-tag:hover, .nt-tag.is-on { background: var(--hover); border-color: var
 .nt-end .ak-ic { width: 16px; height: 16px; }
 .nt-end.is-done span:first-of-type { color: var(--fg); font-weight: 500; }
 .nt-end.is-done .ak-ic { color: var(--working); }
+.nt-end code { overflow-wrap: anywhere; font-family: var(--mono, ui-monospace, Menlo, monospace); font-size: 12.5px; }
+.nt-end .dot { flex: none; }
+.nt-end:has(> code) { flex-wrap: wrap; row-gap: 2px; }
 .nt-end .t { margin-left: auto; font-size: 13px; }
 .nt-end.is-wait { border-top: 0; padding-top: 0; }
 

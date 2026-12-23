@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { OPS } from "@shared/ops";
 import { createBackend } from "../../app/main/ops/entry";
 import { one } from "../../app/main/db";
 import { fixture } from "./fixture";
@@ -62,19 +61,9 @@ it("鍵をDB・WAL・通知・エラー・受領記録に残さない", () => {
       m = b.call("save_mcp", { ...mcp, secret });
     const problem = b.call("save_mcp", { ...mcp, secret });
     expect([a.ok, m.ok, problem.ok]).toEqual([true, true, false]);
-    const app = { kind: "cursor", level: "view" };
-    const reply = b.call("connect_app", app, undefined, "once");
-    if (!reply.ok) throw Error(reply.error.code);
-    const { key, app: client } = OPS.connect_app.output.parse(reply.value);
-    expect(b.call("connect_app", app, undefined, "once")).toMatchObject({ error: { code: "duplicate" } });
-    expect(one(b.db, "SELECT token_hash FROM client_apps WHERE id=?", client.id)?.token_hash).toMatch(
-      /^[a-f0-9]{64}$/
-    );
     b.db.exec("PRAGMA wal_checkpoint(FULL)");
-    for (const value of [secret, key]) {
-      expect(JSON.stringify([a, m, problem, events])).not.toContain(value);
-      for (const file of readdirSync(dir)) expect(readFileSync(join(dir, file)).includes(value)).toBe(false);
-    }
+    expect(JSON.stringify([a, m, problem, events])).not.toContain(secret);
+    for (const file of readdirSync(dir)) expect(readFileSync(join(dir, file)).includes(secret)).toBe(false);
   } finally {
     b.close();
     rmSync(dir, { recursive: true, force: true });
@@ -115,27 +104,44 @@ it("検出したMCPの取り込みと独自サーバーの編集", () => {
   expect(invoke("save_mcp", { ...mcp, id: server.id })).toMatchObject(missing);
   for (const op of ["delete_mcp", "sign_in_mcp"]) expect(invoke(op, key)).toMatchObject(missing);
 });
-it("外部アプリは2.4秒後につながり、期限切れ、停止、削除を守る", () => {
+it("外部アプリは、写してから2.4秒後にログインしに来て、許すまで何もできない", () => {
   const { call, invoke, advance, db } = fixture();
-  const input = { kind: "claude_desktop", level: "view" } as const;
-  const { app, key, expires_at } = call("connect_app", input);
-  expect(app.state).toBe("waiting");
+  const input = { kind: "codex" } as const;
+  const { app, expires_at } = call("connect_app", input);
+  expect(app).toMatchObject({ state: "waiting", name: "Codex (Terminal)" });
+  expect(expires_at).toBe(1800000600000);
   const id = { app_id: app.id },
-    state = () => call("get_overview", {}).client_apps[0]?.state;
+    caller = { actor: "other_app", id: app.id } as const,
+    read = () => invoke("list_projects", {}, caller),
+    state = () => call("get_overview", {}).client_apps.find((c) => c.id === app.id)?.state;
+  // まだログインしに来ていないものは、許せない
+  expect(invoke("allow_app", { ...id, level: "work" })).toMatchObject(missing);
   advance(2399);
   expect(state()).toBe("waiting");
   advance(1);
-  expect(state()).toBe("connected");
+  expect(state()).toBe("asking");
+  expect(read()).toMatchObject({ error: { code: "not_allowed" } });
+  expect(call("allow_app", { ...id, level: "view" }).app).toMatchObject({
+    state: "connected",
+    level: "view"
+  });
+  expect(invoke("allow_app", { ...id, level: "work" })).toMatchObject(missing);
+  expect(read().ok).toBe(true);
   expect(one(db, "SELECT key_expires_at FROM client_apps WHERE id=?", app.id)?.key_expires_at).toBeNull();
   expect(call("pause_app", { ...id, paused: true }).app.state).toBe("paused");
+  expect(read()).toMatchObject({ error: { code: "not_allowed" } });
   expect(call("set_app_level", { ...id, level: "work" }).app.level).toBe("work");
   call("remove_app", id);
-  for (const op of ["pause_app", "set_app_level", "remove_app"])
+  for (const op of ["pause_app", "set_app_level", "remove_app", "allow_app"])
     expect(invoke(op, { ...id, paused: false, level: "view" })).toMatchObject(missing);
-  expect(expires_at).toBe(1800000600000);
-  expect(call("connect_app", input).key).not.toBe(key);
-  advance(600000);
-  expect(state()).toBe("waiting");
+});
+it("10分のうちに許さなかったアプリは、待つのをやめる", () => {
+  const { call, invoke, advance } = fixture();
+  const { app } = call("connect_app", { kind: "claude_desktop" });
+  advance(2400);
+  advance(600000 - 2400);
+  expect(call("get_overview", {}).client_apps.some((c) => c.id === app.id)).toBe(false);
+  expect(invoke("allow_app", { app_id: app.id, level: "view" })).toMatchObject(missing);
 });
 it("プロジェクトの保存、フォルダの順序、アーカイブ、復元", async () => {
   const { call, invoke } = fixture();
@@ -174,7 +180,7 @@ it("書いた決まりを分類、編集、停止、削除する", () => {
 it("書き込み失敗時は接続情報も更新の通知も残らない", () => {
   const { db, invoke, events } = fixture();
   db.exec("CREATE TRIGGER reject_write BEFORE INSERT ON logs BEGIN SELECT RAISE(ABORT,'no'); END");
-  expect(invoke("connect_app", { kind: "other", level: "view" })).toMatchObject({ error: { code: "busy" } });
+  expect(invoke("connect_app", { kind: "other" })).toMatchObject({ error: { code: "busy" } });
   expect(invoke("update_engine", { engine_id: "agt_02" })).toMatchObject({ error: { code: "busy" } });
   expect(one(db, "SELECT count(*) n FROM client_apps")?.n).toBe(2);
   expect(events).toEqual([]);

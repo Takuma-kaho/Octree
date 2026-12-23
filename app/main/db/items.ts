@@ -87,6 +87,15 @@ export function currentRun(db: Db, key: string) {
       })
     : null;
 }
+// 作業中か、エンジンが確認の答えを待っている。このあいだは、作業するフォルダを変えられない
+export function holds(db: Db, key: string) {
+  const state = currentRun(db, key)?.state;
+  return (
+    state === "working" ||
+    state === "queued" ||
+    !!one(db, "SELECT 1 FROM requests WHERE item_id=? AND state='pending'", key)
+  );
+}
 function proposal(db: Db, key: string) {
   const p = one(db, "SELECT * FROM proposals WHERE item_id=? AND state='open'", key);
   if (!p) return null;

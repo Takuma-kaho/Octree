@@ -226,14 +226,21 @@ export const worldOps = {
 
   // ---------- ほかのアプリ ----------
   connect_app: defineOp({
-    about: "Make a key for another app on this computer. It expires if unused.",
-    input: z.object({ kind: C.AppKind, level: C.AppLevel }),
-    // key を返すのはこの1回だけ。残すのは目印（ハッシュ）
+    about: "Wait for another app on this computer to sign in. It stops waiting after 10 minutes.",
+    input: z.object({ kind: C.AppKind }),
     // endpoint は受け付け口の住所（番号は、空いているものに変わることがある）
-    output: AppOut.extend({ key: z.string(), expires_at: z.number().int(), endpoint: z.string() }),
+    output: AppOut.extend({ expires_at: z.number().int(), endpoint: z.string() }),
     callers: HUMAN,
     effect: "root",
     errors: ["busy"]
+  }),
+  allow_app: defineOp({
+    about: "Let an app that is asking use Octree, up to the level the user chose.",
+    input: AppId.extend({ level: C.AppLevel }),
+    output: AppOut,
+    callers: HUMAN,
+    effect: "root",
+    errors: ["not_found", "timeout"]
   }),
   set_app_level: defineOp({
     about: "Change how much a connected app can do. It takes effect on its next call.",

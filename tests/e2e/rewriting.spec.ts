@@ -283,7 +283,8 @@ test("設定：待つあいだに閉じても書き足した分は残り、全�
   await expect(dialog).toHaveCount(0);
   expect((await added()).rules.sort()).toEqual(["夜の広告は出さない", "通知は出さない", "通知は出さない"]);
   // MCP サーバー
-  await page.locator('.st-toc [data-st-page="mcp"]').click();
+  await page.locator('.st-toc [data-st-page="apps"]').click();
+  await page.locator('[data-st-dlg="addApp"]').click();
   await page.locator('[data-st-dlg="addMcp"]').first().click();
   const name = page.locator('[data-st-f="name"]'),
     where = page.locator('[data-st-f="where"]');

@@ -94,7 +94,7 @@
 |---|---|---|---|
 | W01 | {x} is disconnected — New issues and reviews won’t come in until you reconnect. ［Reconnect］ | {x} の接続が切れています — つなぎ直すまで、新しい Issue やレビューの依頼は届きません。［つなぎ直す］ | Inbox の上（文はアプリごとに変える。まだ決めていないアプリでは「Nothing new will come in until you reconnect.」） |
 | W02 | Reconnect needed | つなぎ直しが必要 | 設定の Apps |
-| W03 | Needs sign-in | サインインが必要 | 設定の MCP servers |
+| W03 | Needs sign-in | サインインが必要 | 設定の Apps |
 | W04 | v{x} is available | v{x} が出ています | 設定の Providers |
 | W05 | {n}% used · Resets at {t} | {n}% 使用 · {t} に戻ります | 設定の Providers（80%を超えたら色を変える） |
 | W07 | Paused. The rules below still apply. | 止めています。下の決まりは使います。 | 設定の Rules で学習を止めたとき |
@@ -126,7 +126,7 @@ MCP の答えに入れる文。ほかのアプリのAIが読むので、英語�
 
 | ID | 文 | 出すとき |
 |---|---|---|
-| A01 | Missing or invalid key. Ask the user to connect this app in Settings › Other apps. | 鍵がない、無効、期限切れ（`not_allowed`） |
+| A01 | Missing or invalid key. Ask the user to connect this app in Settings › Providers › Use Octree from outside. | 鍵がない、無効、期限切れ（`not_allowed`） |
 | A02 | A question and at least two options are required. | 問いか選択肢が足りない（`invalid_request`） |
 | A03 | No request with this id. | ID が違う（`not_found`） |
 | A04 | Artifact is too large. Send a link instead. | 成果物が大きすぎる（`too_large`） |

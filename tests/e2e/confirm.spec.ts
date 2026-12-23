@@ -42,12 +42,15 @@ test("消す・外すものは、どれも確認を1枚はさむ。赤い1行は
       true
     ],
     ["rules", '[data-st-menu^="rm-"]', "delete", "このルールを削除しますか？", "削除", "delete_rule", true],
-    ["mcp", '[data-st-menu="mm-mcp_01"]', "remove", "figmaを外しますか？", "外す", "delete_mcp", true],
-    ["other", '[data-st-menu^="ox-"]', "remove", "Cursorを外しますか？", "外す", "remove_app", false],
+    ["apps", '[data-st-rmmcp="mcp_01"]', "", "figmaを外しますか？", "外す", "delete_mcp", true],
+    ["providers", '[data-st-menu^="ox-"]', "remove", "Cursorを外しますか？", "外す", "remove_app", false],
     ["apps", '[data-st-off="con_01"]', "", "Gmailの接続を解除しますか？", "接続を解除", "disconnect", false]
   ];
   for (const [at, back, item, title, act, op, red] of cases) {
     await page.locator(`.st-toc [data-st-page="${at}"]`).click();
+    if (op === "delete_mcp") await page.locator('[data-st-app="mcp_01"]').click();
+    if (op === "disconnect") await page.locator('[data-st-app="con_01"]').click();
+    if (op === "remove_app") await page.locator('[data-st-prov="outside"]').click();
     const open = async (): Promise<void> => {
       await page.locator(back).first().click();
       if (item) await page.locator(`[data-st-act="${item}"]`).click();

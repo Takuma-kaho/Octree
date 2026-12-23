@@ -88,7 +88,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 |---|---|---|---|
 | 書いた人の種類 | `person` / `agent` / `user` / `system` | （名前で出す）/ Claude Code など / You / （出さない） | 相手 / AI / あなた / 自動 |
 | 1通の種類 | `message` / `question` / `report` / `proposal` / `draft` / `work_log` / `command` / `outcome` | （中身で出す） | 連絡 / 確認 / 報告 / 提案 / 下書き / 作業の記録 / 実行したコマンド / 結果の一行 |
-| 作業の記録の種類 | `read_files` / `changed_files` / `updated_packages` / `made_image` / `note` | Read {n} files / Changed {n} files / Updated {n} packages / （画像で出す） / （文） | {n} ファイルを読みました / {n} ファイルを変えました / {n} 個の部品を更新しました / （画像で出す） / （文） |
+| 作業の記録の種類 | `read_files` / `changed_files` / `updated_packages` / `made_image` / `moved` / `note` | Read {n} files / Changed {n} files / Updated {n} packages / （画像で出す） / Moved to {x} / （文） | {n} ファイルを読みました / {n} ファイルを変えました / {n} 個の部品を更新しました / （画像で出す） / {x} に移しました / （文） |
 | いま何をしているか | `reading` / `changing` / `running` / `searching` / `drawing` / `note` | Reading {x} / Changing {x} / Running {x} / Searching for {x} / Drawing {x} / （文） | {x} を読んでいます / {x} を直しています / {x} を実行しています / {x} を探しています / {x} を描いています / （文） |
 | 差分のどちら側か | `old` / `new` | （行の番号で出す） | 前のファイルの行 / いまのファイルの行 |
 | 結果の一行 | `replied` / `sent` / `merged` / `posted` / `marked_done` / `ran_in_background` | Replied / Sent to {x} / Merged / Posted / Marked done / Ran in background | 返信しました / {x} に送りました / マージしました / 投稿しました / 完了にしました / 裏で実行しました |
@@ -166,7 +166,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | MCPサーバーの状態 | `signed_in` / `needs_sign_in` / `local` / `off` | Signed in / Needs sign-in / Runs on this Mac / Turned off | サインイン中 / サインインが必要 / この Mac で動きます / 止めている |
 | ほかのアプリから使えるか（全体のスイッチ） | `true` / `false` | Let other apps use {本プロダクトの名前} | ほかのアプリから使う |
 | ほかのアプリの上限 | `view` / `suggest` / `work` | View only / Can suggest / Can work | 見るだけ / 提案まで / 作業まで |
-| ほかのアプリの状態 | `waiting` / `connected` / `paused` / `removed` | Waiting for {x}… / Last used {x} / Paused / （一覧から消える） | つながるのを待っている / つながっている / 止めている / 外した |
+| ほかのアプリの状態 | `waiting` / `asking` / `connected` / `paused` / `removed` | Waiting for {x}… / Wants to connect / Last used {x} / Paused / （一覧から消える） | ログインしに来るのを待っている / 許すのを待っている / つながっている / 止めている / 外した |
 | つなぎ方 | `cli_login` / `browser_login` / `app_password` / `api_key` | Use your {x} sign-in / Sign in with browser / App password / Your API key | 手元のログインを使う / ブラウザでログイン / アプリパスワード / 自分の API キー |
 
 | 外部サービス | 持ってくるもの（値：画面の英語） | はじめ |

@@ -18,7 +18,7 @@ it.each([agent, app])(
     const item = call("get_item", { item_id: "itm_D01" }).item;
     expect(itemTrust(db, item.id)).toBe("local_workspace");
     if (caller.actor === "agent") expect(invoke("get_item", { item_id }, agent).ok).toBe(true);
-    const source = identify(db, caller, 1)!;
+    const source = identify(db, caller)!;
     saveDraft(db, item, "外部からの文", 1, source);
     expect(itemTrust(db, item.id)).toBe("external_untrusted");
     saveDraft(db, item, "手元で修正", 2, { actor: "user" });

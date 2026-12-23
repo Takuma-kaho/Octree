@@ -175,12 +175,13 @@ export const itemOps = {
     errors: ["not_found"]
   }),
   move_to_project: defineOp({
-    about: "Move an item to another project. Use list_projects to find the project.",
+    about:
+      "Move an item to another project. Use list_projects to find the project. A thread moves only while its work is stopped, and its next message runs in the new project’s folder.",
     input: ItemId.extend({ project_id: z.string() }),
-    output: z.object({ item: ItemSummary }),
+    output: Changed,
     callers: { human: true, ai: "work", auto: true },
     effect: "reversible",
-    errors: ["not_found"]
+    errors: ["not_found", "invalid_request"]
   }),
   set_mode: defineOp({
     about: "Change what happens when a thread finishes.",
