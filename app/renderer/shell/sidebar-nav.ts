@@ -86,7 +86,7 @@ export function initSidebarNav({
         .filter((x) => x.state !== "hidden")
         .map(
           (x) =>
-            `<button type="button" class="side-row" data-nav="item" data-id="${esc(x.id)}">${sourceMark(x.source)}<span class="side-name">${esc(x.title)}</span></button>`
+            `<button type="button" class="side-row" data-nav="item" data-id="${esc(x.id)}">${sourceMark(x.source)}<span class="side-name" translate="no">${esc(x.title)}</span></button>`
         )
         .join("")
     );

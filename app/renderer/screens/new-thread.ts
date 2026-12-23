@@ -384,7 +384,9 @@ export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThr
   }
 
   const projLabel = (p: string): string =>
-    p === "auto" ? `${IC.folder}Auto` : `${projMark(store.project(p))}${esc(store.project(p)?.name ?? "")}`;
+    p === "auto"
+      ? `${IC.folder}Auto`
+      : `${projMark(store.project(p))}<span translate="no">${esc(store.project(p)?.name ?? "")}</span>`;
   const check = (on: boolean): string => (on ? '<span class="chk">✓</span>' : "");
   function menuHtml(kind: ButtonMenu, anim: boolean, right: boolean): string {
     const o = opts();
@@ -394,7 +396,7 @@ export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThr
         .filter((p) => !p.archived)
         .map(
           ({ id: k, ...p }) =>
-            `<button type="button" class="ak-mi" data-ntset="proj|${esc(k)}">${projMark(p)}<span class="tx">${esc(p.name)}</span>${check(o.proj === k)}</button>`
+            `<button type="button" class="ak-mi" data-ntset="proj|${esc(k)}">${projMark(p)}<span class="tx" translate="no">${esc(p.name)}</span>${check(o.proj === k)}</button>`
         )
         .join(
           ""
@@ -540,15 +542,15 @@ export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThr
   function entryHtml(e: Entry): string {
     // 相手からのメッセージ（Gmail・Slack など）と、あなたが送った返事
     if (e.k === "from")
-      return `<div class="nt-you is-from"><div class="nt-who">${sourceMark(e.src)}<b>${esc(e.who)}</b><span class="t">${ago(e.at)}</span></div><p>${esc(e.text)}</p></div>`;
+      return `<div class="nt-you is-from"><div class="nt-who">${sourceMark(e.src)}<b translate="no">${esc(e.who)}</b><span class="t">${ago(e.at)}</span></div><p translate="no">${esc(e.text)}</p></div>`;
     if (e.k === "sent")
-      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">To ${esc(e.to)} · ${ago(e.at)}</span></div><p>${esc(e.text)}</p></div>`;
+      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">To ${esc(e.to)} · ${ago(e.at)}</span></div><p translate="no">${esc(e.text)}</p></div>`;
     // 終わったときの一行（Merged・Replied など）と、順番待ちの理由
     if (e.k === "done")
       return `<div class="nt-end is-done">${IC.check}<span>${esc(e.text)}</span><span class="t">${ago(e.at)}</span></div>`;
     if (e.k === "wait") return `<div class="nt-end is-wait">${IC.clock}<span>${esc(e.text)}</span></div>`;
     if (e.k === "you")
-      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">${e.auto ? "Automation · " : ""}${ago(e.at)}</span></div>${e.refs.length ? `<div class="ak-attrow">${e.refs.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("")}</div>` : ""}${e.text ? `<p>${esc(e.text)}</p>` : ""}${commentsHtml(e.notes)}</div>`;
+      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">${e.auto ? "Automation · " : ""}${ago(e.at)}</span></div>${e.refs.length ? `<div class="ak-attrow">${e.refs.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("")}</div>` : ""}${e.text ? `<p translate="no">${esc(e.text)}</p>` : ""}${commentsHtml(e.notes)}</div>`;
     if (e.k === "img") {
       const made = e.src !== null;
       const label = made ? "" : working(T()) ? drawingLabel() : "<span>Stopped</span>";
@@ -561,7 +563,7 @@ export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThr
     if (e.k === "cmd")
       return `<details class="nt-cmd"><summary>${IC.term}<span class="tx">Ran</span><code>${esc(e.text)}</code><span class="res${e.bad ? " is-bad" : ""}">${esc(e.res)}</span>${IC.chev}</summary><pre class="nt-term" translate="no"><span class="pr">$</span> ${esc(e.text)}
 ${esc(e.out)}</pre></details>`;
-    return `<p class="nt-p">${esc(e.text)}</p>`;
+    return `<p class="nt-p" translate="no">${esc(e.text)}</p>`;
   }
 
   // 作業の記録は流さない。エンジンの最新の一文だけを「いま」として出し、ほかの記録は1行にたたむ（押すと全部）。
@@ -596,10 +598,10 @@ ${esc(e.out)}</pre></details>`;
       .map((e) =>
         e.k === "cmd"
           ? `<span><code>${esc(e.text)}</code> <span class="res${e.bad ? " is-bad" : ""}">${esc(e.res)}</span></span>`
-          : `<span>${esc(e.text)}</span>`
+          : `<span${e.k === "p" ? ' translate="no"' : ""}>${esc(e.text)}</span>`
       )
       .join("<i>·</i>");
-    const nowHtml = now ? `<p class="nt-p nt-now"><span>${esc(now.text)}</span></p>` : "";
+    const nowHtml = now ? `<p class="nt-p nt-now" translate="no"><span>${esc(now.text)}</span></p>` : "";
     const restHtml = rest.length
       ? `<details class="nt-steps"><summary><span class="ln">${sum}</span>${IC.chev}</summary><div class="nt-steps-in">${rest.map(entryHtml).join("")}</div></details>`
       : "";
@@ -636,7 +638,7 @@ ${esc(e.out)}</pre></details>`;
             ? '<span class="nt-tag is-stopped">Stopped</span>'
             : '<span class="nt-tag is-status">In progress</span>';
     return `<div class="nt-scroll"><div class="nt-doc${entering ? " is-entering" : ""}">
-        <h1 class="nt-title">${esc(x.title)}</h1>
+        <h1 class="nt-title" translate="no">${esc(x.title)}</h1>
         <div class="nt-tags">${tag}${b.pri}${b.proj}${person ? "" : b.mode}${auto ? `<button type="button" class="nt-tag is-repeat" data-ntautolink title="${esc(repeatLabel(auto.repeat))} · Open in Automations">${IC.repeat}${esc(repeatShort(auto.repeat))}</button>` : ""}</div>
         <div class="nt-log">${logHtml(t, st)}</div>
       </div></div>

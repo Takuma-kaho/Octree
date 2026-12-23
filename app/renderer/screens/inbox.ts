@@ -210,11 +210,13 @@ export function initInbox({
     });
     return L.sort((a, b) => (first.get(groupKey(a)) ?? 0) - (first.get(groupKey(b)) ?? 0));
   }
+  const groupName = (name = ""): string =>
+    name ? `<span translate="no">${esc(name)}</span>` : "<span>No project</span>";
   // x：まとまりの、いちばん上の1件
   function groupHead(x: ItemSummary, n: number, i: number): string {
     const lead =
       groupBy() === "project"
-        ? `${projMark(store.project(x.project_id))}<span>${esc(store.project(x.project_id)?.name || "No project")}</span>`
+        ? `${projMark(store.project(x.project_id))}${groupName(store.project(x.project_id)?.name)}`
         : `${sourceMark(x.source)}<span>${esc(SOURCES[x.source].name)}</span>`;
     return `<li class="ibx-group" style="--i:${i}">${lead}<em>${n}</em></li>`;
   }
@@ -316,8 +318,8 @@ export function initInbox({
         return `${head}<li class="ibx-row${i === sel ? " is-sel" : ""}${priFor === x.id ? " is-menu" : ""}${isFyi(x) && tab === "decide" ? " is-low" : ""}${unread ? " is-unread" : ""}" data-key="${esc(x.id)}" data-i="${i}" data-id="${esc(x.id)}" style="--i:${i}">
         ${unread ? '<i class="ibx-unread" aria-label="Unread"></i>' : ""}
         <span class="ibx-mark">${sourceMark(x.source)}</span>
-        <span class="ibx-name">${esc(nameOf(x))}</span>
-        <span class="ibx-line"><span class="ibx-title">${esc(x.title)}</span>${line ? `<span class="ibx-ai">${esc(line)}</span>` : ""}</span>
+        <span class="ibx-name"${x.sender ? ' translate="no"' : ""}>${esc(nameOf(x))}</span>
+        <span class="ibx-line"><span class="ibx-title" translate="no">${esc(x.title)}</span>${line ? `<span class="ibx-ai">${esc(line)}</span>` : ""}</span>
         <span class="ibx-end">${endHtml(x)}${hiddenOn ? "" : `<span class="ibx-time">${timeLabel(x.arrived_at)}</span>`}</span>
         ${
           tab === "decide"

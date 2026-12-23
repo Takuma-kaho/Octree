@@ -36,7 +36,11 @@ function drawing(): Line[] {
     { kind: "report", body: "まずは1枚、描いてみます。" },
     { ...image, image: { name, src: null }, doing: { kind: "drawing", text: name } },
     { ...image, image: { name, src: "demo:0" } },
-    { kind: "report", body: "できました。色や雰囲気も変えられます。" }
+    {
+      kind: "report",
+      body: "1枚できました。色ちがいも試しています。",
+      doing: { kind: "note", text: "色を変えて、見くらべています" }
+    }
   ];
 }
 const work: Line[] = [

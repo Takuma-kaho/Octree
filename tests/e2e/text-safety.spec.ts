@@ -39,12 +39,20 @@ test("データの文字は、どの画面に出ても文字のまま", async ({
       leaks: [...document.querySelectorAll("[data-leak]")].map((e) =>
         (e.parentElement ?? e).outerHTML.slice(0, 160)
       ),
-      shown: document.body.innerText.includes("data-leak")
+      shown: document.body.innerText.includes("data-leak"),
+      translated: [...document.querySelectorAll<HTMLElement>("body *")]
+        .filter((e) =>
+          [...[...e.childNodes].map((n) => (n.nodeType === 3 ? n.nodeValue : "")), e.title].some(
+            (s) => s?.includes("data-leak") && s.includes("を実行しています")
+          )
+        )
+        .map((e) => e.outerHTML.slice(0, 160))
     }));
     if (found.shown) seen++;
     if (process.env["SWEEP_LOG"])
       console.log(((Date.now() - t0) / 1000).toFixed(1), where, found.leaks.length);
     for (const html of found.leaks) leaks.push(`${where}: ${html}`);
+    for (const html of found.translated) leaks.push(`${where}（訳された）: ${html}`);
   };
   const press = async (key: string): Promise<void> => {
     await page.keyboard.press(key);

@@ -99,7 +99,7 @@ function showInboxChrome(): void {
 function setInboxTitle({ title, project }: InboxTitle): void {
   if (itemOpen() || threadOpen()) return;
   $("pageTitle").innerHTML = project
-    ? `${esc(title)}<span class="sep">/</span>${projMark(project)}${esc(project.name)}`
+    ? `${esc(title)}<span class="sep">/</span>${projMark(project)}<span translate="no">${esc(project.name)}</span>`
     : esc(title);
 }
 function setItemChrome(o: ItemChrome): void {
@@ -112,7 +112,7 @@ function setItemChrome(o: ItemChrome): void {
     button("navBack").disabled = false;
   } else {
     $("pageTitle").innerHTML =
-      `<button type="button" class="crumb-link" data-back>Inbox</button><span class="sep">/</span><span class="crumb-now">${esc(o.title)}</span>`;
+      `<button type="button" class="crumb-link" data-back>Inbox</button><span class="sep">/</span><span class="crumb-now" translate="no">${esc(o.title)}</span>`;
     $("pager").textContent = `${o.pos} / ${o.total}`;
     button("itemPrev").disabled = !o.canPrev;
     button("itemNext").disabled = !o.canNext;
@@ -133,7 +133,7 @@ const setThreadChrome: NewThreadOptions["onChrome"] = ({ view, title, done }) =>
   $("pageTitle").innerHTML =
     view === "new"
       ? `<button type="button" class="crumb-link" data-back>Inbox</button><span class="sep">/</span><span class="crumb-now">New thread</span>`
-      : `<button type="button" class="crumb-link" data-back>${done ? "Done" : "In progress"}</button><span class="sep">/</span><span class="crumb-now">${esc(title)}</span>`;
+      : `<button type="button" class="crumb-link" data-back>${done ? "Done" : "In progress"}</button><span class="sep">/</span><span class="crumb-now" translate="no">${esc(title)}</span>`;
 };
 
 // ---------- 画面 ----------

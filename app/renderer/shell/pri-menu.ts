@@ -54,7 +54,7 @@ export const projMenu = (
       .filter((p) => !p.archived)
       .map(
         ({ id, ...p }) =>
-          `<button type="button" class="ak-mi" role="menuitemradio" aria-checked="${cur === id}" data-setproj="${esc(id)}">${projMark(p)}<span class="tx">${esc(p.name)}</span>${cur === id ? '<span class="chk">✓</span>' : ""}</button>`
+          `<button type="button" class="ak-mi" role="menuitemradio" aria-checked="${cur === id}" data-setproj="${esc(id)}">${projMark(p)}<span class="tx" translate="no">${esc(p.name)}</span>${cur === id ? '<span class="chk">✓</span>' : ""}</button>`
       )
       .join("")}
   </div>`;

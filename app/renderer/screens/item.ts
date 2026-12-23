@@ -641,14 +641,14 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     const { to, body, engine, send_label } = d.draft;
     drawnDraft = body;
     const open = waits(x);
-    return `<div class="itm-draft"><div class="to">To ${esc(to)}</div><div class="tx" ${open ? 'contenteditable="true" ' : ""}spellcheck="false" data-draft>${esc(edits.get(x.id) ?? body)}</div><div class="df">${engine ? `${sourceMark(engine)}<span>Drafted by ${engineName(engine)}</span>` : ""}<span class="grow"></span>${open ? `<span class="sendgrp">${d.sending ? `<span class="snd-host">${sendChip(d.sending)}</span>` : ""}<button type="button" class="itm-sendb" data-opt="0">${esc(send_label)} <kbd>⌘↵</kbd></button></span>` : ""}</div></div>`;
+    return `<div class="itm-draft"><div class="to">To ${esc(to)}</div><div class="tx" ${open ? 'contenteditable="true" ' : ""}spellcheck="false" translate="no" data-draft>${esc(edits.get(x.id) ?? body)}</div><div class="df">${engine ? `${sourceMark(engine)}<span>Drafted by ${engineName(engine)}</span>` : ""}<span class="grow"></span>${open ? `<span class="sendgrp">${d.sending ? `<span class="snd-host">${sendChip(d.sending)}</span>` : ""}<button type="button" class="itm-sendb" data-opt="0">${esc(send_label)} <kbd>⌘↵</kbd></button></span>` : ""}</div></div>`;
   }
   function docHtml(x: ItemSummary): string {
     const d = detail(x);
     const ctx: ArtContext = { arts: [], open: paneIdx, sel: selIdx(x) };
     const rule = d.proposal?.recommend_reason;
     const html = `
-      <h1 class="itm-title">${esc(x.title)}</h1>
+      <h1 class="itm-title" translate="no">${esc(x.title)}</h1>
       ${metaHtml(x)}
       ${histHtml(d)}
       <div class="itm-thread">${current(d)
@@ -1231,7 +1231,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   // 題の下の行：プロジェクト · 優先度（押すと変えられる）
   function metaHtml(x: ItemSummary): string {
     const pj = store.project(x.project_id);
-    return `<div class="itm-meta">${projMark(pj)}${esc(pj?.name ?? "")}<span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${menu === "metapri" ? " is-on" : ""}" data-primenu aria-haspopup="menu" title="Change priority">${priBars(x.priority)}${PRI_NAME[x.priority]}</button></span>${x.priority_source === "learned" ? '<span class="sep">·</span>learned' : ""}</div>`;
+    return `<div class="itm-meta">${projMark(pj)}<span translate="no">${esc(pj?.name ?? "")}</span><span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${menu === "metapri" ? " is-on" : ""}" data-primenu aria-haspopup="menu" title="Change priority">${priBars(x.priority)}${PRI_NAME[x.priority]}</button></span>${x.priority_source === "learned" ? '<span class="sep">·</span>learned' : ""}</div>`;
   }
   // ---------- 右上の ⋯（その他）と、優先度・プロジェクトのメニュー ----------
   // menu：null | more | pri | proj（⋯ から） | metapri（題の下の優先度から）
@@ -1257,7 +1257,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       moreEl.innerHTML = `<div class="ak-menu is-right itm-mm${cls}" role="menu" aria-label="More">
         <button type="button" class="ak-mi" role="menuitem" data-mm="unread">${ICON.unread}<span class="tx">Mark as unread</span></button>
         <button type="button" class="ak-mi" role="menuitem" data-mm="pri">${priBars(x.priority)}<span class="tx">Change priority</span><span class="sub">${PRI_NAME[x.priority]}</span>${ICON.chevR}</button>
-        <button type="button" class="ak-mi" role="menuitem" data-mm="proj">${projMark(store.project(x.project_id))}<span class="tx">Move to project</span><span class="sub">${esc(store.project(x.project_id)?.name ?? "")}</span>${ICON.chevR}</button>
+        <button type="button" class="ak-mi" role="menuitem" data-mm="proj">${projMark(store.project(x.project_id))}<span class="tx">Move to project</span><span class="sub" translate="no">${esc(store.project(x.project_id)?.name ?? "")}</span>${ICON.chevR}</button>
         <button type="button" class="ak-mi" role="menuitem" data-mm="open">${ICON.out}<span class="tx">Open in ${SOURCES[x.source].name}</span></button>
         ${waits(x) ? `<div class="hr"></div><button type="button" class="ak-mi" role="menuitem" data-mm="hide">${ICON.hideMi}<span class="tx">Hide</span></button>` : ""}
       </div>`;
