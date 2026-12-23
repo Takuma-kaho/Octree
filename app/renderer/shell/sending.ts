@@ -14,6 +14,7 @@ import { covered } from "./front";
 import { repaint } from "./paint";
 import { onePress } from "./press";
 import { showToast, toast, toastShown, type Toast } from "./toast";
+import { here } from "./turn";
 import { whyFor } from "./why";
 
 export const SEND_LEVELS: [value: SendLevel, name: string, icon: string, desc: string][] = [
@@ -71,12 +72,14 @@ export function initSending({ layer, onOpen }: SendingOptions): { update: () => 
   // Z も O も、送らずに判断待ちへ戻す。O は続けて開く
   function stop(s: WaitingSend, open: boolean): void {
     // 続けて押した2回目が、入れ替わって出た次のものを止めないように
-    const done = onePress();
+    const done = onePress(),
+      stay = here();
     void once(`send:${s.outbound_id}`, () => store.call("undo", { undo_id: s.undo_id }))
       .then((out) => {
         if (!out) return;
         stopped.add(s.outbound_id);
-        if (open) onOpen(s.item_id);
+        // 待っているあいだにほかの画面を開いたり、書きはじめたりしていたら、判断待ちに戻すだけ
+        if (open && stay()) onOpen(s.item_id);
       }, undoFailed(s.to))
       .finally(() => {
         update();

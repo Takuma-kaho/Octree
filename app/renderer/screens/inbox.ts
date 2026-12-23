@@ -109,6 +109,8 @@ export function initInbox({
   // 選んでいる行。並びが変わっても、同じ案件を選び続ける
   let sel = -1;
   let selId: string | null = null;
+  // ユーザーが自分で選んだ・一覧を変えた回数。操作を待つあいだに増えていたら、選んでいる行を動かさない
+  let picks = 0;
 
   root.innerHTML = `
     <div class="ibx-bar">
@@ -174,8 +176,9 @@ export function initInbox({
   }
 
   // 絞っていたところの最後の1件が片づいたら、絞り込みもやめる（印が消えて、外せなくなるため）
+  // 残っているかは、一覧と同じ決まりで見る（隠している FYI だけが残っていても、一覧は空）
   function freeFilter(): void {
-    if (source !== "all" && !inTab().some((x) => x.source === source)) source = "all";
+    if (source !== "all" && !visible().length) source = "all";
   }
   function renderChips(draw: Draw = paint): void {
     freeFilter();
@@ -264,6 +267,12 @@ export function initInbox({
     selId = V[i]?.id ?? null;
   }
 
+  // ユーザーが選んだ
+  function pick(i: number, V = visible()): void {
+    picks++;
+    select(i, V);
+  }
+
   function currentTitle(): InboxTitle {
     return project ? { title: "Inbox", project: store.project(project) } : { title: "Inbox" };
   }
@@ -315,8 +324,9 @@ export function initInbox({
   const sortTo = (k: SortKey): View =>
     tab === "decide" ? { sort_to_decide: k } : k === "priority" ? {} : { sort_others: k };
   function setView(changes: View): void {
+    const at = picks;
     store.call("set_view", { changes }).then(() => {
-      select(-1);
+      if (at === picks) select(-1);
       renderView();
       renderList();
     }, failed("Sort and view"));
@@ -357,19 +367,22 @@ export function initInbox({
   // どれも、押したときの案件（x）だけに効く。取り消しは、出した知らせが持つ
   // back：片づけたものを戻したら、元の行（番号）を選び直す
   function toast(x: ItemSummary, status: string, undo_id: string | undefined, back?: number): void {
-    const undo = (): void =>
+    const undo = (): void => {
+      const at = picks;
       void once(`undo:${undo_id}`, () => store.call("undo", { undo_id: undo_id ?? "" })).then((out) => {
         if (!out) return;
         shown.close();
-        if (back !== undefined) {
+        const mine = back !== undefined && at === picks;
+        if (mine) {
           selId = out.item.id;
           sel = back;
         }
         renderTabs();
         renderChips();
         renderList(false);
-        if (back !== undefined) markSelected();
+        if (mine) markSelected();
       }, undoFailed(x.title));
+    };
     const shown = notify(
       x.title,
       status,
@@ -382,7 +395,8 @@ export function initInbox({
   // 断られたら、行はそのまま残る
   function settle(x: ItemSummary | undefined, reason?: string | null): void {
     if (!waits(x)) return;
-    const i = visible().findIndex((y) => y.id === x.id);
+    const i = visible().findIndex((y) => y.id === x.id),
+      at = picks;
     // 片づくと、同じ場所に次の行が来る
     const done = onePress();
     void once(`item:${x.id}`, () =>
@@ -393,7 +407,7 @@ export function initInbox({
       .then((out) => {
         if (!out) return;
         freeFilter();
-        select(Math.min(Math.max(i, 0), visible().length - 1));
+        if (at === picks) select(Math.min(Math.max(i, 0), visible().length - 1));
         renderTabs();
         renderChips();
         renderList(false);
@@ -445,7 +459,8 @@ export function initInbox({
     priFor = null;
     priEl.innerHTML = "";
     // メニューが閉じると、下から行が出てくる。同じ押し方で、その行を開かないように
-    const done = onePress();
+    const done = onePress(),
+      at = picks;
     if (!x || !to || x.priority === to) {
       renderList(false);
       return done();
@@ -454,9 +469,10 @@ export function initInbox({
       (out) => {
         done();
         if (!out) return;
-        select(visible().findIndex((y) => y.id === x.id));
+        const mine = at === picks;
+        if (mine) select(visible().findIndex((y) => y.id === x.id));
         renderList(false);
-        markSelected();
+        if (mine) markSelected();
         toast(x, `Priority: ${PRI_NAME[to]}${out.learned ? " · rule learned" : ""}`, out.undo?.id);
       },
       (error: unknown) => {
@@ -489,7 +505,7 @@ export function initInbox({
     closeWhy();
     tab = to;
     source = "all";
-    select(-1);
+    pick(-1);
     render();
   });
 
@@ -500,7 +516,7 @@ export function initInbox({
     newTurn();
     closeWhy();
     source = to;
-    select(-1);
+    pick(-1);
     renderChips();
     renderList();
   });
@@ -518,7 +534,7 @@ export function initInbox({
     const x = V[i];
     if (!x) return;
     closeWhy();
-    select(i, V);
+    pick(i, V);
     if (priFor) {
       priFor = null;
       priEl.innerHTML = "";
@@ -575,8 +591,8 @@ export function initInbox({
       else openWhy(x);
       return;
     }
-    if (e.key === "j" || e.key === "ArrowDown") sel = Math.min(n - 1, sel + 1);
-    else if (e.key === "k" || e.key === "ArrowUp") sel = Math.max(0, sel - 1);
+    if (e.key === "j" || e.key === "ArrowDown") pick(Math.min(n - 1, sel + 1));
+    else if (e.key === "k" || e.key === "ArrowUp") pick(Math.max(0, sel - 1));
     else return;
     e.preventDefault();
     closeWhy();
@@ -612,7 +628,7 @@ export function initInbox({
       closeWhy();
       project = id || null;
       source = "all";
-      select(-1);
+      pick(-1);
       render();
     },
     // 案件の画面から戻ったときや、判断して件数が変わったときに描き直す
@@ -623,7 +639,7 @@ export function initInbox({
     showTab(id) {
       tab = id;
       source = "all";
-      select(-1);
+      pick(-1);
       render();
     },
     // いまのタブとプロジェクト（起動したとき前の画面に戻るため）
