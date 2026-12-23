@@ -368,6 +368,10 @@ export function initAsk({
     });
     syncThinkTimer();
   }
+  function toEnd(): void {
+    const box = need(el, ".ak-msgs");
+    box.scrollTop = box.scrollHeight;
+  }
   const answerEl = (id: string): HTMLElement | null =>
     el.querySelector<HTMLElement>(`.ak-ai[data-turn="${CSS.escape(id)}"] .ak-md`);
 
@@ -503,7 +507,11 @@ export function initAsk({
         rec = null;
         const p = plays.get(out.turn.id);
         if (again && p) p.shownAi = false;
-        if (openFor(x.id)) render();
+        if (!openFor(x.id)) return;
+        // できごとのほうが先に届いて、もう出ているときは、丸ごと描き直さない（出たときの動きが切れるため）
+        const drawn = !again && !!p?.shownMe;
+        render(drawn);
+        if (drawn) toEnd();
       },
       failed(x.title, { engine: choice.engine })
     );

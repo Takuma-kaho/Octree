@@ -6,7 +6,7 @@
 const drawn = new WeakMap<Element, string>();
 
 // 出たときの1回だけの動きの印。途中で外すと、動きが切れて見える
-const ENTER = new Set(["is-new", "is-in"]);
+const ENTER = new Set(["is-new", "is-in", "is-entering"]);
 
 const parse = (html: string): DocumentFragment => {
   const t = document.createElement("template");
@@ -80,7 +80,7 @@ function attributes(live: Element, a: Element, b: Element): void {
       to = b.getAttribute(name);
     if (from === to) continue;
     if (name === "class") {
-      // 部品が付けた印（is-entering など）は残す
+      // 部品があとから付けた印は残す
       const keep = new Set((to ?? "").split(/\s+/));
       a.classList.forEach((c) => !keep.has(c) && !ENTER.has(c) && live.classList.remove(c));
       b.classList.forEach((c) => live.classList.add(c));
