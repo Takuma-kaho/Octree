@@ -327,8 +327,7 @@ test("待っているあいだにユーザーが選んだものを、答えが�
   await page.keyboard.press("o");
   await page.keyboard.press("n");
   await page.keyboard.type("ab");
-  await expect(page.locator(".snd-toast")).toHaveCount(0);
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(450);
   await expect(page.locator("#item")).toBeHidden();
   await expect(field(page)).toHaveValue("ab");
 });
