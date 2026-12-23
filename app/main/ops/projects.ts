@@ -161,7 +161,7 @@ export const ruleOps: Operations<"save_rule" | "delete_rule"> = {
     if (!text) fail("invalid_request", "Write a rule.");
     const kind = /出さない|隠す|要らない|非表示/.test(text)
       ? "hide"
-      : /Urgent|High|Low|優先|上げ|下げ/.test(text)
+      : /Urgent|High|Medium|Low|優先|上げ|下げ|「(?:緊急|高|中|低)」で届く/.test(text)
         ? "priority"
         : "recommendation";
     const state = input.enabled ? "active" : "paused";
