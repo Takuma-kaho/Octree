@@ -336,9 +336,9 @@
 .pe-arch:hover { background: var(--hover); color: var(--fg); }
 .pe-arch svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .pe-btn { height: 28px; padding: 0 12px; border-radius: 8px; color: var(--muted); font-size: 13.5px; }
-.pe-btn:hover { background: var(--hover); color: var(--fg); }
+.pe-btn:hover:where(:not(:disabled)) { background: var(--hover); color: var(--fg); }
 .pe-btn.is-pri { background: var(--fg); color: var(--card); }
-.pe-btn.is-pri:hover { opacity: .9; }
+.pe-btn.is-pri:hover:where(:not(:disabled)) { opacity: .9; }
 .pe-btn:disabled { opacity: .4; cursor: default; }
 
 .app { position: relative; }

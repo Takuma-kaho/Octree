@@ -106,11 +106,12 @@
 .st-sw:active i { width: 19px; }
 .st-sw.is-on:active i { transform: translateX(11px); }
 .st-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--hair); border-radius: 8px; background: var(--card); font-size: 13.5px; white-space: nowrap; transition: background-color .12s, border-color .12s, opacity .12s; }
-.st-btn:hover { border-color: var(--faint); background: var(--hover); }
+/* 押せないものは光らせない（:where で、下の色分けより強くしない） */
+.st-btn:hover:where(:not(:disabled)) { border-color: var(--faint); background: var(--hover); }
 .st-btn.is-pri { border-color: transparent; background: var(--fg); color: var(--card); }
-.st-btn.is-pri:hover { background: var(--fg); opacity: .9; }
+.st-btn.is-pri:hover:where(:not(:disabled)) { background: var(--fg); opacity: .9; }
 .st-btn.is-ghost { border-color: transparent; background: none; }
-.st-btn.is-ghost:hover { background: var(--hover); }
+.st-btn.is-ghost:hover:where(:not(:disabled)) { background: var(--hover); }
 .st-btn.is-danger { color: var(--st-danger); }
 .st-btn.is-danger.is-pri { background: var(--st-danger); color: #fff; }
 .st-btn.is-sm { height: 28px; padding: 0 10px; font-size: 13px; }

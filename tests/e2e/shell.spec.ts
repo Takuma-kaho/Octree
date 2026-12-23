@@ -1,4 +1,4 @@
-import { enterInbox, expect, test } from "./app";
+import { enterInbox, expect, openSettings, test } from "./app";
 
 test("はじめての練習から Inbox まで進み、案件を開ける", async ({ page, problems }) => {
   await expect(page.locator("#tour")).toBeVisible();
@@ -81,4 +81,38 @@ test("フルスクリーンのあいだだけ、左上のボタンを左端へ�
   await expect.poll(() => left("#sidebarToggle")).toBe(mac ? 14 : toggle);
   await say("leave-full-screen", false);
   await expect.poll(() => left("#sidebarToggle")).toBe(toggle);
+});
+
+test("押せないボタンは、乗せても見た目が変わらない", async ({ page }) => {
+  await enterInbox(page);
+  const same = async (selector: string): Promise<void> => {
+    const b = page.locator(selector);
+    await expect(b).toBeDisabled();
+    const look = (): Promise<string[]> =>
+      b.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return [s.opacity, s.color, s.backgroundColor, s.borderTopColor];
+      });
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(200);
+    const before = await look();
+    await b.hover({ force: true });
+    // 色の変わる動き（0.15秒まで）が終わってから見る
+    await page.waitForTimeout(250);
+    expect(await look(), selector).toEqual(before);
+  };
+  await page.locator("#sideAddProject").click();
+  await same("[data-pe-save]");
+  await page.keyboard.press("Escape");
+  await page.locator('[data-nav="project"][data-id="prj_01"]').click();
+  await page.locator("#viewOptions").click();
+  await same('[data-vgroup="project"]');
+  await page.keyboard.press("Escape");
+  await openSettings(page, "rules");
+  await page.locator("[data-st-newrule]").first().click();
+  await same("[data-st-addrule]");
+  await page.keyboard.press("Escape");
+  await page.locator('.st-toc [data-st-page="other"]').click();
+  await page.locator('[data-st-sw="allow_other_apps"]').click();
+  await same('[data-st-dlg="connect"]');
 });
