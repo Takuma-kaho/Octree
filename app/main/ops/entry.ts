@@ -10,10 +10,24 @@ import { publish } from "../events";
 import type { Review } from "../policy";
 import { services } from "./services";
 import { handlers, register, type RuntimeOptions, type ImmediateOp } from "./registry";
-import { changed, fail, Failure, getItem, type Context } from "./context";
+import { changed, fail, Failure, getItem, touchRecent, type Context } from "./context";
 import { fakeSender, processOne, restartGrace, type Sender } from "./outbox";
 import { saveReplyDraft } from "./decisions";
 
+// 本人がすると、その案件が「最近」の先頭に来る操作（画面レイアウト S01）
+const ACTS = new Set<OpName>([
+  "start_thread",
+  "run_automation",
+  "reply_thread",
+  "reply",
+  "reply_by_voice",
+  "decide",
+  "answer_request",
+  "mark_done",
+  "stop_run",
+  "resume_run",
+  "ask"
+]);
 interface Options extends RuntimeOptions {
   path?: string;
   clock?: () => number;
@@ -134,11 +148,14 @@ export function createBackend(options: Options = {}) {
           const checked = check();
           if ("cached" in checked) return checked.cached;
           const { caller, route, now } = checked;
-          const result = dispatch(
-            { db, now, events, opId: key, caller, route, review, selectedPath },
-            name,
-            input
-          );
+          const ctx: Context = { db, now, events, opId: key, caller, route, review, selectedPath };
+          const result = dispatch(ctx, name, input);
+          if (caller.actor === "user" && ACTS.has(name)) {
+            // 別のエンジンに頼んだら、続きは新しいスレッドで進む
+            const { new_item_id, item } = result as { new_item_id?: string | null; item?: { id: string } };
+            const acted = new_item_id ?? item?.id ?? input.item_id;
+            if (typeof acted === "string") touchRecent(ctx, acted);
+          }
           record(db, key, caller, route, name, input, result, now, !!opId);
           return result;
         });

@@ -522,3 +522,29 @@ it("判断待ちの返信は取り消し期間の後で描き、続けて頼ん�
   advance(20000);
   expect(detail().messages.flatMap((m) => (m.image ? [m.image.src] : []))).toEqual(["demo:0", "demo:0"]);
 });
+
+it("「最近」は、何かをした案件だけが先頭に来る。開く・読む・優先度では動かない", () => {
+  const { call } = fixture();
+  const recent = (): string[] => call("get_overview", {}).recent;
+  const before = recent();
+  const item_id = "itm_P01";
+  expect(before).not.toContain(item_id);
+  call("get_item", { item_id });
+  call("mark_unread", { item_id });
+  call("mark_read", { item_id });
+  call("set_priority", { item_id, priority: "low" });
+  expect(recent()).toEqual(before);
+  call("stop_run", { item_id });
+  expect(recent()).toEqual([item_id, ...before].slice(0, 5));
+  const { id } = call("start_thread", start).item;
+  call("mark_done", { item_id: "itm_D08" });
+  expect(recent().slice(0, 3)).toEqual(["itm_D08", id, item_id]);
+  // 別のエンジンに頼んだら、続きの進むほう
+  const { new_item_id } = call("reply", {
+    item_id: "itm_D01",
+    body: "続けて",
+    attachments: [],
+    choice: call("get_item", { item_id: "itm_P02" }).run!.choice
+  });
+  expect(recent()[0]).toBe(new_item_id);
+});

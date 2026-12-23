@@ -5,7 +5,7 @@ export type KnownDifferenceId =
   | "sending-level-per-account"
   | "grace-revert-returns-to-decide"
   | "search-halfwidth-kana-dakuten"
-  | "recent-follows-what-was-opened"
+  | "recent-follows-what-was-done"
   | "storage-shows-real-sizes"
   | "background-thread-shows-its-mode"
   | "keys-list-has-stop"
@@ -24,13 +24,6 @@ export type KnownDifference = {
   // やめた動き。動きの見比べで、アプリになくてよいもの
   droppedMotions?: readonly string[];
 };
-
-const ITEMS = [
-  ...Array.from({ length: 12 }, (_, i) => `D${String(i + 1).padStart(2, "0")}`),
-  "W01",
-  "W02",
-  "W03"
-];
 
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
   {
@@ -69,28 +62,12 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     allowedSelectors: ["#search"]
   },
   {
-    id: "recent-follows-what-was-opened",
-    summary: "サイドバーの Recent が、開いた案件に合わせて変わる",
-    prototypeBehavior: "Recent は決まった5件のまま。案件を開いても並びが変わらない",
-    intendedAppBehavior: "画面設計書 S01 のとおり、最近開いた案件を新しい順に出す",
-    affectedScenes: [
-      ...ITEMS.map((id) => `item-${id}`),
-      "item-D01-artifact-beside",
-      "item-D01-artifact-fullscreen",
-      "item-D01-ask-answer",
-      "item-D11-comment-pins",
-      "item-D01-reply-model-picker",
-      "item-D04-sending-menu",
-      "item-D01-more-menu",
-      "thread-P01",
-      "thread-P03",
-      "thread-C01",
-      "thread-C05",
-      "new-thread-idle",
-      ...["model", "attach", "proj", "folder", "pri", "mode", "repeat"].map((m) => `new-thread-menu-${m}`),
-      "thread-sent-finished",
-      "keys-item"
-    ],
+    id: "recent-follows-what-was-done",
+    summary: "サイドバーの Recent が、相談や返信をした案件に合わせて変わる",
+    prototypeBehavior: "Recent は決まった5件のまま。何をしても並びが変わらない",
+    intendedAppBehavior:
+      "画面設計書 S01 のとおり、したことのある案件を新しい順に出す。開いただけでは変えない",
+    affectedScenes: ["item-D01-ask-answer", "thread-sent-finished"],
     allowedSelectors: ["#sideRecent"]
   },
   {
@@ -295,7 +272,7 @@ const RULE_CHANGES: readonly [was: string, now: string][] = [
   ["部品を入れる確認には「Allow once」をすすめる", "部品を入れる確認には「今回だけ許可」をすすめる"],
   ["5回中5回 Allow once", "5回中5回「今回だけ許可」"]
 ];
-// 試作品のソース1つに、書き直した文を入れる
+// 試作品のソース1つに、書き直した文と、見本のプロジェクトの新しい印（フォルダ）を入れる
 export function withNewCopy(code: string): string {
   return COPY_CHANGES.reduce(
     (text, [enWas, en, jaWas, ja]) =>
@@ -303,7 +280,10 @@ export function withNewCopy(code: string): string {
         .replace(`["${enWas}", "${jaWas}"`, () => `["${en}", "${ja}"`)
         .replaceAll(`>${enWas}<`, () => `>${en}<`)
         .replaceAll(`placeholder="${enWas}"`, () => `placeholder="${en}"`),
-    RULE_CHANGES.reduce((text, [was, now]) => text.replace(`"${was}"`, () => `"${now}"`), code)
+    RULE_CHANGES.reduce(
+      (text, [was, now]) => text.replace(`"${was}"`, () => `"${now}"`),
+      code.replace(/^( {2}\w+: \{ name: "[^"]+", color: "#\w{6}")/gm, '$1, icon: "folder"')
+    )
   );
 }
 

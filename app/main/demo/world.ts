@@ -4,7 +4,7 @@ export const projects = [
     id: "prj_01",
     name: "メモアプリ",
     color: "#4F7BE0",
-    icon: "dot",
+    icon: "folder",
     state: "active",
     sort: 0,
     folders: ["~/Developer/memo-app", "~/Developer/memo-api"]
@@ -13,17 +13,17 @@ export const projects = [
     id: "prj_02",
     name: "喫茶ミナト",
     color: "#B7793B",
-    icon: "dot",
+    icon: "folder",
     state: "active",
     sort: 1,
     folders: ["~/Developer/kissa-minato"]
   },
-  { id: "prj_03", name: "発信", color: "#8A7FD1", icon: "dot", state: "active", sort: 2, folders: [] },
+  { id: "prj_03", name: "発信", color: "#8A7FD1", icon: "folder", state: "active", sort: 2, folders: [] },
   {
     id: "prj_04",
     name: "古いブログ",
     color: "#7A8691",
-    icon: "dot",
+    icon: "folder",
     state: "archived",
     sort: 3,
     folders: ["~/Developer/old-blog"]

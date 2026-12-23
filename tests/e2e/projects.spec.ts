@@ -69,7 +69,7 @@ test("もうあるフォルダを選ぶと、その名前でできる。同じ�
   await page.locator('[data-pe-from="folder"]').click();
   await expect(dialog(page)).toHaveCount(0);
   const made = (await projects(page)).find((p) => p.name === "photo-tools");
-  expect(made).toMatchObject({ color: "#E0453A", icon: "dot", folders: [{ path: LONG }] });
+  expect(made).toMatchObject({ color: "#E8833A", icon: "folder", folders: [{ path: LONG }] });
   const id = made?.id ?? "";
   await expect(side(page, id)).toHaveClass(/is-flash/);
 

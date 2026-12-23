@@ -22,9 +22,6 @@ export const IC = {
   read: ic('<path d="M3.5 8.5l3 3 6-7"/>')
 };
 const cap = (k: string): string => k.charAt(0).toUpperCase() + k.slice(1);
-// 新しいプロジェクトの色は、8色を順番に
-export const nextColor = (n = store.data.projects.length): string =>
-  PROJ_COLORS[n % PROJ_COLORS.length] ?? PROJ_COLORS[0];
 
 // プロジェクトの小窓や設定を重ねたまま変えるので、知らせもその上に出し、Z も効かせる
 export const tell = (title: string, status = "", undo?: () => void) =>

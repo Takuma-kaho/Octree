@@ -228,7 +228,7 @@
 ## 6. 段階1の保存項目
 
 - 版は SQLite の `user_version`。既存ファイルは更新前に `VACUUM INTO` で WAL の内容を含めて同じフォルダにコピーし、更新全体を1回のトランザクションで行う。コピーが完成してから、このデータベースの古い更新前コピーを消し、最新の1つだけを残す。
-- `items.source` は一覧の印、`current_from_seq` は経緯をたたむ境目（1始まり）、`opened_order` は最近開いた順。画面の選択位置は画面で持つ。下書きは `messages` の `draft` に置き、`send_label` と編集前の `original_body` を持つ。外部に送る選択肢のアカウントは `options.connector_id`。
+- `items.source` は一覧の印、`current_from_seq` は経緯をたたむ境目（1始まり）、`opened_order` は「最近」の順（頼む・返信・決める・完了・止める／続ける・相談をした順。開いただけでは変えない）。画面の選択位置は画面で持つ。下書きは `messages` の `draft` に置き、`send_label` と編集前の `original_body` を持つ。外部に送る選択肢のアカウントは `options.connector_id`。
 - `runs.waiting_for` は待つ理由。`ask_turns.engine`・`format` は回答の表示用。`rules.origin` は元の文。`automations.engine` は使うエンジン。`agents` に enabled、account、models、efforts、usage、install_command を持つ。`mcp_servers.found_in` は未追加なら検出元の配列。
 - `undo_changes` は取り消しのID、item_id、op_id、期限 until、元の値 previous（JSON）、undone_at。判断には判断IDを使う。30秒待ちの取り消しは `undo_id` に outbound_id も指定できる。人が決めた送信は4秒、任せた送信は待ち時間だけ取り消せる。
 - `learning_counts` は分類と条件の組をJSONにした key と count。優先度は相手と高さ、未編集の連続送信はアカウント・相手・種類で分ける。
