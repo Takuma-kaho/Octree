@@ -880,7 +880,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     if (target !== dockEl) paint(dockEl, "");
     else paneEl.querySelector(".pane-dock")?.replaceChildren();
     // よそで片づいた。選ぶものの代わりに、どうなったかを出す
-    if (!waits(x) && !(quiet && writingOn(x))) {
+    if (!waits(x) && !writingOn(x)) {
       mode = "pill";
       draw(
         `<div class="itm-pill is-settled">${ICON.done}<span>${esc(x.ai_line ?? (x.state === "in_progress" ? "In progress" : "Done"))}</span></div>`
@@ -1322,6 +1322,11 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       },
       { imagesOnly: true }
     );
+    // 読めずに何も残らなかった。もう片づいた案件なら、空の欄を閉じる
+    whenTyped(() => {
+      const now = item();
+      if (now?.id === x.id && mode === "reply" && !waits(now)) renderDock(true);
+    });
   }
   root.addEventListener("change", (e) => {
     const t = inputAt(e, ".itm-replywrap [data-ak-file]");
@@ -1481,6 +1486,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       full,
       commenting,
       zoomIdx,
+      replyRec,
       wanted === null ? 0 : chosen[wanted],
       t && textIn(t)
     ];
@@ -2145,14 +2151,14 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
 
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       // 送るキーは、書いている欄のもの。下書きを送るのは、下書きの中か、どの欄にもいないときだけ
-      const send = hits(e, "[data-replyin]")
-        ? root.querySelector<HTMLElement>(".itm-replywrap [data-ak-send]")
-        : hits(e, "[data-difin]")
+      const replying = hits(e, "[data-replyin]"),
+        send = hits(e, "[data-difin]")
           ? near(e, ".dif-cm")?.querySelector<HTMLElement>("[data-difsend]")
           : null;
-      if (typing && !send && !near(e, "[data-draft]")) return;
+      if (typing && !replying && !send && !near(e, "[data-draft]")) return;
       e.preventDefault();
-      if (send) send.click();
+      if (replying) replyNow();
+      else if (send) send.click();
       else sendDraft();
       return;
     }

@@ -45,22 +45,27 @@ interface Flight {
   text: string;
   // 送った文が欄から全部なくなった。いまある文は、同じ文字で始まっていても、書き直した別の文
   rewritten: boolean;
+  // 書き直したのを、⌘Z で元の文に戻した
+  undone?: boolean;
 }
 const flying = new Map<string, Set<Flight>>();
 // 全部を選んで打ちかえると、欄はいちども空にならない。文をくらべても、文頭を直したのと見分けられないので、
-// 文が変わる直前に、全部が選ばれていたかを見る。この入力のあいだだけ立てる
+// 文が変わる直前に、全部が選ばれていたかを見る。どちらも、この入力のあいだだけ立てる
 let whole = false;
+let undoing = false; // ⌘Z・⇧⌘Z
 if (typeof document !== "undefined") {
   const look = (e: Event): void => {
     // 変換の途中は、変換中の文が選ばれていることがある。変換のはじまりだけを見る
     if (e instanceof InputEvent && e.isComposing) return;
     const t = e.target;
+    undoing = e instanceof InputEvent && e.inputType.startsWith("history");
     whole =
+      !undoing &&
       (t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement) &&
       !!t.value &&
       t.selectionStart === 0 &&
       t.selectionEnd === t.value.length;
-    if (whole) setTimeout(() => (whole = false));
+    if (whole || undoing) setTimeout(() => (whole = undoing = false));
   };
   document.addEventListener("compositionstart", look, true);
   document.addEventListener("beforeinput", look, true);
@@ -68,9 +73,22 @@ if (typeof document !== "undefined") {
 // 欄の中身が変わるたびに呼ぶ。空にしたら（打ちかえたら）、次に送るものは別のもの（番号を終わりにする）
 // left：同じ箱のほかの欄に、まだ書いたものが残っている
 export function wrote(key: string, { text, refs }: Written, left = false): void {
+  const mine = flying.get(key) ?? [];
+  if (undoing && text) {
+    // 元の文に戻ったら、書き直していなかったことにする。やり直したら、また別の文
+    tries.takeBack(key);
+    for (const r of mine) {
+      const back = !!r.text && text.startsWith(r.text);
+      if (r.rewritten && back) Object.assign(r, { rewritten: false, undone: true });
+      else if (r.undone && !back) Object.assign(r, { rewritten: true, undone: false });
+    }
+    return;
+  }
   if (left || (text && !whole)) return;
-  if (!refs.length) tries.forget(key);
-  for (const r of flying.get(key) ?? []) if (r.text) r.rewritten = true;
+  const nothing = !refs.length && !reading.has(key);
+  if (!refs.length) tries.setAside(key);
+  // 画像だけを送ったときは、その画像も外したら
+  for (const r of mine) if (r.text || nothing) r.rewritten = true;
 }
 
 const sameRef = (a: Ref, b: Ref): boolean => a === b || ("id" in a && "id" in b && a.id === b.id);
@@ -159,7 +177,8 @@ export function press(from: Box | string, { refs, stay = () => true, secret }: P
           again = before?.mark === mark,
           id = again ? before.id : fresh;
         // 待つあいだに書き直していたら、次に送る文は別のもの。この番号を残さない
-        if (!held?.rewritten) tries.keep(key, { id, mark }, secret);
+        if (held?.rewritten) tries.setAside(key, { id, mark }, secret);
+        else tries.keep(key, { id, mark }, secret);
         const out = await store.send(op, input, id, again);
         // 変換の途中の欄は、確定するまで触らない（触ると、送った文と確定した文が混ざる）
         await typed();

@@ -26,7 +26,7 @@ async function retype(page: Page, text: string): Promise<void> {
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type(text);
 }
-type Kept = { id: string; text: string };
+type Kept = { id: string; text: string; enabled: boolean };
 type World = {
   rules: Kept[];
   automations: Kept[];
@@ -57,6 +57,13 @@ test("文頭を直しても同じ文、全部を打ちかえたら別の文。�
   await page.keyboard.type("x");
   await page.keyboard.press("Backspace");
   await expect(asking(page)).toHaveValue("");
+  // 打ちかえてすぐ ⌘Z で戻したら、もとの文のまま
+  await asking(page).fill("あとで");
+  await page.keyboard.press("Enter");
+  await retype(page, "べつの文");
+  for (let i = 0; i < 4 && (await asking(page).inputValue()) !== "あとで"; i++)
+    await page.keyboard.press("ControlOrMeta+z");
+  await expect(asking(page)).toHaveValue("");
   // 2枚目が先に読めて、答えも届かなかった
   await reads(page, { slow: { "one.png": 250 } });
   await shape(app, { ask: { lose: 1 } });
@@ -68,16 +75,21 @@ test("文頭を直しても同じ文、全部を打ちかえたら別の文。�
   await page.keyboard.type("x");
   await page.keyboard.press("Backspace");
   await expect(failure(page)).toBeVisible();
+  // 消してから ⌘Z で戻した文も、送り直し
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(asking(page)).toHaveValue("この2枚は？");
   await page.keyboard.press("Enter");
   await expect(asking(page)).toHaveValue("");
   const all = await turns(page);
-  expect(all.map((t) => t.question)).toEqual(["はじめ", "続けて", "この2枚は？"]);
-  expect(all[2]?.attachments.map((a) => a.name)).toEqual(["one.png", "two.png"]);
+  expect(all.map((t) => t.question)).toEqual(["はじめ", "続けて", "あとで", "この2枚は？"]);
+  expect(all[3]?.attachments.map((a) => a.name)).toEqual(["one.png", "two.png"]);
   // 答えが届かないまま新しい会話にして、同じ問いをもう一度送る
   await shape(app, { ask: { lose: 1 }, reset_ask: { wait: 300 } });
   await asking(page).fill("何枚まで？");
   await page.keyboard.press("Enter");
-  await expect.poll(async () => (await turns(page)).length).toBe(4);
+  await expect.poll(async () => (await turns(page)).length).toBe(5);
   await expect(failure(page)).toBeVisible();
   await page.locator("[data-ak-new]").click();
   await asking(page).focus();
@@ -116,9 +128,37 @@ test("返信を送ったあとに開いたメニューは残る。画像だけ�
   await give(page, "[data-replyin]", ["broken.png"], "paste");
   await expect(page.locator(".itm-toast")).toContainText("broken.png");
   await give(page, "[data-replyin]", ["one.png"], "paste");
-  await page.keyboard.press("Enter");
+  // 送るキーを ⌘↵ にしていても同じ
+  await page.keyboard.press("Meta+Enter");
   await expect.poll(() => stateOf(page, MAIL)).toBe("done");
   expect(sentTo(dataDir, MAIL)).toEqual([{ body: "", files: 1 }]);
+});
+
+test("返信の答えを待つあいだに、マイクを押したら移らない。足した画像が読めなければ、空の欄は閉じる", async ({
+  app,
+  page
+}) => {
+  await enterInbox(page);
+  await row(page, FORM).click();
+  const box = page.locator(".itm-replywrap");
+  await shape(app, { reply: { wait: 300 } });
+  await page.keyboard.press("r");
+  await page.locator("[data-replyin]").fill("このとおりに");
+  await page.keyboard.press("Enter");
+  await box.locator("[data-ak-mic]").click();
+  await page.waitForTimeout(500);
+  await expect(page.locator(".itm-title")).toHaveText("予約フォームの試作品");
+  await expect(box.locator(".ak-comp")).toHaveClass(/is-rec/);
+  await page.locator("#navBack").click();
+  await row(page, "itm_D02").click();
+  await reads(page, { wait: 500, abort: "two.png" });
+  await page.keyboard.press("r");
+  await page.locator("[data-replyin]").fill("このとおりに");
+  await page.keyboard.press("Enter");
+  await give(page, "[data-replyin]", ["two.png"], "paste");
+  await expect(page.locator(".itm-toast")).toContainText("two.png");
+  await expect(box).toHaveCount(0);
+  await expect(page.locator(".itm-pill.is-settled")).toBeVisible();
 });
 
 test("話しているあいだに絵を大きくしたら、閉じてから Space を離しても送らない", async ({ app, page }) => {
@@ -180,12 +220,15 @@ test("設定：待つあいだに閉じても書き足した分は残り、全�
   await page.keyboard.press("Escape");
   await expect(auto).toHaveCount(0);
   await page.waitForTimeout(400);
+  // そのあいだに一覧で止めたものは、書きかけの続きを残しても、止めたまま
+  await page.locator('[data-st-row^="auto"] [data-st-sw^="auto"]').first().click();
+  await expect.poll(async () => (await added()).automations.map((x) => x.enabled)).toEqual([false]);
   await page.locator("[data-st-newauto]").click();
   await expect(auto).toHaveValue("朝のまとめを短く");
   await page.locator("[data-st-autosave]").click();
   await expect(auto).toHaveCount(0);
   const [made, ...others] = (await added()).automations;
-  expect([made?.text, others.length]).toEqual(["朝のまとめを短く", 0]);
+  expect([made?.text, made?.enabled, others.length]).toEqual(["朝のまとめを短く", false, 0]);
   // 前からの画像だけを残して、文を消しても残せる
   await page.locator(`[data-st-row="auto${made?.id}"] [data-st-menu^="ax"]`).click();
   await page.locator('[data-st-act="edit"]').click();
@@ -193,6 +236,21 @@ test("設定：待つあいだに閉じても書き足した分は残り、全�
   await page.locator("[data-st-autosave]").click();
   await expect(auto).toHaveCount(0);
   expect((await added()).automations.map((x) => x.text)).toEqual([""]);
+  // 文、画像の順に全部消して書いたものは、別のもの
+  await page.locator("[data-st-newauto]").click();
+  await auto.fill("昼のまとめ");
+  await give(page, "[data-st-autoin]", ["two.png"], "paste");
+  await expect(page.locator(".st-cmp .ak-thumb")).toHaveCount(1);
+  await page.locator("[data-st-autosave]").click();
+  await auto.fill("");
+  await page.locator("[data-st-unref]").click();
+  await auto.fill("夜のまとめ");
+  await page.waitForTimeout(400);
+  await page.locator("[data-st-autosave]").click();
+  await expect(auto).toHaveCount(0);
+  expect((await added()).automations.map((x) => x.text).sort()).toEqual(
+    ["", "夜のまとめ", "昼のまとめ"].sort()
+  );
   // 決まり。文頭に足したら同じもの、同じ文でも打ちかえたら別のもの
   await page.locator('.st-toc [data-st-page="rules"]').click();
   await page.locator("[data-st-newrule]").first().click();
@@ -220,6 +278,10 @@ test("設定：待つあいだに閉じても書き足した分は残り、全�
     where = page.locator('[data-st-f="where"]');
   await name.fill("one");
   await where.fill("https://one.example.com/mcp");
+  // しまった鍵の欄に残っているものは、数えない
+  await page.locator('[data-st-auth="key"]').click();
+  await page.locator('[data-st-f="secret"]').fill("demo-key");
+  await page.locator('[data-st-auth="auto"]').click();
   await page.locator("[data-st-addmcp]").click();
   await name.fill("");
   await where.fill("");

@@ -8,6 +8,8 @@ export interface Try {
   mark: string;
 }
 const all = new Map<string, Try>();
+// 書き直したので、やめた番号。⌘Z で元の文に戻したら、また使う
+const aside = new Map<string, Try>();
 // 鍵の入った中身。目印だけでも総当たりで当てられるので、窓にも残さない
 const secret = new Set<string>();
 try {
@@ -46,13 +48,27 @@ export const tries = {
   last: (key: string): Try | undefined => all.get(key),
   keep(key: string, sent: Try, hasSecret = false): void {
     if (hasSecret) secret.add(key);
+    aside.delete(key);
     all.set(key, sent);
     write();
   },
   // 答えが届いた、または、書いた文を消した。次に送るものは、同じ文でも別のもの
   // id を渡したら、その番号のときだけ（あとから送ったものの番号は消さない）
-  forget(key: string, id = all.get(key)?.id): void {
-    if (all.get(key)?.id === id && all.delete(key)) write();
+  forget(key: string, id?: string): void {
+    const ours = (t?: Try): boolean => !!t && (id === undefined || t.id === id);
+    if (ours(aside.get(key))) aside.delete(key);
+    if (ours(all.get(key)) && all.delete(key)) write();
+  },
+  setAside(key: string, sent = all.get(key), hasSecret = secret.has(key)): void {
+    if (!sent) return;
+    tries.forget(key, sent.id);
+    aside.set(key, sent);
+    if (hasSecret) secret.add(key);
+  },
+  // 目印も比べるので、違う中身に同じ番号を使うことはない
+  takeBack(key: string): void {
+    const sent = aside.get(key);
+    if (sent && !all.has(key)) tries.keep(key, sent);
   },
   // もう送り直すことのないものを捨てる
   prune(stays: (key: string) => boolean): void {

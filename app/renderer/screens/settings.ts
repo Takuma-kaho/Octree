@@ -1005,14 +1005,22 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     write: () => {},
     filled: () => a.kept.length > 0
   });
+  const noteAuto = (a: AutoDraft): void =>
+    wrote(autoKey(a), a, a.refs.length > 0 || a.kept.length > 0 || isReading(a.refs));
   const autoBtns = (a: AutoDraft): string =>
     `<button type="button" class="st-btn" data-st-autocancel>Cancel</button><button type="button" class="st-btn is-pri" data-st-autosave${canSave(a) ? "" : " disabled"}>${a.old ? "Save" : "Schedule"}</button>`;
   // old があれば直す。なければ新しく作る（途中で閉じたものがあれば、その続き）
   function openAuto(old?: Automation): void {
-    // できたものを、よそで消していたら、書きかけは新しく作るものに戻す
-    if (autoKeep?.old && !store.data.automations.some((a) => a.id === autoKeep?.old?.id)) {
+    // 書きかけを閉じているあいだに、できたものを一覧で変えていることがある
+    const was = autoKeep?.old,
+      now = store.data.automations.find((a) => a.id === was?.id);
+    if (autoKeep && was && now) {
+      if (autoKeep.mode === was.mode) autoKeep.mode = now.mode;
+      autoKeep.old = now;
+    } else if (autoKeep && was) {
+      // 消していたら、新しく作るものに戻す
       delete autoKeep.old;
-      autoKeep.kept = [];
+      Object.assign(autoKeep, { kept: [], grown: false });
     }
     const kept = !old || autoKeep?.old?.id === old.id ? autoKeep : null,
       choice = kept?.choice ?? old?.choice;
@@ -1032,7 +1040,10 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
         : { text: "", refs: [], kept: [], repeat: freshRepeat(), mode: v().default_mode });
     if (kept) autoKeep = null;
     // 続きでなければ、前に送ったものとは別のもの
-    else wrote(autoKey(newAuto), { text: "", refs: [] });
+    else {
+      wrote(autoKey(newAuto), { text: "", refs: [] });
+      tries.forget(autoKey(newAuto));
+    }
     menu = null;
     entering = true;
     render();
@@ -1071,7 +1082,8 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       mode: a.mode,
       choice: autoPicker.choice(),
       project_id: old?.project_id ?? null,
-      enabled: old?.enabled ?? true
+      // オンとオフは、一覧で変える。ここでは、いまのまま
+      enabled: (store.data.automations.find((x) => x.id === old?.id) ?? old)?.enabled ?? true
     };
     // 文とファイルのほかに、変えられるもの
     const rest = (): string =>
@@ -2128,6 +2140,16 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     tries.forget(mcpKey(form));
   }
   const mcpKey = (f: McpForm): string => (f.edit ? `mcp:${f.edit.id}` : "mcp");
+  // 出ている欄が全部空になったら、次に書くものは別のもの（しまった鍵の欄は数えない）
+  type McpField = "name" | "where" | "secret";
+  function noteMcp(at?: McpField): void {
+    const shown: McpField[] = needsSecret() ? ["name", "where", "secret"] : ["name", "where"];
+    wrote(
+      mcpKey(form),
+      { text: shown.map((k) => form[k]).join(""), refs: [] },
+      shown.some((k) => k !== at && form[k])
+    );
+  }
   function saveMcp(): void {
     const f = form,
       { edit } = f;
@@ -2209,11 +2231,13 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       const hw = at("[data-st-how]");
       if (hw) {
         form.how = hw.dataset.stHow === "cmd" ? "cmd" : "url";
+        noteMcp();
         return render();
       }
       const au = at("[data-st-auth]");
       if (au) {
         form.auth = au.dataset.stAuth === "key" ? "key" : "auto";
+        noteMcp();
         return render();
       }
       // アプリをつなぐ（Other apps）
@@ -2293,6 +2317,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
         const n = Number(ur.dataset.stUnref);
         if (n < newAuto.kept.length) newAuto.kept = newAuto.kept.filter((_, i) => i !== n);
         else letGo(newAuto.refs.splice(n - newAuto.kept.length, 1));
+        noteAuto(newAuto);
         return render();
       }
       if (at("[data-ak-mic]")) {
@@ -2695,8 +2720,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       const field = oneOf(["name", "where", "secret"], t.dataset.stF);
       if (field) {
         form[field] = t.value;
-        const left = (["name", "where", "secret"] as const).some((k) => k !== field && form[k]);
-        wrote(mcpKey(form), { text: t.value, refs: [] }, left);
+        noteMcp(field);
       }
       form.bad = undefined;
       root.querySelector(".st-err")?.remove();
@@ -2727,7 +2751,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     if (t.matches("[data-st-autoin]")) {
       if (!newAuto) return;
       newAuto.text = t.value;
-      wrote(autoKey(newAuto), newAuto, newAuto.refs.length + newAuto.kept.length > 0);
+      noteAuto(newAuto);
       fitInput(t, 300);
       const b = root.querySelector<HTMLButtonElement>("[data-st-autosave]");
       if (b) b.disabled = !canSave(newAuto);
