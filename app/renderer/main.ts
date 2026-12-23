@@ -69,7 +69,7 @@ store.call("list_hidden", {}).then(
       const state = store.item(id)?.state;
       // スレッドの返信は、終わったあとでも続けて頼める
       if (kind === "thread") return state !== undefined && state !== "hidden";
-      return kind === "new" || state === "needs_decision" || hidden.has(id);
+      return kind === "new" || state === "needs_decision" || state === "hidden" || hidden.has(id);
     });
   },
   () => {}

@@ -414,6 +414,22 @@ test("作っているあいだに名前を直したら同じもの、全部を�
     (await projects(page)).flatMap((p) => (p.id.length > 6 ? [`${p.name} ${p.folders[0]?.path ?? ""}`] : []));
   expect(await named()).toEqual(["Alpha ~/Developer/alpha", "Beta ~/Developer/beta"]);
 
+  // できたものの名前を変えるのに失敗しても、打ちかえたら別のもの
+  await shape(app, { create_folder: { waits: [300] }, update_project: { fail: 1 } });
+  await start(page);
+  await from(page, "new");
+  await field(page, "name").fill("Delta");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(" two");
+  await expect(go).toBeEnabled();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".pe-dlg .st-err")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Eps");
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  expect((await named()).slice(2)).toEqual(["Delta ~/Developer/delta", "Eps ~/Developer/eps"]);
+
   await shape(app, { create_project: { lose: 1 } });
   await start(page);
   await from(page, "new");
@@ -424,7 +440,7 @@ test("作っているあいだに名前を直したら同じもの、全部を�
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toHaveCount(0);
   expect((await named()).at(-1)).toBe("Gamma ~/Developer/gama");
-  expect(await named()).toHaveLength(3);
+  expect(await named()).toHaveLength(5);
 });
 
 test("色を続けて変えて、答えを待つあいだに開き直しても、最後に押した色が選ばれている", async ({
@@ -443,5 +459,16 @@ test("色を続けて変えて、答えを待つあいだに開き直しても�
   await expect(color("#D4A72C")).toHaveClass("is-on");
   await expect.poll(async () => (await one(page, "prj_01"))?.color).toBe("#D4A72C");
   await page.waitForTimeout(100);
+  await expect(color("#D4A72C")).toHaveClass("is-on");
+  // 残せなかった色は、そのあとに名前を変えていても、選ばれたままにしない
+  await shape(app, { update_project: { wait: 300, fails: [1] } });
+  await color("#B7793B").click();
+  await page.keyboard.press("Escape");
+  await menu(page, "prj_01", "name");
+  await page.keyboard.type("メモ");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+  await menu(page, "prj_01", "look");
+  await expect.poll(async () => (await one(page, "prj_01"))?.name).toBe("メモ");
   await expect(color("#D4A72C")).toHaveClass("is-on");
 });

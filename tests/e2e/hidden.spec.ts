@@ -85,4 +85,11 @@ test("開きかけのスレッドは、非表示の一覧に替えたら開か�
   await expect(row(page, item_id)).toContainText("新しい理由");
   await page.waitForTimeout(700);
   await expect(row(page, item_id)).toContainText("新しい理由");
+  // 隠し直したあとの一覧が取れなくても、前の理由は出さない
+  await call(page, "unhide", { item_id });
+  await page.waitForTimeout(100);
+  await shape(app, { list_hidden: { fail: 1 } });
+  await call(page, "hide", { item_id, reason: "3つ目の理由" });
+  await page.waitForTimeout(200);
+  await expect(page.locator(".ibx-list")).not.toContainText("新しい理由");
 });

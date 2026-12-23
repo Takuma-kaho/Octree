@@ -347,3 +347,23 @@ test("答えの届かなかった番号は、アプリを開き直して作る�
   await expect(page.locator(".st-dlg")).toHaveCount(0);
   expect(await same()).toHaveLength(1);
 });
+
+test("新しいスレッドでも、打ちかえて ⌘Z・⇧⌘Z をくり返した文は、先頭を削らずに残る", async ({ app, page }) => {
+  await enterInbox(page);
+  await page.keyboard.press("n");
+  const box = page.locator("[data-ntin]");
+  await shape(app, { start_thread: { wait: 1500 } });
+  await box.fill("ab");
+  await page.keyboard.press("Enter");
+  await retype(page, "abXYZ");
+  const until = async (keys: string, text: string): Promise<void> => {
+    for (let i = 0; i < 8 && (await box.inputValue()) !== text; i++) await page.keyboard.press(keys);
+    await expect(box).toHaveValue(text);
+  };
+  for (let i = 0; i < 2; i++) {
+    await until("ControlOrMeta+z", "ab");
+    await until("ControlOrMeta+Shift+z", "abXYZ");
+  }
+  await page.waitForTimeout(1800);
+  await expect(box).toHaveValue("abXYZ");
+});

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { enterInbox, expect, openSettings, row, shape, called, stateOf, test, waiting } from "./app";
+import { enterInbox, expect, openSettings, row, sentTo, shape, called, stateOf, test, waiting } from "./app";
 
 // キーは、いちばん手前にあるものだけが受ける（画面詳細設計 2-3）
 const MOVES = [
@@ -431,4 +431,34 @@ test("相談の止めるボタンには、キーを出さない", async ({ page 
   await page.keyboard.type("どこが変わる？");
   await page.keyboard.press("Enter");
   await expect(page.locator("[data-ak-halt]")).toHaveAttribute("title", "止める");
+});
+
+test("押したボタンが消えたら、続けて押した ↵ は後ろの画面に届かない", async ({ page, dataDir }) => {
+  await enterInbox(page);
+  const waits = async (id: string): Promise<void> => {
+    await page.waitForTimeout(200);
+    expect(await stateOf(page, id)).toBe("needs_decision");
+  };
+  const twice = async (selector: string): Promise<void> => {
+    await page.locator(selector).first().focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+  };
+  await row(page, "itm_D04").click();
+  await page.locator("[data-primenu]").click();
+  await twice('#item [data-setpri="low"]');
+  await waits("itm_D04");
+  await page.locator("#itemMore").click();
+  await page.locator('[data-mm="proj"]').click();
+  await twice('[data-setproj="prj_01"]');
+  await waits("itm_D04");
+  expect(sentTo(dataDir, "itm_D04")).toEqual([]);
+  await page.locator("#navBack").click();
+  await row(page, "itm_D01").click();
+  await page.locator('#item .itm-doc [data-pane="0"]').click();
+  await twice("[data-closepane]");
+  await waits("itm_D01");
+  await page.keyboard.press("a");
+  await twice("[data-closeask]");
+  await waits("itm_D01");
 });

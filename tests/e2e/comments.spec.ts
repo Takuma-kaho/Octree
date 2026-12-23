@@ -262,3 +262,38 @@ test("返信とコメントの書きかけは、非表示にして開き直し�
   await expect(reply(next)).toHaveValue("途中の返信");
   await again.close();
 });
+
+test("開いている欄が2つとも空なら、2つとも送らない。開き直してすぐ隠しても、書きかけは残る", async ({
+  app,
+  page
+}) => {
+  await enterInbox(page);
+  await openDiff(page);
+  await writeTwo(page);
+  for (const i of [1, 0]) {
+    await mine(page).nth(i).locator(".tx").click();
+    await page.keyboard.type("。");
+  }
+  await expect(field(page)).toHaveCount(2);
+  await field(page).first().fill("");
+  await field(page).last().fill("");
+  await reply(page).fill("文だけ");
+  await page.locator(".itm-replywrap [data-ak-send]").click();
+  await expect(page.locator(".itm-toast [data-undo]").first()).toBeVisible();
+  expect((await get(page, ID)).messages.at(-1)).toMatchObject({ body: "文だけ", comments: [] });
+  await page.locator(".itm-toast [data-undo]").last().click();
+
+  // 開き直した直後の、非表示の一覧が届く前に書いて隠す
+  await shape(app, { list_hidden: { waits: [1200] } });
+  await page.reload();
+  await row(page, "itm_D11").click();
+  await page.keyboard.press("r");
+  await reply(page).fill("すぐ書いた");
+  await call(page, "hide", { item_id: "itm_D11", reason: null });
+  await page.waitForTimeout(1500);
+  await call(page, "unhide", { item_id: "itm_D11" });
+  await page.reload();
+  await row(page, "itm_D11").click();
+  await page.keyboard.press("r");
+  await expect(reply(page)).toHaveValue("すぐ書いた");
+});

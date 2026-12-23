@@ -225,7 +225,7 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
       // 待っているあいだに打ちかえていたら、次に作るのは別のもの。直しただけなら、できたものの続き
       const other = held.rewritten || cur.url !== url;
       if (other || cur.name.trim() === typed) cur.made = null;
-      else if (id) Object.assign(made, { id, held });
+      else if (id) made.id = id;
       if (!here() || other || cur.made) return;
       close();
       if (id) onAdded(id);
@@ -240,7 +240,9 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
       if (here()) cur.error = text;
       else tell(typed || cur.made?.name || "New project", text);
     } finally {
-      if (cur.made?.held !== held || !here()) held.end();
+      // もうできているあいだは、名前を打ちかえるかを見続ける（名前を変えるのに失敗したときも）
+      if (cur.made?.id && here()) cur.made.held = held;
+      else held.end();
       busy = null;
       whenTyped(draw);
     }

@@ -153,6 +153,8 @@ export function initInbox({
       .join();
     if (key === hiddenKey) return;
     hiddenKey = key;
+    // 戻したものは忘れる（隠し直したあとに取れなくても、前の理由を出さない）
+    hidden = hidden.filter((h) => (store.item(h.item.id) ?? h.item).state === "hidden");
     const mine = ++hiddenAsked;
     store.call("list_hidden", {}).then(
       (out) => {

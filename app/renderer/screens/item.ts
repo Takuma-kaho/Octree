@@ -1816,15 +1816,14 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     syncReplyPicker(x);
     const choice = isAgent(x) ? replyPicker.choice() : null;
     // 見えている欄に書いたコメントは、追加していなくても一緒に送る。全部消してあれば、そのコメントは外す
-    paneEl.querySelectorAll<HTMLTextAreaElement>("[data-difin]").forEach((t) => {
-      const at = t.dataset.difin ?? "";
-      if (!t.checkVisibility({ visibilityProperty: true })) return;
-      if (t.value.trim()) addComment(at);
-      else {
-        setComment(x.id, at);
-        closeLine(x, at);
-      }
-    });
+    const lines = [...paneEl.querySelectorAll<HTMLTextAreaElement>("[data-difin]")].filter((t) =>
+      t.checkVisibility({ visibilityProperty: true })
+    );
+    for (const { dataset, value } of lines) {
+      setComment(x.id, dataset.difin ?? "", value.trim());
+      linesOf(x.id).delete(dataset.difin ?? "");
+    }
+    if (lines.length) renderPane(true);
     if (!replyText(x).trim() && !replyRefs().length && !isReading(replyKey(x))) return renderDock(true);
     // 欄のメニューと聞き取りは、押したときに閉じる。待ったあとに開いているものは、あとから開いたもの
     if (replyMenu || replyTray || replyRec) {

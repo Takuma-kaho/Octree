@@ -84,7 +84,16 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
       .catch(() => {})
       .then(() => store.call("update_project", { project_id: id, changes: make() }));
     lines.set(id, work);
-    return work.finally(() => lines.get(id) === work && lines.delete(id));
+    return work.finally(() => {
+      // あとから変えたものが、まだ残っていれば、そちらを待つ
+      if (lines.get(id) !== work) return;
+      lines.delete(id);
+      const now = picked.get(id),
+        p = store.project(id);
+      picked.delete(id);
+      if (now && p) Object.assign(now, { color: p.color, icon: p.icon });
+      draw();
+    });
   }
   const nameOf = (id: string): string => store.project(id)?.name ?? "";
   const foldersOf = (id: string): string[] => store.project(id)?.folders.map((f) => f.path) ?? [];
@@ -110,16 +119,7 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
     Object.assign(now, part);
     picked.set(id, now);
     draw();
-    void change(id, () => part)
-      .catch(refused(nameOf(id)))
-      .then(() => {
-        // あとから押したものが、まだ残っていれば、そちらを待つ
-        if (lines.has(id)) return;
-        picked.delete(id);
-        const p = store.project(id);
-        if (p) Object.assign(now, { color: p.color, icon: p.icon });
-        draw();
-      });
+    change(id, () => part).catch(refused(nameOf(id)));
   }
   async function addFolder({ id }: Open): Promise<void> {
     try {
