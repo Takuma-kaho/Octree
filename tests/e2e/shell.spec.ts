@@ -102,8 +102,10 @@ test("押せないボタンは、乗せても見た目が変わらない", async
     expect(await look(), selector).toEqual(before);
   };
   await page.locator("#sideAddProject").click();
-  await same("[data-pe-save]");
+  await page.locator('[data-pe-from="new"]').click();
+  await same("[data-pe-go]");
   await page.keyboard.press("Escape");
+  await expect(page.locator(".pe-layer > *")).toHaveCount(0);
   await page.locator('[data-nav="project"][data-id="prj_01"]').click();
   await page.locator("#viewOptions").click();
   await same('[data-vgroup="project"]');
