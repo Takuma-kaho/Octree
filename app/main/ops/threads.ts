@@ -130,6 +130,8 @@ function resume(ctx: Context, key: string, runId: string) {
   update(db, "runs", runId, { state: "working", stopped_at: null, waiting_for: null });
   update(db, "items", key, { state: "in_progress", work_state: "working", state_changed_at: now });
   services(db).engine.resume(runId, now);
+  const doing = currentRun(db, key)?.doing;
+  if (doing) ctx.events.push({ type: "run.doing", item_id: key, doing });
 }
 export const threadHandlers: Operations<keyof typeof threadOps> = {
   start_thread: start,
@@ -216,6 +218,7 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
     const waiting = getItem(db, item_id).state !== "in_progress";
     update(db, "items", item_id, { work_state: waiting ? null : "stopped", state_changed_at: now });
     services(db).engine.cancel(session.id, now);
+    if (session.doing) ctx.events.push({ type: "run.doing", item_id, doing: null });
     return { item: changed(ctx, item_id, true) };
   },
   resume_run(ctx, { item_id }) {

@@ -1,7 +1,18 @@
 import type { Priority } from "@shared/codes";
-import type { AskTurn } from "@shared/model/item";
+import type { AskTurn, Doing } from "@shared/model/item";
 import { answers } from "./answers";
 import { messages, options } from "./items";
+
+const activities: Record<string, string[]> = {
+  itm_P01: ["検索画面の色を直しています", "暗い背景で文字が読めるか確かめています"],
+  itm_P02: ["横向きの画面を2列に分けています", "縦向きに戻したときの表示を確かめています"],
+  itm_P04: ["今月の新機能を3つ選んでいます", "ニュースレターの紹介文を書いています", "見出しを整えています"]
+};
+export function nextActivity(itemId: string, current?: string | null): Doing | null {
+  const notes = activities[itemId];
+  if (!notes) return null;
+  return { kind: "note", text: notes[(notes.indexOf(current ?? "") + 1) % notes.length]! };
+}
 
 export function guessPriority(text: string): Priority {
   if (/至急|急ぎ|今すぐ|止ま|壊れ|落ち|動かない|エラー/.test(text)) return "urgent";

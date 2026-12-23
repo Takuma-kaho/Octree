@@ -62,14 +62,14 @@ export function register(
 ): Core {
   const storage = new Storage(core.db, options.path);
   storage.recover();
+  const clock = options.clock ?? Date.now;
   install(core.db, {
     storage,
     language: options.language ?? "en",
-    engine: options.engine ?? demoEngine(core.db, options.random),
+    engine: options.engine ?? demoEngine(core.db, options.random, clock()),
     dialogs: { ...demoDialogs, ...options.dialogs },
     version: options.version ?? "0.1.0"
   });
-  const clock = options.clock ?? Date.now;
   let checkAt = 0;
   const tick = () => {
     core.tick();

@@ -2,6 +2,7 @@ import type { Language } from "@shared/model/settings";
 import { insert, one, transaction, type Db } from "../db";
 import { changeSettings } from "../db/settings";
 import { setCount, streakKey } from "../db/learning";
+import { nextActivity } from "./content";
 import { reindex } from "../db/search";
 import { agents, automations, clients, connectors, projects, rules, servers } from "./world";
 import { artifacts, items, messages, options } from "./items";
@@ -108,6 +109,7 @@ export function seed(db: Db, now: number, language: Language) {
               : suffix === "D09"
                 ? "failed"
                 : "waiting_user"),
+          doing: nextActivity(item.id),
           started_at: ago(thread[0]?.minutes ?? minutes),
           waiting_for: waiting_for ?? null
         });

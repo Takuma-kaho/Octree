@@ -12,23 +12,24 @@ export function itemRow(db: Db, key: string) {
   return one(db, "SELECT * FROM items WHERE id=? AND deleted_at IS NULL", key);
 }
 export function messages(db: Db, key: string) {
-  return all(db, "SELECT * FROM messages WHERE item_id=? ORDER BY seq", key).map((m) =>
-    Message.parse({
-      ...m,
-      failed: !!m.failed,
-      command: json(m.command),
-      work: json(m.work),
-      comments: json(m.comments),
-      image: json(m.image),
-      attachments: json(m.attachments)
-    })
-  );
+  return all(db, "SELECT * FROM messages WHERE item_id=? ORDER BY seq", key).map(messageFromRow);
 }
-type Extras = "attachments" | "comments" | "image";
-type NewMessage = Omit<Message, "id" | "seq" | Extras> & Partial<Pick<Message, Extras>>;
+export function messageFromRow(m: Row) {
+  return Message.parse({
+    ...m,
+    failed: !!m.failed,
+    command: json(m.command),
+    work: json(m.work),
+    comments: json(m.comments),
+    image: json(m.image),
+    attachments: json(m.attachments)
+  });
+}
+type Extras = "id" | "attachments" | "comments" | "image";
+type NewMessage = Omit<Message, "seq" | Extras> & Partial<Pick<Message, Extras>>;
 export function appendMessage(db: Db, itemId: string, message: NewMessage): Message {
   const seq = Number(one(db, "SELECT coalesce(max(seq),0)+1 n FROM messages WHERE item_id=?", itemId)?.n);
-  const value = { attachments: [], comments: [], image: null, ...message, seq, id: id("msg") };
+  const value = { attachments: [], comments: [], image: null, ...message, seq, id: message.id ?? id("msg") };
   insert(db, "messages", { ...value, item_id: itemId });
   return value;
 }

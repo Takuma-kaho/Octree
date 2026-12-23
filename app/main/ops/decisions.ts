@@ -267,6 +267,7 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
     p.answer ? "answer_request" : "prompt_engine",
     {
       item_id: key,
+      message_id: prev.message,
       request_id: p.request,
       answer: p.answer,
       option_id: p.option?.id,
