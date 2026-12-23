@@ -14,7 +14,7 @@
 .wl-row + .wl-row { border-top: 1px solid var(--hair); }
 .wl-row b { font-weight: 500; }
 .wl-row .v { color: var(--muted); font-size: 13px; }
-.wl-row .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.wl-row .fp { font-size: 13px; }
 .wl-row > .ak-ic { width: 16px; height: 16px; color: var(--muted); }
 .wl-row .grow { flex: 1; }
 .wl-row.is-add { color: var(--muted); }

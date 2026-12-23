@@ -8,8 +8,8 @@ export const TOAST_MS = 4000;
 export interface Acts {
   undo?: (() => void) | undefined;
   open?: (() => void) | undefined;
-  // 送るまで待っているもの。設定などを重ねているあいだも、Z で止められる
-  waiting?: boolean;
+  // 送るまで待っているものと、重ねた小窓で変えたもの。重ねているあいだも見えて、Z で取り消せる
+  over?: boolean;
 }
 export interface Toast {
   el: HTMLElement;
@@ -53,7 +53,7 @@ export function toast(
   }: { button?: string; line?: boolean; wrap?: boolean } & Acts = {}
 ): Toast {
   return showToast(
-    `<div class="itm-toast${wrap ? " is-line" : ""}"><b>${esc(title)}</b><div class="tr"><span>${esc(status)}</span>${button ? `<span class="grow"></span>${button}` : ""}</div>${line ? '<span class="line"></span>' : ""}</div>`,
+    `<div class="itm-toast${wrap ? " is-line" : ""}${acts.over ? " is-top" : ""}"><b>${esc(title)}</b><div class="tr"><span>${esc(status)}</span>${button ? `<span class="grow"></span>${button}` : ""}</div>${line ? '<span class="line"></span>' : ""}</div>`,
     TOAST_MS,
     acts
   );
@@ -73,7 +73,7 @@ export function initToast(): void {
       const k = e.key.toLowerCase();
       const act = k === "z" ? now.acts.undo : k === "o" ? now.acts.open : undefined;
       // 重ねているものの後ろで、案件を開いたり戻したりしない
-      if (!act || (at !== "screen" && !(k === "z" && now.acts.waiting))) return;
+      if (!act || (at !== "screen" && !(k === "z" && now.acts.over))) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       act();

@@ -51,6 +51,11 @@ export const INBOX: readonly StringRow[] = [
   // 完了・非表示
   ["Why didn’t this need you?", "なぜ要らなかった？", "为什么这件事不需要你？", "為什麼這件事不需要你？", "왜 직접 확인할 필요가 없었나요?", "¿Por qué no te necesitaba?", "Por que isso não precisava de você?", "Pourquoi cela ne vous concernait-il pas ?", "Warum brauchte das dich nicht?"],
   ["Hidden", "非表示にしました", "已隐藏", "已隱藏", "숨김", "Oculto", "Oculto", "Masqué", "Ausgeblendet"],
+  ["Hidden items", "非表示", "已隐藏", "已隱藏", "숨긴 항목", "Ocultos", "Ocultos", "Masqués", "Ausgeblendet"],
+  ["Reason: {own}", "理由：{own}", "理由：{own}", "理由：{own}", "이유: {own}", "Motivo: {own}", "Motivo: {own}", "Raison : {own}", "Grund: {own}"],
+  ["Hidden by a rule", "ルールで非表示", "由规则隐藏", "由規則隱藏", "규칙으로 숨김", "Oculto por una regla", "Oculto por uma regra", "Masqué par une règle", "Durch eine Regel ausgeblendet"],
+  ["Nothing is hidden", "非表示のものはありません", "没有隐藏的内容", "沒有隱藏的內容", "숨긴 항목이 없습니다", "No hay nada oculto", "Nada oculto", "Rien n’est masqué", "Nichts ist ausgeblendet"],
+  ["Moved back to To decide", "判断待ちに戻しました", "已移回待决定", "已移回待決定", "결정 대기로 되돌렸습니다", "De vuelta en Por decidir", "De volta em A decidir", "Remis dans À décider", "Zurück in „Zu entscheiden“"],
   ["rule learned", "次から似たものも隠します", "已学会规则", "已學會規則", "규칙을 학습함", "regla aprendida", "regra aprendida", "règle apprise", "Regel gelernt"],
   ["Sent to {x}", "{x} に送りました", "已发送给 {x}", "已傳送給 {x}", "{x}에게 보냄", "Enviado a {x}", "Enviado para {x}", "Envoyé à {x}", "An {x} gesendet"],
   ["Transcribing reply", "返事を書き起こし中", "正在转写回复", "正在轉寫回覆", "답장을 받아쓰는 중", "Transcribiendo respuesta", "Transcrevendo resposta", "Transcription de la réponse", "Antwort wird transkribiert"],

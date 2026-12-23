@@ -67,8 +67,11 @@
 | I07b | From now on, {x} arrives as {y} / From now on, items from {x} arrive as {y}（下の行は I07） | {x}さんは、次から「{y}」で届きます／{x} からのものは、次から「{y}」で届きます | あり（同じ相手を2回変えて、ルールができたとき。取り消すとルールも消える） |
 | I08 | Moved to {x} | {x} に移しました | なし |
 | I09 | Opened in {x} | {x} で開きました | なし |
-| I10 | Archived {x} — Restore it in Settings › Projects | {x} をアーカイブしました — 設定の Projects で戻せます | なし |
-| I11 | Created {x} — Ready to use with Git / Also on GitHub · Private | {x} を作りました — Git ですぐ使えます／GitHub にも作りました · 非公開 | なし |
+| I10 | Archived {x} | {x} をアーカイブしました | あり（ボタンは「Put back」＝元に戻す） |
+| I11 | Removed {x} | {x} を外しました | あり（プロジェクトからフォルダを外したとき。ボタンは I10 と同じ） |
+| I11b | Added {x} | {x} を追加しました | なし（プロジェクトを足す小窓を閉じたあとに、できたとき） |
+| I11c | {x} — This folder is already a project / Brought back from the archive | {x} — このフォルダは、もうプロジェクトになっています／アーカイブから戻しました | なし |
+| I11d | {題} — Moved back to To decide | {題} — 判断待ちに戻しました | なし（［開く］。非表示の一覧から戻したとき） |
 | I12 | {x} connected — Things start coming into Inbox | {x} をつなぎました — Inbox に届きはじめます | なし |
 | I13 | {x} reconnected — Things come into Inbox again | {x} をつなぎ直しました — また Inbox に届きます | なし |
 | I14 | {x} disconnected — Nothing comes in from it now | {x} の接続を解除しました — もう届きません | なし |
@@ -104,15 +107,17 @@
 | E02 | {x} isn’t signed in | {x} にサインインしていません | 設定の Providers を開く |
 | E03 | {x} plan ran out — Resets at {t} | {x} の使える量を使い切りました — {t} に戻ります | 代わりのモデルで始める |
 | E04 | Not found yet — Run the command, then check again | まだ見つかりません — コマンドを動かしてから、もう一度確かめてください | ［Check again］ |
-| E05 | Couldn’t create the folder | フォルダを作れませんでした | 場所を選び直す |
+| E05 | Couldn’t create the folder | フォルダを作れませんでした | 名前を変えて、もう一度押す |
 | E06 | Couldn’t reach {x} | {x} につながりません | あとで自動でやり直す |
 | E07 | No results for “{x}” | 「{x}」は見つかりませんでした | 検索の言葉を変える |
 | E08 | Couldn’t sign in to {x}. Check the key and try again. | {x} につなげませんでした。キーを確かめて、もう一度試してください。 | キー・アプリパスワードを入れ直す |
 | E09 | That didn’t work. Try again. | うまくいきませんでした。もう一度試してください。 | もう一度試す（ほかのどれにも当たらないとき） |
 | E10 | Too late to undo | もう取り消せません | 案件を開いて見直す |
+| E12 | GitHub isn’t connected yet / GitHub is disconnected | GitHub は、まだつないでいません／GitHub の接続が切れています | ［GitHub をつなぐ］［つなぎ直す］で、設定の Apps へ |
+| E13 | Use an https:// or git@ URL without a name or password | 名前とパスワードの入っていない、https:// か git@ のURLを使ってください | 住所を直す |
 | E11 | Files can be up to 10 MB | ファイルは 10 MB までです | 小さいファイルを選ぶ |
 
-- 断られた操作の理由は、右上（設定の中なら設定の右上）の知らせに、案件の題と一緒に出す。画面はそのまま
+- 断られた操作の理由は、右上（設定の中なら設定の右上）の知らせに、案件の題と一緒に出す。画面はそのまま。プロジェクトを足す小窓では、欄の下に出す
 - E03 の「戻る時刻」は、使い切った枠の時刻を「 · 」でつなぐ
 
 ## 7. ほかのアプリ向け（A）

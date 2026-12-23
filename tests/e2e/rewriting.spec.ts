@@ -295,13 +295,24 @@ test("設定：待つあいだに閉じても書き足した分は残り、全�
   await expect(page.locator("#settings")).toBeHidden();
   // プロジェクト
   await page.locator("#sideAddProject").click();
-  await page.locator("[data-pe-name]").fill("ひとつめ");
+  await page.locator('[data-pe-from="new"]').click();
+  await page.locator('[data-pe-field="name"]').fill("ひとつめ");
   await page.keyboard.press("Enter");
   await retype(page, "ふたつめ");
   await page.waitForTimeout(400);
   await page.keyboard.press("Enter");
-  await expect(page.locator(".pe")).toHaveCount(0);
+  await expect(page.locator(".pe-dlg")).toHaveCount(0);
   expect((await added()).projects.sort()).toEqual(["ひとつめ", "ふたつめ"]);
+  // 直しただけなら、できたものの続き
+  await page.locator("#sideAddProject").click();
+  await page.locator('[data-pe-from="new"]').click();
+  await page.locator('[data-pe-field="name"]').fill("みっつめ");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("のメモ");
+  await page.waitForTimeout(400);
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".pe-dlg")).toHaveCount(0);
+  expect((await added()).projects.sort()).toEqual(["ひとつめ", "ふたつめ", "みっつめのメモ"]);
 });
 
 test("答えの届かなかった番号は、アプリを開き直して作るものには使わない", async ({ app, page }) => {

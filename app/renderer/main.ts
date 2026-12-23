@@ -23,7 +23,9 @@ import { initPress } from "./shell/press";
 import { initToast } from "./shell/toast";
 import { newTurn } from "./shell/turn";
 import { closeWhy } from "./shell/why";
-import { initProjectEditor, type ProjectEditor } from "./shell/project-edit";
+import { initProjectAdd } from "./shell/project-add";
+import { initProjectEditor, nextColor, type ProjectEditor } from "./shell/project-edit";
+import { initFolderPath } from "./shell/folder-path";
 import { initInbox, type Inbox, type InboxTitle, type TabKey } from "./screens/inbox";
 import { initItem, type ItemChrome, type ItemScreen } from "./screens/item";
 import { initNewThread, type NewThread, type NewThreadOptions } from "./screens/new-thread";
@@ -38,7 +40,6 @@ import { flushDrafts, pruneDrafts } from "./shell/drafts";
 import { failed } from "./shell/failure";
 import { startI18n, setLang } from "./shell/i18n";
 import { projMark } from "./shell/project-mark";
-import { nextColor } from "./shell/project-edit";
 import { esc, keysOf, must, near, need, oneOf } from "./shell/dom";
 
 const $ = (id: string): HTMLElement => must(document.getElementById(id), id);
@@ -142,6 +143,7 @@ const inbox: Inbox = initInbox({
   onTitleChange: setInboxTitle,
   onOpen: (id, ids) => item.open(id, ids),
   onOpenThread: (id) => thread.openThread(id),
+  onJump: (id) => navTo({ type: "item", id }),
   // 知らせの帯の「Reconnect」：設定の Apps を開いて、そのつながる先を選んでおく
   onNoticeFix: (id) => settings.open({ page: "apps", app: id })
 });
@@ -188,15 +190,25 @@ const item: ItemScreen = initItem({
 });
 
 // 設定：アプリの上に開く小窓。つながる先やプロジェクトを変えたら、サイドバーと Inbox を描き直す
-// プロジェクトを作る・直す小窓（サイドバーの + と右クリック、設定の Projects から）
+// プロジェクトを変えるメニューと、足す小窓（サイドバーと、設定の Projects から）
 const projectEditor: ProjectEditor = initProjectEditor({
   app: $("app"),
   onNewThread: (id) => openNewThread({ proj: id })
 });
+const projectAdd = initProjectAdd({
+  app: $("app"),
+  onAdded: (id) => (settings.isOpen() ? settings.flash(`proj-${id}`) : nav.flash(id)),
+  onLinkGitHub: () => {
+    const app = store.data.connectors.find((c) => c.service === "github")?.id;
+    settings.open({ page: "apps", ...(app ? { app } : { add: true }) });
+  }
+});
+initFolderPath($("app"));
 
 const settings: SettingsScreen = initSettings({
   root: $("settings"),
-  onEditProject: (id, anchor) => projectEditor.open({ id, anchor }),
+  onAddProject: projectAdd.open,
+  onProjectMenu: (id, button) => projectEditor.openMenu(id, "settings", button),
   // 自動の作業の最初のスレッドを開く
   onOpenThread: (id) => {
     if (itemOpen()) item.exit();
@@ -236,8 +248,8 @@ function navTo({ type, id }: Place): void {
 
 const nav: SidebarNav = initSidebarNav({
   root: $("sidebar"),
-  onEditProject: (id, anchor) => projectEditor.open({ id, anchor }),
-  onProjectMenu: (id, anchor, x, y) => projectEditor.openMenu({ id, anchor, x, y }),
+  onAddProject: projectAdd.open,
+  onProjectMenu: (id, x, y) => projectEditor.openMenu(id, "sidebar", { x, y }),
   onSelect: navTo
 });
 

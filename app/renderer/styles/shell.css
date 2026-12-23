@@ -301,64 +301,71 @@
 .cf-btn:disabled { opacity: .4; cursor: default; }
 .cf-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 
-/* プロジェクトを作る・直す小窓（サイドバーの + と右クリック、設定の Projects から） */
+.app { position: relative; }
+
+/* プロジェクトを足す小窓と、変えるメニュー・小窓（サイドバーと、設定の Projects から）。設定の上にも重なる */
 .pe-layer { position: absolute; inset: 0; z-index: 200; pointer-events: none; }
-.pe-layer > .pe { position: absolute; top: 0; left: 0; width: 300px; min-width: 0; padding: 10px; pointer-events: auto; }
-.pe h5 { display: flex; align-items: baseline; gap: 6px; padding: 10px 2px 6px; }
-.pe h5 small { color: var(--muted); font-size: 12px; font-weight: 400; opacity: .8; }
-.pe-top { display: flex; align-items: center; gap: 8px; }
-.pe-top .pe-mark { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: color-mix(in srgb, var(--c) 16%, transparent); }
-.pe-top .pe-mark:not(.is-ic)::after { content: ""; width: 11px; height: 11px; border-radius: 3.5px; background: var(--c); }
-.pe-top .pe-mark.is-ic { width: 30px !important; height: 30px !important; margin: 0 !important; border-radius: 8px !important; background: color-mix(in srgb, var(--c) 16%, transparent) !important; }
-.pe-top .pe-mark.is-ic svg { width: 17px; height: 17px; }
-.pe-name { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--hair); border-radius: 8px; outline: 0; background: color-mix(in srgb, var(--fg) 3%, transparent); color: var(--fg); font: inherit; font-size: 14.5px; }
-.pe-name:focus { border-color: var(--faint); }
-.pe-name::placeholder { color: var(--muted); }
-.pe-sw { display: flex; gap: 6px; padding: 0 2px; }
-.pe-sw button { width: 24px; height: 24px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); transition: transform .12s; }
+.pe-layer > * { pointer-events: auto; }
+.pe-pop { top: 0; left: 0; }
+.pe-ctx { min-width: 200px; }
+.pe-ctx .ak-mi { min-height: 34px; }
+.pe-ctx .ak-mi:focus-visible { outline: 0; background: var(--hover); }
+.pe-ctx .ak-mi:disabled { opacity: .5; cursor: default; }
+.pe-ctx .ak-mi:disabled:hover { background: none; }
+
+/* 名前：行の名前の上に、同じ文字の大きさで重ねる */
+.pe-name { position: absolute; height: 24px; padding: 0 6px; border: 1px solid var(--focus); border-radius: 6px; outline: 0; background: var(--card); color: var(--fg); }
+
+/* 色とアイコン */
+.pe-look { width: 252px; padding: 12px; }
+.pe-sw { display: flex; justify-content: space-between; margin-bottom: 12px; }
+.pe-sw button { width: 22px; height: 22px; border-radius: 50%; background: var(--c); transition: transform .12s; }
 .pe-sw button:hover { transform: scale(1.08); }
 .pe-sw button.is-on { box-shadow: 0 0 0 2px var(--popover), 0 0 0 3.5px var(--c); }
 .pe-ics { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
 .pe-ics button { display: grid; place-items: center; height: 32px; border-radius: 8px; color: var(--c); transition: background-color .12s; }
 .pe-ics button:hover { background: var(--hover); }
-.pe-ics button.is-on { background: color-mix(in srgb, var(--c) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent); }
+.pe-ics button.is-on { background: color-mix(in srgb, var(--c) 18%, transparent); }
 .pe-ics svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .pe-ics i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
-.pe-folder { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px 0 10px; border: 1px solid var(--hair); border-radius: 8px; font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 12.5px; }
-.pe-folder span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pe-folder span.is-none { color: var(--muted); font-family: inherit; }
-.pe-folder button { flex: none; height: 24px; padding: 0 8px; border-radius: 6px; color: var(--muted); font-family: var(--font, inherit); font-size: 13px; }
-.pe-folder button:hover { background: var(--hover); color: var(--fg); }
-/* フォルダはいくつでも：一覧（× で外す）、その下に Add folder… と Create new… */
-.pe-fl { display: flex; flex-direction: column; gap: 4px; }
-.pe-folder button.x { display: grid; place-items: center; width: 24px; padding: 0; }
-.pe-folder button.x svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
-.pe-new { flex: none; padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: color-mix(in srgb, var(--accent) 85%, var(--fg)); font-family: var(--font, inherit); font-size: 11.5px; font-style: normal; }
-.pe-fadd { display: flex; gap: 4px; }
-.pe-fadd button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: 7px; color: var(--muted); font-size: 13px; }
-.pe-fadd button:hover { background: var(--hover); color: var(--fg); }
-.pe-fadd svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
-.pe-gh { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px; border-radius: 7px; color: var(--fg); font-size: 13px; text-align: left; }
-.pe-gh:hover { background: var(--hover); }
-.pe-gh i { display: grid; flex: none; place-items: center; width: 15px; height: 15px; border: 1.5px solid var(--faint); border-radius: 4px; }
-.pe-gh.is-on i { border-color: var(--accent); background: var(--accent); }
-.pe-gh.is-on i::after { content: ""; width: 7px; height: 4px; margin-top: -2px; border: solid #fff; border-width: 0 0 1.6px 1.6px; transform: rotate(-45deg); }
-.pe-gh small { margin-left: auto; color: var(--muted); font-size: 12px; }
-.pe-foot { display: flex; align-items: center; gap: 6px; padding: 2px 0 0; }
-.pe-arch { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 7px; color: var(--muted); font-size: 13.5px; }
-.pe-arch:hover { background: var(--hover); color: var(--fg); }
-.pe-arch svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.pe-btn { height: 28px; padding: 0 12px; border-radius: 8px; color: var(--muted); font-size: 13.5px; }
-.pe-btn:hover:where(:not(:disabled)) { background: var(--hover); color: var(--fg); }
-.pe-btn.is-pri { background: var(--fg); color: var(--card); }
-.pe-btn.is-pri:hover:where(:not(:disabled)) { opacity: .9; }
-.pe-btn:disabled { opacity: .4; cursor: default; }
+.pe-look button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-.app { position: relative; }
+/* 真ん中の小窓（見出しと欄とボタンは、設定の小窓と同じ部品）。右上の知らせと重ならない高さに置く */
+.pe-scrim { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding: max(124px, 16vh) 16px 16px; background: rgba(0, 0, 0, .35); animation: st-fade .15s ease both; }
+.pe-dlg { display: flex; flex-direction: column; width: 440px; max-width: 100%; max-height: 100%; overflow: hidden; border: 1px solid var(--hair); border-radius: 14px; background: var(--popover); box-shadow: 0 30px 70px -24px rgba(0, 0, 0, .55); animation: itm-pop .18s var(--ease) both; }
+.pe-scrim.is-static, .pe-scrim.is-static .pe-dlg { animation: none; }
+.pe-dlg .st-dlg-h b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe-dlg [data-pe-back] { margin: 0 6px 0 -8px; }
+.pe-dlg .ak-ic { flex: none; width: 16px; height: 16px; }
+.pe-dlg .st-inp { width: 100%; height: 36px; }
+.pe-dlg .st-err { margin: 0; padding: 0 18px 14px; }
+.pe-ls { min-height: 0; padding: 6px; overflow-y: auto; }
+.pe-op { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; border-radius: 9px; font-size: 14.5px; text-align: left; transition: background-color .12s; }
+.pe-op:hover, .pe-op:focus-visible { outline: 0; background: var(--hover); }
+.pe-op:disabled { cursor: default; }
+.pe-op:disabled:hover { background: none; }
+.pe-op .bx { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border: 1px solid var(--hair); border-radius: 9px; }
+.pe-op .bx .logo { width: 16px; height: 16px; }
+.pe-op .tx { flex: 1; min-width: 0; overflow: hidden; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.pe-op b { font-weight: 500; }
+.pe-op small { display: block; overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; }
+.pe-op > .ak-ic { color: var(--muted); }
+.pe-find { padding: 14px 18px 4px; }
+.pe-path { margin: 9px 2px 0; color: var(--muted); overflow-wrap: anywhere; }
+.pe-foot { display: flex; align-items: center; gap: 12px; min-height: 32px; margin-top: 14px; }
+.pe-dlg .pe-foot p { flex: 1; padding: 0; }
+.pe-hint { margin: 0; color: var(--muted); font-size: 13px; }
+.pe-none { display: grid; gap: 12px; place-items: center; padding: 26px 12px; color: var(--muted); font-size: 14px; }
+.pe-none p { margin: 0; }
+.pe-folder { display: flex; align-items: center; gap: 9px; height: 38px; margin-bottom: 6px; padding: 0 4px 0 11px; border: 1px solid var(--hair); border-radius: 9px; }
+.pe-folder > .ak-ic { color: var(--muted); }
+.pe-folder .fp { flex: 1; }
+.pe-dlg [data-pe-addf] { align-self: flex-start; margin-top: 4px; }
 
-/* プロジェクトの右クリックのメニュー（ほかのメニューと同じ部品） */
-.pe-layer > .pe-ctx { position: absolute; min-width: 220px; pointer-events: auto; }
-.pe-ctx .ak-mi { min-height: 34px; }
-.pe-ctx .ak-mi:focus-visible { outline: 0; background: var(--hover); }
-.pe-ctx .ak-mi:disabled { color: var(--muted); opacity: .55; cursor: default; }
-.pe-ctx .ak-mi:disabled:hover { background: none; }
+/* フォルダの場所：前を省略して、最後の名前は残す。全体は吹き出しで */
+.fp { display: inline-flex; min-width: 0; max-width: 100%; border-radius: 4px; white-space: nowrap; }
+.fp > span { flex: 0 1 auto; min-width: 0; overflow: hidden; direction: rtl; text-overflow: ellipsis; }
+.fp > b { flex: 0 0 auto; max-width: 100%; overflow: hidden; font-weight: inherit; text-overflow: ellipsis; }
+.fp:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.fp-tip { position: absolute; z-index: 210; width: max-content; max-width: min(520px, calc(100% - 16px)); padding: 5px 9px; border-radius: 7px; background: var(--fg); color: var(--card); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; pointer-events: none; }
+.fp-tip[hidden] { display: none; }

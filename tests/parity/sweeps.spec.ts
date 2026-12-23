@@ -65,6 +65,7 @@ const ALLOWED_ENGLISH_TERMS = new Set([
   "AI",
   "MB",
   "Git",
+  "Git URL",
   "npm",
   "sharp",
   "Version 0.1.0",
@@ -576,6 +577,16 @@ async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
 
     await page.locator('[data-nav="project"][data-id="prj_01"]').click({ button: "right" });
     findings.push(...(await inspectOpenMenus(page, lang, "sidebar-project-ctx")));
+    await page.keyboard.press("Escape");
+
+    // プロジェクトを足す小窓
+    await page.locator("#sideAddProject").click();
+    await checkScreenTexts("project-add");
+    for (const from of ["new", "url", "github"]) {
+      await page.locator(`[data-pe-from="${from}"]`).click();
+      await checkScreenTexts(`project-add-${from}`);
+      await page.locator("[data-pe-back]").click();
+    }
     await page.keyboard.press("Escape");
 
     // Item D01 と More メニュー

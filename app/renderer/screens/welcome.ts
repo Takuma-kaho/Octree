@@ -7,6 +7,7 @@ import { once, store } from "../store";
 import { ic, av, engineName } from "../shell/agent-ui";
 import { esc, near, need, oneOf } from "../shell/dom";
 import { failed } from "../shell/failure";
+import { folderHtml } from "../shell/folder-path";
 import { onKeys } from "../shell/front";
 import { keepFocus } from "../shell/paint";
 import { sourceMark } from "../shell/sidebar-nav";
@@ -67,7 +68,7 @@ export function initWelcome({ root, onConnect, onDone }: WelcomeOptions): Welcom
     const html = `<div class="wl-list"><div class="wl-mark">${appMark(44)}</div>
       <h2>Agents</h2><div class="wl-card">${eng}</div>
       <h2>Apps</h2><div class="wl-apps">${apps}</div>
-      <h2>Folders</h2><div class="wl-card">${st.folders.map((f, i) => `<div class="wl-row">${FOLDER}<span class="mono">${esc(f)}</span><span class="grow"></span><button type="button" class="st-ib" data-wl-rm="${i}" aria-label="Remove">${ic('<path d="M5 5l6 6M11 5l-6 6"/>')}</button></div>`).join("")}<button type="button" class="wl-row is-add" data-wl-folder>${PLUS}Add folder…</button></div></div>
+      <h2>Folders</h2><div class="wl-card">${st.folders.map((f, i) => `<div class="wl-row">${FOLDER}${folderHtml(f)}<span class="grow"></span><button type="button" class="st-ib" data-wl-rm="${i}" aria-label="Remove">${ic('<path d="M5 5l6 6M11 5l-6 6"/>')}</button></div>`).join("")}<button type="button" class="wl-row is-add" data-wl-folder>${PLUS}Add folder…</button></div></div>
       <button type="button" class="wl-go" data-wl-go>Open Inbox <kbd>↵</kbd></button>`;
     // フォーカスが消えると、次の Enter が Inbox へ進んでしまう
     keepFocus(root, () => {

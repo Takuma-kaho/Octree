@@ -139,12 +139,16 @@ test("自分で作ったプロジェクト・フォルダ・別のコピー・�
   await closeSettings(page);
 
   await page.locator("#sideAddProject").click();
+  await page.locator('[data-pe-from="folder"]').click();
+  await page.locator('[data-nav="project"]', { hasText: "notes" }).click({ button: "right" });
+  await page.locator('[data-pe-act="folder"]').click();
+  await page.locator("[data-pe-addf]").click();
+  await expect(page.locator(".pe-folder")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await page.locator('[data-nav="project"]', { hasText: "notes" }).click({ button: "right" });
+  await page.locator('[data-pe-act="name"]').click();
   await page.locator("[data-pe-name]").fill("ノート");
-  for (const path of paths) {
-    await page.locator("[data-pe-addf]").click();
-    await expect(page.locator(".pe-folder", { hasText: path }).first()).toBeVisible();
-  }
-  await page.locator("[data-pe-save]").click();
+  await page.keyboard.press("Enter");
   await expect(page.locator("#sideProjects")).toContainText("ノート");
 
   await page.keyboard.press("n");
@@ -233,7 +237,8 @@ test("名前に書いた HTML は、どこに出ても文字のまま", async ({
     await closeSettings(page);
   }
   await page.locator('[data-nav="project"][data-id="prj_02"]').click({ button: "right" });
-  await page.locator('[data-pe-act="rename"]').click();
+  await clean("プロジェクトのメニュー（右クリック）");
+  await page.locator('[data-pe-act="folder"]').click();
   await clean("プロジェクトの小窓");
   await app.close();
 });
