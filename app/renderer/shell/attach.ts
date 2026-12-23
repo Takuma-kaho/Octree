@@ -2,7 +2,7 @@
 // 読み終わる前に送ると、ファイルだけが抜ける。どの欄で読んでいるかを shell/send に伝え、送る前に待ってもらう
 import type { FileRef } from "./composer";
 import { failed } from "./failure";
-import { readFor } from "./send";
+import { readFor, readsOf } from "./send";
 import { toast } from "./toast";
 
 const LIMIT = 10 * 1024 * 1024;
@@ -20,14 +20,17 @@ export async function attachTo(
   if (small.length < list.length)
     toast(list.find((f) => f.size > LIMIT)?.name ?? "", "Files can be up to 10 MB");
   if (!small.length) return;
-  const work = Promise.all(
+  const all = Promise.all(
     small.map((f) =>
       read(f).catch((error: unknown) => {
         failed(f.name)(error);
         return null;
       })
     )
-  ).then((refs) => {
+  );
+  // 読み終わった順ではなく、つけた順に並べる（順番が違うと、送り直しが別のものになる）
+  const work = Promise.allSettled(readsOf(owner)).then(async () => {
+    const refs = await all;
     const got = refs.filter((r) => r !== null);
     if (got.length) add(got);
     return got.length === refs.length ? got : null;
@@ -48,6 +51,7 @@ const dataUrl = (f: File): Promise<string> =>
   new Promise((done, fail) => {
     const reader = new FileReader();
     reader.onload = () => done(typeof reader.result === "string" ? reader.result : "");
-    reader.onerror = () => fail(new Error("file could not be read"));
+    // やめさせられたときも終わりにする。終わらないと、この欄からは何も送れなくなる
+    reader.onerror = reader.onabort = () => fail(new Error("file could not be read"));
     reader.readAsDataURL(f);
   });

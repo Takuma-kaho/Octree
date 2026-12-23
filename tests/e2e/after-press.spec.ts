@@ -280,7 +280,9 @@ test("答えが届かなくても、相談・決まり・自動の作業・コ�
   await page.locator("[data-st-newauto]").click();
   await page.locator("[data-st-autoin]").fill("夕方のまとめ");
   await page.locator("[data-st-autosave]").click();
-  await page.locator("[data-st-autoin]").fill("夕方のまとめを短く");
+  await page.locator("[data-st-autoin]").focus();
+  await page.keyboard.press("End");
+  await page.keyboard.type("を短く");
   await expect(page.locator(".st-crumb")).toContainText("自動の作業を編集");
   await expect(page.locator("[data-st-autoin]")).toHaveValue("夕方のまとめを短く");
   await page.locator("[data-st-autosave]").click();

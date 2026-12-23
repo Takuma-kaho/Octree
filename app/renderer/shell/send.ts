@@ -21,12 +21,16 @@ export interface Box {
   // 送った分を除いた残りを、欄に戻す。画面に出ている欄も、同じときに直す
   // （ずれたままだと、次の1文字で、送った文が欄からよみがえる）。残りの扱いが違う小窓では、何もしない
   write: (rest: Written) => void;
+  // 文も新しくつけたものもないが、送る中身がある（前からの画像だけを残した自動の作業など）
+  filled?: () => boolean;
 }
 
 // ---------- 読んでいる途中のファイル ----------
 type Reading = Promise<FileRef[] | null>;
 const reading = new Map<unknown, Set<Reading>>();
 export const isReading = (owner: unknown): boolean => reading.has(owner);
+// つけた順に並ぶ
+export const readsOf = (owner: unknown): Reading[] => [...(reading.get(owner) ?? [])];
 // work：読めたもの。1つでも読めなければ null
 export async function readFor(owner: unknown, work: Reading): Promise<void> {
   const mine = reading.get(owner) ?? new Set<Reading>();
@@ -43,12 +47,30 @@ interface Flight {
   rewritten: boolean;
 }
 const flying = new Map<string, Set<Flight>>();
-// 欄の中身が変わるたびに呼ぶ。空にしたら、次に送るものは別のもの（番号を終わりにする）
-export function wrote(key: string, { text, refs }: Written): void {
-  if (!text && !refs.length) tries.forget(key);
-  const [first] = text;
-  for (const r of flying.get(key) ?? [])
-    if (r.text && (first === undefined || !r.text.startsWith(first))) r.rewritten = true;
+// 全部を選んで打ちかえると、欄はいちども空にならない。文をくらべても、文頭を直したのと見分けられないので、
+// 文が変わる直前に、全部が選ばれていたかを見る。この入力のあいだだけ立てる
+let whole = false;
+if (typeof document !== "undefined") {
+  const look = (e: Event): void => {
+    // 変換の途中は、変換中の文が選ばれていることがある。変換のはじまりだけを見る
+    if (e instanceof InputEvent && e.isComposing) return;
+    const t = e.target;
+    whole =
+      (t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement) &&
+      !!t.value &&
+      t.selectionStart === 0 &&
+      t.selectionEnd === t.value.length;
+    if (whole) setTimeout(() => (whole = false));
+  };
+  document.addEventListener("compositionstart", look, true);
+  document.addEventListener("beforeinput", look, true);
+}
+// 欄の中身が変わるたびに呼ぶ。空にしたら（打ちかえたら）、次に送るものは別のもの（番号を終わりにする）
+// left：同じ箱のほかの欄に、まだ書いたものが残っている
+export function wrote(key: string, { text, refs }: Written, left = false): void {
+  if (left || (text && !whole)) return;
+  if (!refs.length) tries.forget(key);
+  for (const r of flying.get(key) ?? []) if (r.text) r.rewritten = true;
 }
 
 const sameRef = (a: Ref, b: Ref): boolean => a === b || ("id" in a && "id" in b && a.id === b.id);
@@ -114,7 +136,8 @@ export function press(from: Box | string, { refs, stay = () => true, secret }: P
     owner = box && "owner" in box ? box.owner : key;
   const held = box && hold(box),
     put = refs ?? held?.refs ?? [];
-  const running = box ? [...(reading.get(owner) ?? [])] : [];
+  const running = box ? readsOf(owner) : [],
+    filled = !!box?.filled?.();
   // 前の番号を続けて使えるかは、送る中身がそろってから見る。どの番号と比べるかは、ここで決める
   const before = tries.last(key),
     fresh = `ui_${crypto.randomUUID()}`;
@@ -130,7 +153,7 @@ export function press(from: Box | string, { refs, stay = () => true, secret }: P
           read = files.flatMap((f) => f ?? []);
         if (files.includes(null)) return null;
         const all = [...put, ...read];
-        if (held && isEmpty({ text: held.text, refs: all })) return null;
+        if (held && !filled && isEmpty({ text: held.text, refs: all })) return null;
         const input = make(all),
           mark = markOf(op, input),
           again = before?.mark === mark,

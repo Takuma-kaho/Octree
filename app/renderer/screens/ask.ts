@@ -83,7 +83,7 @@ export interface AskPanel {
   update: () => void;
   focus: () => void;
   startRec: (o?: { hold?: boolean }) => void;
-  stopRec: (insert?: boolean) => void;
+  stopRec: (insert?: boolean, back?: boolean) => void;
   isRecording: () => boolean;
   isHolding: () => boolean;
   addRef: (r: Ref) => void;
@@ -624,7 +624,8 @@ export function initAsk({
           await typed();
           // 消すのは、押したときに書いてあった分だけ
           held.clear();
-          // 例の問いも、次に押したら新しい会話の問い
+          // 欄に残した文も、例の問いも、次に送ったら新しい会話の問い
+          tries.forget(key(x));
           tries.forget(`${key(x)}:chip`);
           // 裏はもう消した。取り直せなくても、できごとで描き直される
           await store.load(x.id).catch(() => {});

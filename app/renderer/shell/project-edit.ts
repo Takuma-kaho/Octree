@@ -7,7 +7,7 @@ import { esc, inputAt, near, need, targetOf } from "./dom";
 import { failed } from "./failure";
 import { onKeys } from "./front";
 import { whenTyped } from "./paint";
-import { press } from "./send";
+import { press, wrote } from "./send";
 import { PROJ_COLORS, PROJ_ICONS, projMark, safeColor } from "./project-mark";
 import { toast } from "./toast";
 import { tries } from "./tries";
@@ -129,6 +129,8 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
           gh: true
         }
       : { id: null, name: "", color: nextColor(), icon: "dot", folders: [], gh: true };
+    // 前に開いたときの番号は、アプリを開き直したあとにも残っている
+    tries.forget(keyOf(st));
     anchor?.classList.remove("is-editing");
     anchor = a || null;
     anchor?.classList.add("is-editing");
@@ -205,10 +207,17 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
   // 新しいフォルダを先に作り、できた場所でプロジェクトを残す。途中でだめなら、小窓は開いたまま
   // 残すのは、押したときのもの。待っているあいだに直していたら、小窓を閉じずに、続きの直しにする
   const keyOf = (p: DraftProject): string => `project:${p.id ?? "new"}`;
+  // 名前もフォルダも消したら、次に書くものは別のプロジェクト
+  const noteChange = (p: DraftProject): void =>
+    wrote(keyOf(p), { text: p.name, refs: [] }, p.folders.length > 0);
   async function save(): Promise<void> {
     const cur = st;
     if (!cur?.name.trim()) return;
-    const sent = press(keyOf(cur)),
+    const sent = press({
+        key: keyOf(cur),
+        read: () => ({ text: cur.name, refs: [] }),
+        write: () => {}
+      }),
       { id, color, icon } = cur,
       name = cur.name.trim(),
       folders = [...cur.folders];
@@ -241,8 +250,10 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
         icon,
         folders: folders.map((f) => f.path)
       }));
-      if (st === cur && !changed()) close();
-      else if (out) cur.id = out.project.id;
+      // 待っているあいだに全部消して書き直していたら、これから作る別のもの
+      const other = sent.rewritten && !id;
+      if (st === cur && !changed() && !other) close();
+      else if (out && !other) cur.id = out.project.id;
       redraw();
     } catch (error) {
       redraw();
@@ -287,6 +298,7 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
     }
     if (b.dataset.peRmf !== undefined) {
       st.folders.splice(Number(b.dataset.peRmf), 1);
+      noteChange(st);
       return render();
     }
     if (b.hasAttribute("data-pe-gh")) {
@@ -301,7 +313,7 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
     const t = inputAt(e, "[data-pe-name]");
     if (!t || !st) return;
     st.name = t.value;
-    if (!t.value) tries.forget(keyOf(st));
+    noteChange(st);
     const b = layer.querySelector<HTMLButtonElement>("[data-pe-save]");
     if (b) b.disabled = !st.name.trim();
   });

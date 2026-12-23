@@ -105,10 +105,13 @@ describe("送るもの", () => {
     expect(draftOf("new").choices).toBeUndefined();
   });
 
-  it("空の欄からは、何も送らない", async () => {
+  it("空の欄からは、何も送らない。前からの画像だけが残っているときは送る", async () => {
     const { press, draftBox } = await load();
     expect(await go(press(draftBox(KEY)))).toBeNull();
     expect(calls).toHaveLength(0);
+    void go(press({ ...draftBox(KEY), filled: () => true }));
+    await flush();
+    expect(calls).toHaveLength(1);
   });
 });
 
@@ -131,8 +134,11 @@ describe("欄から消すもの", () => {
   it("空にしてから書いた文は、同じ文字で始まっていても、同じ文でも、そのまま残す", async () => {
     expect(await after(["", "続けて確認して"])).toBe("続けて確認して");
     expect(await after(["", "続けて"])).toBe("続けて");
-    // 全部選んで打ちかえた（空にはならない）
-    expect(await after(["つ", "続けて確認して"])).toBe("続けて確認して");
+  });
+  // 全部を選んで打ちかえたときは、窓の入力でしか分からない（tests/e2e/rewriting.spec.ts）
+  it("文頭を直しても、もとの文に戻れば送った文。直したままなら、欄に残す", async () => {
+    expect(await after(["x続けて", "続けて"])).toBe("");
+    expect(await after(["x続けて"])).toBe("x続けて");
   });
   it("つけたものは、送ったものだけを外す。番号を付け直したピンも同じもの", async () => {
     const { press, draftBox, setDraft, draftOf } = await load();

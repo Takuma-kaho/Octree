@@ -224,6 +224,8 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
     trigger.setAttribute("aria-expanded", "false");
     const back =
       returnFocus && returnFocus.isConnected && !returnFocus.closest("[inert]") ? returnFocus : null;
+    // 隠しただけだと、次に描かれるまで検索の欄に残り、すぐに押したキーを飲み込む
+    input.blur();
     back?.focus();
   }
 

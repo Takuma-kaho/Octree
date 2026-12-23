@@ -43,7 +43,7 @@ import {
   targetOf
 } from "../shell/dom";
 import { failed, undoFailed, type Aim } from "../shell/failure";
-import { FIELD, onKeys, whenCovered } from "../shell/front";
+import { covered, FIELD, onKeys, whenCovered } from "../shell/front";
 import { fillField, keepFocus, paint, repaint, typed, whenTyped } from "../shell/paint";
 import { onePress } from "../shell/press";
 import { isReading, press, wrote, type Box, type Press } from "../shell/send";
@@ -837,11 +837,15 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     draftBox(replyKey(x), ({ text }) => {
       if (renderedId === x.id) fillField(replyInput(), text);
     });
-  // 送ったあとに書き足している途中。欄を閉じると、次の1文字が画面のキーになる
+  // 送ったあとに、欄のメニューを開いたか、書き足している途中。欄を閉じると、次の1文字が画面のキーになる
+  // （設定などを重ねているあいだは、閉じたときにカーソルが欄へ戻る）
   const writingOn = (x: ItemSummary): boolean =>
     mode === "reply" &&
-    replyInput() === document.activeElement &&
-    (!!replyText(x).trim() || draftOf(replyKey(x)).refs.length > 0);
+    (replyMenu ||
+      replyTray ||
+      replyRec ||
+      ((replyInput() === document.activeElement || covered()) &&
+        (!!replyText(x).trim() || draftOf(replyKey(x)).refs.length > 0 || isReading(replyKey(x)))));
   function replyHtml(x: ItemSummary): string {
     const agent = isAgent(x);
     const anim = (replyMenu && !replyMenuShown) || (replyTray && !replyTrayShown);
@@ -953,6 +957,11 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   function openZoom(i: number): void {
     const a = compareArt();
     if (!a) return;
+    // 上に大きく重ねるので、話しているのはやめる（キーは画面のものなので、shell/front は数えない）
+    if (zoomIdx === null) {
+      stopVoice(false);
+      askPanel.stopRec(false, false);
+    }
     const n = a.content.options.length;
     zoomIdx = (i + n) % n;
     renderZoom();
@@ -1650,6 +1659,26 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     renderDock();
   }
 
+  // 返信の欄の「送る」
+  function replyNow(): void {
+    keepReply();
+    const x = item();
+    if (!x) return;
+    // もう片づいたものに書き足していた。どうなったかだけを伝えて、文は残す
+    if (!waits(x)) return void notify(x.title, x.ai_line ?? "Done");
+    if (!canAct(x) || (!replyText(x).trim() && !replyRefs().length && !isReading(replyKey(x)))) return;
+    syncReplyPicker(x);
+    const choice = isAgent(x) ? replyPicker.choice() : null;
+    // 欄のメニューと聞き取りは、押したときに閉じる。待ったあとに開いているものは、あとから開いたもの
+    if (replyMenu || replyTray || replyRec) {
+      replyMenu = replyTray = replyRec = false;
+      renderDock();
+    }
+    const sent = press(replyBox(x), { refs: replyRefs(), stay: here(look) });
+    // 人への返事は送ったら Done。エンジンへの返事は、作業が続くので In progress（別のエンジンなら、新しいスレッド）
+    void settle(x, () => sendReply(x, sent, choice), replyAim(), 0, sent.untouched);
+  }
+
   // ---------- 音声 ----------
   // 本文側のマイク（下のトークボタンと Space）。相談のマイクとは別。相談が録音中なら、そちらはやめてから始める
   // Space は、相談のパネルにフォーカスがあるときだけ相談の録音になる
@@ -2056,24 +2085,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       mode = "reply";
       return renderDock();
     }
-    if (t.closest(".itm-replywrap [data-ak-send]")) {
-      keepReply();
-      const x = item();
-      if (!x) return;
-      // もう片づいたものに書き足していた。どうなったかだけを伝えて、文は残す
-      if (!waits(x)) return void notify(x.title, x.ai_line ?? "Done");
-      if (!canAct(x) || (!replyText(x).trim() && !replyRefs().length && !isReading(replyKey(x)))) return;
-      syncReplyPicker(x);
-      const choice = isAgent(x) ? replyPicker.choice() : null;
-      // 欄のメニューと聞き取りは、押したときに閉じる。待ったあとに開いているものは、あとから開いたもの
-      if (replyMenu || replyTray || replyRec) {
-        replyMenu = replyTray = replyRec = false;
-        renderDock();
-      }
-      const sent = press(replyBox(x), { refs: replyRefs(), stay: here(look) });
-      // 人への返事は送ったら Done。エンジンへの返事は、作業が続くので In progress（別のエンジンなら、新しいスレッド）
-      return void settle(x, () => sendReply(x, sent, choice), replyAim(), 0, sent.untouched);
-    }
+    if (t.closest(".itm-replywrap [data-ak-send]")) return replyNow();
     if (t.closest("[data-mic]")) return rec ? stopVoice(true) : startVoice(true);
     // 相談のマイクを押したら、本文側の録音はやめる（同時に2つは録らない）
     if (t.closest("[data-ak-mic]") && rec) stopVoice(false);
@@ -2169,8 +2181,9 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
           renderDock();
         } else closeReply();
       } else if (isSendKey(e)) {
+        // ボタンは、画像を読んでいるだけのあいだはまだ押せない。キーは受けて、読み終わりを待つ
         e.preventDefault();
-        root.querySelector<HTMLElement>(".itm-replywrap [data-ak-send]")?.click();
+        replyNow();
       }
       return;
     }

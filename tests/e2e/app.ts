@@ -141,6 +141,16 @@ export function edit(dataDir: string, sql: string): void {
   db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=OFF; ${sql}`);
   db.close();
 }
+// 外へ送ったもの（文と、ファイルの数）。画面には出ないので、データを見る
+export function sentTo(dataDir: string, item_id: string): { body: string; files: number }[] {
+  const db = new DatabaseSync(join(dataDir, "app.db"), { readOnly: true });
+  const rows = db.prepare("SELECT payload FROM outbound WHERE item_id=?").all(item_id);
+  db.close();
+  return rows.map(({ payload }) => {
+    const { body, attachments } = JSON.parse(String(payload)) as { body: string; attachments: unknown[] };
+    return { body, files: attachments.length };
+  });
+}
 // 見本のエンジンの、答えるまでの間をなくす（送ったあとに呼ぶ）
 export const hurry = (dataDir: string): void =>
   edit(dataDir, "UPDATE demo_answers SET due_at=0; UPDATE demo_messages SET due_at=0");
@@ -169,12 +179,12 @@ export async function arrive(page: Page, dataDir: string, n = 1): Promise<void> 
   await page.locator(".snd-toast").waitFor();
 }
 export const row = (page: Page, id: string) => page.locator(`.ibx-row[data-id="${id}"]`);
-// ファイルを読むのに時間がかかる（または fail が読めない）ことにする。slow は、そのファイルだけの待ち時間
+// ファイルを読むのに時間がかかる（fail は読めない、abort は途中でやめさせられる）ことにする。slow は、そのファイルだけの待ち時間
 export const reads = (
   page: Page,
-  how: { wait?: number; fail?: string; slow?: Record<string, number> }
+  how: { wait?: number; fail?: string; abort?: string; slow?: Record<string, number> }
 ): Promise<void> =>
-  page.evaluate(({ wait = 0, fail = "", slow = {} }) => {
+  page.evaluate(({ wait = 0, fail = "", abort = "", slow = {} }) => {
     type Read = (this: FileReader, blob: Blob) => void;
     const proto = FileReader.prototype,
       kept = window as unknown as { read?: Read };
@@ -184,6 +194,8 @@ export const reads = (
         () => {
           if (fail && blob instanceof File && blob.name === fail)
             this.onerror?.(new ProgressEvent("error") as ProgressEvent<FileReader>);
+          else if (abort && blob instanceof File && blob.name === abort)
+            this.onabort?.(new ProgressEvent("abort") as ProgressEvent<FileReader>);
           else real.call(this, blob);
         },
         (blob instanceof File ? slow[blob.name] : undefined) ?? wait
