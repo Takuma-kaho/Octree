@@ -48,6 +48,8 @@ export function repoAddress(url: string) {
   if (!host.split(".").every((part) => /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(part))) return null;
   const path = match[2]!.replace(/\/$/, "").replace(/\.git$/, "");
   const parts = path.split("/");
+  // ブラウザの住所欄から写した、リポジトリの中のページ
+  if (host === "github.com" && parts.length !== 2) return null;
   if (parts.some((part) => !/^[-.\p{L}\p{N}_]+$/u.test(part) || part === "." || part === "..")) return null;
   return { name: parts.at(-1)!, github_repo: host === "github.com" ? path : null };
 }

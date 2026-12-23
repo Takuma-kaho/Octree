@@ -258,6 +258,26 @@ describe("画面の写し（store）", () => {
     expect(waiting).toHaveLength(0);
   });
 
+  it("描き終わった画像と「いま何をしているか」を、取り直した古い答えで戻さない", async () => {
+    const { store, ready, answer, send } = harness();
+    await ready();
+    const image = (src: string | null): Message => ({
+      ...say(source.P01, 99, ""),
+      image: { name: "画像", src }
+    });
+    const before = { ...source.P01, messages: [...source.P01.messages, image(null)] };
+    const opened = store.load("itm_P01");
+    await answer(before);
+    await opened;
+    send({ type: "item.detail_changed", item_id: "itm_P01" });
+    send({ type: "thread.message", item_id: "itm_P01", message: image("demo:0") });
+    const doing = { kind: "running", text: "npm test" } as const;
+    send({ type: "run.doing", item_id: "itm_P01", doing });
+    await answer(before);
+    expect(store.detail("itm_P01")?.messages.at(-1)?.image?.src).toBe("demo:0");
+    expect(store.detail("itm_P01")?.run?.doing).toEqual(doing);
+  });
+
   it("相談の1往復も、できごとのほうが新しければ、あとから届いた答えで戻さない", async () => {
     const { store, ready, answer, waiting, send, flush } = harness();
     await ready();

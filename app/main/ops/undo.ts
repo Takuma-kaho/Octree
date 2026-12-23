@@ -127,7 +127,7 @@ export function unhide(ctx: Context, itemId: string) {
   if (getItem(db, itemId).state !== "hidden") fail("duplicate");
   const last = one(
     db,
-    `SELECT d.id,u.previous FROM decisions d
+    `SELECT d.id,d.at,u.previous FROM decisions d
     LEFT JOIN undo_changes u ON u.id=d.id AND u.undone_at IS NULL
     WHERE d.item_id=? AND d.kind='hide' AND d.undone_at IS NULL
     ORDER BY d.at DESC,d.rowid DESC LIMIT 1`,
@@ -137,19 +137,24 @@ export function unhide(ctx: Context, itemId: string) {
     update(db, "decisions", String(last.id), { undone_at: now });
     update(db, "undo_changes", String(last.id), { undone_at: now });
   }
-  return restoreItem(
-    ctx,
-    itemId,
-    last?.previous
-      ? (json(last.previous) as Change)
-      : {
-          item: {
-            state: "needs_decision",
-            work_state: null,
-            outcome: null,
-            unread: true,
-            state_changed_at: now
-          }
-        }
-  );
+  if (!last?.previous)
+    return restoreItem(ctx, itemId, {
+      item: {
+        state: "needs_decision",
+        work_state: null,
+        outcome: null,
+        unread: true,
+        state_changed_at: now
+      }
+    });
+  const prev = json(last.previous) as Change;
+  // 取り消しとちがって、いつでも戻せる。隠しているあいだに届いたものは、前の値で上書きしない
+  if (one(db, "SELECT 1 FROM proposals WHERE item_id=? AND state='open'", itemId)) delete prev.proposal;
+  if (prev.request && !one(db, "SELECT 1 FROM requests WHERE id=? AND state='cancelled'", prev.request))
+    delete prev.request;
+  if (one(db, "SELECT 1 FROM messages WHERE item_id=? AND author_kind!='user' AND at>?", itemId, last.at!)) {
+    prev.item.unread = true;
+    delete prev.item.ai_line;
+  }
+  return restoreItem(ctx, itemId, prev);
 }

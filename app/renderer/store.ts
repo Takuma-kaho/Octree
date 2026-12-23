@@ -137,8 +137,10 @@ export function createStore(port: Port): Store {
         else if (loading.has(event.item_id)) stale.add(event.item_id);
         return;
       case "run.doing":
+        touch(`doing:${event.item_id}`);
         return edit(event.item_id, (d) => (d.run ? { ...d, run: { ...d.run, doing: event.doing } } : d));
       case "thread.message":
+        touch(`message:${event.message.id}`);
         return edit(event.item_id, (d) => ({ ...d, messages: put(d.messages, event.message) }));
       case "ask.changed":
         touch(`turn:${event.turn.id}`);
@@ -197,14 +199,17 @@ export function createStore(port: Port): Store {
     if ((changedAt.get(id) ?? 0) > start) d = { ...d, item: store.item(id) ?? d.item };
     const old = details.get(id);
     // 相談も同じ。止めたあとに、答えている途中の古い答えで戻さない
-    const newer = old?.ask.turns.filter((t) => (changedAt.get(`turn:${t.id}`) ?? 0) > start) ?? [];
+    const isNew = (key: string): boolean => (changedAt.get(key) ?? 0) > start;
+    const newer = old?.ask.turns.filter((t) => isNew(`turn:${t.id}`)) ?? [];
     if (newer.length) d = { ...d, ask: { ...d.ask, turns: newer.reduce(put, d.ask.turns) } };
+    // 描き終わった画像や「いま何をしているか」も、描きかけや前のものへ戻さない
+    const messages = old?.messages.filter((m) => isNew(`message:${m.id}`)) ?? [];
+    if (messages.length) d = { ...d, messages: messages.reduce(put, d.messages) };
+    if (d.run && old?.run && isNew(`doing:${id}`)) d = { ...d, run: { ...d.run, doing: old.run.doing } };
     details.set(id, d);
     kept.set(id, mine);
     if (touched.has(id)) {
-      // 答えより新しいできごとだったかもしれないので、届いた1通は残したまま、もう一度取りに行く
-      const late = old?.messages.filter((m) => m.seq > (d.messages.at(-1)?.seq ?? 0)) ?? [];
-      details.set(id, { ...d, messages: [...d.messages, ...late] });
+      // 答えより新しいできごとだったかもしれないので、もう一度取りに行く
       void load(id).catch(() => {});
     }
     if (old) emit({ type: "detail", id });

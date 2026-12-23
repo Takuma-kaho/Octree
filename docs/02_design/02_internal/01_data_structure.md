@@ -103,7 +103,7 @@
 | `label` | text | | 名前の横の小さな文字（「wants to run a command」など） |
 | `headline` | text | | 大きく出す一文（問い） |
 | `failed` | bool | 必 | 失敗を知らせる1通か |
-| `comments` | json | 必 | 差分の行へのコメントの配列（path、side、line、body）。既定は空配列 |
+| `comments` | json | 必 | 差分の行へのコメントの配列（artifact_id、path、side、line、body）。既定は空配列 |
 | `image` | json | | 作業で作る画像（name、src）。描いている間の src は null |
 | `attachments` | json | | 付けたもの（種類、名前、files/ からの場所） |
 | `kind` | text | 必 | 1通の種類（コード定義書 4章） |

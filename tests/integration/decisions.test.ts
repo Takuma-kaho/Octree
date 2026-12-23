@@ -103,7 +103,13 @@ it("別の確認IDに同じ選択肢で答えることはできない", () => {
   expect(call("get_item", input).request?.id).toBe("req_01");
 });
 
-const line = { path: "src/sync/queue.ts", side: "old", line: 13, body: "重複を避けて" } as const;
+const line = {
+  artifact_id: "art_D01_1",
+  path: "src/sync/queue.ts",
+  side: "old",
+  line: 13,
+  body: "重複を避けて"
+} as const;
 const feedback = {
   item_id: "itm_D01",
   body: "",
@@ -129,6 +135,34 @@ it("本文と差分の複数の指摘を一通で渡し、取り消すと検索�
   expect(call("get_item", key)).toEqual(before);
   expect(search()).toEqual([]);
 });
+it("本文だけの返信を渡す前に止めても、続けたら一度だけ渡す", () => {
+  const { call, db, advance } = fixture();
+  const key = { item_id: feedback.item_id };
+  call("reply", { ...feedback, comments: [], body: "修正をお願い" });
+  call("stop_run", key);
+  advance(5000);
+  expect(one(db, "SELECT 1 FROM run_events")).toBeUndefined();
+  call("resume_run", key);
+  advance(0);
+  advance(1000);
+  expect(one(db, "SELECT count(*) n FROM run_events")?.n).toBe(1);
+});
+it("別のエンジンへ渡す要約に、差分へのコメントも入れ、中身のない1通は数えない", () => {
+  const { call, db } = fixture();
+  const comments = JSON.stringify([line]);
+  const add = db.prepare(
+    `INSERT INTO messages(id,item_id,seq,author_kind,kind,body,comments,attachments,trust,failed,at)
+    VALUES (?,'itm_D01',?,'user','message','',?,'[]','user',0,1)`
+  );
+  add.run("msg_old_1", 101, comments);
+  for (const n of [2, 3, 4]) add.run("msg_old_" + n, 100 + n, "[]");
+  const choice = call("get_item", { item_id: "itm_P02" }).run!.choice;
+  const sent = call("reply", { ...feedback, comments: [], body: "続きを", choice });
+  const summary = call("get_item", { item_id: sent.new_item_id! }).messages[0]!.body!;
+  expect(summary).toContain("src/sync/queue.ts:13 重複を避けて");
+  // 題のほかに、中身のある3通
+  expect(summary.split("\n\n").length).toBeGreaterThan(3);
+});
 it("コメントだけで別のエンジンに頼み、停止中は渡さず再開後に一度渡す", () => {
   const { call, db, advance } = fixture();
   const choice = call("get_item", { item_id: "itm_P02" }).run!.choice;
@@ -147,7 +181,13 @@ it("コメントだけで別のエンジンに頼み、停止中は渡さず再�
 });
 it("人宛て、別のパス、空の返信を断り、添付だけの返信は残す", () => {
   const { call, invoke } = fixture();
-  for (const changes of [{ item_id }, { comments: [{ ...line, path: "missing" }] }, { comments: [] }])
+  for (const changes of [
+    { item_id },
+    { comments: [] },
+    ...[{ path: "missing" }, { artifact_id: "art_D05_1" }, { line: 999 }, { line: 11 }].map((c) => ({
+      comments: [{ ...line, ...c }]
+    }))
+  ])
     expect(invoke("reply", { ...feedback, ...changes })).toMatchObject({
       error: { code: "invalid_request" }
     });
@@ -184,6 +224,23 @@ it("非表示を期限後に戻すときも、提案と確認、未読、最近�
   expect(call("search", { query: before.item.title }).items[0]?.item.id).toBe(key.item_id);
   expect(invoke("unhide", key)).toMatchObject({ error: { code: "duplicate" } });
   expect(invoke("unhide", { item_id: "bad" })).toMatchObject({ error: { code: "not_found" } });
+});
+it("隠しているあいだに届いた提案・1通・確認の期限切れを、戻すときに前の値で消さない", () => {
+  const { call, db } = fixture();
+  const key = { item_id: "itm_D03" };
+  call("mark_read", key);
+  call("hide", { ...key, reason: null });
+  db.exec(`UPDATE requests SET state='expired' WHERE item_id='itm_D03';
+    INSERT INTO proposals(id,item_id,question,state,created_at) VALUES ('prp_new','itm_D03','新しい問い','open',2);
+    INSERT INTO messages(id,item_id,seq,author_kind,kind,body,comments,attachments,trust,failed,at)
+    VALUES ('msg_new','itm_D03',99,'agent','report','続きです','[]','[]','local_workspace',0,1900000000000);
+    UPDATE items SET ai_line='新しい一言' WHERE id='itm_D03'`);
+  expect(call("unhide", key).item).toMatchObject({
+    state: "needs_decision",
+    unread: true,
+    ai_line: "新しい一言"
+  });
+  expect(call("get_item", key)).toMatchObject({ proposal: { id: "prp_new" }, request: null });
 });
 it("決まりが隠した案件は理由を出さず、復元記録がなくても判断待ちに戻す", () => {
   const { call, db, invoke } = fixture();

@@ -72,7 +72,9 @@ it("6版の差分コメントだけを移し、検索結果と書き出しに本
               label: null,
               body: null,
               image: null,
-              comments: [{ path: "src/a:b.ts", side: "new", line: 42, body: "移行前の指摘" }]
+              comments: [
+                { artifact_id: "art_1", path: "src/a:b.ts", side: "new", line: 42, body: "移行前の指摘" }
+              ]
             },
             { label: "src/a.ts:3", body: "報告", comments: [] },
             { label: "メモ:3行", body: "本文", comments: [] }

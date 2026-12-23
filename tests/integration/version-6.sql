@@ -7,3 +7,5 @@ INSERT INTO messages(id,item_id,seq,author_kind,kind,label,body,trust,failed,at)
 ('msg_3','itm_D07',3,'user','message','メモ:3行','本文','user',0,3);
 INSERT INTO search_index VALUES ('itm_D07','変更の確認','移行前の指摘','claude code','');
 INSERT INTO settings VALUES ('language','"ja"',1);
+INSERT INTO artifacts(id,item_id,trust,kind,name,data) VALUES
+('art_1','itm_D07','local_workspace','code_change','','{"kind":"code_change","added":1,"removed":0,"pull_request":null,"files":[{"path":"src/a:b.ts","added":1,"removed":0,"hunk":null}]}');

@@ -15,6 +15,7 @@ export function exportData(db: Db, root: string, path: string, now: number, appV
       if (c.kind === "image")
         for (const image of c.images) if (image.src.startsWith("file:")) files.add(image.src.slice(5));
     }
+    for (const { image } of messages) if (image?.src?.startsWith("file:")) files.add(image.src.slice(5));
     for (const t of ask.turns)
       for (const a of t.attachments) if (a.src?.startsWith("file:")) files.add(a.src.slice(5));
     const sent = all(

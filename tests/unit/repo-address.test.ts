@@ -11,6 +11,8 @@ it.each([
   "https://github.com/",
   "https://github.com/user/../app",
   "https://github.com/user/.git",
+  "https://github.com/user",
+  "https://github.com/user/app/tree/main",
   "https://github.com/user/app?token=abc",
   "git@host:repo#v1",
   "git@host:/absolute",
