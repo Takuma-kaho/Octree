@@ -145,8 +145,7 @@ describe("画面の写し（store）", () => {
       archived: false,
       folders: []
     };
-    const made = store.call("save_project", {
-      id: null,
+    const made = store.call("create_project", {
       name: "新しい",
       color: "#4F7BE0",
       icon: "dot",

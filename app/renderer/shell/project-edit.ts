@@ -47,8 +47,6 @@ interface DraftProject {
   color: string;
   icon: string;
   folders: { path: string; isNew?: boolean }[];
-  // 新しく作るフォルダを、GitHub にも作る
-  gh: boolean;
 }
 export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): ProjectEditor {
   const layer = document.createElement("div");
@@ -125,10 +123,9 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
           name: p.name,
           color: p.color,
           icon: p.icon,
-          folders: p.folders.map(({ path }) => ({ path })),
-          gh: true
+          folders: p.folders.map(({ path }) => ({ path }))
         }
-      : { id: null, name: "", color: nextColor(), icon: "dot", folders: [], gh: true };
+      : { id: null, name: "", color: nextColor(), icon: "dot", folders: [] };
     // 前に開いたときの番号は、アプリを開き直したあとにも残っている
     tries.forget(keyOf(st));
     anchor?.classList.remove("is-editing");
@@ -171,7 +168,6 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
       <div class="pe-fl">
         ${cur.folders.length ? cur.folders.map((f, i) => `<div class="pe-folder"><span>${esc(f.path)}</span>${f.isNew ? '<em class="pe-new">New</em>' : ""}<button type="button" class="x" data-pe-rmf="${i}" aria-label="Remove" title="Remove">${XS}</button></div>`).join("") : '<div class="pe-folder"><span class="is-none">Not set</span></div>'}
         <div class="pe-fadd"><button type="button" data-pe-addf>${PLUS}Add folder…</button><button type="button" data-pe-newf>${PLUS}Create new…</button></div>
-        ${cur.folders.some((f) => f.isNew) ? `<button type="button" class="pe-gh${cur.gh ? " is-on" : ""}" data-pe-gh role="checkbox" aria-checked="${cur.gh}"><i></i>Also create on GitHub<small>Private</small></button>` : ""}
       </div>
       <div class="hr"></div>
       <div class="pe-foot">${cur.id ? `<button type="button" class="pe-arch" data-pe-archive>${ARCH}Archive</button>` : ""}<span class="grow"></span><button type="button" class="pe-btn" data-pe-cancel>Cancel</button><button type="button" class="pe-btn is-pri" data-pe-save${cur.name.trim() ? "" : " disabled"}>${cur.id ? "Save" : "Create"}</button></div>
@@ -230,8 +226,7 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
       for (const f of folders) {
         if (!f.isNew) continue;
         const { path } = await store.call("create_folder", {
-          name: f.path.split("/").pop() ?? "",
-          github: cur.gh
+          name: f.path.split("/").pop() ?? ""
         });
         // もう作ったので、次に Save を押したときに、もう一度は作らない
         f.path = path;
@@ -243,13 +238,10 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
       return void toast(name, "Couldn’t create the folder");
     }
     try {
-      const out = await sent.send("save_project", () => ({
-        id,
-        name,
-        color,
-        icon,
-        folders: folders.map((f) => f.path)
-      }));
+      const fields = { name, color, icon, folders: folders.map((f) => f.path) };
+      const out = id
+        ? await sent.send("update_project", () => ({ project_id: id, changes: fields }))
+        : await sent.send("create_project", () => fields);
       // 待っているあいだに全部消して書き直していたら、これから作る別のもの
       const other = sent.rewritten && !id;
       if (st === cur && !changed() && !other) close();
@@ -259,8 +251,7 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
       redraw();
       return failed(name)(error);
     }
-    // 新しく作ったフォルダ（git の準備まで）。GitHub にも作るなら非公開で
-    if (made[0]) toast(`Created ${made[0]}`, cur.gh ? "Also on GitHub · Private" : "Ready to use with Git");
+    if (made[0]) toast(`Created ${made[0]}`, "");
   }
   const saveOnce = (): void => void once("project", save);
   // Mac のフォルダ選びを開く。やめたら何もしない
@@ -299,10 +290,6 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
     if (b.dataset.peRmf !== undefined) {
       st.folders.splice(Number(b.dataset.peRmf), 1);
       noteChange(st);
-      return render();
-    }
-    if (b.hasAttribute("data-pe-gh")) {
-      st.gh = !st.gh;
       return render();
     }
     if (b.hasAttribute("data-pe-cancel")) return close();

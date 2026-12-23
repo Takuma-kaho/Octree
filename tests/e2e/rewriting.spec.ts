@@ -205,7 +205,7 @@ test("設定：待つあいだに閉じても書き足した分は残り、全�
     save_automation: { wait: 250 },
     save_rule: { wait: 250 },
     save_mcp: { wait: 250 },
-    save_project: { wait: 250 }
+    create_project: { wait: 250 }
   });
   await openSettings(page, "automations");
   // 残しているあいだに書き足して、Esc で一覧に戻った
