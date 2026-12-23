@@ -9,7 +9,7 @@ import { changeSettings } from "../db/settings";
 import { changed, fail, getItem, required, type Context } from "./context";
 import { decide, priority, saveReplyDraft } from "./decisions";
 import { reviewWaiting } from "./outbox";
-import { undo } from "./undo";
+import { undo, unhide } from "./undo";
 
 type Supported = keyof typeof itemOps | "list_rules" | "list_projects" | "set_setting" | "set_policy";
 type Handlers = { [N in Supported]: (ctx: Context, input: OpParsed<N>) => OpOutput<N> };
@@ -98,6 +98,27 @@ export const handlers: Handlers = {
   reply_by_voice: (ctx, input) => decide(ctx, { name: "reply_by_voice", input }),
   mark_done: (ctx, input) => decide(ctx, { name: "mark_done", input }),
   hide: (ctx, input) => decide(ctx, { name: "hide", input }),
+  list_hidden({ db }) {
+    const rows = all(
+      db,
+      `SELECT i.*,d.decided_by,d.reply_text FROM items i
+      LEFT JOIN decisions d ON d.rowid=(SELECT rowid FROM decisions
+        WHERE item_id=i.id AND kind='hide' AND undone_at IS NULL ORDER BY at DESC,rowid DESC LIMIT 1)
+      WHERE i.state='hidden' AND i.deleted_at IS NULL
+      ORDER BY coalesce(d.at,i.state_changed_at) DESC,d.rowid DESC,i.rowid DESC`
+    );
+    return {
+      items: rows.map((row) => ({
+        item: summary(row),
+        by: row.decided_by === "policy" ? "rule" : "user",
+        reason:
+          row.decided_by === "user" && typeof row.reply_text === "string"
+            ? row.reply_text.trim() || null
+            : null
+      }))
+    };
+  },
+  unhide: (ctx, { item_id }) => unhide(ctx, item_id),
   undo: (ctx, { undo_id }) => undo(ctx, undo_id),
   set_priority: priority,
   save_draft(ctx, { item_id, body }) {

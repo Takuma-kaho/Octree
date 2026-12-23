@@ -154,3 +154,51 @@ it("人宛て、別のパス、空の返信を断り、添付だけの返信は�
   call("reply", { ...feedback, comments: [], attachments: [{ kind: "artifact", artifact_id: "art_D01_1" }] });
   expect(call("get_item", { item_id: feedback.item_id }).messages.at(-1)?.attachments).toHaveLength(1);
 });
+
+it("非表示を期限後に戻すときも、提案と確認、未読、最近の順を戻し、決まりは残す", () => {
+  const { call, advance, invoke, events } = fixture();
+  const key = { item_id: "itm_D03" };
+  call("mark_read", key);
+  call("mark_unread", key);
+  const before = call("get_item", key);
+  const recent = call("get_overview", {}).recent;
+  const hidden = call("hide", { ...key, reason: "  この作業は不要  " });
+  expect(events).toContainEqual({
+    type: "world.changed",
+    lists: { recent: call("get_overview", {}).recent }
+  });
+  expect(call("get_overview", {}).recent).not.toContain(key.item_id);
+  advance(5000);
+  expect(invoke("undo", { undo_id: hidden.undo!.id })).toMatchObject(timeout);
+  call("hide", { item_id, reason: " " });
+  expect(call("list_hidden", {}).items).toMatchObject([
+    { item: { id: item_id }, reason: null, by: "user" },
+    { item: { id: key.item_id }, reason: "この作業は不要", by: "user" }
+  ]);
+  call("unhide", key);
+  expect(call("get_item", key)).toEqual(before);
+  call("unhide", { item_id });
+  expect(call("get_overview", {}).recent).toEqual(recent);
+  expect(events).toContainEqual({ type: "world.changed", lists: { recent } });
+  expect(call("list_rules", {}).rules).toContainEqual(hidden.learned);
+  expect(call("search", { query: before.item.title }).items[0]?.item.id).toBe(key.item_id);
+  expect(invoke("unhide", key)).toMatchObject({ error: { code: "duplicate" } });
+  expect(invoke("unhide", { item_id: "bad" })).toMatchObject({ error: { code: "not_found" } });
+});
+it("決まりが隠した案件は理由を出さず、復元記録がなくても判断待ちに戻す", () => {
+  const { call, db, invoke } = fixture();
+  const key = { item_id };
+  const sent = call("reply", { ...feedback, choice: call("get_item", { item_id: "itm_P02" }).run!.choice });
+  call("undo", { undo_id: sent.undo!.id });
+  db.exec(`UPDATE items SET state='hidden' WHERE id='itm_D04';
+    INSERT INTO decisions(id,item_id,kind,decided_by,reply_text,at,commit_at)
+    VALUES ('dec_auto','itm_D04','hide','policy','自動',1,1)`);
+  expect(call("list_hidden", {}).items).toMatchObject([{ item: { id: item_id }, by: "rule", reason: null }]);
+  expect(call("unhide", key).item.state).toBe("needs_decision");
+  expect(call("get_item", key).decision).toBeNull();
+  expect(invoke("unhide", { item_id: sent.new_item_id })).toMatchObject({ error: { code: "not_found" } });
+  const hidden = call("hide", { ...key, reason: "非表示" });
+  call("unhide", key);
+  expect(invoke("undo", { undo_id: hidden.undo!.id })).toMatchObject(timeout);
+  expect(call("list_hidden", {}).items).toEqual([]);
+});

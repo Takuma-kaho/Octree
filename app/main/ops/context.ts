@@ -2,6 +2,7 @@ import type { OctreeEvent } from "@shared/events";
 import type { ErrorCode } from "@shared/codes";
 import type { Db } from "../db";
 import { itemRow, summary } from "../db/items";
+import { recent } from "../db/world";
 import { reindex } from "../db/search";
 import type { Caller, Review, Route } from "../policy";
 
@@ -38,6 +39,7 @@ export function changed({ db, events }: Context, key: string, detail = false) {
     reindex(db, key);
     events.push({ type: "item.detail_changed", item_id: key });
   }
+  if (item.state === "hidden") events.push({ type: "world.changed", lists: { recent: recent(db) } });
   events.push({ type: "item.changed", item });
   return item;
 }

@@ -3,8 +3,8 @@ import type { ItemSummary } from "@shared/model/item";
 import { id as newId, insert, update, one, json, run, type Row } from "../db";
 import { setCount } from "../db/learning";
 import { reindex } from "../db/search";
-import { rules } from "../db/world";
-import { changed, fail, required, type Context } from "./context";
+import { recent, rules } from "../db/world";
+import { changed, fail, getItem, required, type Context } from "./context";
 import type { Learning } from "./learning";
 
 export interface Change extends Learning {
@@ -86,10 +86,6 @@ export function undo(ctx: Context, key: string, returning = false, failed = fals
     if (!failed)
       events.push({ type: "send.ended", outbound_id: String(send.id), item_id: itemId, result: "returned" });
   }
-  if (prev.proposal) update(db, "proposals", prev.proposal, { state: "open" });
-  if (prev.request)
-    update(db, "requests", prev.request, { state: "pending", answer: null, answered_by: null });
-  if (prev.run) update(db, "runs", String(prev.run.id), prev.run);
   if (prev.new_run) {
     run(db, "UPDATE effect_outbox SET run_id=NULL WHERE run_id=? AND status='cancelled'", prev.new_run);
     run(db, "DELETE FROM runs WHERE id=?", prev.new_run);
@@ -110,6 +106,50 @@ export function undo(ctx: Context, key: string, returning = false, failed = fals
     run(db, "DELETE FROM rules WHERE id=?", prev.rule_id);
     events.push({ type: "world.changed", lists: { rules: rules(db) } });
   }
+  return restoreItem(ctx, itemId, prev);
+}
+
+function restoreItem(ctx: Context, itemId: string, prev: Change) {
+  const { db, events } = ctx;
+  const hidden = getItem(db, itemId).state === "hidden";
+  if (prev.proposal) update(db, "proposals", prev.proposal, { state: "open" });
+  if (prev.request)
+    update(db, "requests", prev.request, { state: "pending", answer: null, answered_by: null });
+  if (prev.run) update(db, "runs", String(prev.run.id), prev.run);
   update(db, "items", itemId, prev.item);
+  if (hidden) events.push({ type: "world.changed", lists: { recent: recent(db) } });
   return { item: changed(ctx, itemId, true) };
+}
+
+// 非表示を解くときは案件だけを戻し、理由から学習した決まりは残す（処理ロジック5-1）。
+export function unhide(ctx: Context, itemId: string) {
+  const { db, now } = ctx;
+  if (getItem(db, itemId).state !== "hidden") fail("duplicate");
+  const last = one(
+    db,
+    `SELECT d.id,u.previous FROM decisions d
+    LEFT JOIN undo_changes u ON u.id=d.id AND u.undone_at IS NULL
+    WHERE d.item_id=? AND d.kind='hide' AND d.undone_at IS NULL
+    ORDER BY d.at DESC,d.rowid DESC LIMIT 1`,
+    itemId
+  );
+  if (last) {
+    update(db, "decisions", String(last.id), { undone_at: now });
+    update(db, "undo_changes", String(last.id), { undone_at: now });
+  }
+  return restoreItem(
+    ctx,
+    itemId,
+    last?.previous
+      ? (json(last.previous) as Change)
+      : {
+          item: {
+            state: "needs_decision",
+            work_state: null,
+            outcome: null,
+            unread: true,
+            state_changed_at: now
+          }
+        }
+  );
 }
