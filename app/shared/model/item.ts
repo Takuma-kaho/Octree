@@ -46,6 +46,15 @@ export const AttachmentView = z.object({
 });
 export type AttachmentView = z.infer<typeof AttachmentView>;
 
+// 差分の1行へのコメント。消した行は old（前のファイルの行の番号）、ほかは new で指す
+export const DiffComment = z.object({
+  path: z.string(),
+  side: C.DiffSide,
+  line: z.number().int().min(1),
+  body: z.string().trim().min(1)
+});
+export type DiffComment = z.infer<typeof DiffComment>;
+
 // 1通。連絡、エンジンの報告、作業の記録、実行したコマンド、結果の一行
 export const Message = z.object({
   id: z.string(),
@@ -70,8 +79,12 @@ export const Message = z.object({
     .object({ line: z.string(), summary: z.string(), output: z.string(), exit_code: z.number().nullable() })
     .nullable(),
   work: z.object({ kind: C.WorkKind, count: z.number().int().nullable() }).nullable(),
+  // 作っている画像（work は made_image）。src が null のあいだは、まだ描いている。できたら同じ id の1通が入れ替わる
+  image: z.object({ name: z.string(), src: z.string().nullable() }).nullable(),
   // 頼んだとき、返信したときに付けたもの
   attachments: z.array(AttachmentView),
+  // 返信と一緒に送った、差分へのコメント
+  comments: z.array(DiffComment),
   trust: C.Trust,
   at: Time
 });
@@ -169,12 +182,18 @@ export const AskTurn = z.object({
 });
 export type AskTurn = z.infer<typeof AskTurn>;
 
+// いま何をしているか。text は、対象（ファイルの名前、コマンド、探している言葉）。note なら、エンジンが書いた一文
+export const Doing = z.object({ kind: C.DoingKind, text: z.string().nullable() });
+export type Doing = z.infer<typeof Doing>;
+
 export const Run = z.object({
   id: z.string(),
   state: C.RunState,
   choice: ModelChoice,
   // 順番待ちの理由
   waiting_for: z.string().nullable(),
+  // 分からないとき、動いていないときは null
+  doing: Doing.nullable(),
   folder_path: z.string().nullable(),
   separate_copy: z.boolean()
 });

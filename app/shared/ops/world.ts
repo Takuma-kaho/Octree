@@ -9,6 +9,7 @@ import {
   McpServer,
   Policy,
   Project,
+  Repo,
   Rule
 } from "../model/world";
 import { defineOp, HUMAN } from "./define";
@@ -20,6 +21,13 @@ const McpId = z.object({ mcp_id: z.string() });
 const AppId = z.object({ app_id: z.string() });
 const RuleId = z.object({ rule_id: z.string() });
 const ProjectId = z.object({ project_id: z.string() });
+
+const ProjectFields = z.object({
+  name: z.string().min(1),
+  color: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+  icon: z.string(),
+  folders: z.array(z.string())
+});
 
 const ConnectorOut = z.object({ connector: Connector });
 const EngineOut = z.object({ engine: EngineInfo });
@@ -287,15 +295,18 @@ export const worldOps = {
     effect: "read",
     errors: []
   }),
-  save_project: defineOp({
-    about: "Create or change a project. Folders are listed in order; the first is the default.",
-    input: z.object({
-      id: z.string().nullable(),
-      name: z.string().min(1),
-      color: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
-      icon: z.string(),
-      folders: z.array(z.string())
-    }),
+  create_project: defineOp({
+    about: "Create a project. Folders are listed in order; the first is the default.",
+    input: ProjectFields,
+    output: ProjectOut,
+    callers: HUMAN,
+    effect: "reversible",
+    errors: ["invalid_request"]
+  }),
+  // 名前・色とアイコン・フォルダは別々の画面で変えるので、変えるものだけを渡す
+  update_project: defineOp({
+    about: "Change the name, color, icon or folders of a project. Leave out what stays the same.",
+    input: ProjectId.extend({ changes: ProjectFields.partial() }),
     output: ProjectOut,
     callers: HUMAN,
     effect: "reversible",
@@ -326,11 +337,28 @@ export const worldOps = {
     errors: []
   }),
   create_folder: defineOp({
-    about: "Create a new folder for a project, and a private GitHub repository if asked.",
-    input: z.object({ name: z.string().min(1), github: z.boolean() }),
-    output: z.object({ path: z.string(), github_repo: z.string().nullable() }),
+    about: "Create a new empty folder for a project.",
+    input: z.object({ name: z.string().min(1) }),
+    output: z.object({ path: z.string() }),
     callers: HUMAN,
     effect: "root",
-    errors: ["duplicate", "invalid_request", "not_connected"]
+    errors: ["invalid_request"]
+  }),
+  list_repos: defineOp({
+    about: "List the GitHub repositories the user can copy to this computer, most recently updated first.",
+    input: Empty,
+    output: z.object({ repos: z.array(Repo) }),
+    callers: HUMAN,
+    effect: "read",
+    errors: ["not_connected", "auth_expired", "timeout"]
+  }),
+  clone_repo: defineOp({
+    about: "Copy a Git repository to a new folder on this computer.",
+    // https:// か git@ の住所。住所に入った鍵（user:password@）は断る
+    input: z.object({ url: z.string().min(1) }),
+    output: z.object({ path: z.string(), name: z.string() }),
+    callers: HUMAN,
+    effect: "root",
+    errors: ["invalid_request", "not_connected", "timeout"]
   })
 };

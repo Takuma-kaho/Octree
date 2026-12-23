@@ -53,6 +53,7 @@
 | 話した文を、送る前に直す | — | ○ | — | | 録音中に R | — |
 | 完了にする | `mark_done` | ○ | 作業（報告だけの案件） | | E | ○ |
 | 非表示にする | `hide` | ○ | — | ○（学習した決まり） | X | ○ |
+| 非表示の一覧を見る・元に戻す | `list_hidden`／`unhide` | ○ | — | | — | — |
 | 取り消す | `undo` | ○ | — | | Z | — |
 | 前・次の案件 | — | ○ | — | | K、J | — |
 | 優先度を変える | `set_priority` | ○ | 作業 | ○（学習した決まり） | — | ○（Inbox から） |
@@ -123,9 +124,11 @@
 | ほかのアプリの上限を変える・止める | `set_app_level`／`pause_app` | ○ | — |
 | 任せる範囲を変える（下書きの「送る」の左、設定の Apps） | `set_policy` | ○ | — |
 | 決まりを書く・止める・直す・消す | `save_rule`／`delete_rule` | ○ | — |
-| プロジェクトを作る・直す・アーカイブ・戻す | `save_project`／`archive_project`／`restore_project` | ○ | — |
+| プロジェクトを作る・直す | `create_project`／`update_project` | ○ | — |
+| プロジェクトをアーカイブする・戻す | `archive_project`／`restore_project` | ○ | — |
 | フォルダを選ぶ | `choose_folder` | ○ | — |
-| フォルダを作る（GitHub にも） | `create_folder` | ○ | — |
+| 空のフォルダを作る | `create_folder` | ○ | — |
+| GitHub のリポジトリを探す・Git の住所からこの Mac に取り込む | `list_repos`／`clone_repo` | ○ | — |
 | 使っている量を見る | `get_storage` | ○ | — |
 | アプリの新しい版を探す | `check_app_update` | ○ | — |
 | 書き出す | `export_data` | ○ | — |
