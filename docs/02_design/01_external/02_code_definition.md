@@ -207,7 +207,6 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 色 | `#4F7BE0` / `#B7793B` / `#8A7FD1` / `#3E9E6B` / `#E0453A` / `#E8833A` / `#D4A72C` / `#7A8691` | （色で出す） | 青 / 茶 / 紫 / 緑 / 赤 / 橙 / 黄 / 灰 |
 | アイコン | `dot` / `folder` / `code` / `cup` / `megaphone` / `book` / `star` / `bolt` / `heart` / `globe` / `phone` / `pen` | （絵で出す） | 四角 / フォルダ / コード / カップ / メガホン / 本 / 星 / 稲妻 / ハート / 地球 / スマホ / ペン |
 | フォルダの種類 | `existing` / `new` | （場所）/ New | 前からある / 新しく作る |
-| GitHub にも作るか | `true` / `false` | Also create on GitHub · Private | GitHub にも作る（非公開） |
 | 作業するフォルダ（新しいスレッド） | フォルダの番号 / `all` | （フォルダの名前）/ All folders | すべてのフォルダ |
 | 別のコピーで作業するか | `true` / `false` | Work in a separate copy | 別のコピーで作業する |
 | 新しいスレッドのプロジェクト | プロジェクトのID / `auto` | （名前）/ Auto | 自動（書いた文から決める） |

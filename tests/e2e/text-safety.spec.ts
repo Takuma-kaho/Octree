@@ -172,7 +172,7 @@ test("データの文字は、どの画面に出ても文字のまま", async ({
     await look(`設定 ${at}`);
     await clickAll(".st-md-list .st-mi", `設定 ${at}`);
     await clickAll(".st-main [data-st-menu], #settings .st-md-detail [data-st-menu]", `設定 ${at}`, 20);
-    await clickAll('#settings [data-st-act="edit"], #settings [data-st-editproj]', `設定 ${at}`, 2);
+    await clickAll('#settings [data-st-act="edit"], #settings [data-st-proj]', `設定 ${at}`, 2);
     // 小窓、メニューの順に、内側から閉じる
     while (await page.locator(".pe-layer > *, #settings .st-dlg, #settings .ak-menu:visible").count())
       await press("Escape");
@@ -180,7 +180,7 @@ test("データの文字は、どの画面に出ても文字のまま", async ({
   while (await page.locator("#settings").isVisible()) await press("Escape");
   await page.locator('[data-nav="project"]').first().click({ button: "right" });
   await look("プロジェクトの右クリック");
-  await page.locator('[data-pe-act="rename"]').click();
+  await page.locator('[data-pe-act="folder"]').click();
   await look("プロジェクトの小窓");
   await app.close();
 

@@ -329,6 +329,11 @@ test("日本語の変換を確定する Enter では、どの欄からも送ら�
   await at("#searchInput", "請求書");
   await page.keyboard.press("Escape");
   await page.locator("#sideAddProject").click();
+  await page.locator('[data-pe-from="new"]').click();
+  await at('[data-pe-field="name"]');
+  await page.keyboard.press("Escape");
+  await page.locator('[data-nav="project"]').first().click({ button: "right" });
+  await page.locator('[data-pe-act="name"]').click();
   await at("[data-pe-name]");
   await page.keyboard.press("Escape");
   // 決まり、つなぐ鍵、設定の検索

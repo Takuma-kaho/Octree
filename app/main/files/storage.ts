@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { folderName } from "@shared/model/folder-name";
 import type { Repo } from "@shared/model/world";
 import { afterTransaction, all, one, type Db } from "../db";
 import { resolveInside } from "../safe-path";
@@ -24,15 +25,7 @@ export interface Dialogs {
 export const demoDialogs: Dialogs = {
   chooseFolder: () => null,
   saveExport: () => null,
-  createFolder(name) {
-    const slug =
-      name
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "") || "new-project";
-    return { path: "~/Developer/" + slug };
-  },
+  createFolder: (name) => ({ path: "~/Developer/" + folderName(name) }),
   listRepos(now) {
     const repo = (name: string, hours: number, privateRepo: boolean) => ({
       name,

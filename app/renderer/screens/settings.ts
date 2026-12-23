@@ -68,6 +68,7 @@ import {
 } from "../shell/repeat";
 import { captureSegs, playSegs, captureSwitches, playSwitches } from "../shell/seg";
 import { LANGS, t as tr } from "../shell/i18n";
+import { folderHtml } from "../shell/folder-path";
 import { projMark } from "../shell/project-mark";
 import {
   ic,
@@ -312,14 +313,15 @@ const PAGE_KEYS: Partial<Record<SettingsPage, SettingKey[]>> = {
 };
 
 // onOpenThread(id)：自動の作業の最初のスレッドを開く（New thread の Automate で作ったもの）
-// onEditProject(id | null, anchor)：プロジェクトを作る・直す小窓（サイドバーと同じもの）を開く
+// onAddProject・onProjectMenu：プロジェクトを足す小窓と、変えるメニュー（サイドバーと同じもの）を開く
 export interface SettingsOptions {
   root: HTMLElement;
   onOpenThread: (id: string) => void;
-  onEditProject: (id: string | null, anchor: HTMLElement) => void;
+  onAddProject: () => void;
+  onProjectMenu: (id: string, button: HTMLElement) => void;
 }
 export interface SettingsScreen {
-  open: (o?: { page?: SettingsPage | undefined; app?: string }) => void;
+  open: (o?: { page?: SettingsPage | undefined; app?: string; add?: boolean }) => void;
   connectApp: (src: Service) => void;
   close: () => void;
   isOpen: () => boolean;
@@ -367,6 +369,8 @@ interface RowOptions {
   id?: string;
   lead?: string;
   t: string;
+  // t は人が書いた名前（訳さない）
+  own?: boolean;
   d?: string;
   c?: string;
   // 設定のキー。変えてあれば、名前の横に ↺ を出す
@@ -398,7 +402,12 @@ interface Frame {
   toasts: HTMLElement;
   dlg: HTMLElement;
 }
-export function initSettings({ root, onOpenThread, onEditProject }: SettingsOptions): SettingsScreen {
+export function initSettings({
+  root,
+  onOpenThread,
+  onAddProject,
+  onProjectMenu
+}: SettingsOptions): SettingsScreen {
   const picker = createModelPicker();
   const autoPicker = createModelPicker(); // 自動の作業を作る画面のモデル
   const P = (): ModelPicker => (newAuto ? autoPicker : picker);
@@ -510,8 +519,8 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     v()[k] !== DEF[k]
       ? `<button type="button" class="st-rs" data-st-reset="${k}" title="Reset to default">${IC.reset}</button>`
       : "";
-  const row = ({ id, lead = "", t, d = "", c = "", k, cls = "" }: RowOptions): string =>
-    `<div class="st-row${cls ? " " + cls : ""}${flash && flash === id ? " is-flash" : ""}"${id ? ` data-st-row="${esc(id)}"` : ""}>${lead ? `<span class="lead">${lead}</span>` : ""}<div class="tx"><div class="st-tt">${t}${k ? rsBtn(k) : ""}</div>${d ? `<div class="st-ds">${d}</div>` : ""}</div>${c ? `<div class="ctl">${c}</div>` : ""}</div>`;
+  const row = ({ id, lead = "", t, own, d = "", c = "", k, cls = "" }: RowOptions): string =>
+    `<div class="st-row${cls ? " " + cls : ""}${flash && flash === id ? " is-flash" : ""}"${id ? ` data-st-row="${esc(id)}"` : ""}>${lead ? `<span class="lead">${lead}</span>` : ""}<div class="tx"><div class="st-tt"${own ? ' translate="no"' : ""}>${t}${k ? rsBtn(k) : ""}</div>${d ? `<div class="st-ds">${d}</div>` : ""}</div>${c ? `<div class="ctl">${c}</div>` : ""}</div>`;
   const sec = (
     title: string,
     body: string,
@@ -1261,7 +1270,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
   }
 
   // ---------- Inbox › Projects ----------
-  // 作る・直すのは、サイドバーと同じ小窓（名前・色・アイコン・フォルダ）。ここは一覧と、アーカイブから戻すところ
+  // 足す・変えるのは、サイドバーと同じ部品。ここは一覧と、アーカイブから戻すところ
   function projects(): string {
     const live = store.data.projects.filter((p) => !p.archived);
     const arch = store.data.projects.filter((p) => p.archived);
@@ -1284,10 +1293,11 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
               id: "proj-" + p.id,
               lead: `<span class="st-pm">${projMark(p)}</span>`,
               t: esc(p.name),
+              own: true,
               d: p.folders[0]
-                ? `<span class="st-mono">${esc(p.folders[0].path)}</span>${p.folders.length > 1 ? ` · ${p.folders.length - 1} more` : ""}`
+                ? `${folderHtml(p.folders[0].path)}${p.folders.length > 1 ? ` · ${p.folders.length - 1} more` : ""}`
                 : "No folder yet",
-              c: `<button type="button" class="st-btn is-sm" data-st-editproj="${esc(p.id)}">Edit</button>`
+              c: `<button type="button" class="st-ib" data-st-proj="${esc(p.id)}" aria-label="More" title="More" aria-haspopup="menu">${IC.more}</button>`
             })
           )
           .join(""),
@@ -1304,6 +1314,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
                 row({
                   lead: `<span class="st-pm" style="opacity:.5">${projMark(p)}</span>`,
                   t: esc(p.name),
+                  own: true,
                   c: `<button type="button" class="st-btn is-sm" data-st-unarch="${esc(p.id)}">Restore</button>`
                 })
               )
@@ -2630,10 +2641,9 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     if (cp) return copyIt(cp.dataset.stCopy ?? "");
     const ua = store.project(at("[data-st-unarch]")?.dataset.stUnarch);
     if (ua) return ask(`proj:${ua.id}`, ua.name, () => store.call("restore_project", { project_id: ua.id }));
-    const ep = at("[data-st-editproj]");
-    if (ep) return onEditProject(ep.dataset.stEditproj ?? null, ep);
-    const np = at("[data-st-newproj]");
-    if (np) return onEditProject(null, np);
+    const pm = at("[data-st-proj]");
+    if (pm) return onProjectMenu(pm.dataset.stProj ?? "", pm);
+    if (at("[data-st-newproj]")) return onAddProject();
     if (at("[data-st-newauto]")) return openAuto();
     if (at("[data-st-autoback]")) {
       closeAuto(true);
@@ -2851,14 +2861,15 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     }
   });
 
-  // page：開くページ。app：Apps で選んでおくつながる先（Inbox の知らせの帯から）
-  const open: SettingsScreen["open"] = ({ page: p = page, app } = {}) => {
+  // page：開くページ。app：Apps で選んでおくつながる先（Inbox の知らせの帯から）。add：アプリを足す小窓も出す
+  const open: SettingsScreen["open"] = ({ page: p = page, app, add } = {}) => {
     if (closing) return;
     visit++;
     closeAfter = false;
     if (!isOpen()) lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (app) appSel = app;
     goPage(p);
+    if (add) dlg = "addApp";
     let frame = el;
     if (!isOpen() || !frame) {
       root.hidden = false;

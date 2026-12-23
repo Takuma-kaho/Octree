@@ -7,7 +7,9 @@ export type KnownDifferenceId =
   | "search-halfwidth-kana-dakuten"
   | "recent-follows-what-was-opened"
   | "storage-shows-real-sizes"
-  | "background-thread-shows-its-mode";
+  | "background-thread-shows-its-mode"
+  | "project-parts-are-separate"
+  | "project-menu-replaces-dialog";
 
 export type KnownDifference = {
   id: KnownDifferenceId;
@@ -102,12 +104,31 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     intendedAppBehavior: "デモデータ仕様書 3章のとおり「裏で」を出す",
     affectedScenes: ["thread-C05"],
     allowedSelectors: ['[data-ntmenu="mode"]']
+  },
+  {
+    id: "project-parts-are-separate",
+    summary: "プロジェクトの名前・色とアイコン・フォルダを、別々の部品で変える",
+    prototypeBehavior: "設定の Projects の「編集」が、全部を1つの小窓で出す。長い場所は後ろが切れる",
+    intendedAppBehavior:
+      "「⋯」のメニューから、変えるものを選ぶ。フォルダの場所は、前を省略して最後の名前を残す",
+    affectedScenes: ["settings-page-projects"],
+    allowedSelectors: ['[data-st-row^="proj-"] .ctl', '[data-st-row^="proj-"] .st-ds']
+  },
+  {
+    id: "project-menu-replaces-dialog",
+    summary: "設定の Projects の行から開くのは、小窓ではなくメニュー",
+    prototypeBehavior: "「編集」で、名前・色・アイコン・フォルダの小窓が開く",
+    intendedAppBehavior: "「⋯」で、変えるものを選ぶメニューが開く",
+    affectedScenes: ["settings-dialog-project-edit"],
+    // 開いたものの影が、まわりの行にもかかる
+    allowedSelectors: [".st-scroll", ".pe-layer > *"]
   }
 ];
 
 // 何が起きるか分かるように書き直した文。試作品にも同じ文を入れてから見比べる（文のほかの違いは、これまでどおり見つける）
 // [前の英語, いまの英語, 前の日本語, いまの日本語]
 export const COPY_CHANGES: readonly [enWas: string, en: string, jaWas: string, ja: string][] = [
+  ["New project", "New project", "新しいプロジェクト", "プロジェクトを追加"],
   [
     "Learns from what you change",
     "Change the same sender twice, and that becomes automatic",
