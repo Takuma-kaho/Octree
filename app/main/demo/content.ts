@@ -39,13 +39,14 @@ const generic = "その点も含めて、判断に要る材料を確認しまし
 // demo_html に埋め込む文章は固定の見本だけに限る。質問や利用者の編集内容は使わない。
 function sample(item: string) {
   if (Object.hasOwn(answers, item)) return answers[item as keyof typeof answers];
-  const option = options.find((o) => o.proposal_id === item.replace(/^itm_/, "prp_"))?.label;
+  // 選択肢の名前は英語で持っている（画面が訳す）ので、答えの文には入れない
+  const option = options.some((o) => o.proposal_id === item.replace(/^itm_/, "prp_"));
   const first =
     messages.find((m) => m.item_id === item && m.author_kind === "agent" && m.body)?.body?.split("\n\n")[0] ??
     "";
   return {
-    answers: [["", option ? "材料を見るかぎり、おすすめは「" + option + "」です。" + first : generic]],
-    promote: option ? option + " で進めて。" : generic,
+    answers: [["", option ? "材料を見るかぎり、おすすめは1つ目の選択肢です。" + first : generic]],
+    promote: option ? "おすすめのとおりに進めて。" : generic,
     to_draft: false
   };
 }

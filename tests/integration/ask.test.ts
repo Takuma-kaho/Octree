@@ -67,7 +67,9 @@ it("考え中の停止とリセットは古い回答を届けない。下書き�
   });
   call("ask", { ...ask, item_id: "itm_D06" });
   advance(3000);
-  expect(call("get_item", { item_id: "itm_D06" }).ask.turns[0]?.answer).toContain("Go with this plan");
+  expect(call("get_item", { item_id: "itm_D06" }).ask.turns[0]?.answer).toContain(
+    "おすすめは1つ目の選択肢です"
+  );
   call("ask", ask);
   call("reset_ask", { item_id: ask.item_id });
   const n = events().length;

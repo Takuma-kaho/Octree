@@ -406,6 +406,17 @@ export function swapThinkText(box: Element, text: string): void {
   setTimeout(() => n.classList.remove("is-enter-start"), 50);
 }
 
+// ---------- 絵ができるまで：ドットがきらめき、できたら（is-revealed）まるく広がって見える ----------
+// ドットのずれは、はじめに1回だけ決める（描き直すたびに変わると、きらめきが途切れる）
+const DOTS = Array.from(
+  { length: 36 * 27 },
+  () => `<i style="--d:${Math.round(Math.random() * 1800)}"></i>`
+).join("");
+export const drawingLabel = (): string => `${matrix("twinkle")}<span>Drawing…</span>`;
+// .ak-gen の中身。label：左下の一言（なければ空）
+export const genHtml = (img: string, label: string): string =>
+  `<div class="dots">${DOTS}</div><div class="img">${img}</div>${label && `<div class="lab">${label}</div>`}`;
+
 // ---------- 文を少しずつ出す（atomic に当たるもの＝表・数式・コードなどはまとめて） ----------
 export function prepStream(root: Element, atomic = ""): HTMLElement[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {

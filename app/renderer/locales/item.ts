@@ -54,6 +54,7 @@ export const ITEM: readonly StringRow[] = [
   ["Retry", "やり直す", "重试", "重試", "다시 시도", "Reintentar", "Tentar novamente", "Réessayer", "Erneut versuchen"],
   ["Use as reply", "返信に使う", "用作回复", "用作回覆", "답장으로 사용", "Usar como respuesta", "Usar como resposta", "Utiliser comme réponse", "Als Antwort verwenden"],
   ["Drawing…", "描いています…", "正在绘制…", "正在繪製…", "그리는 중…", "Dibujando…", "Desenhando…", "Dessin…", "Zeichne …"],
+  ["Preview · not applied yet", "見本 · まだ反映していません", "预览 · 尚未应用", "預覽 · 尚未套用", "미리보기 · 아직 적용되지 않음", "Vista previa · aún sin aplicar", "Prévia · ainda não aplicada", "Aperçu · pas encore appliqué", "Vorschau · noch nicht übernommen"],
   ["Looking at the image", "画像を見ています", "正在查看图片", "正在查看圖片", "이미지를 보는 중", "Mirando la imagen", "Olhando a imagem", "Analyse de l’image", "Bild wird angesehen"],
   ["Stop and insert", "止めて入れる", "停止并插入", "停止並插入", "중지하고 넣기", "Detener e insertar", "Parar e inserir", "Arrêter et insérer", "Stoppen und einfügen"],
 
@@ -125,6 +126,8 @@ export const ITEM: readonly StringRow[] = [
   ["Date and time", "日時", "日期和时间", "日期和時間", "날짜 및 시간", "Fecha y hora", "Data e hora", "Date et heure", "Datum und Uhrzeit"],
   ["Party size", "人数", "人数", "人數", "인원", "Personas", "Pessoas", "Nombre de personnes", "Personen"],
   ["Phone (required)", "電話（必須）", "电话（必填）", "電話（必填）", "전화(필수)", "Teléfono (obligatorio)", "Telefone (obrigatório)", "Téléphone (obligatoire)", "Telefon (Pflicht)"],
+  ["Phone (optional)", "電話（任意）", "电话（选填）", "電話（選填）", "전화(선택)", "Teléfono (opcional)", "Telefone (opcional)", "Téléphone (facultatif)", "Telefon (optional)"],
+  ["Email (required)", "メール（必須）", "邮箱（必填）", "電子郵件（必填）", "이메일(필수)", "Correo (obligatorio)", "E-mail (obrigatório)", "E-mail (obligatoire)", "E-Mail (erforderlich)"],
   ["Reserve", "予約する", "预约", "預約", "예약", "Reservar", "Reservar", "Réserver", "Reservieren"],
   ["Ship it", "これで出す", "就这样发布", "就這樣發布", "이대로 출시", "Publicarlo", "Lançar assim", "Le publier", "So veröffentlichen"],
   ["Going with this form", "このフォームで進めます", "按此表单进行", "按此表單進行", "이 양식으로 진행합니다", "Seguimos con este formulario", "Seguindo com este formulário", "On garde ce formulaire", "Es geht mit diesem Formular weiter"],

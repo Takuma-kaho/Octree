@@ -42,6 +42,18 @@
 .t-stream-w { opacity: 0; filter: blur(var(--stream-blur)); transition: opacity var(--stream-fade) var(--stream-ease), filter var(--stream-fade) var(--stream-ease); }
 .t-stream-w.is-in { opacity: 1; filter: blur(0); }
 
+/* 絵ができるまで（相談の答え、スレッドの作業中）。描いている間はドットがきらめき、できたら中心からまるく広がって出る */
+.ak-gen { position: relative; width: 100%; min-height: 200px; overflow: hidden; border: 1px solid var(--hair); border-radius: 12px; background: var(--ak-soft); }
+.ak-gen .dots { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(36, 1fr); grid-template-rows: repeat(27, 1fr); padding: 10px; transition: opacity .5s ease; }
+.ak-gen .dots i { width: 2px; height: 2px; align-self: center; justify-self: center; border-radius: .5px; background: color-mix(in srgb, var(--fg) 12%, transparent); animation: ak-twinkle 1800ms ease-in-out infinite; animation-delay: calc(var(--d) * 1ms); }
+@keyframes ak-twinkle { 0%, 55%, 100% { background: color-mix(in srgb, var(--fg) 12%, transparent); } 20% { background: color-mix(in srgb, var(--fg) 70%, transparent); } }
+.ak-gen .img { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 46px; background: var(--card); clip-path: circle(0% at 50% 50%); transition: clip-path 900ms var(--ease); }
+.ak-gen.is-revealed .img { clip-path: circle(80% at 50% 50%); }
+.ak-gen.is-revealed .dots { opacity: 0; }
+.ak-gen:is(.is-stopped, .is-revealed) .dots i { animation-play-state: paused; }
+.ak-gen .lab { position: absolute; bottom: 10px; left: 10px; z-index: 2; display: flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 999px; background: var(--popover); box-shadow: var(--pop-shadow); color: var(--muted); font-size: 12.5px; }
+.ak-gen .lab .ak-ic { width: 14px; height: 14px; color: var(--working); }
+
 /* 入力欄。＋ のトレイは、この後ろに重なる */
 .ak-cwrap { position: relative; flex: none; }
 .ak-comp { position: relative; z-index: 2; border: 1px solid var(--hair); border-radius: 14px; background: var(--card); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); transition: border-color .15s, box-shadow .15s; }

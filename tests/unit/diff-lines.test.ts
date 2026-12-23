@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import { DOING, THINK_STATES } from "../../app/renderer/data/labels";
+import { STRINGS } from "../../app/renderer/locales/strings";
 import { hasLine, lineAt, lineKey } from "../../app/renderer/screens/diff-lines";
 
 const at = { artifact_id: "art_1", path: "src/a:b.ts", side: "old", line: 12 } as const;
@@ -17,4 +19,9 @@ it("消した行は前のファイル、ほかは新しいファイルの番号�
   expect([has("old", 12), has("new", 21), has("new", 22)]).toEqual([true, true, true]);
   // 変わっていない行は、新しいほうの番号だけで指す
   expect([has("old", 11), has("new", 12), has("new", 23)]).toEqual([false, false, false]);
+});
+it("作業中の一言は、どれも訳の表に行がある", () => {
+  const table = new Set(STRINGS.map((row) => row[0]));
+  const lines = [...THINK_STATES, ...Object.values(DOING).map((s) => `${s} {x}`)];
+  expect(lines.filter((s) => !table.has(s))).toEqual([]);
 });
