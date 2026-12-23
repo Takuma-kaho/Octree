@@ -230,6 +230,22 @@ test("答えが届かなくても、相談・決まり・自動の作業・コ�
   await comment.fill("名前を変えて");
   await page.keyboard.press("Enter");
   await expect.poll(comments).toBe(2);
+  await expect(comment).toHaveCount(0);
+  // 待つあいだに書き足した分は欄に残り、そのまま次のコメントとして送れる
+  await shape(app, {
+    save_rule: { lose: 1 },
+    save_automation: { lose: 1 },
+    comment_on_diff: { wait: 200 }
+  });
+  await page.locator("[data-difcm]").nth(1).dispatchEvent("click");
+  await comment.fill("名前を変えて");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("短く");
+  await expect(comment).toHaveValue("短く");
+  await page.keyboard.press("Enter");
+  await expect(comment).toHaveCount(0);
+  expect((await get(page, "itm_D01")).messages.filter((m) => m.body === "短く")).toHaveLength(1);
+  expect(await comments()).toBe(3);
   // 決まりと自動の作業
   const { rules, automations } = await call<{ rules: unknown[]; automations: unknown[] }>(
     page,

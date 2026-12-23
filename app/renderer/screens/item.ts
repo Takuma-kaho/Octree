@@ -1350,6 +1350,12 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     const x = store.item(renderedId);
     if (x && near(e, "[data-draft]")) saveDraft(x.id).catch(failed(x.title));
   });
+  // コメントの欄が付いている、差分の行。あいだに、もう送ったコメントが並んでいることがある
+  const lineAbove = (box: Element | null | undefined): Element | null => {
+    let el = box?.previousElementSibling ?? null;
+    while (el && !el.matches(".dif-ln")) el = el.previousElementSibling;
+    return el;
+  };
   // 差分の1行。コメントの欄の名前にもする
   const lineOf = (at: HTMLElement, aid: string): { key: string; path: string; line: number } => {
     const line = Number(at.dataset.difcm),
@@ -1367,7 +1373,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       return;
     }
     if (t.matches("[data-difin]")) {
-      const at = t.closest(".dif-cm")?.previousElementSibling?.querySelector<HTMLElement>("[data-difcm]"),
+      const at = lineAbove(t.closest(".dif-cm"))?.querySelector<HTMLElement>("[data-difcm]"),
         aid = t.closest<HTMLElement>("[data-aid]")?.dataset.aid;
       if (at && aid) wrote(lineOf(at, aid).key, { text: t.value, refs: [] });
       return;
@@ -1934,7 +1940,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       const dsd = t.closest<HTMLElement>("[data-difsend]");
       if (dsd) {
         const box = dsd.closest(".dif-cm"),
-          at = box?.previousElementSibling?.querySelector<HTMLElement>("[data-difcm]");
+          at = lineAbove(box)?.querySelector<HTMLElement>("[data-difcm]");
         if (!box || !at || !x) return;
         const { key, path, line } = lineOf(at, aid),
           input = need<HTMLTextAreaElement>(box, "textarea"),
@@ -2147,7 +2153,9 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
         b?.querySelector<HTMLElement>("[data-difsend]")?.click();
       }
       if (e.key === "Escape") {
-        b?.previousElementSibling?.classList.remove("is-cm");
+        const ln = lineAbove(b);
+        // 送ったコメントが残っている行の印は、そのまま
+        if (ln?.nextElementSibling === b) ln?.classList.remove("is-cm");
         b?.remove();
       }
       return;
