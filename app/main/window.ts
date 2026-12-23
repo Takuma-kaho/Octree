@@ -1,5 +1,6 @@
 import { app, BrowserWindow, nativeTheme, shell } from "electron";
 import { join } from "node:path";
+import type { OctreeEvent } from "@shared/events";
 import { APP_ORIGIN } from "./protocol";
 import { keepBounds, loadBounds, MIN_SIZE } from "./window-state";
 
@@ -10,7 +11,7 @@ function openOutside(url: string): void {
   if (/^https?:\/\//.test(url)) void shell.openExternal(url);
 }
 
-export function createWindow(): BrowserWindow {
+export function createWindow(emit: (event: OctreeEvent) => void): BrowserWindow {
   const mac = process.platform === "darwin";
   const win = new BrowserWindow({
     ...loadBounds(),
@@ -34,6 +35,11 @@ export function createWindow(): BrowserWindow {
 
   keepBounds(win);
   win.once("ready-to-show", () => win.show());
+  const tell = (fullscreen: boolean): void => emit({ type: "window.changed", fullscreen });
+  win.on("enter-full-screen", () => tell(true));
+  win.on("leave-full-screen", () => tell(false));
+  // 開き直した画面は、いまの形を知らない
+  win.webContents.on("did-finish-load", () => tell(win.isFullScreen()));
 
   // 画面が外のページに移ること、新しい窓を開くことを止める（セキュリティ設計書 5-3）
   win.webContents.setWindowOpenHandler(({ url }) => {

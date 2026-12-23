@@ -1,6 +1,9 @@
 /* アプリの窓だけの決まり（試作品にはない）。
    窓のボタンは OS が同じ場所に出すので、試作品で描いていたものは場所だけ残して隠す */
 .traffic .tl { visibility: hidden; }
+/* フルスクリーンでは、窓のボタンが消える */
+html[data-os="mac"][data-fullscreen] .traffic { display: none; }
+html[data-os="mac"][data-fullscreen] .tr-top { padding-left: 18px; }
 /* Windows などは、OS が右上にボタンを出す */
 html[data-os="other"] .traffic { display: none; }
 html[data-os="other"] .chrome { padding-right: 144px; }

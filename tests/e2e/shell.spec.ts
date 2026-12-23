@@ -47,3 +47,38 @@ test("外のページへの移動と、新しい窓を止める", async ({ app, 
   expect(page.url()).toBe(before);
   expect(app.windows()).toHaveLength(1);
 });
+
+test("フルスクリーンのあいだだけ、左上のボタンを左端へ詰める", async ({ app, page }) => {
+  // 本当には切り替えず、窓が知らせたことにする
+  const say = (name: "enter-full-screen" | "leave-full-screen", full: boolean): Promise<void> =>
+    app.evaluate(
+      ({ BrowserWindow }, [event, now]) => {
+        const [win] = BrowserWindow.getAllWindows();
+        if (!win) throw new Error("window");
+        win.isFullScreen = () => now;
+        win.emit(event);
+      },
+      [name, full] as const
+    );
+  const mac = (await page.locator("html").getAttribute("data-os")) === "mac";
+  const left = (selector: string): Promise<number> =>
+    page.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().left));
+  const names = await left(".tr-name");
+  await say("enter-full-screen", true);
+  await expect.poll(() => left(".tr-name")).toBe(mac ? 18 : names);
+  await say("leave-full-screen", false);
+  await expect.poll(() => left(".tr-name")).toBe(names);
+
+  await enterInbox(page);
+  const [toggle, back] = [await left("#sidebarToggle"), await left("#navBack")];
+  await say("enter-full-screen", true);
+  await expect.poll(() => left("#sidebarToggle")).toBe(mac ? 14 : toggle);
+  // サイドバーと同じ幅の右は、動かない
+  expect(await left("#navBack")).toBe(back);
+  // 開き直しても、いまの形に合わせる
+  await page.reload();
+  await expect(page.locator(".ibx-row").first()).toBeVisible();
+  await expect.poll(() => left("#sidebarToggle")).toBe(mac ? 14 : toggle);
+  await say("leave-full-screen", false);
+  await expect.poll(() => left("#sidebarToggle")).toBe(toggle);
+});

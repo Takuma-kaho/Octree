@@ -31,6 +31,7 @@ import { initSettings, INDEX, NAME, type SettingsScreen } from "./screens/settin
 import { initTour, type Tour } from "./screens/tour";
 import { initWelcome, type Welcome } from "./screens/welcome";
 import type { Settings } from "@shared/model/settings";
+import { api } from "./api";
 import { store } from "./store";
 import { applyLook, prefs } from "./shell/prefs";
 import { flushDrafts, pruneDrafts } from "./shell/drafts";
@@ -43,6 +44,10 @@ import { esc, keysOf, must, near, need, oneOf } from "./shell/dom";
 const $ = (id: string): HTMLElement => must(document.getElementById(id), id);
 const button = (id: string): HTMLButtonElement => need<HTMLButtonElement>(document, `#${id}`);
 document.documentElement.dataset.os = new URLSearchParams(location.search).get("os") || "mac";
+// フルスクリーンでは窓のボタンがないので、場所を詰める（platform.css）
+api.on("window.changed", ({ fullscreen }) =>
+  document.documentElement.toggleAttribute("data-fullscreen", fullscreen)
+);
 
 // 裏から全部を受け取ってから描く。受け取れるまでは、少し間をあけてやり直す
 for (;;) {
