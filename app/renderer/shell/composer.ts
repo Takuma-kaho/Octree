@@ -4,7 +4,7 @@
 // - 狭いときは、考える深さ（Medium など）を隠し、モデル名は省略する（styles/agent-ui.css）
 // 押したときの動きは、各画面が data-ak-* を見て行う（send・mic・attach・model・addref・image・unref・file）
 import { IC, micHtml, sendHtml, type ModelPicker } from "./agent-ui";
-import type { Attachment, AttachmentView } from "@shared/model/item";
+import type { Attachment, AttachmentView, DiffComment } from "@shared/model/item";
 import { esc } from "./dom";
 import { preview } from "./previews";
 
@@ -21,15 +21,28 @@ export interface ArtRef {
   id: string;
   label: string;
 }
-export type Ref = FileRef | PinRef | ArtRef;
+// 差分の1行へのコメント。id は持たない（書き直したものは、送っている途中の前のものとは別）
+export type CommentRef = DiffComment & { kind: "comment" };
+export type Ref = FileRef | PinRef | ArtRef | CommentRef;
 // もう裏にあるもの（自動の作業を直すとき、前に付けたもの）
 export type KeptRef = AttachmentView & { kind: "image" | "file"; src: string };
-export const toAttachment = (r: Ref): Attachment =>
-  r.kind === "pin"
-    ? { kind: "pin", pin_id: r.id }
-    : r.kind === "artifact"
-      ? { kind: "artifact", artifact_id: r.id }
-      : r;
+// 裏に渡す形。コメントだけは、付けたものとは別に渡す
+export const toAttachments = (refs: Ref[]): Attachment[] =>
+  refs.flatMap((r): Attachment[] =>
+    r.kind === "comment"
+      ? []
+      : r.kind === "pin"
+        ? [{ kind: "pin", pin_id: r.id }]
+        : r.kind === "artifact"
+          ? [{ kind: "artifact", artifact_id: r.id }]
+          : [r]
+  );
+export const toComments = (refs: Ref[]): DiffComment[] =>
+  refs.flatMap((r) =>
+    r.kind === "comment"
+      ? [{ artifact_id: r.artifact_id, path: r.path, side: r.side, line: r.line, body: r.body }]
+      : []
+  );
 
 // o：{ input, text, placeholder, aria, refs, unrefAttr, rec, tray, trayOn, picker, modelOn, anim, cls, file, accept }
 // - input：入力欄につける印（例 data-askin）。キーの動きは各画面がこれで見分ける
@@ -87,12 +100,15 @@ const pinChip = (id: string, n: number, label: string, rm = ""): string =>
   `<span class="ak-ref" data-ak-flash="${esc(id)}" title="Show Pin ${n}"><span class="pin">${n}</span>${esc(label)}${rm}</span>`;
 const docChip = (name: string, rm = ""): string =>
   `<span class="ak-ref is-art">${IC.doc}${esc(name)}${rm}</span>`;
+const placeOf = (c: DiffComment): string => `${c.path.split("/").at(-1) ?? ""}:${c.line}`;
 
-// つけたもののチップ（画像・ピン・成果物・ファイル）。× で外す
+// つけたもののチップ（画像・ピン・成果物・ファイル・行へのコメント）。× で外す
 export function refHtml(r: Ref | KeptRef, i: number, unrefAttr = "data-ak-unref"): string {
   const rm = `<button type="button" class="x" ${unrefAttr}="${i}" aria-label="Remove">${IC.x}</button>`;
   if (r.kind === "image") return thumb("src" in r ? imageUrl(r.src) : preview(r), r.name, rm);
   if (r.kind === "pin") return pinChip(r.id, r.n, r.label, rm);
+  if (r.kind === "comment")
+    return `<span class="ak-ref is-line" data-ak-line="${i}" title="${esc(`${r.path}:${r.line}`)}">${IC.chat}<span translate="no">${esc(placeOf(r))}</span>${rm}</span>`;
   return docChip(r.kind === "artifact" ? r.label : r.name, rm);
 }
 // 送ったあとのチップ。名前だけでは分からないもの（ピンの場所など）は、label で補う
@@ -101,6 +117,11 @@ export function viewHtml(a: AttachmentView, label?: string): string {
   if (a.kind === "pin") return pinChip(a.src ?? "", Number(/\d+/.exec(a.name)?.[0] ?? 0), label ?? "");
   return docChip(label ?? a.name);
 }
+// 送ったあとのコメント。どの行に何を書いたかの一覧
+export const commentsHtml = (list: DiffComment[]): string =>
+  list.length
+    ? `<ul class="ak-cmts">${list.map((c) => `<li><code title="${esc(`${c.path}:${c.line}`)}">${esc(placeOf(c))}</code><span translate="no">${esc(c.body)}</span></li>`).join("")}</ul>`
+    : "";
 
 // ＋ のトレイ（入力欄と同じ幅で、入力欄の後ろに重なる）
 // refs：つけられるもの（ピン・成果物）。imgAttr・fileAttr：画像・ファイルの行につける印（fileAttr がなければファイルの行は出さない）

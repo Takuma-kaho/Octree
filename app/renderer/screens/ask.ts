@@ -18,12 +18,11 @@ import {
   IC as BASE_IC,
   av,
   createModelPicker,
-  engineName,
-  engineOf,
   pickByNumber,
   sendHtml,
   bindMotionCleanup,
-  matrix,
+  drawingLabel,
+  genHtml,
   thinkHtml as thinkBox,
   swapThinkText,
   streamIn,
@@ -41,7 +40,7 @@ import { tries } from "../shell/tries";
 import { here } from "../shell/turn";
 import {
   composerHtml as composer,
-  toAttachment,
+  toAttachments,
   trayHtml as tray,
   viewHtml,
   type ArtRef,
@@ -458,22 +457,19 @@ export function initAsk({
 
   // 「直したらどう見える？」の絵：ドットがきらめいてから、まるく広がって見える
   function hydrateGen(x: ItemSummary): void {
-    const done = `${IC.ok}<span>Mock · not sent to ${esc(engineName(engineOf(x.source) ?? "claude_code"))}</span>`;
+    const done = `${IC.ok}<span>Preview · not applied yet</span>`;
     el.querySelectorAll<HTMLElement>(".ak-gen").forEach((g) => {
       const id = g.closest<HTMLElement>(".ak-ai")?.dataset.turn;
       const t = turns(x).find((y) => y.id === id);
       if (!t) return;
       const p = play(t);
       const fields = (g.dataset.fields || "").split("|").filter(Boolean);
-      const lab = p.revealed
-        ? done
-        : t.state === "stopped"
-          ? "<span>Stopped</span>"
-          : `${matrix("twinkle")}<span>Drawing…</span>`;
+      const lab = p.revealed ? done : t.state === "stopped" ? "<span>Stopped</span>" : drawingLabel();
       if (!g.firstElementChild)
-        g.innerHTML = `<div class="dots">${Array.from({ length: 36 * 27 }, () => `<i style="--d:${Math.round(Math.random() * 1800)}"></i>`).join("")}</div>
-        <div class="img"><h5>${esc(g.dataset.title || "")}</h5>${fields.map((f) => `<div class="f${f.startsWith("+") ? " is-new" : ""}">${esc(f.replace(/^\+/, ""))}<span></span></div>`).join("")}${g.dataset.button ? `<div class="b">${esc(g.dataset.button)}</div>` : ""}</div>
-        <div class="lab">${lab}</div>`;
+        g.innerHTML = genHtml(
+          `<h5>${esc(g.dataset.title || "")}</h5>${fields.map((f) => `<div class="f${f.startsWith("+") ? " is-new" : ""}">${esc(f.replace(/^\+/, ""))}<span></span></div>`).join("")}${g.dataset.button ? `<div class="b">${esc(g.dataset.button)}</div>` : ""}`,
+          lab
+        );
       if (p.revealed) g.classList.add("is-revealed");
       else if (t.state === "stopped") g.classList.add("is-stopped");
       else if (!p.streaming && !p.revealing) {
@@ -517,7 +513,7 @@ export function initAsk({
       sent.send("ask", (refs) => ({
         item_id: x.id,
         question,
-        attachments: refs.map(toAttachment),
+        attachments: toAttachments(refs),
         choice,
         replace_turn_id: again?.id ?? null
       }))

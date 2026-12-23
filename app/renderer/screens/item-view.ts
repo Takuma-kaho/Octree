@@ -4,7 +4,7 @@ import type { Artifact, ArtifactContent } from "@shared/model/artifact";
 import type { ItemDetail, ItemSummary, Message } from "@shared/model/item";
 import { sourceMark } from "../shell/sidebar-nav";
 import { engineName, engineOf } from "../shell/agent-ui";
-import { imageUrl } from "../shell/composer";
+import { commentsHtml, imageUrl } from "../shell/composer";
 import { timeLabel } from "../shell/prefs";
 import { safeColor } from "../shell/project-mark";
 import { esc } from "../shell/dom";
@@ -17,7 +17,8 @@ import {
   planHtml,
   POST_LOOKS,
   postImage,
-  type ChartView
+  type ChartView,
+  type LineNotes
 } from "./artifacts";
 
 export const ago = (at: number): string => timeLabel(at, { suffix: " ago" });
@@ -76,7 +77,8 @@ export function shotHtml(src: string, name: string, more = ""): string {
   const kind = MOCKS.find((k) => k === demo(src));
   return `<div class="shot${kind ? ` ${kind}` : ""}">${kind ? mockShot(kind) : picture(src, name)}${more}</div>`;
 }
-const postHtmlImage = (img: { name: string; src: string } | undefined, small = false): string => {
+// AI が作った画像（投稿の見本、スレッドの作業中にできたもの）
+export const madeImage = (img: { name: string; src: string } | undefined, small = false): string => {
   if (!img) return "";
   const d = demo(img.src);
   return d === null ? picture(img.src, img.name) : postImage(Number(d), small);
@@ -106,14 +108,14 @@ function postHtml(a: Of<"post">): string {
   const looks = images
     .map(
       (img, i) =>
-        `<button type="button" class="gen-pick${i === chosen_image ? " is-on" : ""}" data-postvar="${i}" aria-label="${esc(img.name)}" title="${esc(img.name)}">${postHtmlImage(img, true)}</button>`
+        `<button type="button" class="gen-pick${i === chosen_image ? " is-on" : ""}" data-postvar="${i}" aria-label="${esc(img.name)}" title="${esc(img.name)}">${madeImage(img, true)}</button>`
     )
     .join("");
   const more =
     images.length < POST_LOOKS.length
       ? `<button type="button" class="gen-new" data-postnew title="Make another" aria-label="Make another"${busy ? " disabled" : ""}>${busy ? '<span class="gen-spin"></span>' : '<svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>'}</button>`
       : "";
-  return `<div class="xp is-big" data-aid="${esc(a.id)}"><div class="xp-h"><span class="xp-av">${esc([...account_name][0] ?? "")}</span><span class="xp-nm"><b>${esc(account_name)}</b><small>${esc(account)}</small></span></div><div class="xp-tx">${esc(text)}</div><div class="xp-img">${postHtmlImage(images[chosen_image])}</div><div class="gen-row">${looks}${more}</div></div>`;
+  return `<div class="xp is-big" data-aid="${esc(a.id)}"><div class="xp-h"><span class="xp-av">${esc([...account_name][0] ?? "")}</span><span class="xp-nm"><b>${esc(account_name)}</b><small>${esc(account)}</small></span></div><div class="xp-tx">${esc(text)}</div><div class="xp-img">${madeImage(images[chosen_image])}</div><div class="gen-row">${looks}${more}</div></div>`;
 }
 // 写真をくらべる：並べる｜重ねてスライド
 function photosPane(a: Of<"image">): string {
@@ -150,7 +152,7 @@ function openable(a: Of<OpenKind>, i: number, isOpen: boolean, sel: number): str
   if (isKind(a, "image"))
     return `<div class="${cls}" style="max-width:360px" ${at}>${cardHead("Photos", a.content.caption)}<div class="itm-photos2">${a.content.images.map((p) => `<div>${photoHtml(p)}</div>`).join("")}</div></div>`;
   if (isKind(a, "post"))
-    return `<div class="${cls}" style="max-width:420px" ${at}>${cardHead("Post on X", "", sourceMark("x"))}<div class="itm-post-body"><div>${esc(a.content.text)}</div><div class="img">${postHtmlImage(a.content.images[a.content.chosen_image])}</div></div></div>`;
+    return `<div class="${cls}" style="max-width:420px" ${at}>${cardHead("Post on X", "", sourceMark("x"))}<div class="itm-post-body"><div>${esc(a.content.text)}</div><div class="img">${madeImage(a.content.images[a.content.chosen_image])}</div></div></div>`;
   return "";
 }
 
@@ -221,34 +223,26 @@ function formPage(a: Of<"prototype">, page: number): string {
   const { fields = [], button = "" } = a.content.demo ?? {};
   return `<div class="pv-form"><h3>ご予約</h3><p class="sub">喫茶ミナト</p>${fields.map((f) => `<div class="fld">${esc(f)}<span></span></div>`).join("")}<div class="btn">${esc(button)}</div></div>`;
 }
-export function paneCanvas(a: Of<OpenKind>, d: ItemDetail, sel = 0, page = 0): string {
+export function paneCanvas(
+  a: Of<OpenKind>,
+  d: ItemDetail,
+  notes: Omit<LineNotes, "sent">,
+  sel = 0,
+  page = 0
+): string {
   if (isKind(a, "prototype")) return formPage(a, page);
   if (isKind(a, "comparison")) return `<div class="pv-compare">${optsHtml(a, sel, "choose")}</div>`;
   if (isKind(a, "code_change"))
-    return `<div data-aid="${esc(a.id)}">${diffHtml(a.content.files, artState(a.id).folded, diffComments(d, a))}</div>`;
+    return `<div data-aid="${esc(a.id)}">${diffHtml(a.id, a.content.files, artState(a.id).folded, { ...notes, sent: d.messages.flatMap((m) => m.comments) })}</div>`;
   if (isKind(a, "image")) return photosPane(a);
   return isKind(a, "post") ? postHtml(a) : "";
-}
-
-// ---------- 差分の行へのコメント ----------
-// 「ファイル:行」を付けた自分の1通。本文には並べず、差分の行の下に出す
-const lineOf = (m: Message): string | null =>
-  m.author_kind === "user" && m.label && /:\d+$/.test(m.label) ? m.label : null;
-function diffComments(d: ItemDetail, a: Of<"code_change">): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  for (const m of d.messages) {
-    const at = lineOf(m);
-    if (!at || !a.content.files.some((f) => at.startsWith(`${f.path}:`))) continue;
-    out.set(at, [...(out.get(at) ?? []), m.body ?? ""]);
-  }
-  return out;
 }
 
 // ---------- やり取り ----------
 const paras = (m: Message): string[] => (m.body ?? "").split("\n\n").filter(Boolean);
 const artsOf = (d: ItemDetail, m: Message): Artifact[] => d.artifacts.filter((a) => a.message_id === m.id);
-// 本文に並べる1通（下書きは下の枠に、行へのコメントは差分に出す）
-const shown = (m: Message): boolean => m.kind !== "draft" && !lineOf(m);
+// 本文に並べる1通（下書きは下の枠に出す）
+const shown = (m: Message): boolean => m.kind !== "draft";
 export const earlier = (d: ItemDetail): Message[] =>
   d.messages.filter((m) => m.seq < d.current_from_seq && shown(m));
 export const current = (d: ItemDetail): Message[] =>
@@ -282,7 +276,7 @@ export function histHtml(d: ItemDetail): string {
         : agentMark(m, d.item);
     const ps = [m.headline, ...paras(m)].filter((p) => p !== null);
     const hide = mid && i > 0 && i < list.length - 1;
-    return `<div class="itm-hrow${me ? " is-you" : ""}" data-hrow${hide ? " hidden" : ""}><button type="button" class="itm-hl" data-hl>${mark}<span class="tx">${esc(ps[0] ?? "")}</span><span class="t">${ago(m.at)}</span></button><div class="itm-hfull" hidden>${ps.map((p) => `<p class="itm-p">${esc(p)}</p>`).join("")}${artsOf(
+    return `<div class="itm-hrow${me ? " is-you" : ""}" data-hrow${hide ? " hidden" : ""}><button type="button" class="itm-hl" data-hl>${mark}<span class="tx">${esc(ps[0] ?? m.comments[0]?.body ?? "")}</span><span class="t">${ago(m.at)}</span></button><div class="itm-hfull" hidden>${ps.map((p) => `<p class="itm-p">${esc(p)}</p>`).join("")}${commentsHtml(m.comments)}${artsOf(
       d,
       m
     )
@@ -306,7 +300,7 @@ export function turnHtml(m: Message, d: ItemDetail, ctx: ArtContext): string {
     .map((a) => artifact(a, ctx))
     .join("");
   if (m.author_kind === "user")
-    return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:#7a7a7a">中</span><b>You</b><span class="t">${t}</span></div>${ps.map((p) => `<p class="itm-p">${esc(p)}</p>`).join("")}</div>`;
+    return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:#7a7a7a">中</span><b>You</b><span class="t">${t}</span></div>${ps.map((p) => `<p class="itm-p">${esc(p)}</p>`).join("")}${commentsHtml(m.comments)}</div>`;
   if (m.author_kind === "person")
     return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:${safeColor(m.author_color)}">${esc(initial(m))}</span><b>${esc(m.author_name ?? "")}</b><span class="sub">${esc(m.author_address ?? "")}</span><span class="t">${sourceMark(x.source)} ${t}</span></div>${ps.map((p) => `<p class="itm-p">${esc(p)}</p>`).join("")}${arts}</div>`;
   // 答えを待って止まっているのは、許可を聞いているときだけ

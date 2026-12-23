@@ -73,7 +73,12 @@ export type Detail = {
   draft: { body: string } | null;
   decision: { reply_text: string | null } | null;
   proposal: { options: { id: string; next_kind: string }[] } | null;
-  messages: { author_kind: string; body: string | null; attachments: { name: string }[] }[];
+  messages: {
+    author_kind: string;
+    body: string | null;
+    attachments: { name: string }[];
+    comments: { side: string; line: number; body: string }[];
+  }[];
   ask: { turns: { question: string; answer: string; state: string; attachments: { name: string }[] }[] };
   automation_id: string | null;
   run: { folder_path: string | null; separate_copy: boolean; choice: { model: string } } | null;

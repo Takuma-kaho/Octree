@@ -360,7 +360,6 @@ test("日本語の変換を確定する Enter では、どの欄からも送ら�
     "reply",
     "ask",
     "hide",
-    "comment_on_diff",
     "reply_thread",
     "start_thread",
     "create_project",

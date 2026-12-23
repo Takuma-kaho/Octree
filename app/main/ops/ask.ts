@@ -3,12 +3,11 @@ import type { Artifact } from "@shared/model/artifact";
 import { Pin } from "@shared/model/item";
 import { all, id, insert, one, run, update, type Db } from "../db";
 import { artifact, currentRun } from "../db/items";
-import { enqueue } from "../db/effects";
 import { promote, answerFor } from "../demo/content";
 import { POST_LOOKS } from "../demo/looks";
 import { attach } from "./attachments";
-import { changed, fail, getItem, required, type Context } from "./context";
-import { getTurn, notifyTurn, writeMessage } from "./messages";
+import { fail, getItem, required, type Context } from "./context";
+import { getTurn, notifyTurn } from "./messages";
 import { available } from "./providers";
 import { services, type Operations } from "./services";
 
@@ -147,32 +146,6 @@ export const askHandlers: Operations<keyof typeof askOps> = {
     for (const row of all(db, "SELECT id FROM pins WHERE artifact_id=? AND NOT sent ORDER BY rowid", a.id))
       update(db, "pins", String(row.id), { n: ++n });
     return pinList(ctx, a);
-  },
-  comment_on_diff(ctx, { artifact_id, path, line, body }) {
-    const { db } = ctx;
-    const a = getArtifact(db, artifact_id);
-    if (a.content.kind !== "code_change" || !a.content.files.some((f) => f.path === path) || line < 1)
-      fail("not_found");
-    const session = required(currentRun(db, a.item_id));
-    available(db, session.choice.engine, false);
-    const message = writeMessage(ctx, a.item_id, {
-      kind: "message",
-      body: body.trim(),
-      label: path + ":" + line,
-      author_kind: "user",
-      trust: "user"
-    });
-    enqueue(
-      db,
-      ctx.opId,
-      ctx.now,
-      "prompt_engine",
-      { item_id: a.item_id, artifact_id, path, line, body: message.body },
-      ctx.now,
-      session.id
-    );
-    changed(ctx, a.item_id, true);
-    return { message };
   },
   pick_variant(ctx, { artifact_id, index }) {
     return choose(ctx, getArtifact(ctx.db, artifact_id), index);

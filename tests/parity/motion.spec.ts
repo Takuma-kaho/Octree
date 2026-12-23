@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { disposeSharedPrototype, launchAppSide, launchParityPair } from "./harness";
+import { knownDifferencesForScene } from "./known-differences";
 import { compareMotion, motionsOf, watchMotion } from "./motion";
 import { ALL_PARITY_GROUPS, enterCleanInbox, row, type ParityGroup } from "./scenes";
 
@@ -91,7 +92,8 @@ test.describe("試作品とアプリの動きの一致", () => {
           await test.step(scene.id, async () => {
             const proto = await motionsOf(pair.proto.page, scene.run);
             const app = await motionsOf(pair.app.page, scene.run);
-            expect.soft(compareMotion(proto, app), scene.id).toEqual([]);
+            const dropped = knownDifferencesForScene(scene.id).flatMap((k) => k.droppedMotions ?? []);
+            expect.soft(compareMotion(proto, app, dropped), scene.id).toEqual([]);
           });
         }
       } finally {

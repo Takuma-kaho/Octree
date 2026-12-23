@@ -10,7 +10,8 @@ export type KnownDifferenceId =
   | "background-thread-shows-its-mode"
   | "keys-list-has-stop"
   | "project-parts-are-separate"
-  | "project-menu-replaces-dialog";
+  | "project-menu-replaces-dialog"
+  | "thread-streams-what-it-is-doing";
 
 export type KnownDifference = {
   id: KnownDifferenceId;
@@ -20,6 +21,8 @@ export type KnownDifference = {
   affectedScenes: readonly string[];
   // アプリ側で修正が入ったときに、見比べで許容する領域のセレクタ（最小限に絞る）
   allowedSelectors: readonly string[];
+  // やめた動き。動きの見比べで、アプリになくてよいもの
+  droppedMotions?: readonly string[];
 };
 
 const ITEMS = [
@@ -131,6 +134,16 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     affectedScenes: ["settings-dialog-project-edit"],
     // 開いたものの影が、まわりの行にもかかる
     allowedSelectors: [".st-scroll", ".pe-layer > *"]
+  },
+  {
+    id: "thread-streams-what-it-is-doing",
+    summary: "作業中は、いま何をしているかを、記録の下に考え中と同じ部品で流す",
+    prototypeBehavior: "エンジンの最新の一文の左で、緑の点が点滅する。いま何をしているかは出ない",
+    intendedAppBehavior:
+      "文はふつうに出し（点の分だけ左へ寄る）、いちばん下に「{x} を直しています」などを流す",
+    affectedScenes: ["thread-P01", "thread-sent-finished", "act-thread-reply"],
+    allowedSelectors: [".nt-now", ".nt-think"],
+    droppedMotions: ["nt-pulse@nt-pulse"]
   }
 ];
 

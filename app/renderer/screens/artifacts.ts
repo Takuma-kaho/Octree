@@ -6,7 +6,10 @@
 // - グラフ：1本の棒グラフ。目盛り、いつもの線、乗せると数字。表に切り替えられる
 // - 計画：日数の線表
 import type { ArtifactContent } from "@shared/model/artifact";
+import type { DiffComment } from "@shared/model/item";
+import { ic as icon, IC as ICON } from "../shell/agent-ui";
 import { esc } from "../shell/dom";
+import { lineKey, numbered } from "./diff-lines";
 
 // ---------- 案の画面（設定画面の3つの案） ----------
 const tg = (on: boolean): string => `<span class="mk-tg${on ? " on" : ""}"></span>`;
@@ -201,30 +204,55 @@ function hl(code: string): string {
   return out.join("");
 }
 type Content<K extends ArtifactContent["kind"]> = Extract<ArtifactContent, { kind: K }>;
-// comments：「ファイル:行」ごとの、自分のコメント
+
+// 差分の行の下に出すもの
+export interface LineNotes {
+  // ＋ を出すか（返信できるときだけ）
+  add: boolean;
+  sent: DiffComment[];
+  // まだ送っていない自分のコメント（1行に1つ）と、書いている途中の欄の文（鍵は lineKey）
+  mine: DiffComment[];
+  writing: ReadonlyMap<string, string>;
+}
+const trash = icon('<path d="M3.5 4.5h9M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>');
+function notesHtml(key: string, { sent, mine, writing }: LineNotes): string {
+  const at = `data-line="${esc(key)}"`,
+    here = (c: DiffComment): boolean => lineKey(c) === key,
+    text = writing.get(key),
+    own = mine.find(here);
+  const said = sent
+    .filter(here)
+    .map((c) => `<div class="dif-cmt"><span class="nt-me"></span><p translate="no">${esc(c.body)}</p></div>`)
+    .join("");
+  if (text !== undefined)
+    return `${said}<div class="dif-cm" data-key="write:${esc(key)}" ${at}><textarea rows="1" data-difin="${esc(key)}" placeholder="How should this line change?" aria-label="Comment">${esc(text)}</textarea><div class="acts"><button type="button" data-difno>Cancel</button><button type="button" class="is-main" data-difok${text.trim() ? "" : " disabled"}>Add comment <kbd>↵</kbd></button></div></div>`;
+  return own
+    ? `${said}<div class="dif-cmt is-mine" data-key="mine:${esc(key)}" ${at}>${ICON.chat}<button type="button" class="tx" data-difcm title="Edit comment" translate="no">${esc(own.body)}</button><button type="button" class="x" data-difrm aria-label="Delete comment" title="Delete comment">${trash}</button></div>`
+    : said;
+}
 export function diffHtml(
+  artifact_id: string,
   files: Content<"code_change">["files"],
   folded: ReadonlySet<number>,
-  comments: ReadonlyMap<string, string[]>
+  notes: LineNotes
 ): string {
   return `<div class="dif">${files
-    .map(({ path, added, removed, hunk: h }, fi) => {
+    .map((f, fi) => {
+      const { path, added, removed, hunk: h } = f;
       const shut = folded.has(fi);
       const head = `<button type="button" class="dif-fh" data-fold="${fi}" aria-expanded="${!shut}"><svg class="chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg><span class="nm">${esc(path)}</span><span class="add">+${added}</span><span class="del">${removed ? `−${removed}` : ""}</span></button>`;
       if (shut || !h) return head;
-      let o = h.old_start,
-        n = h.new_start;
-      const rows = h.lines
-        .map(({ sign: k, text: s }) => {
-          const ol = k === "+" ? "" : o++;
-          const nl = k === "-" ? "" : n++;
+      const rows = numbered(f)
+        .map(({ sign: k, text: s, was, now }) => {
           const cls = k === "+" ? "a" : k === "-" ? "r" : "";
-          // 消した行は、前のファイルの行の番号で指す
-          const line = nl === "" ? ol : nl;
-          const said = (k === "-" ? [] : (comments.get(`${path}:${line}`) ?? []))
-            .map((c) => `<div class="dif-cmt"><span class="nt-me"></span><p>${esc(c)}</p></div>`)
-            .join("");
-          return `<div class="dif-ln ${cls}${said ? " is-cm" : ""}"><button type="button" class="dif-add" data-difcm="${line}" data-difpath="${esc(path)}" tabindex="-1" aria-label="Comment">+</button><span class="no">${ol}</span><span class="no">${nl}</span><span class="sg">${k === " " ? "" : k === "-" ? "−" : "+"}</span><code>${hl(s)}</code></div>${said}`;
+          const key = lineKey({
+            artifact_id,
+            path,
+            side: now === null ? "old" : "new",
+            line: now ?? was ?? 0
+          });
+          const said = notesHtml(key, notes);
+          return `<div class="dif-ln ${cls}" data-line="${esc(key)}">${notes.add ? '<button type="button" class="dif-add" data-difcm tabindex="-1" aria-label="Comment">+</button>' : ""}<span class="no">${was ?? ""}</span><span class="no">${now ?? ""}</span><span class="sg">${k === " " ? "" : k === "-" ? "−" : "+"}</span><code>${hl(s)}</code></div>${said}`;
         })
         .join("");
       return `${head}${rows}${h.more ? `<button type="button" class="dif-more" data-difmore title="${h.more} more lines" aria-label="${h.more} more lines"><svg viewBox="0 0 16 16"><path d="M5 6.5 8 3.5l3 3M5 9.5l3 3 3-3"/></svg></button>` : ""}`;

@@ -193,7 +193,7 @@ test("変換の途中で答えが届いても、確定した文だけが欄に�
   await expect(field(page)).toHaveValue("続けて確認して");
 });
 
-test("答えが届かなくても、相談・決まり・自動の作業・コメントは2つにならない", async ({ app, page }) => {
+test("答えが届かなくても、相談・決まり・自動の作業は2つにならない", async ({ app, page }) => {
   await enterInbox(page);
   await row(page, FORM).click();
   await page.keyboard.press("a");
@@ -201,8 +201,7 @@ test("答えが届かなくても、相談・決まり・自動の作業・コ�
   await shape(app, {
     ask: { lose: 1 },
     save_rule: { lose: 1 },
-    save_automation: { lose: 1 },
-    comment_on_diff: { lose: 1 }
+    save_automation: { lose: 1 }
   });
   // 読んでいるあいだに1文字書いて、消してから送り直す
   await asking(page).fill("この画像は？");
@@ -215,37 +214,6 @@ test("答えが届かなくても、相談・決まり・自動の作業・コ�
   await expect(asking(page)).toHaveValue("");
   expect((await get(page, FORM)).ask.turns).toHaveLength(1);
   await page.locator("#navBack").click();
-  // 差分へのコメント。欄を空にしてから書いた同じ文は、2つ目のコメント
-  await row(page, "itm_D01").click();
-  await page.locator('#item .itm-doc [data-pane="0"]').click();
-  await page.locator("[data-difcm]").first().dispatchEvent("click");
-  const comment = page.locator("[data-difin]"),
-    comments = async (): Promise<number> =>
-      (await get(page, "itm_D01")).messages.filter((m) => m.body === "名前を変えて").length;
-  await comment.fill("名前を変えて");
-  await page.keyboard.press("Enter");
-  await expect.poll(comments).toBe(1);
-  await expect(failure(page)).toBeVisible();
-  await comment.fill("");
-  await comment.fill("名前を変えて");
-  await page.keyboard.press("Enter");
-  await expect.poll(comments).toBe(2);
-  await expect(comment).toHaveCount(0);
-  // 待つあいだに書き足した分は欄に残り、そのまま次のコメントとして送れる
-  await shape(app, {
-    save_rule: { lose: 1 },
-    save_automation: { lose: 1 },
-    comment_on_diff: { wait: 200 }
-  });
-  await page.locator("[data-difcm]").nth(1).dispatchEvent("click");
-  await comment.fill("名前を変えて");
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("短く");
-  await expect(comment).toHaveValue("短く");
-  await page.keyboard.press("Enter");
-  await expect(comment).toHaveCount(0);
-  expect((await get(page, "itm_D01")).messages.filter((m) => m.body === "短く")).toHaveLength(1);
-  expect(await comments()).toBe(3);
   // 決まりと自動の作業
   const { rules, automations } = await call<{ rules: unknown[]; automations: unknown[] }>(
     page,

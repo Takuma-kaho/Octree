@@ -1,6 +1,5 @@
 import { services } from "../../app/main/ops/services";
 import { expect, it, vi } from "vitest";
-import { one } from "../../app/main/db";
 import { fixture } from "./fixture";
 
 const choice = {
@@ -14,7 +13,6 @@ const ask = { item_id: "itm_D11", question: "電話の理由", choice, attachmen
 const pin = { artifact_id: "art_D11_1", page: 0, path: "form", fx: 0.1, fy: 0.4, x: 33, y: 72 };
 const missing = { error: { code: "not_found" } },
   invalid = { error: { code: "invalid_request" } };
-const comment = { artifact_id: "art_D01_1", path: "src/sync/queue.ts", line: 13, body: "変数を変えて" };
 const post = { artifact_id: "art_D07_1" };
 it("考え中を先に出し、回答の表示途中で止め、続けてから同じ場所を置き換える", () => {
   const { call, advance, events } = fixture();
@@ -69,7 +67,9 @@ it("考え中の停止とリセットは古い回答を届けない。下書き�
   });
   call("ask", { ...ask, item_id: "itm_D06" });
   advance(3000);
-  expect(call("get_item", { item_id: "itm_D06" }).ask.turns[0]?.answer).toContain("Go with this plan");
+  expect(call("get_item", { item_id: "itm_D06" }).ask.turns[0]?.answer).toContain(
+    "おすすめは1つ目の選択肢です"
+  );
   call("ask", ask);
   call("reset_ask", { item_id: ask.item_id });
   const n = events().length;
@@ -93,16 +93,8 @@ it("送信済みのピンの番号は固定し、未送信だけを詰める", (
   call("reset_ask", key);
   expect(call("get_item", key)).toMatchObject({ pins: [], ask: { turns: [] } });
 });
-it("差分コメントを作業に渡し、画像案を選択・追加する", () => {
-  const { call, invoke, db, advance } = fixture();
-  expect(call("comment_on_diff", comment).message).toMatchObject({
-    label: "src/sync/queue.ts:13",
-    body: comment.body
-  });
-  advance(0);
-  expect(one(db, "SELECT event_type FROM run_events WHERE run_id='run_D01'")?.event_type).toBe(
-    "prompt_engine"
-  );
+it("画像案を選択・追加する", () => {
+  const { call, invoke } = fixture();
   expect(invoke("pick_variant", { ...post, index: 3 })).toMatchObject(invalid);
   expect(call("pick_variant", { ...post, index: 1 }).artifact.content).toMatchObject({ chosen_image: 1 });
   expect(call("make_another", post).artifact.content).toMatchObject({
@@ -117,8 +109,8 @@ it("見つからない相談・成果物と利用できないエンジンを断�
     expect(invoke(name, { turn_id: "bad", shown_answer: "" })).toMatchObject(missing);
   for (const name of ["ask", "reset_ask"])
     expect(invoke(name, { ...ask, item_id: "bad" })).toMatchObject(missing);
-  for (const name of ["add_pin", "comment_on_diff", "pick_variant", "make_another"])
-    expect(invoke(name, { ...pin, ...comment, artifact_id: "bad", index: 0 })).toMatchObject(missing);
+  for (const name of ["add_pin", "pick_variant", "make_another"])
+    expect(invoke(name, { ...pin, artifact_id: "bad", index: 0 })).toMatchObject(missing);
   expect(invoke("remove_pin", { pin_id: "bad" })).toMatchObject(missing);
   expect(invoke("ask", { ...ask, question: " " })).toMatchObject(invalid);
   const { turn } = call("ask", ask);
@@ -134,8 +126,7 @@ it("見つからない相談・成果物と利用できないエンジンを断�
   for (const [op, input] of [
     ["ask", ask],
     ["make_another", post],
-    ["resume_ask", { turn_id: turn.id }],
-    ["comment_on_diff", comment]
+    ["resume_ask", { turn_id: turn.id }]
   ] as const)
     expect(invoke(op, input)).toMatchObject({ error: { code: "agent_unavailable" } });
 });
@@ -155,19 +146,6 @@ it("考え中の再開は同じ速度と考える量で頼む", () => {
   call("stop_ask", { turn_id: turn.id, shown_answer: "" });
   call("resume_ask", { turn_id: turn.id });
   expect(spy.mock.calls[1]?.[2]).toEqual({ ...choice, permission: "ask", effort: "high", speed: "fast" });
-});
-
-it("停止中に残した差分コメントは再開してから渡す", () => {
-  const { call, advance, db } = fixture();
-  const key = { item_id: "itm_D01" };
-  call("stop_run", key);
-  call("comment_on_diff", comment);
-  advance(5000);
-  const delivered = () => one(db, "SELECT event_type FROM run_events WHERE run_id='run_D01'");
-  expect(delivered()).toBeUndefined();
-  call("resume_run", key);
-  advance(0);
-  expect(delivered()?.event_type).toBe("prompt_engine");
 });
 
 it("やり直すとき、付けたものを渡さなければ、前に付けた画像とピンをそのまま使う", () => {
