@@ -574,6 +574,7 @@ async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
           await page.keyboard.press("Escape");
         }
       } else if (pg === "apps") {
+        await page.locator('[data-st-app="con_01"]').click();
         await page.locator('[data-st-menu="feed-con_01"]').click();
         findings.push(...(await inspectOpenMenus(page, lang, "settings-apps-feed")));
         await page.keyboard.press("Escape");
