@@ -23,7 +23,9 @@ export async function watchMotion(page: Page): Promise<void> {
     // 状態の印（is-…）ではない、はじめの class を部品の名前にする
     const nameOf = (el: Element): string =>
       [...el.classList].find((c) => !c.startsWith("is-")) ?? el.tagName.toLowerCase();
-    const tick = (now: number): void => {
+    const tick = (): void => {
+      // 渡される時刻は、そのコマの始まり。手順を始めた時刻より前のことがあり、始まった動きを数えそこねる
+      const now = performance.now();
       for (const a of document.getAnimations()) {
         const effect = a.effect;
         if (seen.has(a) || !(effect instanceof KeyframeEffect) || !effect.target) continue;

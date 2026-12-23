@@ -20,6 +20,16 @@ const either = (attr: string, ...values: string[]): string =>
   `:is(${values.map((v) => `[${attr}="${v}"]`).join(", ")})`;
 export const row = (id: string): string => `.ibx-row${either("data-id", id, `itm_${id}`)}`;
 
+// 練習のページの、出てくる動きが終わるまで待つ。何ページも続けて進む場面で使う。
+// クリックは部品が止まって見えるまで待つだけなので、動きの終わりぎわに次へ進むと、最後の数ミリ秒だけ切れることがある
+const landed = (page: Page): Promise<void> =>
+  page.evaluate(async () => {
+    const parts = [...document.querySelectorAll(".tr-tx, .tr-card")];
+    await Promise.allSettled(parts.flatMap((el) => el.getAnimations()).map((a) => a.finished));
+    // 終わったことが、動きの記録にも届くまで
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+
 const ALL_DECIDE_ITEMS = [
   "D01",
   "D02",
@@ -194,21 +204,36 @@ export const FIRST_RUN_GROUP: ParityGroup = {
       // 決めるページで選択肢 2 を選んだ経路のまとめ（既知差分 practice-summary-matches-choice の対象）
       id: "tour-end-choice2",
       run: async (page) => {
+        await landed(page);
         await page.locator('.tr-card [data-tr="again"]').click();
+        await landed(page);
         await page.locator('.tr-card button[data-tr="next"]').click();
+        await landed(page);
         await page.locator('.tr-card [data-tr="opt"][data-i="1"]').click();
         await page.locator(".tr-card.is-stop").waitFor({ state: "visible" });
+        await landed(page);
         await page.locator('.tr-card [data-tr="halt"]').click();
+        await landed(page);
         await page.locator('.tr-card [data-tr="halt"]').click();
+        await landed(page);
         await page.locator('.tr-card button[data-tr="next"]').click();
+        await landed(page);
         await page.keyboard.press("x");
+        await landed(page);
         await page.locator('.tr-card button[data-tr="next"]').click();
+        await landed(page);
         await page.locator('.tr-card button[data-tr="next"]').click();
+        await landed(page);
         await page.locator('.tr-card [data-tr="skip1"]').click();
+        await landed(page);
         await page.locator('.tr-card [data-tr="pri"]').click();
+        await landed(page);
         await page.locator('.tr-prih [data-setpri="urgent"]').click();
+        await landed(page);
         await page.locator('.tr-card button[data-tr="next"]').click();
+        await landed(page);
         await page.locator('.tr-card [data-tr="ask"]').click();
+        await landed(page);
         await page.locator('.tr-card button[data-tr="next"]').click();
         await page.locator(".tr-card.is-end").waitFor({ state: "visible" });
       }
