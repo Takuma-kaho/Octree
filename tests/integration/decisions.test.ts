@@ -103,7 +103,13 @@ it("別の確認IDに同じ選択肢で答えることはできない", () => {
   expect(call("get_item", input).request?.id).toBe("req_01");
 });
 
-const line = { path: "src/sync/queue.ts", side: "old", line: 13, body: "重複を避けて" } as const;
+const line = {
+  artifact_id: "art_D01_1",
+  path: "src/sync/queue.ts",
+  side: "old",
+  line: 13,
+  body: "重複を避けて"
+} as const;
 const feedback = {
   item_id: "itm_D01",
   body: "",

@@ -8,7 +8,7 @@
 // - 動きと部品は shell/agent-ui.ts（右パネルと共通）
 // - スレッドの中身（1通ずつ）は裏が持つ。ここが持つのは、書きかけと、箱の下で選んでいる途中のものだけ
 import type { Engine, Mode, Priority, Source } from "@shared/codes";
-import type { ItemDetail, ItemSummary, Message } from "@shared/model/item";
+import type { DiffComment, ItemDetail, ItemSummary, Message } from "@shared/model/item";
 import { HEARD, SUGGESTIONS, THINK_STATES } from "../data/labels";
 import { once, store } from "../store";
 import { sourceMark } from "../shell/sidebar-nav";
@@ -16,12 +16,12 @@ import { captureSegs, playSegs } from "../shell/seg";
 import { PRI_NAME, PRI_ORDER, priBars } from "../shell/pri-menu";
 import { readBoxChoices, type BoxSettings } from "../shell/box-choices";
 import {
+  commentsHtml,
   composerHtml as composer,
-  toAttachment,
+  toAttachments,
   trayHtml as tray,
   viewHtml,
-  type FileRef,
-  type Ref
+  type FileRef
 } from "../shell/composer";
 import { attachTo } from "../shell/attach";
 import { draftBox, draftOf, setDraft } from "../shell/drafts";
@@ -145,7 +145,7 @@ export interface NewThread {
 
 // スレッドに並ぶ1つ。裏の1通（Message）を、見せる形に直したもの
 type Entry =
-  | { k: "you"; text: string; at: number; auto: boolean; refs: Message["attachments"] }
+  | { k: "you"; text: string; at: number; auto: boolean; refs: Message["attachments"]; notes: DiffComment[] }
   | { k: "head"; engine: Engine; model: string; at: number }
   | { k: "p" | "s"; text: string }
   | { k: "cmd"; text: string; res: string; out: string; bad: boolean }
@@ -198,7 +198,14 @@ function entries(messages: Message[], x: ItemSummary): Entry[] {
       out.push(
         m.to
           ? { k: "sent", to: m.to, text, at: m.at }
-          : { k: "you", text, at: m.at, auto: m.label === "Automation", refs: m.attachments }
+          : {
+              k: "you",
+              text,
+              at: m.at,
+              auto: m.label === "Automation",
+              refs: m.attachments,
+              notes: m.comments
+            }
       );
     else if (text) out.push({ k: "s", text });
   }
@@ -233,9 +240,9 @@ function threadOf(d: ItemDetail): Entry[] {
               at: decision.at
             }
           ]
-        : [{ k: "you", text: decision.reply_text, at: decision.at, auto: false, refs: [] }]
+        : [{ k: "you", text: decision.reply_text, at: decision.at, auto: false, refs: [], notes: [] }]
       : decision.chosen_label
-        ? [{ k: "you", text: decision.chosen_label, at: decision.at, auto: false, refs: [] }]
+        ? [{ k: "you", text: decision.chosen_label, at: decision.at, auto: false, refs: [], notes: [] }]
         : [];
   const later = after.filter((m) => m !== said);
   // 決めた結果の一行。続きを頼んだあとは、案件の一言が変わっているので出さない
@@ -532,7 +539,7 @@ export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThr
       return `<div class="nt-end is-done">${IC.check}<span>${esc(e.text)}</span><span class="t">${ago(e.at)}</span></div>`;
     if (e.k === "wait") return `<div class="nt-end is-wait">${IC.clock}<span>${esc(e.text)}</span></div>`;
     if (e.k === "you")
-      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">${e.auto ? "Automation · " : ""}${ago(e.at)}</span></div>${e.refs.length ? `<div class="ak-attrow">${e.refs.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("")}</div>` : ""}${e.text ? `<p>${esc(e.text)}</p>` : ""}</div>`;
+      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">${e.auto ? "Automation · " : ""}${ago(e.at)}</span></div>${e.refs.length ? `<div class="ak-attrow">${e.refs.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("")}</div>` : ""}${e.text ? `<p>${esc(e.text)}</p>` : ""}${commentsHtml(e.notes)}</div>`;
     if (e.k === "head")
       return `<div class="nt-who is-agent">${av(e.engine)}<b>${engineName(e.engine)}</b><span class="t">${esc(e.model)} · ${ago(e.at)}</span></div>`;
     if (e.k === "s") return `<div class="nt-step">${esc(e.text)}</div>`;
@@ -773,15 +780,14 @@ ${esc(e.out)}</pre></details>`;
       if (key === boxKey()) fillField(field(), text);
     });
     const sent = press(target, { refs: now.refs, stay: here(look) });
-    const body = sent.text.trim(),
-      files = (refs: Ref[]) => refs.map(toAttachment);
+    const body = sent.text.trim();
     sending = true;
     try {
       if (t) {
         const out = await sent.send("reply_thread", (refs) => ({
           item_id: t.id,
           body,
-          attachments: files(refs),
+          attachments: toAttachments(refs),
           choice
         }));
         if (out) await replied(t.id, sent);
@@ -789,7 +795,7 @@ ${esc(e.out)}</pre></details>`;
       }
       const out = await sent.send("start_thread", (refs) => ({
         text: body,
-        attachments: files(refs),
+        attachments: toAttachments(refs),
         project_id: made.proj === "auto" ? null : made.proj,
         folder_id: made.proj === "auto" ? null : made.folder,
         separate_copy: made.copy,

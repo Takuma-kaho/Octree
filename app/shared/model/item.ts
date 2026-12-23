@@ -48,6 +48,7 @@ export type AttachmentView = z.infer<typeof AttachmentView>;
 
 // 差分の1行へのコメント。消した行は old（前のファイルの行の番号）、ほかは new で指す
 export const DiffComment = z.object({
+  artifact_id: z.string(),
   path: z.string(),
   side: C.DiffSide,
   line: z.number().int().min(1),

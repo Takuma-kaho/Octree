@@ -629,18 +629,31 @@ button.pane-chip svg { width: 13px; height: 13px; fill: none; stroke: currentCol
 .itm-bodywrap.is-open .itm-bodymore svg { transform: rotate(180deg); }
 .dif-ln { position: relative; }
 .dif-add { position: absolute; top: 2px; left: 3px; display: none; place-items: center; width: 16px; height: 16px; border-radius: 4px; background: #4C8DF6; color: #fff; font: 600 13px/1 var(--font-sans); }
-.dif-ln:hover .dif-add, .dif-ln.is-cm .dif-add { display: grid; }
+.dif-ln:hover .dif-add { display: grid; }
 .dif-more { display: flex; align-items: center; width: 100%; height: 22px; padding: 0 0 0 22px; background: color-mix(in srgb, #4F7BE0 7%, transparent); color: var(--muted); }
 .dif-more:hover { background: color-mix(in srgb, #4F7BE0 14%, transparent); color: var(--fg); }
 .dif-more svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.dif-cm, .dif-cmt { display: flex; gap: 9px; margin: 6px 12px 8px 40px; font-family: var(--font-sans); font-size: 14px; }
-.dif-cm { align-items: flex-end; padding: 8px 8px 8px 10px; border: 1px solid var(--hair); border-radius: 12px; background: var(--card); box-shadow: 0 4px 14px rgba(0, 0, 0, .07); }
-.dif-cm .nt-me, .dif-cmt .nt-me { width: 18px; height: 18px; margin-bottom: 3px; }
-.dif-cm textarea { flex: 1; min-height: 24px; max-height: 120px; field-sizing: content; padding: 1px 0; resize: none; border: 0; outline: 0; background: none; color: var(--fg); font: inherit; line-height: 1.5; }
-.dif-send { display: grid; flex: none; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--fg); color: var(--card); }
-.dif-send svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.dif-cmt { align-items: flex-start; padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, #4C8DF6 9%, transparent); }
-.dif-cmt p { margin: 0; line-height: 1.5; }
+.dif-ln.is-flash { animation: dif-flash 1.2s var(--ease); }
+@keyframes dif-flash { 0%, 40% { box-shadow: inset 0 0 0 999px color-mix(in srgb, #4C8DF6 26%, transparent); } 100% { box-shadow: inset 0 0 0 999px transparent; } }
+/* 行へのコメント。cm：書いている途中の欄。cmt：コメント（is-mine はまだ送っていないもの。押すと書き直せる） */
+.dif-cm, .dif-cmt { margin: 6px 12px 8px 40px; font-family: var(--font-sans); font-size: 14px; }
+.dif-cm { padding: 8px 8px 8px 12px; border: 1px solid var(--hair); border-radius: 12px; background: var(--card); box-shadow: 0 4px 14px rgba(0, 0, 0, .07); }
+.dif-cm textarea { display: block; width: 100%; min-height: 24px; max-height: 120px; field-sizing: content; padding: 1px 0; resize: none; border: 0; outline: 0; background: none; color: var(--fg); font: inherit; line-height: 1.5; }
+.dif-cm textarea::placeholder { color: var(--muted); }
+.dif-cm .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.dif-cm .acts button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 8px; font-size: 13px; white-space: nowrap; }
+.dif-cm .acts button:hover { background: var(--hover); }
+.dif-cm .acts .is-main, .dif-cm .acts .is-main:hover { background: var(--fg); color: var(--card); }
+.dif-cm .acts .is-main:disabled { opacity: .3; cursor: default; }
+.dif-cm .acts .is-main kbd { border-color: transparent; background: color-mix(in srgb, var(--card) 20%, transparent); color: inherit; }
+.dif-cmt { display: flex; align-items: flex-start; gap: 9px; padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, #4C8DF6 9%, transparent); line-height: 1.5; }
+.dif-cmt .nt-me { width: 18px; height: 18px; }
+.dif-cmt p, .dif-cmt .tx { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.dif-cmt > .ak-ic { width: 16px; height: 21px; color: #4C8DF6; }
+.dif-cmt .tx { padding: 0; font: inherit; text-align: left; }
+.dif-cmt .x { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--muted); }
+.dif-cmt .x:hover { background: var(--hover); color: var(--fg); }
+.dif-cmt .x .ak-ic { width: 15px; height: 15px; }
 
 /* ---- 返信欄：相談・新しいスレッドと同じ入力欄（shell/composer.js）。下に浮かぶ形だけここで ---- */
 .itm-replywrap .ak-comp { background: var(--popover); box-shadow: var(--pop-shadow); animation: itm-pop .2s var(--ease) both; }

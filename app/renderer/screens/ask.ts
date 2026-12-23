@@ -41,7 +41,7 @@ import { tries } from "../shell/tries";
 import { here } from "../shell/turn";
 import {
   composerHtml as composer,
-  toAttachment,
+  toAttachments,
   trayHtml as tray,
   viewHtml,
   type ArtRef,
@@ -517,7 +517,7 @@ export function initAsk({
       sent.send("ask", (refs) => ({
         item_id: x.id,
         question,
-        attachments: refs.map(toAttachment),
+        attachments: toAttachments(refs),
         choice,
         replace_turn_id: again?.id ?? null
       }))

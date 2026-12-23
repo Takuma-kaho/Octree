@@ -34,6 +34,9 @@ export const IC = {
   image: ic(
     '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><circle cx="6" cy="6.5" r="1.2"/><path d="M13.5 10.5 10 7.5l-6 5.5"/>'
   ),
+  chat: ic(
+    '<path d="M13.5 7.8c0 2.8-2.5 5-5.5 5-.9 0-1.8-.2-2.5-.5l-3 1.2 1-2.6c-.6-.9-1-2-1-3.1 0-2.8 2.5-5 5.5-5s5.5 2.2 5.5 5Z"/>'
+  ),
   search: ic('<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/>'),
   star: '<svg class="ak-star" viewBox="0 0 16 16"><path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6Z"/></svg>',
   bolt: '<svg class="ak-bolt" viewBox="0 0 16 16"><path d="M9 1.8 3.5 9h4l-.8 5.2L12.5 7h-4Z"/></svg>'

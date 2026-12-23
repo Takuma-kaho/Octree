@@ -85,6 +85,14 @@
 .ak-thumb { position: relative; flex: none; width: 52px; height: 40px; border: 1px solid var(--hair); border-radius: 8px; background: var(--ak-soft) center / cover no-repeat; }
 .ak-thumb .x { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; }
 
+/* 差分の行へのコメントのチップ（押すと、その行を見せる）と、送ったあとの一覧 */
+.ak-ref.is-line { padding-left: 7px; border-color: var(--hair); background: var(--card); font-variant-numeric: tabular-nums; }
+.ak-ref.is-line > .ak-ic { width: 14px; height: 14px; color: #4C8DF6; }
+.ak-cmts { display: grid; gap: 5px; margin: 9px 0 0; padding: 0; font-size: 14px; list-style: none; }
+.ak-cmts li { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.ak-cmts code { flex: none; color: var(--muted); font-family: var(--mono); font-size: 12.5px; }
+.ak-cmts span { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+
 /* ＋ と @ のトレイ：入力欄と同じ幅で、入力欄の後ろから重なって出る（地の色を変えて、カードが重なって見える） */
 .ak-tray { position: absolute; right: 0; bottom: calc(100% - 16px); left: 0; z-index: 1; padding: 8px 6px 22px; border: 1px solid var(--hair); border-radius: 14px; background: color-mix(in srgb, var(--fg) 5.5%, var(--card)); }
 .ak-tray.is-new { animation: ak-tray .26s var(--ease) both; }

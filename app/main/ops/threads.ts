@@ -207,7 +207,7 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
     run(
       db,
       `UPDATE effect_outbox SET status='cancelled',completed_at=? WHERE status='pending'
-      AND kind NOT IN ('answer_request','send_outbound') AND json_extract(payload,'$.artifact_id') IS NULL
+      AND kind NOT IN ('answer_request','send_outbound')
       AND coalesce(json_array_length(payload,'$.comments'),0)=0
       AND (run_id=? OR json_extract(payload,'$.item_id')=?)`,
       now,

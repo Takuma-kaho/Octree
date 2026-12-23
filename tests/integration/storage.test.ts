@@ -37,7 +37,9 @@ it("保存先を選んで書き出し、すべて消したらデモに戻る", a
     expect(b.call("save_draft", { item_id: "itm_D04", body: "private: contact+octree@example.org" }).ok).toBe(
       true
     );
-    const comments = [{ path: "src/sync/queue.ts", side: "new", line: 13, body: "この順番で" }];
+    const comments = [
+      { artifact_id: "art_D01_1", path: "src/sync/queue.ts", side: "new", line: 13, body: "この順番で" }
+    ];
     expect(
       b.call("reply", { item_id: "itm_D01", body: "", choice: null, attachments: [], comments }).ok
     ).toBe(true);

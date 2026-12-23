@@ -17,7 +17,7 @@ import type { ItemDetail, ItemSummary, Pin } from "@shared/model/item";
 import type { Priority } from "@shared/codes";
 import type { OpOutput } from "@shared/ops";
 import { HEARD, SOURCES } from "../data/labels";
-import { isRunning, once, store } from "../store";
+import { once, store } from "../store";
 import { sourceMark } from "../shell/sidebar-nav";
 import { initAsk, type AskPanel } from "./ask";
 import { bindSash, readWidth, writeWidth } from "../shell/sash";
@@ -46,7 +46,7 @@ import { failed, undoFailed, type Aim } from "../shell/failure";
 import { covered, FIELD, onKeys, whenCovered } from "../shell/front";
 import { fillField, keepFocus, paint, repaint, typed, whenTyped } from "../shell/paint";
 import { onePress } from "../shell/press";
-import { isReading, press, wrote, type Box, type Press } from "../shell/send";
+import { isReading, press, type Box, type Press, type Written } from "../shell/send";
 import { toast as notify } from "../shell/toast";
 import { tries } from "../shell/tries";
 import { here, newTurn } from "../shell/turn";
@@ -55,8 +55,10 @@ import {
   composerHtml as composer,
   trayHtml as tray,
   fitInput,
-  toAttachment,
+  toAttachments,
+  toComments,
   type ArtRef,
+  type CommentRef,
   type PinRef,
   type Ref
 } from "../shell/composer";
@@ -77,6 +79,7 @@ import {
   type Of,
   type OpenKind
 } from "./item-view";
+import { hasLine, lineAt, lineKey } from "./diff-lines";
 
 // 列の幅（px）。CLOSE_DRAG：最小幅からさらにこれだけ引くと、その列を閉じる（左サイドバーと同じ）
 const COLS = {
@@ -193,6 +196,9 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   let pageMenu = false;
   let zoomIdx: number | null = null; // 大きく見ている選択肢の絵
   const chosen: Record<string, number> = {}; // 案件ごとに、いま選んでいる選択肢（はじめはおすすめ＝0）
+  // 案件ごとの、書いている途中のコメントの欄（行 → 文）。追加したら、返信の書きかけに移す
+  const writing = new Map<string, Map<string, string>>();
+  let putBackTo: string | null = null; // 取り消して、返信の書きかけを戻した案件。次に出したら欄を開く
 
   root.innerHTML = `
     <div class="itm-left">
@@ -280,8 +286,16 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
         const p = pins.find((q) => q.id === r.id);
         return p ? [{ ...r, n: p.n }] : [];
       }
+      // もう差分に出ていない行へのコメントは、裏が受けない
+      if (r.kind === "comment") return diffOf(r) ? [r] : [];
       return r.kind !== "artifact" || artifacts.some((a) => a.id === r.id) ? [r] : [];
     });
+  };
+  // コメントを書いた差分。もうその行が出ていなければ undefined
+  const diffOf = (c: CommentRef): Of<"code_change"> | undefined => {
+    const x = item(),
+      a = x && detail(x).artifacts.find((b) => b.id === c.artifact_id);
+    return a && isKind(a, "code_change") && hasLine(a.content.files, c) ? a : undefined;
   };
   const selIdx = (x: ItemSummary): number => chosen[x.id] ?? 0;
 
@@ -346,17 +360,35 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       page = p.page;
       renderPane();
     }
-    if (tabbed && paneTab !== "art") {
-      paneTab = "art";
-      layout();
-      renderPane();
-      renderAsk();
-    }
+    showArt();
     const pin = paneEl.querySelector<HTMLElement>(`.pane-pin[data-pin="${CSS.escape(id)}"]`);
-    if (!pin) return;
-    pin.classList.remove("is-flash");
-    void pin.offsetWidth;
-    pin.classList.add("is-flash");
+    if (pin) flash(pin);
+  };
+  const flash = (el: HTMLElement): void => {
+    el.classList.remove("is-flash");
+    void el.offsetWidth;
+    el.classList.add("is-flash");
+  };
+  // タブで切り替えている幅で相談を見ていたら、成果物に移す
+  const showArt = (): void => {
+    if (!tabbed || paneTab === "art") return;
+    paneTab = "art";
+    layout();
+    renderPane();
+    renderAsk();
+  };
+  // コメントのチップを押したら、その行を見せて光らせる
+  const flashLine = (r: Ref | undefined): void => {
+    const art = r?.kind === "comment" ? diffOf(r) : undefined;
+    if (r?.kind !== "comment" || !art) return;
+    const idx = paneArts.findIndex((a) => a.id === art.id);
+    if (paneIdx !== idx) openPane(idx);
+    showArt();
+    artState(art.id).folded.delete(art.content.files.findIndex((f) => f.path === r.path));
+    renderPane(true);
+    const row = paneEl.querySelector<HTMLElement>(`.dif-ln[data-line="${CSS.escape(lineKey(r))}"]`);
+    row?.scrollIntoView({ block: "center" });
+    if (row) flash(row);
   };
 
   // 右の相談パネル。ピンや成果物を参照に選べるようにする
@@ -684,7 +716,8 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       void docEl.offsetWidth;
       docEl.classList.add("is-entering");
     }
-    mode = "pill";
+    mode = putBackTo === x.id ? "reply" : "pill";
+    putBackTo = null;
     layout();
     renderPane();
     renderDock();
@@ -750,8 +783,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     whenTyped(() => {
       if (item()?.id !== id) return;
       redrawDoc();
-      // 差分の行に書いている途中のコメントを、消さない
-      if (!paneEl.querySelector(".dif-cm")) renderPane();
+      renderPane();
     });
   }
   // できごとが届いたとき。書いている途中の文、開いているメニュー、スクロールの位置は、そのまま残す
@@ -762,7 +794,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       if (!waits(x)) cancelVoice();
       redrawDoc();
       if (menu === "metapri" && !root.querySelector(".itm-prihost .ak-menu")) renderMenu();
-      if (!paneEl.querySelector(".dif-cm")) renderPane(true);
+      renderPane(true);
       renderDock(true);
       askPanel.update();
       chrome(x);
@@ -898,7 +930,8 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       // すぐに移す。少しでも遅れると、続けて押した Esc が、欄ではなく画面を閉じる
       const t = replyInput();
       if (!t) return;
-      if (quiet) return fitInput(t);
+      // 差分の行にコメントを書いている途中なら、カーソルはそのまま
+      if (quiet || document.activeElement?.matches("[data-difin]")) return fitInput(t);
       t.focus();
       t.setSelectionRange(t.value.length, t.value.length);
       requestAnimationFrame(() => fitInput(t));
@@ -1010,7 +1043,10 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   function renderPane(quiet = false): void {
     const a = openArt(),
       x = item(),
-      draw = quiet ? repaint : paint;
+      put = quiet ? repaint : paint,
+      // 差分の行に書いている途中なら、カーソルは欄に残す
+      draw = (el: HTMLElement, html: string): void =>
+        document.activeElement?.matches("[data-difin]") ? keepFocus(el, () => put(el, html)) : put(el, html);
     if (!a || !x) return draw(paneEl, "");
     const isForm = isKind(a, "prototype");
     const prevSegs = captureSegs(paneEl);
@@ -1039,7 +1075,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
         <button type="button" class="chrome-btn" data-closepane aria-label="Close" title="Close">${ICON.close}</button>
       </div>
       <div class="pane-body${commenting ? " is-commenting" : ""}">
-        <div class="pane-canvas" style="--fw:${isForm ? DEVICE[device] : "620px"}">${paneCanvas(a, detail(x), selIdx(x), page)}</div>
+        <div class="pane-canvas" style="--fw:${isForm ? DEVICE[device] : "620px"}">${paneCanvas(a, detail(x), lineNotes(x), selIdx(x), page)}</div>
       </div>
       <div class="pane-foot"><div class="pane-seg is-round" data-seg="mode"><button type="button" class="${commenting ? "" : "is-on"}" data-comment="0">${ICON.pointer}Interact</button><button type="button" class="${commenting ? "is-on" : ""}" data-comment="1">${ICON.reply}Comment</button></div></div>
       <div class="pane-dock"></div>`
@@ -1049,12 +1085,14 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   }
 
   // ---------- ピンを置く ----------
-  // 押した部品を、canvas からの道順（子の番号の並び）で覚える
+  // 押した部品を、canvas からの道順（子の番号の並び）で覚える。差分の行の下に出すコメントは、数に入れない
+  const partsOf = (el: Element | null): Element[] =>
+    [...(el?.children ?? [])].filter((c) => !c.matches(".pane-pin, .dif-cm, .dif-cmt"));
   function pathOf(from: Element, canvas: Element): number[] | null {
     const path: number[] = [];
     let el: Element | null = from;
     while (el && el !== canvas) {
-      path.unshift([...(el.parentElement?.children ?? [])].indexOf(el));
+      path.unshift(partsOf(el.parentElement).indexOf(el));
       el = el.parentElement;
     }
     return el === canvas ? path : null;
@@ -1062,8 +1100,8 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   function elOf(path: string, canvas: Element): Element | null {
     let el = canvas;
     for (const i of path ? path.split("/") : []) {
-      const next = el.children[Number(i)];
-      if (!next || next.classList.contains("pane-pin")) return null;
+      const next = partsOf(el)[Number(i)];
+      if (!next) return null;
       el = next;
     }
     return el === canvas ? null : el;
@@ -1377,18 +1415,84 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     const x = store.item(renderedId);
     if (x && near(e, "[data-draft]")) saveDraft(x.id).catch(failed(x.title));
   });
-  // コメントの欄が付いている、差分の行。あいだに、もう送ったコメントが並んでいることがある
-  const lineAbove = (box: Element | null | undefined): Element | null => {
-    let el = box?.previousElementSibling ?? null;
-    while (el && !el.matches(".dif-ln")) el = el.previousElementSibling;
-    return el;
+  // ---------- 差分の行へのコメント ----------
+  // 書いている途中の欄は writing、追加したものは返信の書きかけが持つ。送るのは返信の欄から、まとめて1回
+  const linesOf = (id: string): Map<string, string> => {
+    const lines = writing.get(id) ?? new Map<string, string>();
+    writing.set(id, lines);
+    return lines;
   };
-  // 差分の1行。コメントの欄の名前にもする
-  const lineOf = (at: HTMLElement, aid: string): { key: string; path: string; line: number } => {
-    const line = Number(at.dataset.difcm),
-      path = at.dataset.difpath ?? "";
-    return { key: `diff:${aid}:${path}:${line}`, path, line };
-  };
+  const commentsOf = (id: string): CommentRef[] =>
+    draftOf(replyKey({ id })).refs.filter((r) => r.kind === "comment");
+  const lineNotes = (x: ItemSummary): Parameters<typeof paneCanvas>[2] => ({
+    add: isAgent(x) && waits(x),
+    mine: commentsOf(x.id),
+    writing: linesOf(x.id)
+  });
+  // その行へのコメントを入れ替える（body がなければ外す）。並びは、ファイルと行の順
+  function setComment(id: string, at: string, body?: string): void {
+    const all = draftOf(replyKey({ id })).refs;
+    const rest = commentsOf(id).filter((c) => lineKey(c) !== at);
+    if (body) rest.push({ kind: "comment", ...lineAt(at), body });
+    rest.sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line);
+    setDraft(replyKey({ id }), { refs: [...all.filter((r) => r.kind !== "comment"), ...rest] });
+  }
+  const lineInput = (at: string): HTMLTextAreaElement | null =>
+    paneEl.querySelector<HTMLTextAreaElement>(`[data-difin="${CSS.escape(at)}"]`);
+  // 行の下に欄を開く。もうコメントがあれば、続きから書き直す
+  function writeLine(x: ItemSummary, at: string): void {
+    const lines = linesOf(x.id);
+    // 何も書いていないほかの欄は閉じる
+    for (const [key, text] of lines) if (!text.trim()) lines.delete(key);
+    if (!lines.has(at)) lines.set(at, commentsOf(x.id).find((c) => lineKey(c) === at)?.body ?? "");
+    renderPane(true);
+    const t = lineInput(at);
+    t?.focus();
+    t?.setSelectionRange(t.value.length, t.value.length);
+  }
+  function closeLine(x: { id: string }, at: string): void {
+    linesOf(x.id).delete(at);
+    renderPane(true);
+    // カーソルを放すと、次の1文字が画面のキーになる
+    if (mode === "reply") replyInput()?.focus();
+  }
+  function addComment(at: string): void {
+    const x = item(),
+      body = x && linesOf(x.id).get(at)?.trim();
+    if (!x || !body) return;
+    // もう片づいた。どうなったかだけを伝えて、文は残す
+    if (!waits(x)) return void notify(x.title, x.ai_line ?? "Done");
+    cancelVoice();
+    setComment(x.id, at, body);
+    linesOf(x.id).delete(at);
+    mode = "reply";
+    renderPane(true);
+    renderDock();
+  }
+  // 続けて押した同じ ↵ で、返信まで送らないように
+  function addByKey(at: string): void {
+    addComment(at);
+    onePress()();
+  }
+  // 欄のボタンや余白を押しても、カーソルは欄に残す
+  root.addEventListener("mousedown", (e) => {
+    if (near(e, ".dif-cm") && !hits(e, "textarea")) e.preventDefault();
+  });
+  // 差分の行への操作。どれでもなければ false
+  function onLineClick(t: Element): boolean {
+    const at = t.closest<HTMLElement>("[data-line]")?.dataset.line,
+      x = item();
+    if (at === undefined || !x) return false;
+    if (t.closest("[data-difcm]")) writeLine(x, at);
+    else if (t.closest("[data-difok]")) addComment(at);
+    else if (t.closest("[data-difno]")) closeLine(x, at);
+    else if (t.closest("[data-difrm]")) {
+      setComment(x.id, at);
+      renderPane(true);
+      renderDock(true);
+    } else return !!t.closest(".dif-cm");
+    return true;
+  }
   root.addEventListener("input", (e) => {
     // 写真を重ねてくらべるつまみ
     const t = fieldAt(e, "input, textarea");
@@ -1400,9 +1504,10 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       return;
     }
     if (t.matches("[data-difin]")) {
-      const at = lineAbove(t.closest(".dif-cm"))?.querySelector<HTMLElement>("[data-difcm]"),
-        aid = t.closest<HTMLElement>("[data-aid]")?.dataset.aid;
-      if (at && aid) wrote(lineOf(at, aid).key, { text: t.value, refs: [] });
+      const x = shownItem();
+      if (x) linesOf(x.id).set(t.dataset.difin ?? "", t.value);
+      const add = t.closest(".dif-cm")?.querySelector<HTMLButtonElement>("[data-difok]");
+      if (add) add.disabled = !t.value.trim();
       return;
     }
     if (t.matches("[data-replyin]")) {
@@ -1462,7 +1567,9 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     work: (x: ItemSummary) => Promise<Settled | null>,
     aim: Aim = {},
     before = 0,
-    untouched = here(look)
+    untouched = here(look),
+    // 取り消したときに、一緒に戻すもの
+    back?: () => void
   ): Promise<void> {
     if (!x || !canAct(x)) return;
     acting = x.id;
@@ -1473,7 +1580,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       const out = await work(x);
       if (out) {
         await typed();
-        await moveOn(x, out, untouched);
+        await moveOn(x, out, untouched, back);
       }
     } catch (error) {
       failed(x.title, aim)(error);
@@ -1504,10 +1611,15 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       t && textIn(t)
     ];
   };
-  async function moveOn(x: ItemSummary, out: Settled, untouched: () => boolean): Promise<void> {
+  async function moveOn(
+    x: ItemSummary,
+    out: Settled,
+    untouched: () => boolean,
+    back?: () => void
+  ): Promise<void> {
     const ids = order(),
       at = ids.indexOf(x.id);
-    const tell = (): void => toast(x, out.item.ai_line ?? "", out.undo?.id, ids);
+    const tell = (): void => toast(x, out.item.ai_line ?? "", out.undo?.id, ids, back);
     // 待っているあいだにほかの案件へ移ったか、閉じたか、何かを始めていたら、そのまま
     if (wanted !== x.id || !isOpen() || !untouched()) return tell();
     list = ids.filter((id) => id !== x.id);
@@ -1629,13 +1741,20 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   // 移っている途中の案件が出ても、ユーザーがほかを選んだことにはならない
   const placeNow = (): unknown[] => [isOpen() && askOpen, isOpen() ? wanted : null];
   // 決めたあとの知らせ。Z と O は、この案件へ戻る（ids：戻ったときに前後に動く並び）
-  function toast(x: ItemSummary, status: string, undo_id: string | undefined, ids: string[]): void {
+  function toast(
+    x: ItemSummary,
+    status: string,
+    undo_id: string | undefined,
+    ids: string[],
+    back?: () => void
+  ): void {
     if (undo_id === undefined) return void notify(x.title, status);
     const undo = (): void => {
       // 取り消せると分かるまで、動いている途中の移動はやめない。待つあいだにほかを選んだら、そちらを残す
       const stay = here(placeNow);
       void once(`undo:${undo_id}`, () => store.call("undo", { undo_id })).then((out) => {
         if (!out) return;
+        back?.();
         shown.close();
         whenTyped(() => stay() && onReopen(x.id, ids));
       }, undoFailed(x.title));
@@ -1658,14 +1777,30 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   const sendReply = (
     x: ItemSummary,
     sent: Press,
-    choice: ReturnType<typeof replyPicker.choice> | null
+    choice: ReturnType<typeof replyPicker.choice> | null,
+    given: (refs: Ref[]) => void
   ): Promise<OpOutput<"reply"> | null> =>
-    sent.send("reply", (refs) => ({
-      item_id: x.id,
-      body: sent.text.trim(),
-      attachments: refs.map(toAttachment),
-      choice
-    }));
+    sent.send("reply", (refs) => {
+      given(refs);
+      return {
+        item_id: x.id,
+        body: sent.text.trim(),
+        attachments: toAttachments(refs),
+        comments: toComments(refs),
+        choice
+      };
+    });
+  // 取り消した返信を、書きかけに戻す。そのあとに書いたものがあれば、その前に足す（同じ行のコメントは、あとのもの）
+  function putBack(x: ItemSummary, { text, refs }: Written): void {
+    const key = replyKey(x),
+      now = draftOf(key),
+      later = new Set(commentsOf(x.id).map(lineKey));
+    setDraft(key, {
+      text: [text, now.text].filter(Boolean).join("\n"),
+      refs: [...refs.filter((r) => r.kind !== "comment" || !later.has(lineKey(r))), ...now.refs]
+    });
+    putBackTo = x.id;
+  }
   // 返答をやめて、元の選択肢に戻る（書きかけは残す）
   function closeReply(): void {
     keepReply();
@@ -1688,14 +1823,24 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     if (!canAct(x) || (!replyText(x).trim() && !replyRefs().length && !isReading(replyKey(x)))) return;
     syncReplyPicker(x);
     const choice = isAgent(x) ? replyPicker.choice() : null;
+    // 見えている欄に書き終えたコメントは、追加していなくても一緒に送る
+    paneEl.querySelectorAll<HTMLElement>("[data-difin]").forEach((t) => addComment(t.dataset.difin ?? ""));
     // 欄のメニューと聞き取りは、押したときに閉じる。待ったあとに開いているものは、あとから開いたもの
     if (replyMenu || replyTray || replyRec) {
       replyMenu = replyTray = replyRec = false;
       renderDock();
     }
     const sent = press(replyBox(x), { refs: replyRefs(), stay: here(look) });
+    let refs: Ref[] = [];
     // 人への返事は送ったら Done。エンジンへの返事は、作業が続くので In progress（別のエンジンなら、新しいスレッド）
-    void settle(x, () => sendReply(x, sent, choice), replyAim(), 0, sent.untouched);
+    void settle(
+      x,
+      () => sendReply(x, sent, choice, (given) => (refs = given)),
+      replyAim(),
+      0,
+      sent.untouched,
+      () => putBack(x, { text: sent.text, refs })
+    );
   }
 
   // ---------- 音声 ----------
@@ -1859,10 +2004,13 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     if (run) {
       keepReply();
       setReplyRefs(replyRefs().filter((_, i) => i !== Number(run.dataset.akUnref)));
+      renderPane(true);
       return renderDock();
     }
     const rfl = t.closest<HTMLElement>(".itm-replywrap [data-ak-flash]");
     if (rfl) return flashPin(rfl.dataset.akFlash ?? "");
+    const rln = t.closest<HTMLElement>(".itm-replywrap [data-ak-line]");
+    if (rln) return flashLine(replyRefs()[Number(rln.dataset.akLine)]);
     if (t.closest(".itm-replywrap [data-ak-mic]")) {
       keepReply();
       const x = item();
@@ -1925,6 +2073,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
         x = item();
       return x && i === selIdx(x) ? decide(i) : choose(i);
     }
+    if (onLineClick(t)) return;
     // 成果物の中の操作（右のパネルでコメント中は、ピンを立てるほうが先）
     if (!(commenting && t.closest(".pane-canvas"))) {
       const x = item();
@@ -1969,50 +2118,6 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
         return renderPane();
       }
       if (t.closest("[data-ext]")) return void notify("GitHub", "Opens in your browser");
-      // 差分の行にコメント：そのままエンジンへの指示になる
-      const da = t.closest<HTMLElement>("[data-difcm]");
-      if (da) {
-        const ln = must(da.closest(".dif-ln"), "diff line");
-        if (!ln.nextElementSibling?.matches(".dif-cm")) {
-          // 開いたばかりの欄は空。前に送ったものとは別のコメントになる
-          wrote(lineOf(da, aid).key, { text: "", refs: [] });
-          ln.insertAdjacentHTML(
-            "afterend",
-            `<div class="dif-cm"><span class="nt-me"></span><textarea rows="1" data-difin placeholder="Reply…"></textarea><button type="button" class="dif-send" data-difsend aria-label="Send"><svg viewBox="0 0 16 16"><path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7"/></svg></button></div>`
-          );
-        }
-        ln.classList.add("is-cm");
-        ln.nextElementSibling?.querySelector("textarea")?.focus();
-        return;
-      }
-      const dsd = t.closest<HTMLElement>("[data-difsend]");
-      if (dsd) {
-        const box = dsd.closest(".dif-cm"),
-          at = lineAbove(box)?.querySelector<HTMLElement>("[data-difcm]");
-        if (!box || !at || !x) return;
-        const { key, path, line } = lineOf(at, aid),
-          input = need<HTMLTextAreaElement>(box, "textarea"),
-          body = input.value.trim();
-        if (!body || isRunning(key)) return;
-        const sent = press({
-          key,
-          read: () => ({ text: input.value, refs: [] }),
-          write: ({ text }) => fillField(input, text)
-        });
-        return void once(key, () =>
-          sent.send("comment_on_diff", () => ({ artifact_id: aid, path, line, body }))
-        ).then(
-          (out) => {
-            if (!out) return;
-            const done = `<div class="dif-cmt"><span class="nt-me"></span><p>${esc(body)}</p></div>`;
-            // 待っているあいだに書き足した分は、次のコメントとして欄に残す
-            if (sent.untouched()) box.outerHTML = done;
-            else box.insertAdjacentHTML("beforebegin", done);
-            notify(x.title, `Sent to ${agentName(x)}`);
-          },
-          failed(x.title, { engine: engineOf(x.source) })
-        );
-      }
       if (t.closest("[data-difmore]")) return;
       if (t.closest(".gen-row, [data-phpos]")) return;
     }
@@ -2165,30 +2270,23 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       // 送るキーは、書いている欄のもの。下書きを送るのは、下書きの中か、どの欄にもいないときだけ
       const replying = hits(e, "[data-replyin]"),
-        send = hits(e, "[data-difin]")
-          ? near(e, ".dif-cm")?.querySelector<HTMLElement>("[data-difsend]")
-          : null;
-      if (typing && !replying && !send && !near(e, "[data-draft]")) return;
+        line = near(e, "[data-difin]")?.dataset.difin;
+      if (typing && !replying && line === undefined && !near(e, "[data-draft]")) return;
       e.preventDefault();
       if (replying) replyNow();
-      else if (send) send.click();
+      else if (line !== undefined) addByKey(line);
       else sendDraft();
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
 
-    if (hits(e, "[data-difin]")) {
-      const b = near(e, ".dif-cm");
+    const line = near(e, "[data-difin]")?.dataset.difin;
+    if (line !== undefined) {
+      const x = shownItem();
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        b?.querySelector<HTMLElement>("[data-difsend]")?.click();
-      }
-      if (e.key === "Escape") {
-        const ln = lineAbove(b);
-        // 送ったコメントが残っている行の印は、そのまま
-        if (ln?.nextElementSibling === b) ln?.classList.remove("is-cm");
-        b?.remove();
-      }
+        addByKey(line);
+      } else if (e.key === "Escape" && x) closeLine(x, line);
       return;
     }
     if (hits(e, "[data-replyin]")) {
@@ -2255,6 +2353,11 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
         break;
       case "Enter": {
         e.preventDefault();
+        // 返信を書いているあいだは、見えていない選択肢で決めない
+        if (mode === "reply") {
+          replyInput()?.focus();
+          break;
+        }
         const x = item();
         if (x) decide(selIdx(x));
         break;
