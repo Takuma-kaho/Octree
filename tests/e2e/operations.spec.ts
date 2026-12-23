@@ -132,6 +132,8 @@ test.describe("画面の基本操作とキーだけの片づけ", () => {
     while (await page.locator("#item").isVisible()) {
       expect(cleared).toBeLessThan(initialCount + 2);
       const beforePager = (await page.locator("#pager").textContent()) ?? "";
+      // 出てすぐの案件は、続けて押したキーを受けない（見ないまま決めてしまわないように）
+      await page.waitForTimeout(200);
 
       if (cleared === 0) {
         // 選択肢キー（2 / ArrowUp）もキーボードだけで動くことを確かめる

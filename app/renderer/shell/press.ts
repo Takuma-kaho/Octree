@@ -10,6 +10,8 @@ import { isSendKey } from "./prefs";
 // キーは、決めたあとに次へ進むまでの間と同じ。マウスは、ダブルクリックの2回目が届くまで
 const KEY_MS = 160;
 const POINTER_MS = 400;
+// 続けて押したと見なす、前の ↵ からの時間（押してから描き直すまでの分だけ、KEY_MS より長い）
+const AGAIN_MS = 200;
 // 同じ場所を押したと見なす、ずれ（px）
 const SAME_PLACE = 8;
 
@@ -32,6 +34,10 @@ type Press = { key: string } | { button: Element | null; x: number; y: number };
 let last: Press | null = null;
 // いま受けないもの
 const shut = new Set<Press>();
+// ↵ で押したボタン。それがなくなったら（メニューや小窓を閉じた、選んだ、外した）、続けて押した ↵ は後ろの画面に届いてしまう。
+// どのボタンでも起きるので、次の ↵ のときに、ここで1回だけ見る（待ってから消えるものは、onePress が見る）
+let pushed: { button: HTMLElement; at: number } | null = null;
+const gone = (b: HTMLElement): boolean => b !== document.activeElement || !b.checkVisibility();
 
 // 押したままで続けてよいか
 function mayRepeat(e: KeyboardEvent): boolean {
@@ -72,7 +78,21 @@ export function initPress(): void {
         // 書きはじめた文字は、止めない
         else if (e.key === "Enter" || !near(e, FIELD)) return stop(e);
       }
+      if (e.key === "Enter" && pushed && gone(pushed.button) && e.timeStamp - pushed.at < AGAIN_MS) {
+        pushed.at = e.timeStamp;
+        return stop(e);
+      }
+      const button = e.key === "Enter" ? near(e, "button") : null;
+      pushed = button && { button, at: e.timeStamp };
       last = { key: e.key };
+    },
+    true
+  );
+  // 右クリックは、続けて押したものではない
+  window.addEventListener(
+    "contextmenu",
+    () => {
+      for (const p of [...shut]) if (!("key" in p)) shut.delete(p);
     },
     true
   );
@@ -83,6 +103,7 @@ export function initPress(): void {
       if (!e.isTrusted || !e.detail) return;
       if ([...shut].some((p) => same(p, e))) return stop(e);
       shut.clear();
+      pushed = null;
       last = { button: targetOf(e)?.closest("button") ?? null, x: e.clientX, y: e.clientY };
     },
     true

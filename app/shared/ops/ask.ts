@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Artifact } from "../model/artifact";
-import { AskTurn, Attachment, Message, ModelChoice, Pin } from "../model/item";
+import { AskTurn, Attachment, ModelChoice, Pin } from "../model/item";
 import { defineOp, HUMAN } from "./define";
 
 const TurnId = z.object({ turn_id: z.string() });
@@ -79,14 +79,6 @@ export const askOps = {
     callers: HUMAN,
     effect: "reversible",
     errors: ["not_found", "duplicate"]
-  }),
-  comment_on_diff: defineOp({
-    about: "Comment on one line of a diff. It goes to the agent as an instruction.",
-    input: ArtifactId.extend({ path: z.string(), line: z.number().int(), body: z.string().min(1) }),
-    output: z.object({ message: Message }),
-    callers: HUMAN,
-    effect: "reversible",
-    errors: ["not_found", "agent_unavailable"]
   }),
   pick_variant: defineOp({
     about: "Choose one of the images made for an artifact.",

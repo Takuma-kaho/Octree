@@ -3,14 +3,14 @@ import type { ItemState, Priority, Source } from "@shared/codes";
 import type { ItemSummary } from "@shared/model/item";
 import type { Settings } from "@shared/model/settings";
 import type { Project } from "@shared/model/world";
-import type { OpInput } from "@shared/ops";
+import type { OpInput, OpOutput } from "@shared/ops";
 import { APPS, SOURCES } from "../data/labels";
 import { once, store } from "../store";
 import { sourceMark } from "../shell/sidebar-nav";
 import { prefs, timeLabel } from "../shell/prefs";
 import { captureSegs, playSegs } from "../shell/seg";
 import { projMark } from "../shell/project-mark";
-import { PRI, PRI_NAME, PRI_ORDER, priMenu } from "../shell/pri-menu";
+import { learnedLine, PRI, PRI_NAME, PRI_ORDER, priMenu } from "../shell/pri-menu";
 import { engineOf, haltBtn } from "../shell/agent-ui";
 import { esc, keysOf, must, near, need, oneOf, targetOf } from "../shell/dom";
 import { failed, undoFailed } from "../shell/failure";
@@ -58,6 +58,8 @@ const ICON = {
   priority: '<svg viewBox="0 0 16 16"><path d="M4 13V3M4 3h7l-1.5 2.5L11 8H4"/></svg>',
   done: '<svg viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5"/></svg>',
   hide: '<svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z"/><circle cx="8" cy="8" r="1.8"/><path d="M3 13 13 3"/></svg>',
+  eye: '<svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z"/><circle cx="8" cy="8" r="1.8"/></svg>',
+  back: '<svg class="ak-ic" viewBox="0 0 16 16"><path d="M5.5 4 3 6.5 5.5 9M3 6.5h6a3.5 3.5 0 0 1 0 7H7"/></svg>',
   close: '<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
   fyi: '<svg class="ak-ic" viewBox="0 0 16 16"><path d="M3 3.5h10v7H7.5L4.5 13v-2.5H3Z"/></svg>',
   reset:
@@ -82,6 +84,8 @@ export interface InboxOptions {
   onTitleChange: (title: InboxTitle) => void;
   onOpen: (id: string, ids: string[]) => void;
   onOpenThread: (id: string) => void;
+  // 知らせから、案件を開く（ほかの画面にいることもある）
+  onJump: (id: string) => void;
   onNoticeFix: (id: string) => void;
 }
 export interface Inbox {
@@ -101,11 +105,14 @@ export function initInbox({
   onTitleChange,
   onOpen,
   onOpenThread,
+  onJump,
   onNoticeFix
 }: InboxOptions): Inbox {
   let tab: TabKey = "decide";
   let source: Source | "all" = "all";
   let project: string | null = null;
+  // 「完了」のタブで、非表示の一覧を見ているか
+  let hiddenOn = false;
   // 選んでいる行。並びが変わっても、同じ案件を選び続ける
   let sel = -1;
   let selId: string | null = null;
@@ -116,20 +123,71 @@ export function initInbox({
     <div class="ibx-bar">
       <div class="ibx-tabs" role="tablist" aria-label="Inbox"></div>
       <div class="ibx-chips" aria-label="Filter by source"></div>
+      <div class="ibx-hiddenbtn"></div>
     </div>
     <div class="ibx-notices"></div>
     <ul class="ibx-list" role="list"></ul>`;
   const tabsEl = need(root, ".ibx-tabs");
   const chipsEl = need(root, ".ibx-chips");
+  const hiddenBtnEl = need(root, ".ibx-hiddenbtn");
   const noticesEl = need(root, ".ibx-notices");
   const listEl = need(root, ".ibx-list");
 
   const inState = (state: ItemState): ItemSummary[] =>
     store.listed().filter((x) => x.state === state && (!project || x.project_id === project));
-  const inTab = (): ItemSummary[] => inState(STATE_OF[tab]);
+  const inTab = (): ItemSummary[] => (hiddenOn ? hiddenItems() : inState(STATE_OF[tab]));
+
+  // ---------- 非表示にしたもの。store には理由も、前に隠したものもないので、変わるたびに一覧を取り直す ----------
+  let hidden: OpOutput<"list_hidden">["items"] = [];
+  let hiddenKey: string | null = null;
+  let hiddenAsked = 0;
+  // 新しく隠した順。戻したものは、取り直すのを待たずに外す
+  const hiddenItems = (): ItemSummary[] =>
+    hidden
+      .map((h) => store.item(h.item.id) ?? h.item)
+      .filter((x) => x.state === "hidden" && (!project || x.project_id === project));
+  function loadHidden(): void {
+    const key = store.data.items
+      .filter((x) => x.state === "hidden")
+      .map((x) => x.id)
+      .join();
+    if (key === hiddenKey) return;
+    hiddenKey = key;
+    // 戻したものは忘れる（隠し直したあとに取れなくても、前の理由を出さない）
+    hidden = hidden.filter((h) => (store.item(h.item.id) ?? h.item).state === "hidden");
+    const mine = ++hiddenAsked;
+    store.call("list_hidden", {}).then(
+      (out) => {
+        // あとから変わっていたら、そちらの答えを使う（同じものを隠し直すと、理由だけが変わる）
+        if (hiddenAsked !== mine) return;
+        hidden = out.items;
+        update();
+      },
+      () => {
+        // 次に何かが変わったときに、もう一度取る
+        if (hiddenAsked === mine) hiddenKey = null;
+      }
+    );
+  }
+  function restore(id: string): void {
+    const x = store.item(id) ?? hidden.find((h) => h.item.id === id)?.item;
+    if (!x) return;
+    // 戻すと、同じ場所に次の行が来る
+    const done = onePress();
+    void once(`item:${id}`, () => store.call("unhide", { item_id: id }))
+      .then((out) => {
+        if (!out) return;
+        notify(x.title, "Moved back to To decide", {
+          button: '<button type="button" data-sendopen><kbd>O</kbd>Open</button>',
+          open: () => onJump(id)
+        });
+      }, failed(x.title))
+      .finally(done);
+  }
   // いまの並べ方・まとめ方（プロジェクトで絞っているときは、プロジェクトでまとめない）
   const sortBy = (): SortKey => (tab === "decide" ? prefs().sort_to_decide : prefs().sort_others);
-  const groupBy = (): GroupKey => (prefs().group_by === "project" && project ? "none" : prefs().group_by);
+  const groupBy = (): GroupKey =>
+    hiddenOn || (prefs().group_by === "project" && project) ? "none" : prefs().group_by;
   const groupKey = (x: ItemSummary): string => (groupBy() === "project" ? (x.project_id ?? "") : x.source);
   const isDefault = (): boolean =>
     sortBy() === (tab === "decide" ? "priority" : "newest") &&
@@ -137,6 +195,7 @@ export function initInbox({
     (tab !== "decide" || prefs().show_fyi);
   function visible(): ItemSummary[] {
     let L = inTab().filter((x) => source === "all" || x.source === source);
+    if (hiddenOn) return L;
     if (tab === "decide" && !prefs().show_fyi) L = L.filter((x) => !isFyi(x));
     const s = sortBy();
     const newest = (a: ItemSummary, b: ItemSummary): number => b.arrived_at - a.arrived_at;
@@ -155,11 +214,13 @@ export function initInbox({
     });
     return L.sort((a, b) => (first.get(groupKey(a)) ?? 0) - (first.get(groupKey(b)) ?? 0));
   }
+  const groupName = (name = ""): string =>
+    name ? `<span translate="no">${esc(name)}</span>` : "<span>No project</span>";
   // x：まとまりの、いちばん上の1件
   function groupHead(x: ItemSummary, n: number, i: number): string {
     const lead =
       groupBy() === "project"
-        ? `${projMark(store.project(x.project_id))}<span>${esc(store.project(x.project_id)?.name || "No project")}</span>`
+        ? `${projMark(store.project(x.project_id))}${groupName(store.project(x.project_id)?.name)}`
         : `${sourceMark(x.source)}<span>${esc(SOURCES[x.source].name)}</span>`;
     return `<li class="ibx-group" style="--i:${i}">${lead}<em>${n}</em></li>`;
   }
@@ -170,7 +231,8 @@ export function initInbox({
       tabsEl,
       TABS.map(([id, label]) => {
         const n = id === "done" ? 0 : inState(STATE_OF[id]).length;
-        return `<button type="button" class="ibx-tab${id === tab ? " is-on" : ""}" role="tab" aria-selected="${id === tab}" data-tab="${id}">${label}${n ? `<em>${n}</em>` : ""}</button>`;
+        const on = id === tab && !hiddenOn;
+        return `<button type="button" class="ibx-tab${on ? " is-on" : ""}" role="tab" aria-selected="${on}" data-tab="${id}">${label}${n ? `<em>${n}</em>` : ""}</button>`;
       }).join("")
     );
   }
@@ -195,6 +257,13 @@ export function initInbox({
           })
           .join("")
     );
+    const n = tab === "done" ? hiddenItems().length : 0;
+    draw(
+      hiddenBtnEl,
+      n || hiddenOn
+        ? `<button type="button" class="ibx-chip${hiddenOn ? " is-on" : ""}" data-hidden aria-pressed="${hiddenOn}">${ICON.eye}<span>Hidden items</span><em>${n}</em></button>`
+        : ""
+    );
   }
 
   function renderNotices(draw: Draw = paint): void {
@@ -210,7 +279,15 @@ export function initInbox({
     );
   }
 
+  // 止める・続けるボタンが出る行（S が効くのも同じ）
+  const canHalt = (x: ItemSummary): boolean => tab === "progress" && x.work_state !== "queued";
+  function whyHidden(id: string): string {
+    const h = hidden.find((x) => x.item.id === id);
+    return h?.by === "rule" ? "Hidden by a rule" : h?.reason ? `Reason: ${h.reason}` : "";
+  }
   function endHtml(x: ItemSummary): string {
+    if (hiddenOn)
+      return `<button type="button" class="st-btn is-sm" data-act="restore">${ICON.back}Restore</button>`;
     if (tab === "decide") return bars(x.priority);
     if (tab !== "progress" || !x.work_state) return "";
     const cls = x.work_state === "queued" ? " is-queued" : x.work_state === "stopped" ? " is-stopped" : "";
@@ -218,10 +295,14 @@ export function initInbox({
   }
   function renderList(anim = true, draw: Draw = paint): void {
     const V = visible();
-    listEl.classList.toggle("is-done", tab === "done");
+    listEl.classList.toggle("is-done", tab === "done" && !hiddenOn);
+    listEl.classList.toggle("is-hidden", hiddenOn);
     listEl.classList.toggle("is-two", prefs().inbox_rows === "two_lines"); // 設定の Inbox rows：題の下に AI の一言
     if (!V.length) {
-      draw(listEl, `<li class="ibx-empty">${tab === "decide" ? "Nothing to decide" : "Nothing here"}</li>`);
+      draw(
+        listEl,
+        `<li class="ibx-empty">${hiddenOn ? "Nothing is hidden" : tab === "decide" ? "Nothing to decide" : "Nothing here"}</li>`
+      );
       return;
     }
     const at = V.findIndex((x) => x.id === selId);
@@ -237,12 +318,13 @@ export function initInbox({
             ? groupHead(x, counts.get(groupKey(x)) ?? 0, i)
             : "";
         const unread = tab === "decide" && x.unread;
+        const line = hiddenOn ? whyHidden(x.id) : x.ai_line;
         return `${head}<li class="ibx-row${i === sel ? " is-sel" : ""}${priFor === x.id ? " is-menu" : ""}${isFyi(x) && tab === "decide" ? " is-low" : ""}${unread ? " is-unread" : ""}" data-key="${esc(x.id)}" data-i="${i}" data-id="${esc(x.id)}" style="--i:${i}">
         ${unread ? '<i class="ibx-unread" aria-label="Unread"></i>' : ""}
         <span class="ibx-mark">${sourceMark(x.source)}</span>
-        <span class="ibx-name">${esc(nameOf(x))}</span>
-        <span class="ibx-line"><span class="ibx-title">${esc(x.title)}</span>${x.ai_line ? `<span class="ibx-ai">${esc(x.ai_line)}</span>` : ""}</span>
-        <span class="ibx-end">${endHtml(x)}<span class="ibx-time">${timeLabel(x.arrived_at)}</span></span>
+        <span class="ibx-name"${x.sender ? ' translate="no"' : ""}>${esc(nameOf(x))}</span>
+        <span class="ibx-line"><span class="ibx-title" translate="no">${esc(x.title)}</span>${line ? `<span class="ibx-ai">${esc(line)}</span>` : ""}</span>
+        <span class="ibx-end">${endHtml(x)}${hiddenOn ? "" : `<span class="ibx-time">${timeLabel(x.arrived_at)}</span>`}</span>
         ${
           tab === "decide"
             ? `<span class="ibx-hover">
@@ -250,8 +332,8 @@ export function initInbox({
                 <button type="button" class="ibx-hb" title="Mark done  E" aria-label="Mark done" data-act="done">${ICON.done}</button>
                 <button type="button" class="ibx-hb" title="Hide  X" aria-label="Hide" data-act="hide">${ICON.hide}</button>
               </span>`
-            : tab === "progress" && x.work_state !== "queued"
-              ? `<span class="ibx-hover">${haltBtn(x.work_state === "stopped", "ibx-hb", 'data-act="halt"')}</span>`
+            : canHalt(x)
+              ? `<span class="ibx-hover">${haltBtn(x.work_state === "stopped", "ibx-hb", 'data-act="halt"', "S")}</span>`
               : ""
         }
       </li>`;
@@ -366,7 +448,13 @@ export function initInbox({
   // ---------- 完了（E）・非表示（X）。案件を開かずに一覧のまま片づける ----------
   // どれも、押したときの案件（x）だけに効く。取り消しは、出した知らせが持つ
   // back：片づけたものを戻したら、元の行（番号）を選び直す
-  function toast(x: ItemSummary, status: string, undo_id: string | undefined, back?: number): void {
+  function toast(
+    x: ItemSummary,
+    status: string,
+    undo_id: string | undefined,
+    back?: number,
+    title = x.title
+  ): void {
     const undo = (): void => {
       const at = picks;
       void once(`undo:${undo_id}`, () => store.call("undo", { undo_id: undo_id ?? "" })).then((out) => {
@@ -384,11 +472,16 @@ export function initInbox({
       }, undoFailed(x.title));
     };
     const shown = notify(
-      x.title,
+      title,
       status,
       undo_id === undefined
         ? {}
-        : { button: '<button type="button" data-iundo><kbd>Z</kbd>Undo</button>', line: true, undo }
+        : {
+            wrap: title !== x.title,
+            button: '<button type="button" data-iundo><kbd>Z</kbd>Undo</button>',
+            line: true,
+            undo
+          }
     );
   }
   const waits = (x: ItemSummary | undefined): x is ItemSummary => x?.state === "needs_decision";
@@ -473,7 +566,13 @@ export function initInbox({
         if (mine) select(visible().findIndex((y) => y.id === x.id));
         renderList(false);
         if (mine) markSelected();
-        toast(x, `Priority: ${PRI_NAME[to]}${out.learned ? " · rule learned" : ""}`, out.undo?.id);
+        toast(
+          x,
+          `Priority: ${PRI_NAME[to]}`,
+          out.undo?.id,
+          undefined,
+          out.learned ? learnedLine(x, to) : x.title
+        );
       },
       (error: unknown) => {
         done();
@@ -504,6 +603,16 @@ export function initInbox({
     newTurn();
     closeWhy();
     tab = to;
+    hiddenOn = false;
+    source = "all";
+    pick(-1);
+    render();
+  });
+  hiddenBtnEl.addEventListener("click", (e) => {
+    if (!near(e, "[data-hidden]")) return;
+    newTurn();
+    closeWhy();
+    hiddenOn = !hiddenOn;
     source = "all";
     pick(-1);
     render();
@@ -557,6 +666,10 @@ export function initInbox({
     const r = near(e, ".ibx-row");
     if (!r) return;
     const a = near(e, "[data-act]");
+    if (hiddenOn) {
+      if (a) restore(r.dataset.id ?? "");
+      return;
+    }
     // 番号ではなく、押した行に書いてある案件
     const at = visible().findIndex((y) => y.id === r.dataset.id),
       x = store.item(r.dataset.id);
@@ -575,6 +688,8 @@ export function initInbox({
   });
   onKeys("screen", (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || root.hidden || near(e, FIELD)) return;
+    // 非表示の一覧でできるのは、戻すことだけ
+    if (hiddenOn) return;
     const n = listEl.querySelectorAll(".ibx-row").length;
     if (!n) return;
     if (e.key === "Enter" && sel >= 0) {
@@ -591,6 +706,13 @@ export function initInbox({
       else openWhy(x);
       return;
     }
+    if (e.key.toLowerCase() === "s") {
+      const x = store.item(selId);
+      if (!x || !canHalt(x)) return;
+      e.preventDefault();
+      halt(x);
+      return;
+    }
     if (e.key === "j" || e.key === "ArrowDown") pick(Math.min(n - 1, sel + 1));
     else if (e.key === "k" || e.key === "ArrowUp") pick(Math.max(0, sel - 1));
     else return;
@@ -601,6 +723,7 @@ export function initInbox({
 
   // できごとが届いたとき。並べ方のメニューと優先度のメニューは、開いたままにする
   function update(): void {
+    loadHidden();
     if (project && (store.project(project)?.archived ?? true)) project = null;
     if (priFor && !visible().some((x) => x.id === priFor)) {
       priFor = null;
@@ -613,6 +736,7 @@ export function initInbox({
     onTitleChange(currentTitle());
   }
   render();
+  loadHidden();
   // 「3m」を進める。変わった行だけが直る
   setInterval(() => {
     if (!root.hidden) renderList(false, repaint);
@@ -638,6 +762,7 @@ export function initInbox({
     // タブを切り替えて描き直す（スレッドから戻ったときは In progress）
     showTab(id) {
       tab = id;
+      hiddenOn = false;
       source = "all";
       pick(-1);
       render();

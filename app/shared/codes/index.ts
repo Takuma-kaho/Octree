@@ -24,7 +24,11 @@ export const MessageKind = z.enum([
   "command",
   "outcome"
 ]);
-export const WorkKind = z.enum(["read_files", "changed_files", "updated_packages", "note"]);
+export const WorkKind = z.enum(["read_files", "changed_files", "updated_packages", "made_image", "note"]);
+// いま何をしているか
+export const DoingKind = z.enum(["reading", "changing", "running", "searching", "drawing", "note"]);
+// 差分のどちら側の行か
+export const DiffSide = z.enum(["old", "new"]);
 export const Outcome = z.enum(["replied", "sent", "merged", "posted", "marked_done", "ran_in_background"]);
 
 // ---------- 5章 提案と判断 ----------
@@ -150,6 +154,8 @@ export type WorkState = z.infer<typeof WorkState>;
 export type AuthorKind = z.infer<typeof AuthorKind>;
 export type MessageKind = z.infer<typeof MessageKind>;
 export type WorkKind = z.infer<typeof WorkKind>;
+export type DoingKind = z.infer<typeof DoingKind>;
+export type DiffSide = z.infer<typeof DiffSide>;
 export type Outcome = z.infer<typeof Outcome>;
 export type DecisionKind = z.infer<typeof DecisionKind>;
 export type NextKind = z.infer<typeof NextKind>;

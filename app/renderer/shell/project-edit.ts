@@ -1,338 +1,354 @@
-// プロジェクトを作る・直す小窓と、右クリックのメニュー
-// - + と設定の Edit からは、すぐ小窓。サイドバーのプロジェクトを右クリックすると、先にメニュー（New thread here・Rename… など）
-// - 小窓は名前・色・アイコン・フォルダ（エージェントが作業する場所。いくつでも。新しく作ることもできる）。Save で反映、Cancel・Esc・外を押すとやめる
-// - 見た目はほかのメニューと同じ部品（.ak-menu）
+// プロジェクトを変える。右クリックか、設定の ⋯ のメニューから、それぞれ別の部品を開く（画面レイアウト P09）
+// - 名前：その行の名前の上に、入力欄を重ねる。色とアイコン：行の横のポップアップ。フォルダ：真ん中の小窓
+// - どれも、変えたらすぐ残す。保存のボタンはない
+import type { OpInput } from "@shared/ops";
 import { once, store } from "../store";
-import { esc, inputAt, near, need, targetOf } from "./dom";
-import { failed } from "./failure";
+import { IC as BASE_IC, ic } from "./agent-ui";
+import { esc, must, near, need, targetOf } from "./dom";
+import { failText } from "./failure";
+import { folderHtml } from "./folder-path";
 import { onKeys } from "./front";
-import { whenTyped } from "./paint";
-import { press, wrote } from "./send";
-import { PROJ_COLORS, PROJ_ICONS, projMark, safeColor } from "./project-mark";
+import { paint, repaint, whenTyped } from "./paint";
+import { onePress } from "./press";
+import { PROJ_COLORS, PROJ_ICONS, safeColor } from "./project-mark";
 import { toast } from "./toast";
-import { tries } from "./tries";
 
-const ARCH =
-  '<svg viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="3" rx="1"/><path d="M3.5 6v6.5h9V6M6.5 8.5h3"/></svg>';
-const W = 300;
+export const IC = {
+  ...BASE_IC,
+  folder: ic(must(PROJ_ICONS.folder, "folder icon")),
+  pen: ic(must(PROJ_ICONS.pen, "pen icon")),
+  look: ic(must(PROJ_ICONS.star, "star icon")),
+  arch: ic('<rect x="2.5" y="3" width="11" height="3" rx="1"/><path d="M3.5 6v6.5h9V6M6.5 8.5h3"/>'),
+  read: ic('<path d="M3.5 8.5l3 3 6-7"/>')
+};
 const cap = (k: string): string => k.charAt(0).toUpperCase() + k.slice(1);
-const XS = '<svg viewBox="0 0 16 16"><path d="M5 5l6 6M11 5l-6 6"/></svg>';
-const PLUS = '<svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>';
 // 新しいプロジェクトの色は、8色を順番に
 export const nextColor = (n = store.data.projects.length): string =>
   PROJ_COLORS[n % PROJ_COLORS.length] ?? PROJ_COLORS[0];
-// 新しいフォルダの名前（英数字だけにする。日本語の名前なら new-project）
-const slugOf = (n: string): string =>
-  n
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
+
+// プロジェクトの小窓や設定を重ねたまま変えるので、知らせもその上に出し、Z も効かせる
+export const tell = (title: string, status = "", undo?: () => void) =>
+  toast(title, status, {
+    over: true,
+    wrap: true,
+    ...(undo && {
+      button: '<button type="button" data-undo><kbd>Z</kbd>Put back</button>',
+      line: true,
+      undo
+    })
+  });
+export const refused =
+  (name: string) =>
+  (error: unknown): void =>
+    void tell(name, failText(error));
+
+// 真ん中に出す小窓。周りか × を押すと閉じる
+export const dialogHtml = (title: string, body: string, { still = false, back = false } = {}): string =>
+  `<div class="pe-scrim${still ? " is-static" : ""}" data-pe-close><div class="pe-dlg" role="dialog" aria-modal="true" aria-label="${title}"><div class="st-dlg-h">${back ? `<button type="button" class="st-ib" data-pe-back aria-label="Back" title="Back">${ic('<path d="M10 3.5 5.5 8l4.5 4.5"/>')}</button>` : ""}<b>${title}</b><button type="button" class="st-ib" data-pe-close aria-label="Close" title="Close">${IC.x}</button></div>${body}</div></div>`;
+export const closes = (e: Event): boolean =>
+  !!targetOf(e)?.matches(".pe-scrim") || !!near(e, "button[data-pe-close]");
 
 // app：位置の基準にするアプリの枠。onNewThread(id)：メニューの New thread here
 export interface ProjectEditorOptions {
   app: HTMLElement;
   onNewThread: (id: string) => void;
 }
-type Focus = "name" | "look" | "folder";
+// どの一覧の行から開いたか。描き直すと部品は入れ替わるので、いつも ID で探す
+type Place = "sidebar" | "settings";
 export interface ProjectEditor {
-  open: (o?: { id?: string | null; anchor?: HTMLElement | null; focus?: Focus }) => void;
-  openMenu: (o: { id: string; anchor: HTMLElement | null; x: number; y: number }) => void;
-  close: () => void;
-  isOpen: () => boolean;
+  // at：右クリックした場所か、押したボタン
+  openMenu: (id: string, place: Place, at: { x: number; y: number } | HTMLElement) => void;
 }
-interface DraftProject {
-  id: string | null;
-  name: string;
-  color: string;
-  icon: string;
-  folders: { path: string; isNew?: boolean }[];
-  // 新しく作るフォルダを、GitHub にも作る
-  gh: boolean;
+type Changes = OpInput<"update_project">["changes"];
+type Part = "menu" | "name" | "look" | "folder";
+interface Open {
+  id: string;
+  place: Place;
+  part: Part;
+  // 色とアイコンは、答えを待たずに、押したものを見せる
+  look: { color: string; icon: string };
 }
 export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): ProjectEditor {
   const layer = document.createElement("div");
   layer.className = "pe-layer";
   app.append(layer);
-  let st: DraftProject | null = null; // 書きかけ
-  let anchor: HTMLElement | null = null;
-  let ctx: { id: string } | null = null; // 右クリックのメニュー
+  let st: Open | null = null;
 
-  const isOpen = (): boolean => !!st || !!ctx;
+  // ---------- 変える ----------
+  // 続けて変えたときは、前の答えを待ってから次を送る。いつも、最後に押したものになる
+  const lines = new Map<string, Promise<unknown>>();
+  // 答えを待っているあいだの、色とアイコン。開き直しても、最後に押したものを見せる
+  const picked = new Map<string, Open["look"]>();
+  function change(id: string, make: () => Changes): Promise<unknown> {
+    const work = (lines.get(id) ?? Promise.resolve())
+      .catch(() => {})
+      .then(() => store.call("update_project", { project_id: id, changes: make() }));
+    lines.set(id, work);
+    return work.finally(() => {
+      // あとから変えたものが、まだ残っていれば、そちらを待つ
+      if (lines.get(id) !== work) return;
+      lines.delete(id);
+      const now = picked.get(id),
+        p = store.project(id);
+      picked.delete(id);
+      if (now && p) Object.assign(now, { color: p.color, icon: p.icon });
+      draw();
+    });
+  }
+  const nameOf = (id: string): string => store.project(id)?.name ?? "";
+  const foldersOf = (id: string): string[] => store.project(id)?.folders.map((f) => f.path) ?? [];
 
-  const nameInput = (): HTMLInputElement | null => layer.querySelector<HTMLInputElement>("[data-pe-name]");
+  async function archive(id: string): Promise<void> {
+    const name = nameOf(id);
+    try {
+      if (!(await once(`project:${id}`, () => store.call("archive_project", { project_id: id })))) return;
+      const shown = tell(`Archived ${name}`, "", () => {
+        void once(`project:${id}`, () => store.call("restore_project", { project_id: id })).then(
+          (out) => out && shown.close(),
+          refused(name)
+        );
+      });
+    } catch (error) {
+      refused(name)(error);
+    }
+  }
+  function look(part: Partial<Open["look"]>): void {
+    const cur = st;
+    if (!cur) return;
+    const { id, look: now } = cur;
+    Object.assign(now, part);
+    picked.set(id, now);
+    draw();
+    change(id, () => part).catch(refused(nameOf(id)));
+  }
+  async function addFolder({ id }: Open): Promise<void> {
+    try {
+      const path = (await once("folder", () => store.call("choose_folder", {})))?.path;
+      if (path && !foldersOf(id).includes(path))
+        await change(id, () => ({ folders: [...foldersOf(id).filter((p) => p !== path), path] }));
+    } catch (error) {
+      refused(nameOf(id))(error);
+    }
+  }
+  function removeFolder({ id }: Open, path: string): void {
+    const at = foldersOf(id).indexOf(path),
+      // 外すと、同じ場所に次の行が来る
+      done = onePress();
+    if (at < 0) return done();
+    change(id, () => ({ folders: foldersOf(id).filter((p) => p !== path) }))
+      .then(
+        () => {
+          const shown = tell(`Removed ${path.split("/").pop() || path}`, "", () => {
+            change(id, () => ({
+              folders: foldersOf(id)
+                .filter((p) => p !== path)
+                .toSpliced(at, 0, path)
+            })).then(() => shown.close(), refused(nameOf(id)));
+          });
+        },
+        refused(nameOf(id))
+      )
+      .finally(done);
+  }
 
-  // ---------- 右クリックのメニュー ----------
-  const openMenu: ProjectEditor["openMenu"] = ({ id, anchor: a, x, y }) => {
-    close();
-    ctx = { id };
-    anchor = a;
-    anchor?.classList.add("is-editing");
+  // ---------- 描く ----------
+  function menuHtml({ id, place }: Open): string {
+    const item = (act: string, icon: string, name: string, off = false): string =>
+      `<button type="button" class="ak-mi" role="menuitem" data-pe-act="${act}"${off ? " disabled" : ""}>${icon}<span class="tx">${name}</span></button>`;
     const unread = store
       .listed()
       .some((t) => t.project_id === id && t.state === "needs_decision" && t.unread);
-    const item = (act: string, name: string, off = false): string =>
-      `<button type="button" class="ak-mi" role="menuitem" data-pe-act="${act}"${off ? " disabled" : ""}>${name}</button>`;
-    layer.innerHTML = `<div class="ak-menu pe-ctx is-new" role="menu" aria-label="${esc(store.project(id)?.name ?? "")}">
-      ${item("thread", "New thread here")}${item("read", "Mark all as read", !unread)}
-      <div class="hr"></div>
-      ${item("rename", "Rename…")}${item("look", "Color and icon…")}${item("folder", "Folder…")}
-      <div class="hr"></div>
-      ${item("archive", "Archive")}
-    </div>`;
-    const box = need(layer, ".pe-ctx");
-    const ar = app.getBoundingClientRect();
-    const k = ar.width / app.offsetWidth || 1;
-    let left = (x - ar.left) / k + 2,
-      top = (y - ar.top) / k + 2;
-    if (left + box.offsetWidth > app.offsetWidth - 8) left = app.offsetWidth - box.offsetWidth - 8;
-    if (top + box.offsetHeight > app.offsetHeight - 8) top = Math.max(8, top - box.offsetHeight - 4);
-    box.style.left = `${left}px`;
-    box.style.top = `${top}px`;
-    box.querySelector<HTMLElement>("[data-pe-act]:not(:disabled)")?.focus({ preventScroll: true });
-  };
-  function menuAct(act: string): void {
-    if (!ctx) return;
-    const id = ctx.id,
-      a = anchor;
-    if (act === "rename" || act === "look" || act === "folder")
-      return open({ id, anchor: a, focus: act === "rename" ? "name" : act });
-    close();
-    if (act === "thread") return onNewThread(id);
-    const name = store.project(id)?.name ?? "";
-    if (act === "read") void store.call("mark_project_read", { project_id: id }).catch(failed(name));
-    if (act === "archive") void archive(id, true);
+    return `<div class="ak-menu pe-pop pe-ctx is-new" role="menu" aria-label="${esc(nameOf(id))}">${
+      place === "sidebar"
+        ? `${item("thread", IC.plus, "New thread here")}${item("read", IC.read, "Mark all as read", !unread)}<div class="hr"></div>`
+        : ""
+    }${item("name", IC.pen, "Rename")}${item("look", IC.look, "Color and icon")}${item("folder", IC.folder, "Folders")}<div class="hr"></div>${item("archive", IC.arch, "Archive")}</div>`;
   }
-  // tell：右クリックのメニューからだけ、戻し方を知らせる
-  async function archive(id: string, tell = false): Promise<void> {
-    const name = store.project(id)?.name ?? "";
-    try {
-      const done = await once(`archive:${id}`, () => store.call("archive_project", { project_id: id }));
-      if (done && tell) toast(`Archived ${name}`, "Restore it in Settings › Projects");
-      if (done && !tell) close();
-    } catch (error) {
-      failed(name)(error);
-    }
-  }
+  const lookHtml = ({ look: { color, icon } }: Open): string =>
+    `<div class="ak-menu pe-pop pe-look is-new" role="dialog" aria-label="Color and icon"><div class="pe-sw">${PROJ_COLORS.map((c) => `<button type="button" class="${c === color ? "is-on" : ""}" aria-pressed="${c === color}" style="--c:${c}" data-pe-color="${c}" aria-label="Color ${c}"></button>`).join("")}</div><div class="pe-ics">${Object.entries(
+      PROJ_ICONS
+    )
+      .map(([k, svg]) => {
+        const name = k === "dot" ? "No icon" : cap(k);
+        return `<button type="button" class="${k === icon ? "is-on" : ""}" aria-pressed="${k === icon}" style="--c:${safeColor(color)}" data-pe-icon="${k}" aria-label="${name}" title="${name}">${svg ? `<svg viewBox="0 0 16 16">${svg}</svg>` : "<i></i>"}</button>`;
+      })
+      .join("")}</div></div>`;
+  const folderDialog = ({ id }: Open): string =>
+    dialogHtml(
+      `Folders in ${esc(nameOf(id))}`,
+      `<div class="st-dlg-b">${
+        foldersOf(id)
+          .map(
+            (path) =>
+              `<div class="pe-folder" data-key="${esc(path)}">${IC.folder}${folderHtml(path)}<button type="button" class="st-ib" data-pe-rmf="${esc(path)}" aria-label="Remove" title="Remove">${IC.x}</button></div>`
+          )
+          .join("") || '<div class="pe-none">No folder yet</div>'
+      }<button type="button" class="st-btn is-sm" data-pe-addf>${IC.plus}Add folder</button></div>`
+    );
 
-  // focus：name（はじめ）・look（色とアイコン）・folder。右クリックのメニューから来たときに、そこへ合わせる
-  const open: ProjectEditor["open"] = ({ id = null, anchor: a, focus = "name" } = {}) => {
-    ctx = null;
-    const p = store.project(id);
-    st = p
-      ? {
-          id: p.id,
-          name: p.name,
-          color: p.color,
-          icon: p.icon,
-          folders: p.folders.map(({ path }) => ({ path })),
-          gh: true
-        }
-      : { id: null, name: "", color: nextColor(), icon: "dot", folders: [], gh: true };
-    // 前に開いたときの番号は、アプリを開き直したあとにも残っている
-    tries.forget(keyOf(st));
-    anchor?.classList.remove("is-editing");
-    anchor = a || null;
-    anchor?.classList.add("is-editing");
-    render(true);
-    if (focus === "look") layer.querySelector<HTMLElement>("[data-pe-icon].is-on")?.focus();
-    else if (focus === "folder") layer.querySelector<HTMLElement>("[data-pe-addf]")?.focus();
-    else {
-      const inp = nameInput();
-      inp?.focus();
-      inp?.select();
-    }
-  };
-  function close(): void {
-    if (st) tries.forget(keyOf(st));
-    st = null;
-    ctx = null;
-    anchor?.classList.remove("is-editing");
-    anchor = null;
-    layer.innerHTML = "";
+  function draw(fresh = false): void {
+    if (!st) return;
+    if (!store.project(st.id)) return close();
+    if (st.part === "folder") (fresh ? paint : repaint)(layer, folderDialog(st));
+    else if (st.part === "look") (fresh ? paint : repaint)(layer, lookHtml(st));
+    // フォーカスのあった行がなくなったら、次に押すものへ
+    if (st.part === "folder" && !layer.contains(document.activeElement))
+      need(layer, "[data-pe-addf]").focus({ preventScroll: true });
   }
-
-  function render(anim = false): void {
-    const cur = st;
-    if (!cur) return;
-    const focused = document.activeElement === nameInput();
-    layer.innerHTML = `<div class="ak-menu pe${anim ? " is-new" : ""}" role="dialog" aria-label="${cur.id ? "Edit project" : "New project"}">
-      <div class="pe-top">${projMark(cur, "pe-mark")}<input class="pe-name" data-pe-name value="${esc(cur.name)}" placeholder="Project name" aria-label="Project name" autocomplete="off" spellcheck="false"></div>
-      <h5>Color</h5>
-      <div class="pe-sw">${PROJ_COLORS.map((c) => `<button type="button" class="${c === cur.color ? "is-on" : ""}" style="--c:${c}" data-pe-color="${c}" aria-label="Color ${c}"></button>`).join("")}</div>
-      <h5>Icon</h5>
-      <div class="pe-ics">${Object.entries(PROJ_ICONS)
-        .map(
-          ([k, svg]) =>
-            `<button type="button" class="${k === cur.icon ? "is-on" : ""}" style="--c:${safeColor(cur.color)}" data-pe-icon="${k}" aria-label="${k === "dot" ? "No icon" : cap(k)}" title="${k === "dot" ? "No icon" : cap(k)}">${k === "dot" ? "<i></i>" : `<svg viewBox="0 0 16 16">${svg}</svg>`}</button>`
-        )
-        .join("")}</div>
-      <h5>Folders <small>Where agents work</small></h5>
-      <div class="pe-fl">
-        ${cur.folders.length ? cur.folders.map((f, i) => `<div class="pe-folder"><span>${esc(f.path)}</span>${f.isNew ? '<em class="pe-new">New</em>' : ""}<button type="button" class="x" data-pe-rmf="${i}" aria-label="Remove" title="Remove">${XS}</button></div>`).join("") : '<div class="pe-folder"><span class="is-none">Not set</span></div>'}
-        <div class="pe-fadd"><button type="button" data-pe-addf>${PLUS}Add folder…</button><button type="button" data-pe-newf>${PLUS}Create new…</button></div>
-        ${cur.folders.some((f) => f.isNew) ? `<button type="button" class="pe-gh${cur.gh ? " is-on" : ""}" data-pe-gh role="checkbox" aria-checked="${cur.gh}"><i></i>Also create on GitHub<small>Private</small></button>` : ""}
-      </div>
-      <div class="hr"></div>
-      <div class="pe-foot">${cur.id ? `<button type="button" class="pe-arch" data-pe-archive>${ARCH}Archive</button>` : ""}<span class="grow"></span><button type="button" class="pe-btn" data-pe-cancel>Cancel</button><button type="button" class="pe-btn is-pri" data-pe-save${cur.name.trim() ? "" : " disabled"}>${cur.id ? "Save" : "Create"}</button></div>
-    </div>`;
-    place();
-    if (focused) {
-      const i = nameInput();
-      i?.focus();
-      i?.setSelectionRange(i.value.length, i.value.length);
-    }
-  }
-
+  const rowOf = ({ id, place }: Open): HTMLElement | null =>
+    document.querySelector<HTMLElement>(
+      place === "sidebar"
+        ? `#sideProjects [data-id="${CSS.escape(id)}"]`
+        : `#settings [data-st-row="proj-${CSS.escape(id)}"]`
+    );
   // アプリが縮めて表示されていても合うように、アプリの枠を基準に置く
-  function place(): void {
-    const box = layer.querySelector<HTMLElement>(".pe");
-    if (!box || !anchor) return;
-    const ar = app.getBoundingClientRect();
-    const k = ar.width / app.offsetWidth || 1;
-    const r = anchor.getBoundingClientRect();
-    const appW = app.offsetWidth,
-      appH = app.offsetHeight;
-    let left = (r.right - ar.left) / k + 8;
-    let top = (r.top - ar.top) / k - 6;
-    if (left + W > appW - 8) {
-      left = (r.right - ar.left) / k - W;
-      top = (r.bottom - ar.top) / k + 6;
+  function inApp(r: { left: number; top: number }): { x: number; y: number } {
+    const ar = app.getBoundingClientRect(),
+      k = ar.width / app.offsetWidth || 1;
+    return { x: (r.left - ar.left) / k, y: (r.top - ar.top) / k };
+  }
+  // x・y に置く。下と右にはみ出すなら、内側へ
+  function put(x: number, y: number): void {
+    const box = need(layer, ".pe-pop");
+    box.style.left = `${Math.max(8, Math.min(x, app.offsetWidth - box.offsetWidth - 8))}px`;
+    box.style.top = `${Math.max(8, Math.min(y, app.offsetHeight - box.offsetHeight - 8))}px`;
+  }
+  // 名前の入力欄は名前の上に、色とアイコンは行の横に、付いていく
+  function follow(): void {
+    if (!st || (st.part !== "name" && st.part !== "look")) return;
+    const row = rowOf(st);
+    if (!row) return close();
+    row.classList.add("is-editing");
+    const r = row.getBoundingClientRect();
+    if (st.part === "look") {
+      const at = st.place === "sidebar" ? null : row.querySelector("[data-st-proj]");
+      const b = at?.getBoundingClientRect();
+      const { x, y } = inApp(b ? { left: b.right, top: b.bottom } : { left: r.right, top: r.top });
+      return b ? put(x - need(layer, ".pe-pop").offsetWidth, y + 6) : put(x + 8, y - 6);
     }
-    top = Math.max(8, Math.min(top, appH - box.offsetHeight - 8));
-    box.style.left = `${Math.max(8, left)}px`;
-    box.style.top = `${top}px`;
+    const name = need(row, ".side-name, .st-tt"),
+      input = need(layer, "[data-pe-name]");
+    const n = name.getBoundingClientRect(),
+      { x, y } = inApp({ left: n.left, top: (n.top + n.bottom) / 2 }),
+      end = st.place === "sidebar" ? inApp({ left: r.right, top: 0 }).x - 6 : x + name.offsetWidth;
+    Object.assign(input.style, {
+      left: `${x - 7}px`,
+      top: `${y - input.offsetHeight / 2}px`,
+      width: `${Math.min(end - x + 7, 320)}px`,
+      font: getComputedStyle(name).font
+    });
   }
 
-  // 新しいフォルダを先に作り、できた場所でプロジェクトを残す。途中でだめなら、小窓は開いたまま
-  // 残すのは、押したときのもの。待っているあいだに直していたら、小窓を閉じずに、続きの直しにする
-  const keyOf = (p: DraftProject): string => `project:${p.id ?? "new"}`;
-  // 名前もフォルダも消したら、次に書くものは別のプロジェクト
-  const noteChange = (p: DraftProject): void =>
-    wrote(keyOf(p), { text: p.name, refs: [] }, p.folders.length > 0);
-  async function save(): Promise<void> {
-    const cur = st;
-    if (!cur?.name.trim()) return;
-    const sent = press({
-        key: keyOf(cur),
-        read: () => ({ text: cur.name, refs: [] }),
-        write: () => {}
-      }),
-      { id, color, icon } = cur,
-      name = cur.name.trim(),
-      folders = [...cur.folders];
-    const look = (): unknown[] => [cur.name, cur.color, cur.icon, cur.folders.length, ...cur.folders];
-    const before = look(),
-      changed = (): boolean => look().length !== before.length || look().some((x, i) => x !== before[i]);
-    const redraw = (): void => whenTyped(() => st === cur && render());
-    const made: string[] = [];
-    try {
-      for (const f of folders) {
-        if (!f.isNew) continue;
-        const { path } = await store.call("create_folder", {
-          name: f.path.split("/").pop() ?? "",
-          github: cur.gh
-        });
-        // もう作ったので、次に Save を押したときに、もう一度は作らない
-        f.path = path;
-        f.isNew = false;
-        made.push(path);
-      }
-    } catch {
-      redraw();
-      return void toast(name, "Couldn’t create the folder");
-    }
-    try {
-      const out = await sent.send("save_project", () => ({
-        id,
-        name,
-        color,
-        icon,
-        folders: folders.map((f) => f.path)
-      }));
-      // 待っているあいだに全部消して書き直していたら、これから作る別のもの
-      const other = sent.rewritten && !id;
-      if (st === cur && !changed() && !other) close();
-      else if (out && !other) cur.id = out.project.id;
-      redraw();
-    } catch (error) {
-      redraw();
-      return failed(name)(error);
-    }
-    // 新しく作ったフォルダ（git の準備まで）。GitHub にも作るなら非公開で
-    if (made[0]) toast(`Created ${made[0]}`, cur.gh ? "Also on GitHub · Private" : "Ready to use with Git");
+  function show(id: string, place: Place, part: Part): void {
+    close();
+    const p = store.project(id);
+    if (!p) return;
+    st = { id, place, part, look: picked.get(id) ?? { color: p.color, icon: p.icon } };
+    if (part === "menu") paint(layer, menuHtml(st));
+    else if (part === "name")
+      paint(
+        layer,
+        `<input class="pe-name" data-pe-name value="${esc(p.name)}" aria-label="Project name" autocomplete="off" spellcheck="false">`
+      );
+    else draw(true);
+    follow();
+    if (part === "name") need<HTMLInputElement>(layer, "[data-pe-name]").select();
+    else if (part !== "folder")
+      layer
+        .querySelector<HTMLElement>("[data-pe-act]:not(:disabled), .is-on")
+        ?.focus({ preventScroll: true });
   }
-  const saveOnce = (): void => void once("project", save);
-  // Mac のフォルダ選びを開く。やめたら何もしない
-  async function addFolder(): Promise<void> {
-    const cur = st;
-    const picked = await once("folder", () => store.call("choose_folder", {})).catch(() => undefined);
-    if (!cur || st !== cur || !picked?.path) return;
-    if (!cur.folders.some((f) => f.path === picked.path)) cur.folders.push({ path: picked.path });
-    whenTyped(() => st === cur && render());
+  // 続けて押した2回目を、後ろの画面に届かせない（次の Enter が、開いている案件を決めてしまう）。
+  // toggle：同じボタンで閉じた。すぐにまた開ける
+  function close(toggle = false): void {
+    if (st && !toggle) onePress()();
+    st = null;
+    document
+      .querySelectorAll("#sideProjects .is-editing, #settings .is-editing")
+      .forEach((x) => x.classList.remove("is-editing"));
+    layer.replaceChildren();
   }
-  // 同じ名前のフォルダを2つ作らないように、後ろに番号を付ける
-  function newFolder(cur: DraftProject): string {
-    const base = `~/Developer/${slugOf(cur.name) || "new-project"}`;
-    let path = base;
-    for (let n = 2; cur.folders.some((f) => f.path === path); n++) path = `${base}-${n}`;
-    return path;
+  // 空なら、元のまま。変換の途中なら、確定した文字で
+  function rename(): void {
+    const cur = st;
+    whenTyped(() => {
+      if (!cur || st !== cur) return;
+      const name = need<HTMLInputElement>(layer, "[data-pe-name]").value.trim(),
+        was = nameOf(cur.id);
+      close();
+      if (name && name !== was) change(cur.id, () => ({ name })).catch(refused(was));
+    });
   }
 
+  const openMenu: ProjectEditor["openMenu"] = (id, place, at) => {
+    // 開いているあいだに同じボタンを押したら、閉じるだけ
+    if (st?.part === "menu" && st.id === id && at instanceof HTMLElement) return close(true);
+    show(id, place, "menu");
+    if (!st) return;
+    if (at instanceof HTMLElement) {
+      at.classList.add("is-editing");
+      const r = at.getBoundingClientRect(),
+        { x, y } = inApp({ left: r.right, top: r.bottom });
+      return put(x - need(layer, ".pe-pop").offsetWidth, y + 6);
+    }
+    rowOf(st)?.classList.add("is-editing");
+    const { x, y } = inApp({ left: at.x, top: at.y });
+    put(x + 2, y + 2);
+  };
+
+  // ---------- 操作 ----------
   layer.addEventListener("click", (e) => {
+    if (!st) return;
+    if (closes(e)) return close();
     const b = near(e, "button");
-    if (b && ctx && b.dataset.peAct) return menuAct(b.dataset.peAct);
-    if (!b || !st) return;
-    if (b.dataset.peColor) {
-      st.color = b.dataset.peColor;
-      return render();
+    if (!b) return;
+    const { peAct: act, peColor: color, peIcon: icon, peRmf: path } = b.dataset;
+    if (color) look({ color });
+    else if (icon) look({ icon });
+    else if (path !== undefined) removeFolder(st, path);
+    else if (b.hasAttribute("data-pe-addf")) void addFolder(st);
+    else if (act) {
+      const { id, place } = st;
+      if (act === "name" || act === "look" || act === "folder") return show(id, place, act);
+      close();
+      if (act === "thread") onNewThread(id);
+      else if (act === "read")
+        void store.call("mark_project_read", { project_id: id }).catch(refused(nameOf(id)));
+      else if (act === "archive") void archive(id);
     }
-    if (b.dataset.peIcon) {
-      st.icon = b.dataset.peIcon;
-      return render();
-    }
-    if (b.hasAttribute("data-pe-addf")) return void addFolder();
-    if (b.hasAttribute("data-pe-newf")) {
-      st.folders.push({ path: newFolder(st), isNew: true });
-      return render();
-    }
-    if (b.dataset.peRmf !== undefined) {
-      st.folders.splice(Number(b.dataset.peRmf), 1);
-      noteChange(st);
-      return render();
-    }
-    if (b.hasAttribute("data-pe-gh")) {
-      st.gh = !st.gh;
-      return render();
-    }
-    if (b.hasAttribute("data-pe-cancel")) return close();
-    if (b.hasAttribute("data-pe-save")) return saveOnce();
-    if (b.hasAttribute("data-pe-archive") && st.id) void archive(st.id);
   });
-  layer.addEventListener("input", (e) => {
-    const t = inputAt(e, "[data-pe-name]");
-    if (!t || !st) return;
-    st.name = t.value;
-    noteChange(st);
-    const b = layer.querySelector<HTMLButtonElement>("[data-pe-save]");
-    if (b) b.disabled = !st.name.trim();
-  });
-  // 開いているあいだの Esc・Enter はここで受ける
   onKeys("project", (e) => {
+    if (!st) return;
     if (e.key === "Escape") close();
-    else if (ctx && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-      // メニュー：↑↓ で選び、↵ で決める（フォーカスのあるボタンを押す）
-      const L = [...layer.querySelectorAll<HTMLElement>("[data-pe-act]:not(:disabled)")];
-      const i = L.findIndex((b) => b === document.activeElement);
-      L[(i + (e.key === "ArrowDown" ? 1 : -1) + L.length) % L.length]?.focus();
-    } else if (st && e.key === "Enter" && inputAt(e, "[data-pe-name]")) saveOnce();
+    else if (st.part === "name" && (e.key === "Enter" || e.key === "Tab")) rename();
+    else if (st.part === "menu" && (e.key === "ArrowDown" || e.key === "ArrowUp"))
+      step(layer, "[data-pe-act]:not(:disabled)", e.key === "ArrowDown" ? 1 : -1);
     else return;
     e.preventDefault();
   });
-  // 外を押すと、やめる
+  // 外を押すと閉じる。名前は、そこまで書いたもので決める
   document.addEventListener("pointerdown", (e) => {
-    if (isOpen() && !layer.contains(targetOf(e)) && !(st && anchor?.contains(targetOf(e)))) close();
+    const t = targetOf(e);
+    if (!st || st.part === "folder" || layer.contains(t)) return;
+    if (st.part === "name") rename();
+    else if (!t?.closest("[data-st-proj].is-editing")) close();
   });
+  document.addEventListener("scroll", follow, true);
+  window.addEventListener("resize", follow);
+  // ほかの画面が描き直してから
+  store.on(() =>
+    queueMicrotask(() => {
+      draw();
+      follow();
+    })
+  );
 
-  return { open, openMenu, close, isOpen };
+  return { openMenu };
+}
+
+// ↑↓ で、並んだボタンのフォーカスを動かす
+export function step(root: HTMLElement, selector: string, by: 1 | -1): void {
+  const L = [...root.querySelectorAll<HTMLElement>(selector)];
+  const i = L.findIndex((b) => b === document.activeElement);
+  L[i < 0 ? (by > 0 ? 0 : L.length - 1) : (i + by + L.length) % L.length]?.focus();
 }

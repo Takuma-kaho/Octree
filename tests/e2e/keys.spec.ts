@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { enterInbox, expect, openSettings, row, shape, called, stateOf, test, waiting } from "./app";
+import { enterInbox, expect, openSettings, row, sentTo, shape, called, stateOf, test, waiting } from "./app";
 
 // キーは、いちばん手前にあるものだけが受ける（画面詳細設計 2-3）
 const MOVES = [
@@ -329,6 +329,11 @@ test("日本語の変換を確定する Enter では、どの欄からも送ら�
   await at("#searchInput", "請求書");
   await page.keyboard.press("Escape");
   await page.locator("#sideAddProject").click();
+  await page.locator('[data-pe-from="new"]').click();
+  await at('[data-pe-field="name"]');
+  await page.keyboard.press("Escape");
+  await page.locator('[data-nav="project"]').first().click({ button: "right" });
+  await page.locator('[data-pe-act="name"]').click();
   await at("[data-pe-name]");
   await page.keyboard.press("Escape");
   // 決まり、つなぐ鍵、設定の検索
@@ -355,11 +360,105 @@ test("日本語の変換を確定する Enter では、どの欄からも送ら�
     "reply",
     "ask",
     "hide",
-    "comment_on_diff",
     "reply_thread",
     "start_thread",
-    "save_project"
+    "create_project",
+    "update_project"
   ])
     expect(await called(app, op), op).toBe(0);
   for (const op of ["save_rule", "connect", "decide", "mark_done"]) expect(await called(app, op), op).toBe(0);
+});
+
+test("S で、選んでいる行と開いているスレッドの作業を止める・続ける", async ({ app, page }) => {
+  await enterInbox(page);
+  await shape(app, {});
+  const [stop, go] = [() => called(app, "stop_run"), () => called(app, "resume_run")];
+  // 判断待ちの行には、止めるボタンがない
+  await page.keyboard.press("j");
+  await page.keyboard.press("s");
+  await page.locator('.ibx-tab[data-tab="progress"]').click();
+  // まだどの行も選んでいない
+  await page.keyboard.press("s");
+  const ids = await page
+    .locator(".ibx-row")
+    .evaluateAll((rows) => rows.map((r) => r.getAttribute("data-id")));
+  const pick = async (id: string): Promise<void> => {
+    for (let i = 0; i < ids.length; i++) await page.keyboard.press("k");
+    for (let i = 0; i < ids.indexOf(id); i++) await page.keyboard.press("j");
+    await expect(row(page, id)).toHaveClass(/is-sel/);
+  };
+  // 順番待ちにも、ボタンがない
+  await pick("itm_P03");
+  await page.keyboard.press("s");
+  await page.waitForTimeout(100);
+  expect([await stop(), await go()]).toEqual([0, 0]);
+  await pick("itm_P01");
+  const halt = row(page, "itm_P01").locator('[data-act="halt"]');
+  await expect(halt).toHaveAttribute("title", "止める  S");
+  await page.keyboard.press("s");
+  await expect(row(page, "itm_P01").locator(".ibx-work")).toHaveClass(/is-stopped/);
+  await expect(halt).toHaveAttribute("title", "続ける  S");
+  await page.keyboard.press("s");
+  await expect(row(page, "itm_P01").locator(".ibx-work")).not.toHaveClass(/is-stopped/);
+  expect([await stop(), await go()]).toEqual([1, 1]);
+
+  // スレッド
+  await page.keyboard.press("Enter");
+  const button = page.locator("#newThreadView [data-nthalt]");
+  await expect(page.locator("[data-ntdock]")).toHaveAttribute("title", "返信  R");
+  await expect(button).toHaveAttribute("title", "止める  S");
+  await page.keyboard.press("s");
+  await expect(button).toHaveAttribute("title", "続ける  S");
+  expect(await stop()).toBe(2);
+  // メニューを開いているあいだと、書いているあいだは効かない
+  await page.locator('#newThreadView [data-ntmenu="pri"]').click();
+  await page.keyboard.press("s");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("r");
+  await page.keyboard.type("s");
+  await expect(page.locator("[data-ntin]")).toHaveValue("s");
+  expect(await go()).toBe(1);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("s");
+  await expect(button).toHaveAttribute("title", "止める  S");
+  expect(await go()).toBe(2);
+});
+
+test("相談の止めるボタンには、キーを出さない", async ({ page }) => {
+  await enterInbox(page);
+  await row(page, "itm_D01").click();
+  await page.keyboard.press("a");
+  await page.keyboard.type("どこが変わる？");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-ak-halt]")).toHaveAttribute("title", "止める");
+});
+
+test("押したボタンが消えたら、続けて押した ↵ は後ろの画面に届かない", async ({ page, dataDir }) => {
+  await enterInbox(page);
+  const waits = async (id: string): Promise<void> => {
+    await page.waitForTimeout(200);
+    expect(await stateOf(page, id)).toBe("needs_decision");
+  };
+  const twice = async (selector: string): Promise<void> => {
+    await page.locator(selector).first().focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+  };
+  await row(page, "itm_D04").click();
+  await page.locator("[data-primenu]").click();
+  await twice('#item [data-setpri="low"]');
+  await waits("itm_D04");
+  await page.locator("#itemMore").click();
+  await page.locator('[data-mm="proj"]').click();
+  await twice('[data-setproj="prj_01"]');
+  await waits("itm_D04");
+  expect(sentTo(dataDir, "itm_D04")).toEqual([]);
+  await page.locator("#navBack").click();
+  await row(page, "itm_D01").click();
+  await page.locator('#item .itm-doc [data-pane="0"]').click();
+  await twice("[data-closepane]");
+  await waits("itm_D01");
+  await page.keyboard.press("a");
+  await twice("[data-closeask]");
+  await waits("itm_D01");
 });

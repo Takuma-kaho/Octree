@@ -25,6 +25,7 @@ interface Options extends RuntimeOptions {
 function waitForUser(ctx: Context, input: Record<string, unknown>) {
   const item = getItem(ctx.db, String(input.item_id));
   if (item.state !== "needs_decision") fail("duplicate");
+  if (Array.isArray(input.comments) && input.comments.length) fail("invalid_request");
   const body = input.body ?? input.draft_body;
   if (typeof body === "string") {
     saveReplyDraft(ctx, item, body);

@@ -31,8 +31,8 @@ export const sourceMark = (key: Source): string =>
   `<span class="src src-${key}" title="${esc(SOURCES[key].name)}">${logo(key)}</span>`;
 
 // onSelect({ type: "inbox" | "project" | "item" | "settings", id })
-// onEditProject(id | null, anchor)：Projects の + で作る
-// onProjectMenu(id, anchor, x, y)：プロジェクトを右クリックしたときのメニュー
+// onAddProject()：Projects の + で足す
+// onProjectMenu(id, x, y)：プロジェクトを右クリックしたときのメニュー
 const PLACES = ["inbox", "project", "item", "settings"] as const;
 export type PlaceType = (typeof PLACES)[number];
 export interface Place {
@@ -42,17 +42,19 @@ export interface Place {
 export interface SidebarNavOptions {
   root: HTMLElement;
   onSelect: (to: Place) => void;
-  onEditProject: (id: string | null, anchor: HTMLElement) => void;
-  onProjectMenu: (id: string, anchor: HTMLElement, x: number, y: number) => void;
+  onAddProject: () => void;
+  onProjectMenu: (id: string, x: number, y: number) => void;
 }
 export interface SidebarNav {
   renderCounts: () => void;
   setCurrent: (type: PlaceType, id?: string | null) => void;
+  // 足したプロジェクトの行を、一瞬見せる
+  flash: (id: string) => void;
 }
 export function initSidebarNav({
   root,
   onSelect,
-  onEditProject,
+  onAddProject,
   onProjectMenu
 }: SidebarNavOptions): SidebarNav {
   const folded = readFolded();
@@ -60,6 +62,9 @@ export function initSidebarNav({
   let here: { type: PlaceType; id: string } = { type: "inbox", id: "" };
 
   function renderCounts(): void {
+    // 見ているプロジェクトをアーカイブすると、一覧の絞り込みも外れる
+    if (here.type === "project" && (store.project(here.id)?.archived ?? true))
+      here = { type: "inbox", id: "" };
     const waiting = store.listed().filter((x) => x.state === "needs_decision");
     need(root, "#sideInboxCount").textContent = String(waiting.length || "");
     // つながる先に直すことがあると、Settings の横に橙の点
@@ -70,7 +75,7 @@ export function initSidebarNav({
         .filter((p) => !p.archived)
         .map(({ id, name, ...look }) => {
           const n = waiting.filter((x) => x.project_id === id).length;
-          return `<button type="button" class="side-row" data-nav="project" data-id="${esc(id)}">${projMark(look, "side-dot")}<span class="side-name">${esc(name)}</span><span class="side-count">${n || ""}</span></button>`;
+          return `<button type="button" class="side-row" data-nav="project" data-id="${esc(id)}">${projMark(look, "side-dot")}<span class="side-name" translate="no">${esc(name)}</span><span class="side-count">${n || ""}</span></button>`;
         })
         .join("")
     );
@@ -81,7 +86,7 @@ export function initSidebarNav({
         .filter((x) => x.state !== "hidden")
         .map(
           (x) =>
-            `<button type="button" class="side-row" data-nav="item" data-id="${esc(x.id)}">${sourceMark(x.source)}<span class="side-name">${esc(x.title)}</span></button>`
+            `<button type="button" class="side-row" data-nav="item" data-id="${esc(x.id)}">${sourceMark(x.source)}<span class="side-name" translate="no">${esc(x.title)}</span></button>`
         )
         .join("")
     );
@@ -118,6 +123,14 @@ export function initSidebarNav({
       writeFolded(folded);
     });
   });
+  function flash(id: string): void {
+    const group = need(root, "#sideProjects");
+    if (group.hidden) need(root, '[data-toggle="sideProjects"]').click();
+    const row = group.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
+    row?.scrollIntoView({ block: "nearest" });
+    row?.classList.add("is-flash");
+    row?.addEventListener("animationend", () => row.classList.remove("is-flash"), { once: true });
+  }
 
   root.addEventListener("click", (e) => {
     const row = near(e, "[data-nav]");
@@ -128,17 +141,15 @@ export function initSidebarNav({
     onSelect({ type, id: row.dataset.id || null });
   });
 
-  // + で新しいプロジェクト。プロジェクトを右クリックすると、メニュー（そこから名前・色・アイコンを直す小窓へ）
-  const add = need(root, "#sideAddProject");
-  add.addEventListener("click", () => onEditProject(null, add));
+  need(root, "#sideAddProject").addEventListener("click", onAddProject);
   root.addEventListener("contextmenu", (e) => {
     const row = near(e, '[data-nav="project"]');
     if (!row) return;
     e.preventDefault();
-    onProjectMenu(row.dataset.id ?? "", row, e.clientX, e.clientY);
+    onProjectMenu(row.dataset.id ?? "", e.clientX, e.clientY);
   });
 
   renderCounts();
   setCurrent("inbox");
-  return { renderCounts, setCurrent };
+  return { renderCounts, setCurrent, flash };
 }

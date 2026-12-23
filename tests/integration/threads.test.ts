@@ -1,3 +1,4 @@
+import type { OctreeEvent } from "@shared/events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -116,7 +117,7 @@ it("停止と同じ書き込みで行列と送信待ちを取り消し、次の�
   expect(call("stop_run", key).item.work_state).toBe("stopped");
   const n = events.length;
   advance(50000);
-  expect(events.length).toBe(n);
+  expect(events.slice(n).filter((e) => e.type !== "run.doing" || e.item_id === key.item_id)).toEqual([]);
   expect(one(db, "SELECT state FROM outbound WHERE item_id='itm_D04'")?.state).toBe("cancelled");
   expect(one(db, "SELECT status FROM effect_outbox WHERE id='eff'")?.status).toBe("cancelled");
   expect(call("get_item", { item_id: "itm_D04" }).item.state).toBe("needs_decision");
@@ -411,4 +412,113 @@ it("マージを決めてすぐ止めると、判断待ちに戻り、もう一�
   merge();
   advance(5000);
   expect(call("get_item", key).item).toMatchObject({ state: "done", outcome: "merged" });
+});
+
+it("作業中の見本だけを巡回し、停止と再開も変化したときだけ知らせる", () => {
+  const { call, events, advance } = fixture();
+  const key = { item_id: "itm_P01" };
+  const activity = () => call("get_item", key).run?.doing;
+  const initial = activity();
+  expect(initial).toMatchObject({ kind: "note", text: "検索画面の色を直しています" });
+  for (const item_id of ["itm_D01", "itm_P03", "itm_C02"])
+    expect(call("get_item", { item_id }).run?.doing).toBeNull();
+  advance(2599);
+  expect(events).toEqual([]);
+  advance(1);
+  expect(
+    events
+      .filter((e) => e.type === "run.doing")
+      .map((e) => e.item_id)
+      .sort()
+  ).toEqual(["itm_P01", "itm_P02", "itm_P04"]);
+  const second = activity();
+  expect(second).not.toEqual(initial);
+  call("stop_run", key);
+  call("stop_run", key);
+  expect(activity()).toBeNull();
+  advance(5200);
+  call("resume_run", key);
+  expect(activity()).toEqual(second);
+  advance(2600);
+  expect(
+    events.flatMap((e) => (e.type === "run.doing" && e.item_id === key.item_id ? [e.doing] : []))
+  ).toEqual([second, null, second, initial]);
+});
+it("次の記録が届くまでの作業を知らせ、最後に空にする", () => {
+  const { call, advance, events } = fixture();
+  const { item } = call("start_thread", start);
+  advance(8500);
+  expect(
+    events.flatMap((e) => (e.type === "run.doing" && e.item_id === item.id ? [e.doing?.kind ?? null] : []))
+  ).toEqual(["reading", "searching", "changing", "running", "note", null]);
+  expect(call("get_item", { item_id: item.id }).run?.doing).toBeNull();
+});
+it("描きかけの画像を停止・再起動・再開して同じ1通で完成させる", () => {
+  const dir = mkdtempSync(join(tmpdir(), "octree-drawing-"));
+  let now = 1800000000000;
+  const updates: string[] = [];
+  const opts = {
+    path: join(dir, "app.db"),
+    clock: () => now,
+    emit: (e: OctreeEvent) => {
+      if (e.type === "thread.message" && e.message.image) updates.push(e.message.id);
+    }
+  };
+  let b = createBackend(opts);
+  try {
+    const result = b.call("start_thread", { ...start, text: "ロゴの案を描いて" });
+    if (!result.ok) throw Error(result.error.code);
+    const key = { item_id: OPS.start_thread.output.parse(result.value).item.id };
+    const read = () => {
+      const reply = b.call("get_item", key);
+      if (!reply.ok) throw Error(reply.error.code);
+      return OPS.get_item.output.parse(reply.value);
+    };
+    now += 2000;
+    b.tick();
+    const pending = read().messages.at(-1)!;
+    expect(pending).toMatchObject({ kind: "work_log", work: { kind: "made_image" }, image: { src: null } });
+    expect(read().run?.doing?.kind).toBe("drawing");
+    now += 1000;
+    b.call("stop_run", key);
+    b.close();
+    now += 60000;
+    b = createBackend(opts);
+    b.tick();
+    expect(read().run?.doing).toBeNull();
+    b.call("resume_run", key);
+    expect(read().run?.doing?.kind).toBe("drawing");
+    now += 1599;
+    b.tick();
+    expect(read().messages.at(-1)).toEqual(pending);
+    now++;
+    b.tick();
+    expect(read().messages.at(-1)).toMatchObject({
+      id: pending.id,
+      seq: pending.seq,
+      image: { src: "demo:0" }
+    });
+    expect(read().run?.doing).toBeNull();
+    now += 1300;
+    b.tick();
+    expect(read().messages.map((m) => m.kind)).toEqual(["message", "report", "work_log", "report"]);
+    expect(updates).toEqual([pending.id, pending.id]);
+  } finally {
+    b.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+it("判断待ちの返信は取り消し期間の後で描き、続けて頼んだ画像も別の1通になる", () => {
+  const { call, advance } = fixture();
+  const key = { item_id: "itm_D01" };
+  const detail = () => call("get_item", key);
+  call("reply", { ...key, choice, body: "LOGO", attachments: [] });
+  advance(3999);
+  expect(detail().messages.at(-1)?.body).toBe("LOGO");
+  advance(1);
+  advance(2400);
+  expect(detail().run?.doing?.kind).toBe("drawing");
+  call("reply_thread", { ...key, ...follow, body: "バナーも" });
+  advance(20000);
+  expect(detail().messages.flatMap((m) => (m.image ? [m.image.src] : []))).toEqual(["demo:0", "demo:0"]);
 });

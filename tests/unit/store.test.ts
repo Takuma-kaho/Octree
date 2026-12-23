@@ -145,8 +145,7 @@ describe("画面の写し（store）", () => {
       archived: false,
       folders: []
     };
-    const made = store.call("save_project", {
-      id: null,
+    const made = store.call("create_project", {
       name: "新しい",
       color: "#4F7BE0",
       icon: "dot",
@@ -259,6 +258,26 @@ describe("画面の写し（store）", () => {
     expect(waiting).toHaveLength(0);
   });
 
+  it("描き終わった画像と「いま何をしているか」を、取り直した古い答えで戻さない", async () => {
+    const { store, ready, answer, send } = harness();
+    await ready();
+    const image = (src: string | null): Message => ({
+      ...say(source.P01, 99, ""),
+      image: { name: "画像", src }
+    });
+    const before = { ...source.P01, messages: [...source.P01.messages, image(null)] };
+    const opened = store.load("itm_P01");
+    await answer(before);
+    await opened;
+    send({ type: "item.detail_changed", item_id: "itm_P01" });
+    send({ type: "thread.message", item_id: "itm_P01", message: image("demo:0") });
+    const doing = { kind: "running", text: "npm test" } as const;
+    send({ type: "run.doing", item_id: "itm_P01", doing });
+    await answer(before);
+    expect(store.detail("itm_P01")?.messages.at(-1)?.image?.src).toBe("demo:0");
+    expect(store.detail("itm_P01")?.run?.doing).toEqual(doing);
+  });
+
   it("相談の1往復も、できごとのほうが新しければ、あとから届いた答えで戻さない", async () => {
     const { store, ready, answer, waiting, send, flush } = harness();
     await ready();
@@ -367,4 +386,18 @@ it("同じ名前の仕事は、前のものが終わるまで2回目を受けな
   // 断られても、次は受ける
   await expect(once("item:2", () => Promise.reject(new Error("no")))).rejects.toThrow("no");
   expect(await once("item:2", () => Promise.resolve(1))).toBe(1);
+});
+
+it("作業の変化だけで開いた案件の現在の作業を入れ替える", async () => {
+  const { store, ready, answer, send, waiting } = harness();
+  await ready();
+  const item_id = "itm_P01";
+  const open = store.load(item_id);
+  await answer(source.P01);
+  await open;
+  for (const doing of [{ kind: "drawing" as const, text: "画像" }, null]) {
+    send({ type: "run.doing", item_id, doing });
+    expect(store.detail(item_id)?.run?.doing).toEqual(doing);
+  }
+  expect(waiting).toHaveLength(0);
 });

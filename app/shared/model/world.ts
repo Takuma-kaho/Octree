@@ -15,6 +15,15 @@ export const Project = z.object({
 });
 export type Project = z.infer<typeof Project>;
 
+// GitHub から取り込めるもの
+export const Repo = z.object({
+  name: z.string(),
+  url: z.string(),
+  private: z.boolean(),
+  updated_at: z.number().int()
+});
+export type Repo = z.infer<typeof Repo>;
+
 export const Policy = z.object({
   id: z.string(),
   connector_id: z.string(),

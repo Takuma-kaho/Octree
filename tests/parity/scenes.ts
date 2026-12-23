@@ -683,8 +683,9 @@ export const SETTINGS_GROUP: ParityGroup = {
       run: async (page) => {
         await page.locator(".st-dlg-h [data-st-dlgclose]").click();
         await page.locator('.st-toc [data-st-page="projects"]').click();
-        await page.locator(either("data-st-editproj", "memo", PROJECT.memo)).click();
-        await page.locator(".pe-layer .pe").waitFor({ state: "visible" });
+        // アプリでは、小窓の代わりに、変えるものを選ぶメニュー
+        await page.locator(`[data-st-editproj="memo"], [data-st-proj="${PROJECT.memo}"]`).click();
+        await page.locator(".pe-layer > *").first().waitFor({ state: "visible" });
       }
     }
   ]

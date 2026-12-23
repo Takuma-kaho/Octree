@@ -1,5 +1,5 @@
 // 画面に出す名前と見た目だけの表。値そのもの（案件、つながる先の状態など）は、裏から届いたもの（store.ts）を使う
-import type { AppKind, AppLevel, Engine, Feed, Mode, Service, Source } from "@shared/codes";
+import type { AppKind, AppLevel, DoingKind, Engine, Feed, Mode, Service, Source } from "@shared/codes";
 import type { CONNECT_FIELDS } from "@shared/model/connect";
 import type { Repeat } from "@shared/model/world";
 import type { LogoKey } from "../shell/brand";
@@ -217,6 +217,14 @@ export const THINK_STATES: string[] = [
   "Making changes",
   "Checking it works"
 ];
+// いま何をしているか。うしろに対象が付く（note は、エンジンが書いた文をそのまま出す）
+export const DOING: Record<Exclude<DoingKind, "note">, string> = {
+  reading: "Reading",
+  changing: "Changing",
+  running: "Running",
+  searching: "Searching for",
+  drawing: "Drawing"
+};
 // マイクで聞き取った文。文字にする仕組みができるまでは、いつもこの見本
 export const HEARD = {
   hero: "終わったら、前とあとの違いも見せて",

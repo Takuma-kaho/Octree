@@ -23,7 +23,9 @@ import { initPress } from "./shell/press";
 import { initToast } from "./shell/toast";
 import { newTurn } from "./shell/turn";
 import { closeWhy } from "./shell/why";
-import { initProjectEditor, type ProjectEditor } from "./shell/project-edit";
+import { initProjectAdd } from "./shell/project-add";
+import { initProjectEditor, nextColor, type ProjectEditor } from "./shell/project-edit";
+import { initFolderPath } from "./shell/folder-path";
 import { initInbox, type Inbox, type InboxTitle, type TabKey } from "./screens/inbox";
 import { initItem, type ItemChrome, type ItemScreen } from "./screens/item";
 import { initNewThread, type NewThread, type NewThreadOptions } from "./screens/new-thread";
@@ -31,18 +33,22 @@ import { initSettings, INDEX, NAME, type SettingsScreen } from "./screens/settin
 import { initTour, type Tour } from "./screens/tour";
 import { initWelcome, type Welcome } from "./screens/welcome";
 import type { Settings } from "@shared/model/settings";
+import { api } from "./api";
 import { store } from "./store";
 import { applyLook, prefs } from "./shell/prefs";
 import { flushDrafts, pruneDrafts } from "./shell/drafts";
 import { failed } from "./shell/failure";
 import { startI18n, setLang } from "./shell/i18n";
 import { projMark } from "./shell/project-mark";
-import { nextColor } from "./shell/project-edit";
 import { esc, keysOf, must, near, need, oneOf } from "./shell/dom";
 
 const $ = (id: string): HTMLElement => must(document.getElementById(id), id);
 const button = (id: string): HTMLButtonElement => need<HTMLButtonElement>(document, `#${id}`);
 document.documentElement.dataset.os = new URLSearchParams(location.search).get("os") || "mac";
+// フルスクリーンでは窓のボタンがないので、場所を詰める（platform.css）
+api.on("window.changed", ({ fullscreen }) =>
+  document.documentElement.toggleAttribute("data-fullscreen", fullscreen)
+);
 
 // 裏から全部を受け取ってから描く。受け取れるまでは、少し間をあけてやり直す
 for (;;) {
@@ -54,13 +60,20 @@ for (;;) {
   }
 }
 applyLook();
-pruneDrafts((key) => {
-  const [kind, id] = key.split(":");
-  const state = store.item(id)?.state;
-  // スレッドの返信は、終わったあとでも続けて頼める
-  if (kind === "thread") return state !== undefined && state !== "hidden";
-  return kind === "new" || state === "needs_decision";
-});
+// 非表示のものは、はじめの一覧に入っていない。戻したときのために残す。分からなければ、何も捨てない
+store.call("list_hidden", {}).then(
+  ({ items }) => {
+    const hidden = new Set(items.map((x) => x.item.id));
+    pruneDrafts((key) => {
+      const [kind, id = ""] = key.split(":");
+      const state = store.item(id)?.state;
+      // スレッドの返信は、終わったあとでも続けて頼める
+      if (kind === "thread") return state !== undefined && state !== "hidden";
+      return kind === "new" || state === "needs_decision" || state === "hidden" || hidden.has(id);
+    });
+  },
+  () => {}
+);
 initPress();
 initFront();
 initToast();
@@ -93,7 +106,7 @@ function showInboxChrome(): void {
 function setInboxTitle({ title, project }: InboxTitle): void {
   if (itemOpen() || threadOpen()) return;
   $("pageTitle").innerHTML = project
-    ? `${esc(title)}<span class="sep">/</span>${projMark(project)}${esc(project.name)}`
+    ? `${esc(title)}<span class="sep">/</span>${projMark(project)}<span translate="no">${esc(project.name)}</span>`
     : esc(title);
 }
 function setItemChrome(o: ItemChrome): void {
@@ -106,7 +119,7 @@ function setItemChrome(o: ItemChrome): void {
     button("navBack").disabled = false;
   } else {
     $("pageTitle").innerHTML =
-      `<button type="button" class="crumb-link" data-back>Inbox</button><span class="sep">/</span><span class="crumb-now">${esc(o.title)}</span>`;
+      `<button type="button" class="crumb-link" data-back>Inbox</button><span class="sep">/</span><span class="crumb-now" translate="no">${esc(o.title)}</span>`;
     $("pager").textContent = `${o.pos} / ${o.total}`;
     button("itemPrev").disabled = !o.canPrev;
     button("itemNext").disabled = !o.canNext;
@@ -127,7 +140,7 @@ const setThreadChrome: NewThreadOptions["onChrome"] = ({ view, title, done }) =>
   $("pageTitle").innerHTML =
     view === "new"
       ? `<button type="button" class="crumb-link" data-back>Inbox</button><span class="sep">/</span><span class="crumb-now">New thread</span>`
-      : `<button type="button" class="crumb-link" data-back>${done ? "Done" : "In progress"}</button><span class="sep">/</span><span class="crumb-now">${esc(title)}</span>`;
+      : `<button type="button" class="crumb-link" data-back>${done ? "Done" : "In progress"}</button><span class="sep">/</span><span class="crumb-now" translate="no">${esc(title)}</span>`;
 };
 
 // ---------- 画面 ----------
@@ -137,6 +150,7 @@ const inbox: Inbox = initInbox({
   onTitleChange: setInboxTitle,
   onOpen: (id, ids) => item.open(id, ids),
   onOpenThread: (id) => thread.openThread(id),
+  onJump: (id) => navTo({ type: "item", id }),
   // 知らせの帯の「Reconnect」：設定の Apps を開いて、そのつながる先を選んでおく
   onNoticeFix: (id) => settings.open({ page: "apps", app: id })
 });
@@ -183,15 +197,25 @@ const item: ItemScreen = initItem({
 });
 
 // 設定：アプリの上に開く小窓。つながる先やプロジェクトを変えたら、サイドバーと Inbox を描き直す
-// プロジェクトを作る・直す小窓（サイドバーの + と右クリック、設定の Projects から）
+// プロジェクトを変えるメニューと、足す小窓（サイドバーと、設定の Projects から）
 const projectEditor: ProjectEditor = initProjectEditor({
   app: $("app"),
   onNewThread: (id) => openNewThread({ proj: id })
 });
+const projectAdd = initProjectAdd({
+  app: $("app"),
+  onAdded: (id) => (settings.isOpen() ? settings.flash(`proj-${id}`) : nav.flash(id)),
+  onLinkGitHub: () => {
+    const app = store.data.connectors.find((c) => c.service === "github")?.id;
+    settings.open({ page: "apps", ...(app ? { app } : { add: true }) });
+  }
+});
+initFolderPath($("app"));
 
 const settings: SettingsScreen = initSettings({
   root: $("settings"),
-  onEditProject: (id, anchor) => projectEditor.open({ id, anchor }),
+  onAddProject: projectAdd.open,
+  onProjectMenu: (id, button) => projectEditor.openMenu(id, "settings", button),
   // 自動の作業の最初のスレッドを開く
   onOpenThread: (id) => {
     if (itemOpen()) item.exit();
@@ -231,8 +255,8 @@ function navTo({ type, id }: Place): void {
 
 const nav: SidebarNav = initSidebarNav({
   root: $("sidebar"),
-  onEditProject: (id, anchor) => projectEditor.open({ id, anchor }),
-  onProjectMenu: (id, anchor, x, y) => projectEditor.openMenu({ id, anchor, x, y }),
+  onAddProject: projectAdd.open,
+  onProjectMenu: (id, x, y) => projectEditor.openMenu(id, "sidebar", { x, y }),
   onSelect: navTo
 });
 
@@ -308,7 +332,7 @@ async function addProjects(folders: string[]): Promise<void> {
   for (const path of folders.filter((f) => !used.has(f))) {
     const name = path.split(/[/\\]/).filter(Boolean).pop() ?? path;
     await store
-      .call("save_project", { id: null, name, color: nextColor(), icon: "dot", folders: [path] })
+      .call("create_project", { name, color: nextColor(), icon: "dot", folders: [path] })
       .catch(failed(name));
   }
 }

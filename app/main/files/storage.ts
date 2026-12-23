@@ -10,26 +10,33 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { folderName } from "@shared/model/folder-name";
+import type { Repo } from "@shared/model/world";
 import { afterTransaction, all, one, type Db } from "../db";
 import { resolveInside } from "../safe-path";
 
 export interface Dialogs {
   chooseFolder(): string | null | Promise<string | null>;
   saveExport(name: string): string | null | Promise<string | null>;
-  createFolder(name: string, github: boolean): { path: string; github_repo: string | null };
+  createFolder(name: string): { path: string };
+  listRepos(now: number): Repo[];
+  cloneRepo(url: string, path: string): void;
 }
 export const demoDialogs: Dialogs = {
   chooseFolder: () => null,
   saveExport: () => null,
-  createFolder(name, github) {
-    const slug =
-      name
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "") || "new-project";
-    return { path: "~/Developer/" + slug, github_repo: github ? slug : null };
-  }
+  createFolder: (name) => ({ path: "~/Developer/" + folderName(name) }),
+  listRepos(now) {
+    const repo = (name: string, hours: number, privateRepo: boolean) => ({
+      name,
+      url: "https://github.com/memo-app/" + name,
+      private: privateRepo,
+      updated_at: now - hours * 3600000
+    });
+    return [repo("memo-app", 2, true), repo("minato-site", 24, true), repo("open-notes", 168, false)];
+  },
+  // 段階1では demo_folders に記録するだけで、通信もディスクへの書き込みもしない。
+  cloneRepo: () => {}
 };
 export function imageType(b: Buffer) {
   if (
@@ -85,7 +92,8 @@ const OWN_SETTINGS = new Set(["window.json", "secrets"]);
 const references = `SELECT file_path path FROM artifacts WHERE file_path IS NOT NULL
   UNION SELECT substr(json_extract(f.value,'$.src'),6) FROM automations a,json_each(a.files) f
   UNION SELECT substr(json_extract(f.value,'$.src'),6) FROM ask_turns t,json_each(t.refs) f
-  UNION SELECT substr(json_extract(f.value,'$.src'),6) FROM messages m,json_each(m.attachments) f`;
+  UNION SELECT substr(json_extract(f.value,'$.src'),6) FROM messages m,json_each(m.attachments) f
+  UNION SELECT substr(json_extract(image,'$.src'),6) FROM messages`;
 export class Storage {
   private readonly temporary: boolean;
   readonly dir: string;

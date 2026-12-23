@@ -312,7 +312,7 @@ test("キーの一覧や検索を重ねているあいだ、O と Z は後ろの
   expect(await stateOf(page, "itm_D08")).toBe("done");
   await page.keyboard.press("Escape");
   await page.locator("#sideAddProject").click();
-  await page.locator("[data-pe-color]").nth(1).click();
+  await expect(page.locator('[data-pe-from="folder"]')).toBeFocused();
   await page.keyboard.press("e");
   await page.keyboard.press("o");
   await page.waitForTimeout(100);

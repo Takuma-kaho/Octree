@@ -65,6 +65,7 @@ const ALLOWED_ENGLISH_TERMS = new Set([
   "AI",
   "MB",
   "Git",
+  "Git URL",
   "npm",
   "sharp",
   "Version 0.1.0",
@@ -390,7 +391,7 @@ async function inspectOpenMenus(page: Page, lang: string, menuName: string): Pro
   );
 }
 
-// 現在の画面から、UI の可視テキストを採取する（デモデータ・固有名詞枠は除外）
+// 現在の画面から、UI の可視テキストと、読み上げ・乗せたとき・空のときに出る名前を採取する（デモデータ・固有名詞枠は除外）
 async function collectVisibleUiTexts(page: Page): Promise<string[]> {
   await settleFrame(page);
   return page.evaluate(() => {
@@ -450,6 +451,11 @@ async function collectVisibleUiTexts(page: Page): Promise<string[]> {
       }
       node = walker.nextNode();
     }
+    for (const attr of ["title", "aria-label", "placeholder"])
+      for (const el of document.querySelectorAll(`[${attr}]`)) {
+        const text = el.getAttribute(attr)?.trim();
+        if (text && el.checkVisibility() && !el.closest(".traffic, [translate='no']")) out.push(text);
+      }
     return out;
   });
 }
@@ -465,6 +471,8 @@ function isLikelyUntranslated(text: string, lang: string, englishSet: ReadonlySe
   // バージョン番号・URL・パス・メールアドレス・時刻表現
   if (/^(v?\d+(\.\d+)*|https?:\/\/|~\/|\S+@\S+|\d+[mhd]\b|\d+\s*MB\b|\d+\s*\/\s*\d+)/i.test(text))
     return false;
+  // ファイルの場所（差分の見出し、コメントの場所）
+  if (/^[\w./-]+\/[\w.-]+\.\w+(:\d+)?$/.test(text)) return false;
   // CJK 言語では英語のまま残った UI 語句をすべて未訳候補とする
   if (CJK_LANGS.has(lang)) return true;
   // 欧州言語では2語以上の英語句がそのまま残っている場合を未訳候補とする（1語の同形語 General / Email 等を避ける）
@@ -487,6 +495,21 @@ async function switchLanguage(page: Page, lang: string): Promise<void> {
 async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
   const findings: SweepFinding[] = [];
   const englishByScreen = new Map<string, Set<string>>();
+
+  // 相談の答え（絵が出るもの）と、描いているところで止めた画像を、先に用意しておく
+  await page.locator('.ibx-row[data-id="itm_D11"]').click();
+  await page.keyboard.press("a");
+  await page.locator("[data-ak-chip]").nth(2).click();
+  await page.locator(".itm-ask .ak-gen.is-revealed").waitFor({ timeout: 20_000 });
+  await page.locator("#navBack").click();
+  await page.keyboard.press("n");
+  await page.locator("[data-ntin]").fill("ロゴの画像を作って");
+  await page.locator("#newThreadView [data-ak-send]").click();
+  await page.locator(".nt-img").waitFor();
+  await page.locator("[data-nthalt]").click();
+  await page.locator(".nt-img.is-stopped").waitFor();
+  await page.locator("#navBack").click();
+  await page.locator('.ibx-tab[data-tab="decide"]').click();
 
   // 先に英語で各画面の UI 文言を収集する
   const orderedLangs = ["en", ...SWEEP_LANGS.filter((l) => l !== "en")] as const;
@@ -554,6 +577,9 @@ async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
         await page.locator('[data-st-menu="keep_done"]').click();
         findings.push(...(await inspectOpenMenus(page, lang, "settings-data-keep")));
         await page.keyboard.press("Escape");
+        await page.locator("[data-st-del]").click();
+        await checkScreenTexts("settings-data-confirm");
+        await page.locator("[data-cf-no]").click();
       }
     }
 
@@ -575,6 +601,16 @@ async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
     findings.push(...(await inspectOpenMenus(page, lang, "sidebar-project-ctx")));
     await page.keyboard.press("Escape");
 
+    // プロジェクトを足す小窓
+    await page.locator("#sideAddProject").click();
+    await checkScreenTexts("project-add");
+    for (const from of ["new", "url", "github"]) {
+      await page.locator(`[data-pe-from="${from}"]`).click();
+      await checkScreenTexts(`project-add-${from}`);
+      await page.locator("[data-pe-back]").click();
+    }
+    await page.keyboard.press("Escape");
+
     // Item D01 と More メニュー
     await page.locator('.ibx-row[data-id="itm_D01"]').click();
     await checkScreenTexts("item-D01");
@@ -583,8 +619,43 @@ async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
     await page.keyboard.press("Escape");
     await page.locator("#navBack").click();
 
+    // 差分の行へのコメント（書いている途中の欄と、追加したもの）
+    await page.locator('.ibx-row[data-id="itm_D01"]').click();
+    await page.locator('#item .itm-doc [data-pane="0"]').click();
+    await page.locator("[data-difcm]").first().dispatchEvent("click");
+    await page.locator("[data-difin]").fill("ここを直して");
+    await checkScreenTexts("item-D01-comment");
+    await page.keyboard.press("Enter");
+    await checkScreenTexts("item-D01-comments");
+    await page.locator("[data-difrm]").click();
+    await page.locator("#navBack").click();
+
+    // 相談の答えと絵
+    await page.locator('.ibx-row[data-id="itm_D11"]').click();
+    await page.keyboard.press("a");
+    await page.locator(".itm-ask .ak-gen.is-revealed").waitFor();
+    await checkScreenTexts("item-D11-ask");
+    await page.locator("#navBack").click();
+
+    // スレッド（作業中、描いているところで止めた画像、完了）
+    for (const [tab, id] of [
+      ["progress", "itm_P01"],
+      ["progress", null],
+      ["done", "itm_C01"]
+    ] as const) {
+      await page.locator(`.ibx-tab[data-tab="${tab}"]`).click();
+      await (
+        id ? page.locator(`.ibx-row[data-id="${id}"]`) : page.locator(".ibx-row", { hasText: "ロゴの画像" })
+      ).click();
+      await page.locator("#newThreadView .nt-doc").waitFor({ state: "visible" });
+      await checkScreenTexts(`thread-${id ?? "image"}`);
+      await page.locator("#navBack").click();
+    }
+    await page.locator('.ibx-tab[data-tab="decide"]').click();
+
     // Item D04 と送信レベルメニュー
     await page.locator('.ibx-row[data-id="itm_D04"]').click();
+    await checkScreenTexts("item-D04");
     await page.locator(".snd-chip").click();
     findings.push(...(await inspectOpenMenus(page, lang, "item-D04-sending")));
     await page.keyboard.press("Escape");
@@ -928,7 +999,7 @@ test.describe("アプリ単体の見回り（幅・9言語・動かないボタ�
               await app.page.locator(`.st-toc [data-st-page="${pg}"]`).click();
               await app.page.locator(".st-doc").waitFor({ state: "visible" });
             },
-            [".st-scheme.is-on", "[data-st-delyes]"]
+            [".st-scheme.is-on"]
           ))
         );
       }

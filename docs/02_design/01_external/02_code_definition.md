@@ -88,7 +88,9 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 |---|---|---|---|
 | 書いた人の種類 | `person` / `agent` / `user` / `system` | （名前で出す）/ Claude Code など / You / （出さない） | 相手 / AI / あなた / 自動 |
 | 1通の種類 | `message` / `question` / `report` / `proposal` / `draft` / `work_log` / `command` / `outcome` | （中身で出す） | 連絡 / 確認 / 報告 / 提案 / 下書き / 作業の記録 / 実行したコマンド / 結果の一行 |
-| 作業の記録の種類 | `read_files` / `changed_files` / `updated_packages` / `note` | Read {n} files / Changed {n} files / Updated {n} packages / （文） | {n} ファイルを読みました / {n} ファイルを変えました / {n} 個の部品を更新しました / （文） |
+| 作業の記録の種類 | `read_files` / `changed_files` / `updated_packages` / `made_image` / `note` | Read {n} files / Changed {n} files / Updated {n} packages / （画像で出す） / （文） | {n} ファイルを読みました / {n} ファイルを変えました / {n} 個の部品を更新しました / （画像で出す） / （文） |
+| いま何をしているか | `reading` / `changing` / `running` / `searching` / `drawing` / `note` | Reading {x} / Changing {x} / Running {x} / Searching for {x} / Drawing {x} / （文） | {x} を読んでいます / {x} を直しています / {x} を実行しています / {x} を探しています / {x} を描いています / （文） |
+| 差分のどちら側か | `old` / `new` | （行の番号で出す） | 前のファイルの行 / いまのファイルの行 |
 | 結果の一行 | `replied` / `sent` / `merged` / `posted` / `marked_done` / `ran_in_background` | Replied / Sent to {x} / Merged / Posted / Marked done / Ran in background | 返信しました / {x} に送りました / マージしました / 投稿しました / 完了にしました / 裏で実行しました |
 
 - 実行したコマンドは、コマンドと結果の要約（例：20 passed）を1行で出し、押すと出力を読める。画面から打つことはできない
@@ -205,7 +207,6 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 色 | `#4F7BE0` / `#B7793B` / `#8A7FD1` / `#3E9E6B` / `#E0453A` / `#E8833A` / `#D4A72C` / `#7A8691` | （色で出す） | 青 / 茶 / 紫 / 緑 / 赤 / 橙 / 黄 / 灰 |
 | アイコン | `dot` / `folder` / `code` / `cup` / `megaphone` / `book` / `star` / `bolt` / `heart` / `globe` / `phone` / `pen` | （絵で出す） | 四角 / フォルダ / コード / カップ / メガホン / 本 / 星 / 稲妻 / ハート / 地球 / スマホ / ペン |
 | フォルダの種類 | `existing` / `new` | （場所）/ New | 前からある / 新しく作る |
-| GitHub にも作るか | `true` / `false` | Also create on GitHub · Private | GitHub にも作る（非公開） |
 | 作業するフォルダ（新しいスレッド） | フォルダの番号 / `all` | （フォルダの名前）/ All folders | すべてのフォルダ |
 | 別のコピーで作業するか | `true` / `false` | Work in a separate copy | 別のコピーで作業する |
 | 新しいスレッドのプロジェクト | プロジェクトのID / `auto` | （名前）/ Auto | 自動（書いた文から決める） |

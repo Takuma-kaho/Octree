@@ -87,6 +87,14 @@
 }
 .ibx-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 
+/* 「完了」の右上：非表示の一覧に切り替える */
+.ibx-hiddenbtn { flex: none; }
+.ibx-hiddenbtn:empty { display: none; }
+.ibx-hiddenbtn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.ibx-list.is-hidden .ibx-row { cursor: default; }
+.ibx-list.is-hidden .ibx-row:hover .ibx-end { display: flex; }
+.ibx-list.is-hidden .ibx-end .ak-ic { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
 /* 知らせ：直すことがあるときだけ。一覧の行やタブと見分けがつくよう、橙の枠のカードにする */
 .ibx-notice {
   display: flex;

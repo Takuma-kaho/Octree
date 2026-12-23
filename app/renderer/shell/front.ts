@@ -5,6 +5,7 @@ import { isSendKey } from "./prefs";
 import { near, targetOf } from "./dom";
 
 export type Front =
+  | "confirm"
   | "tour"
   | "keys"
   | "project"
@@ -17,6 +18,7 @@ export type Front =
   | "screen";
 
 const OVER: [name: Front, selector: string][] = [
+  ["confirm", ".cf"],
   ["tour", "#tour:not([hidden])"],
   ["keys", "#keys:not([hidden])"],
   ["project", ".pe-layer > *"],

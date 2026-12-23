@@ -34,6 +34,9 @@ export const IC = {
   image: ic(
     '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><circle cx="6" cy="6.5" r="1.2"/><path d="M13.5 10.5 10 7.5l-6 5.5"/>'
   ),
+  chat: ic(
+    '<path d="M13.5 7.8c0 2.8-2.5 5-5.5 5-.9 0-1.8-.2-2.5-.5l-3 1.2 1-2.6c-.6-.9-1-2-1-3.1 0-2.8 2.5-5 5.5-5s5.5 2.2 5.5 5Z"/>'
+  ),
   search: ic('<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/>'),
   star: '<svg class="ak-star" viewBox="0 0 16 16"><path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6Z"/></svg>',
   bolt: '<svg class="ak-bolt" viewBox="0 0 16 16"><path d="M9 1.8 3.5 9h4l-.8 5.2L12.5 7h-4Z"/></svg>'
@@ -347,12 +350,13 @@ export function pickByNumber(e: KeyboardEvent, root: ParentNode): boolean {
 export const micHtml = (rec: boolean): string =>
   `<button type="button" class="ak-tb ak-mic${rec ? " is-rec" : ""}" data-ak-mic aria-label="${rec ? "Stop and insert" : "Talk"}" title="${rec ? "Stop and insert" : "Talk"}">${IC.mic}<span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>`;
 // 止める（■）・続ける（▶）。動いているものがある場所には必ず置く（進行中の一覧・スレッド・相談で同じもの）
-export const haltBtn = (stopped: boolean, cls: string, attr: string): string => {
+// key：吹き出しに添えるキー（相談と練習にはない）
+export const haltBtn = (stopped: boolean, cls: string, attr: string, key = ""): string => {
   const name = stopped ? "Continue" : "Stop";
   const mark = stopped
     ? '<path d="M5.8 4.2v7.6L12 8Z"/>'
     : '<rect x="4.5" y="4.5" width="7" height="7" rx="1.4"/>';
-  return `<button type="button" class="${cls} is-halt" ${attr} title="${name}" aria-label="${name}"><svg viewBox="0 0 16 16" aria-hidden="true">${mark}</svg></button>`;
+  return `<button type="button" class="${cls} is-halt" ${attr} title="${name}${key && `  ${key}`}" aria-label="${name}"><svg viewBox="0 0 16 16" aria-hidden="true">${mark}</svg></button>`;
 };
 export const sendHtml = (enabled: boolean): string =>
   `<button type="button" class="ak-send" data-ak-send aria-label="Send"${enabled ? "" : " disabled"}>${IC.send}</button>`;
@@ -402,6 +406,17 @@ export function swapThinkText(box: Element, text: string): void {
   void n.offsetWidth;
   setTimeout(() => n.classList.remove("is-enter-start"), 50);
 }
+
+// ---------- 絵ができるまで：ドットがきらめき、できたら（is-revealed）まるく広がって見える ----------
+// ドットのずれは、はじめに1回だけ決める（描き直すたびに変わると、きらめきが途切れる）
+const DOTS = Array.from(
+  { length: 36 * 27 },
+  () => `<i style="--d:${Math.round(Math.random() * 1800)}"></i>`
+).join("");
+export const drawingLabel = (): string => `${matrix("twinkle")}<span>Drawing…</span>`;
+// .ak-gen の中身。label：左下の一言（なければ空）
+export const genHtml = (img: string, label: string): string =>
+  `<div class="dots">${DOTS}</div><div class="img">${img}</div>${label && `<div class="lab">${label}</div>`}`;
 
 // ---------- 文を少しずつ出す（atomic に当たるもの＝表・数式・コードなどはまとめて） ----------
 export function prepStream(root: Element, atomic = ""): HTMLElement[] {

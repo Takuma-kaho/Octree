@@ -91,7 +91,7 @@ export function initSending({ layer, onOpen }: SendingOptions): { update: () => 
     const shown = showToast(
       `<div class="itm-toast snd-toast" data-send="${esc(s.outbound_id)}"><b>${esc(s.to)}</b><p>${esc(s.body)}</p><div class="tr"><span>Sending in <span data-sendin></span></span><span class="grow"></span><button type="button" data-sendopen><kbd>O</kbd>Open</button><button type="button" data-sendundo><kbd>Z</kbd>Undo</button></div><span class="line" style="animation-delay:-${gone.toFixed(1)}s"></span></div>`,
       0,
-      { undo: () => stop(s, false), open: () => stop(s, true), waiting: true }
+      { undo: () => stop(s, false), open: () => stop(s, true), over: true }
     );
     front = { ...shown, id: s.outbound_id };
   }

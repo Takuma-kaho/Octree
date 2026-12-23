@@ -37,6 +37,12 @@ it("保存先を選んで書き出し、すべて消したらデモに戻る", a
     expect(b.call("save_draft", { item_id: "itm_D04", body: "private: contact+octree@example.org" }).ok).toBe(
       true
     );
+    const comments = [
+      { artifact_id: "art_D01_1", path: "src/sync/queue.ts", side: "new", line: 13, body: "この順番で" }
+    ];
+    expect(
+      b.call("reply", { item_id: "itm_D01", body: "", choice: null, attachments: [], comments }).ok
+    ).toBe(true);
     b.call("set_setting", { changes: { sound: false } });
     b.db.exec("UPDATE items SET deleted_at=1 WHERE id='itm_P02'");
     expect(await b.call("export_data", {})).toEqual({ ok: true, value: { path: zip } });
@@ -45,6 +51,7 @@ it("保存先を選んで書き出し、すべて消したらデモに戻る", a
     expect(data.readUInt32LE(data.length - 22)).toBe(0x06054b50);
     const body = data.subarray(41, 41 + data.readUInt32LE(18)).toString();
     expect(JSON.parse(body)).toMatchObject({ format: 1, settings: { sound: false } });
+    expect(body).toContain("この順番で");
     expect(body).toContain("private: [redacted]");
     expect(body).not.toContain("contact+octree@example.org");
     expect(body).not.toMatch(/itm_P02|token_hash|secret_ref|@minato-cafe.jp|@gmail.com/);

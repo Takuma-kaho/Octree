@@ -139,26 +139,24 @@ it("外部アプリは2.4秒後につながり、期限切れ、停止、削除�
 });
 it("プロジェクトの保存、フォルダの順序、アーカイブ、復元", async () => {
   const { call, invoke } = fixture();
-  const input = { name: "My App", github: true };
+  const input = { name: "My App" };
   expect(await invoke("choose_folder", {})).toEqual({ ok: true, value: { path: null } });
   const { path } = call("create_folder", input);
   expect(path).toBe("~/Developer/my-app");
-  expect(call("create_folder", input)).toEqual({ path: "~/Developer/my-app-2", github_repo: "my-app-2" });
+  expect(call("create_folder", input)).toEqual({ path: "~/Developer/my-app-2" });
   expect(invoke("create_folder", { ...input, name: "../bad" })).toMatchObject(invalid);
   call("disconnect", { connector_id: "con_04" });
-  expect(invoke("create_folder", { ...input, name: "another" })).toMatchObject({
-    error: { code: "not_connected" }
-  });
-  const p = { id: null, name: "My app", icon: "dot", color: "#ffffff", folders: [path, "~/Other"] };
-  const { project } = call("save_project", p);
+  expect(call("create_folder", { name: "another" })).toEqual({ path: "~/Developer/another" });
+  const p = { name: "My app", icon: "dot", color: "#ffffff", folders: [path, "~/Other"] };
+  const { project } = call("create_project", p);
   const key = { project_id: project.id };
   expect(
-    call("save_project", { ...p, id: project.id, folders: [...p.folders].reverse() }).project.folders[1]
+    call("update_project", { ...key, changes: { folders: [...p.folders].reverse() } }).project.folders[1]
   ).toEqual(project.folders[0]);
   expect(call("archive_project", key).project.archived).toBe(true);
   expect(call("restore_project", key).project.archived).toBe(false);
-  expect(invoke("save_project", { ...p, name: " " })).toMatchObject(invalid);
-  expect(invoke("save_project", { ...p, id: "bad" })).toMatchObject(missing);
+  expect(invoke("create_project", { ...p, name: " " })).toMatchObject(invalid);
+  expect(invoke("update_project", { project_id: "bad", changes: {} })).toMatchObject(missing);
   for (const op of ["archive_project", "restore_project"])
     expect(invoke(op, { project_id: "bad" })).toMatchObject(missing);
 });
@@ -185,14 +183,13 @@ it("書き込み失敗時は接続情報も更新の通知も残らない", () =
 it("日本語名が重なったときはディスクと登録済みの両方を避けて連番にする", () => {
   const dir = mkdtempSync(join(tmpdir(), "octree-folder-"));
   const path = join(dir, "new-project");
-  const b = createBackend({ dialogs: { createFolder: () => ({ path, github_repo: null }) } });
+  const b = createBackend({ dialogs: { createFolder: () => ({ path }) } });
   try {
-    const input = { name: "新規", github: false };
+    const input = { name: "新規" };
     expect(b.call("create_folder", input)).toMatchObject({ ok: true, value: { path } });
     mkdirSync(path + "-2");
     expect(
-      b.call("save_project", {
-        id: null,
+      b.call("create_project", {
         name: "既存",
         folders: [path + "-3"],
         icon: "dot",
@@ -208,4 +205,60 @@ it("日本語名が重なったときはディスクと登録済みの両方を�
     b.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+it("接続中だけGitHubの一覧を新しい順で返し、取り込み先が重なっても元の印を保つ", () => {
+  const { call, invoke, events, db } = fixture();
+  const key = { connector_id: "con_04" };
+  expect(invoke("list_repos", {})).toMatchObject({ error: { code: "auth_expired" } });
+  call("reconnect", key);
+  const { repos } = call("list_repos", {});
+  const now = call("get_overview", {}).now;
+  expect(repos.map((r) => [r.name, r.private, (now - r.updated_at) / 3600000])).toEqual([
+    ["memo-app", true, 2],
+    ["minato-site", true, 24],
+    ["open-notes", false, 168]
+  ]);
+  const url = repos[0]!.url;
+  const clone = call("clone_repo", { url });
+  expect(clone).toEqual({ name: "memo-app", path: "~/Developer/memo-app-2" });
+  const other = call("clone_repo", { url: "git@git.example.org:project/memo-app.git" });
+  expect(other.path).toBe("~/Developer/memo-app-3");
+  const { project } = call("create_project", {
+    name: clone.name,
+    color: "#112233",
+    icon: "dot",
+    folders: [clone.path, other.path]
+  });
+  expect(project.folders.map((f) => f.github_repo)).toEqual(["memo-app/memo-app", null]);
+  expect(invoke("clone_repo", { url: "https://someone:private@github.com/foo/bar" })).toMatchObject(invalid);
+  const records = JSON.stringify([events, db.prepare("SELECT * FROM logs").all()]);
+  expect(records).not.toContain(url);
+  expect(records).not.toContain("someone:private");
+  expect(records).not.toContain("git.example.org");
+  call("disconnect", key);
+  expect(invoke("list_repos", {})).toMatchObject({ error: { code: "not_connected" } });
+});
+it("名前と色を別々に変え、検索を更新し、フォルダを並べ替えても作業場所を保つ", () => {
+  const { call, invoke, db } = fixture();
+  const key = { project_id: "prj_01" };
+  const original = call("list_projects", {}).projects[0]!;
+  const [first, second] = original.folders;
+  db.prepare("UPDATE runs SET folder_id=? WHERE id='run_P01'").run(first!.id);
+  const renamed = call("update_project", { ...key, changes: { name: "新しい事業" } }).project;
+  expect(renamed).toEqual({ ...original, name: "新しい事業" });
+  expect(call("search", { query: "新しい事業 同期のずれ" }).items[0]?.item.id).toBe("itm_D01");
+  expect(call("search", { query: "メモアプリ 同期のずれ" }).items).toEqual([]);
+  const color = "#112233";
+  expect(call("update_project", { ...key, changes: { color } }).project).toEqual({ ...renamed, color });
+  const folders = [second!.path, first!.path];
+  expect(call("update_project", { ...key, changes: { folders } }).project.folders).toEqual([second, first]);
+  expect(call("get_item", { item_id: "itm_P01" }).run?.folder_path).toBe(first!.path);
+  expect(
+    invoke("update_project", {
+      ...key,
+      changes: { name: "上書き", folders: [first!.path, " " + first!.path] }
+    })
+  ).toMatchObject(invalid);
+  expect(call("list_projects", {}).projects[0]?.name).toBe(renamed.name);
 });

@@ -7,7 +7,10 @@ it("同じ人を同じ高さに2回変えると学習し、取り消すと回数
   const b = { ...a, item_id: "itm_C01" };
   expect(call("set_priority", a).learned).toBeNull();
   const second = call("set_priority", b);
-  expect(second.learned?.text).toBe("佐藤 美咲 のものは Urgent にする");
+  expect(second.learned).toMatchObject({
+    text: "佐藤 美咲 arrives as Urgent",
+    origin: "Changed to Urgent twice"
+  });
   expect(call("list_rules", {}).rules).toHaveLength(5);
   call("undo", { undo_id: second.undo!.id });
   expect(call("list_rules", {}).rules).toHaveLength(4);
@@ -28,6 +31,7 @@ it("隠した理由の学習と取り消し、学習オフでは決まりを増�
 });
 it("同じ確認に同じ答えが5回続くとおすすめを学習し、取り消しで戻す", () => {
   const { db, call } = fixture();
+  call("set_setting", { changes: { language: "ja" } });
   for (let n = 0; n < 4; n++) {
     db.prepare(
       `INSERT INTO requests(id,item_id,run_id,kind,detail,engine_options,state,answer,answered_by,created_at)
@@ -35,7 +39,34 @@ it("同じ確認に同じ答えが5回続くとおすすめを学習し、取り
     ).run("old_" + n, n + 1);
   }
   const answer = call("answer_request", { item_id: "itm_D03", request_id: "req_01", option_id: "opt_D03_1" });
-  expect(call("list_rules", {}).rules[0]?.source).toBe("decision_history");
+  expect(call("list_rules", {}).rules[0]).toMatchObject({
+    source: "decision_history",
+    text: "npm install sharpの確認には「今回だけ許可」をすすめる",
+    origin: "5回中5回「今回だけ許可」"
+  });
   call("undo", { undo_id: answer.undo!.id });
   expect(call("list_rules", {}).rules).toHaveLength(4);
+});
+
+it.each([
+  ["ja", "佐藤 美咲さんは「高」で届く", "2回「高」に変えた"],
+  ["en", "佐藤 美咲 arrives as High", "Changed to High twice"],
+  ["fr", "佐藤 美咲 arrives as High", "Changed to High twice"]
+] as const)("学習時の言語（%s）で優先度と理由を書き、書き直しても種類を保つ", (language, text, origin) => {
+  const { call } = fixture();
+  const key = { item_id: "itm_D04" };
+  call("set_priority", { ...key, priority: "low" });
+  call("set_priority", { ...key, priority: "high" });
+  call("set_priority", { ...key, priority: "low" });
+  call("set_setting", { changes: { language } });
+  const { learned } = call("set_priority", { ...key, priority: "high" });
+  expect(learned).toMatchObject({ text, origin });
+  expect(call("save_rule", { id: null, text, enabled: true }).rule.kind).toBe("priority");
+  expect(call("hide", { ...key, reason: "自分の言葉" }).learned).toMatchObject({
+    text: "自分の言葉",
+    origin:
+      language === "ja"
+        ? "「トップの写真を差し替えたい」を非表示にしたときの理由"
+        : "Your reason for hiding “トップの写真を差し替えたい”"
+  });
 });

@@ -1,5 +1,5 @@
 import type { OpParsed } from "@shared/ops";
-import type { ItemDetail, ItemSummary, ModelChoice, Option } from "@shared/model/item";
+import type { DiffComment, ItemDetail, ItemSummary, ModelChoice, Option } from "@shared/model/item";
 import type { DecisionKind, NextKind, Outcome, ReplyRoute } from "@shared/codes";
 import { id, insert, one, update, type Db } from "../db";
 import { itemTrust } from "../db/access";
@@ -63,6 +63,15 @@ interface Plan {
   connector?: string;
   request?: string;
 }
+// 差分に出ている行を指しているか
+const onDiff = (d: ItemDetail) => (c: DiffComment) => {
+  const diff = d.artifacts.find((a) => a.id === c.artifact_id)?.content;
+  const hunk = diff?.kind === "code_change" ? diff.files.find((f) => f.path === c.path)?.hunk : null;
+  if (!hunk) return false;
+  const length = hunk.lines.filter((l) => l.sign !== (c.side === "old" ? "+" : "-")).length;
+  const start = c.side === "old" ? hunk.old_start : hunk.new_start;
+  return c.line >= start && c.line < start + length;
+};
 function plan(db: Db, d: ItemDetail, op: Input): Plan {
   const { item, proposal, request, draft } = d;
   if (item.state !== "needs_decision") fail("duplicate");
@@ -74,7 +83,11 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
     case "reply":
     case "reply_by_voice": {
       const body = op.input.body.trim();
-      if (!body && (op.name !== "reply" || !op.input.attachments.length)) fail("invalid_request");
+      const comments = op.name === "reply" ? op.input.comments : [];
+      if (!body && !comments.length && (op.name !== "reply" || !op.input.attachments.length))
+        fail("invalid_request");
+      if (item.connector_id || item.origin === "connector" ? comments.length : !comments.every(onDiff(d)))
+        fail("invalid_request", "Comment on a line of a diff in this agent thread.");
       if (item.origin === "connector" && !item.connector_id)
         fail("not_connected", "Reconnect this account first.");
       const status = "Sent to " + recipient(d);
@@ -200,11 +213,14 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
       item.title,
       ...d.messages
         .filter((m) => m.kind !== "draft")
+        .map((m) =>
+          [m.headline ?? m.body, ...m.comments.map((c) => `${c.path}:${c.line} ${c.body}`)]
+            .filter(Boolean)
+            .join("\n")
+        )
+        .filter(Boolean)
         .slice(-3)
-        .map((m) => m.headline ?? m.body)
-    ]
-      .filter(Boolean)
-      .join("\n\n");
+    ].join("\n\n");
     appendMessage(db, key, {
       author_kind: "system",
       kind: "report",
@@ -224,11 +240,13 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
       at: now
     });
   }
-  if (p.body) {
+  const comments = op.name === "reply" ? op.input.comments : [];
+  if (p.body !== undefined) {
     const message = appendMessage(db, key, {
       author_kind: "user",
       kind: "message",
       body: p.body,
+      comments,
       author_name: null,
       author_address: null,
       author_color: null,
@@ -254,10 +272,12 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
     p.answer ? "answer_request" : "prompt_engine",
     {
       item_id: key,
+      message_id: prev.message,
       request_id: p.request,
       answer: p.answer,
       option_id: p.option?.id,
       body: p.body,
+      comments,
       attachments: op.name === "reply" ? op.input.attachments : [],
       parent_item_id: prev.child ? item.id : null
     },

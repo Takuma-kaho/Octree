@@ -1,4 +1,4 @@
-import type { AskTurn, ItemSummary, Message } from "./model/item";
+import type { AskTurn, Doing, ItemSummary, Message } from "./model/item";
 import type { Settings } from "./model/settings";
 import type { Overview, WaitingSend } from "./model/world";
 
@@ -26,6 +26,8 @@ export type OctreeEvent =
   | { type: "item.detail_changed"; item_id: string }
   // スレッドに1通増えた、または書きかけの1通が伸びた（同じ id なら入れ替える）
   | { type: "thread.message"; item_id: string; message: Message }
+  // 動いている作業の「いま何をしているか」が変わった
+  | { type: "run.doing"; item_id: string; doing: Doing | null }
   // 相談の答えが伸びた、終わった、止まった。answer はいつも全文
   | { type: "ask.changed"; item_id: string; turn: AskTurn }
   // 30秒待って送るものができた・終わった
@@ -33,5 +35,7 @@ export type OctreeEvent =
   | { type: "send.ended"; outbound_id: string; item_id: string; result: "sent" | "returned" | "failed" }
   | { type: "settings.changed"; settings: Settings }
   | { type: "world.changed"; lists: Partial<WorldLists> }
+  // 窓がフルスクリーンになった・戻った（窓のボタンの場所を空けるか）。画面を読み終えたときにも、いまの形を知らせる
+  | { type: "window.changed"; fullscreen: boolean }
   // すべて消した。はじめから開き直す
   | { type: "data.deleted" };

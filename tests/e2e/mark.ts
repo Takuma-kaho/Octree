@@ -4,6 +4,20 @@ import { DatabaseSync } from "node:sqlite";
 // 画面や項目が増えても、書き忘れた esc をここで見つける（コーディング規約 4-1）
 export const MARK = `<b data-leak>"' data-leak="1" data-leak='1'</b>`;
 
+// 人が書いた文。訳の型（Running {x}）と同じ形にしておき、訳されずにそのまま出ることも確かめる
+const WRITTEN = new Set([
+  "items.title",
+  "items.sender_name",
+  "messages.body",
+  "messages.headline",
+  "projects.name",
+  "automations.text",
+  "rules.text"
+]);
+
+// 作業の記録（Read 14 files など）は、画面の言葉として訳す
+const LOG = /^(Read|Changed|Updated) \d/;
+
 // 決まった値、場所、番号。書きかえると、データとして読めなくなる
 const FIXED =
   /(^|_)(id|key|kind|state|engine|source|service|src|image|form|sign|zone|hash|ref|path|efforts|days|found_in|answer)$|^(op|url|to_at)$/;
@@ -37,7 +51,9 @@ export function markAll(file: string): Set<string> {
         const json = /^[[{]/.test(value);
         try {
           db.prepare(`UPDATE "${String(table)}" SET "${at}"=? WHERE rowid=?`).run(
-            json ? JSON.stringify(deep(JSON.parse(value), at)) : value + MARK,
+            json
+              ? JSON.stringify(deep(JSON.parse(value), at))
+              : (WRITTEN.has(`${String(table)}.${at}`) && !LOG.test(value) ? "Running " : "") + value + MARK,
             rowid ?? null
           );
           marked.add(`${String(table)}.${at}`);

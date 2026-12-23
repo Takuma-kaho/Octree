@@ -39,12 +39,20 @@ test("データの文字は、どの画面に出ても文字のまま", async ({
       leaks: [...document.querySelectorAll("[data-leak]")].map((e) =>
         (e.parentElement ?? e).outerHTML.slice(0, 160)
       ),
-      shown: document.body.innerText.includes("data-leak")
+      shown: document.body.innerText.includes("data-leak"),
+      translated: [...document.querySelectorAll<HTMLElement>("body *")]
+        .filter((e) =>
+          [...[...e.childNodes].map((n) => (n.nodeType === 3 ? n.nodeValue : "")), e.title].some(
+            (s) => s?.includes("data-leak") && s.includes("を実行しています")
+          )
+        )
+        .map((e) => e.outerHTML.slice(0, 160))
     }));
     if (found.shown) seen++;
     if (process.env["SWEEP_LOG"])
       console.log(((Date.now() - t0) / 1000).toFixed(1), where, found.leaks.length);
     for (const html of found.leaks) leaks.push(`${where}: ${html}`);
+    for (const html of found.translated) leaks.push(`${where}（訳された）: ${html}`);
   };
   const press = async (key: string): Promise<void> => {
     await page.keyboard.press(key);
@@ -94,7 +102,7 @@ test("データの文字は、どの画面に出ても文字のまま", async ({
     // 相談の答えは、案件ごとに違う形のものだけ見る（表・コード・下書きに入るもの）
     if (["itm_D01", "itm_D04", "itm_D11"].includes(id)) {
       await press("a");
-      await page.locator("[data-askin]").fill(MARK);
+      await page.locator("[data-askin]").fill(`Running ${MARK}`);
       await page.locator("[data-askin]").press("Enter");
       await page.locator("#item .ak-think").waitFor();
       hurry(dataDir);
@@ -172,7 +180,7 @@ test("データの文字は、どの画面に出ても文字のまま", async ({
     await look(`設定 ${at}`);
     await clickAll(".st-md-list .st-mi", `設定 ${at}`);
     await clickAll(".st-main [data-st-menu], #settings .st-md-detail [data-st-menu]", `設定 ${at}`, 20);
-    await clickAll('#settings [data-st-act="edit"], #settings [data-st-editproj]', `設定 ${at}`, 2);
+    await clickAll('#settings [data-st-act="edit"], #settings [data-st-proj]', `設定 ${at}`, 2);
     // 小窓、メニューの順に、内側から閉じる
     while (await page.locator(".pe-layer > *, #settings .st-dlg, #settings .ak-menu:visible").count())
       await press("Escape");
@@ -180,7 +188,7 @@ test("データの文字は、どの画面に出ても文字のまま", async ({
   while (await page.locator("#settings").isVisible()) await press("Escape");
   await page.locator('[data-nav="project"]').first().click({ button: "right" });
   await look("プロジェクトの右クリック");
-  await page.locator('[data-pe-act="rename"]').click();
+  await page.locator('[data-pe-act="folder"]').click();
   await look("プロジェクトの小窓");
   await app.close();
 

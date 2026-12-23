@@ -20,6 +20,7 @@ const isRef = (v: unknown): v is Ref =>
   v !== null &&
   "kind" in v &&
   (((v.kind === "pin" || v.kind === "artifact") && "id" in v) ||
+    (v.kind === "comment" && "path" in v && "body" in v) ||
     ((v.kind === "image" || v.kind === "file") && "data" in v));
 try {
   const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");

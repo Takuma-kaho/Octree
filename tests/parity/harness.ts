@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { build as viteBuild } from "vite";
 import { composeSideBySide, compareRgba, decodePng, type MaskRect } from "./png";
-import { knownDifferencesForScene, type KnownDifference } from "./known-differences";
+import { knownDifferencesForScene, withNewCopy, type KnownDifference } from "./known-differences";
 import { closeWithTests } from "../orphan";
 
 export const VIEWPORT = { width: 1280, height: 800 } as const;
@@ -80,6 +80,13 @@ async function buildAndServePrototype(): Promise<BuiltPrototype> {
     base: "/",
     configFile: false,
     logLevel: "silent",
+    plugins: [
+      {
+        name: "new-copy",
+        enforce: "pre",
+        transform: (code, id) => (id.includes("/prototype/src/") ? withNewCopy(code) : undefined)
+      }
+    ],
     build: {
       outDir,
       emptyOutDir: true
@@ -447,7 +454,10 @@ async function captureDomSnapshot(page: Page, allowedSelectors: readonly string[
       let node: Node | null = walker.nextNode();
       while (node) {
         const raw = node.nodeValue?.replace(/\s+/g, " ").trim() ?? "";
-        const parent = node.parentElement;
+        let parent = node.parentElement;
+        // 訳さない印のためだけの包み。文は、包みの外にあるものとして比べる
+        if (parent?.matches('span[translate="no"]:not([class], .ibx-group > *)'))
+          parent = parent.parentElement;
         if (raw && parent && !parent.closest("script, style, svg, .traffic") && isVisible(parent)) {
           const base = pathOf(parent);
           const n = (textCounts.get(base) ?? 0) + 1;

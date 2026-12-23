@@ -41,7 +41,8 @@ import { logo } from "../shell/brand";
 import { copyText, esc, fieldAt, inputAt, hits, keysOf, must, need, oneOf, targetOf } from "../shell/dom";
 import { failText } from "../shell/failure";
 import { attachTo } from "../shell/attach";
-import { onKeys } from "../shell/front";
+import { confirm, type Question } from "../shell/confirm";
+import { front, onKeys } from "../shell/front";
 import { letGo } from "../shell/previews";
 import { isReading, press, wrote, type Box } from "../shell/send";
 import { showToast } from "../shell/toast";
@@ -68,6 +69,7 @@ import {
 } from "../shell/repeat";
 import { captureSegs, playSegs, captureSwitches, playSwitches } from "../shell/seg";
 import { LANGS, t as tr } from "../shell/i18n";
+import { folderHtml } from "../shell/folder-path";
 import { projMark } from "../shell/project-mark";
 import {
   ic,
@@ -312,14 +314,15 @@ const PAGE_KEYS: Partial<Record<SettingsPage, SettingKey[]>> = {
 };
 
 // onOpenThread(id)：自動の作業の最初のスレッドを開く（New thread の Automate で作ったもの）
-// onEditProject(id | null, anchor)：プロジェクトを作る・直す小窓（サイドバーと同じもの）を開く
+// onAddProject・onProjectMenu：プロジェクトを足す小窓と、変えるメニュー（サイドバーと同じもの）を開く
 export interface SettingsOptions {
   root: HTMLElement;
   onOpenThread: (id: string) => void;
-  onEditProject: (id: string | null, anchor: HTMLElement) => void;
+  onAddProject: () => void;
+  onProjectMenu: (id: string, button: HTMLElement) => void;
 }
 export interface SettingsScreen {
-  open: (o?: { page?: SettingsPage | undefined; app?: string }) => void;
+  open: (o?: { page?: SettingsPage | undefined; app?: string; add?: boolean }) => void;
   connectApp: (src: Service) => void;
   close: () => void;
   isOpen: () => boolean;
@@ -367,6 +370,8 @@ interface RowOptions {
   id?: string;
   lead?: string;
   t: string;
+  // t は人が書いた名前（訳さない）
+  own?: boolean;
   d?: string;
   c?: string;
   // 設定のキー。変えてあれば、名前の横に ↺ を出す
@@ -398,7 +403,12 @@ interface Frame {
   toasts: HTMLElement;
   dlg: HTMLElement;
 }
-export function initSettings({ root, onOpenThread, onEditProject }: SettingsOptions): SettingsScreen {
+export function initSettings({
+  root,
+  onOpenThread,
+  onAddProject,
+  onProjectMenu
+}: SettingsOptions): SettingsScreen {
   const picker = createModelPicker();
   const autoPicker = createModelPicker(); // 自動の作業を作る画面のモデル
   const P = (): ModelPicker => (newAuto ? autoPicker : picker);
@@ -423,7 +433,6 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
   // ほかのアプリに渡した鍵。同じ相手なら、写し直しても作り直さない。小窓を閉じたら忘れる
   let made: { kind: HowtoKind; level: AppLevel; id: string; key: string; url: string } | null = null;
   let newAuto: AutoDraft | null = null; // 作っている・直している自動の作業（書きかけ）。ここで作ったものは今すぐは動かない
-  let confirmDel = false;
   let updateState: "idle" | "busy" | "done" = "idle";
   let ruleForm: RuleForm | null = null; // 決まりを書く・直す小窓
   let autoKeep: AutoDraft | null = null; // 途中で閉じた、書きかけの自動の作業
@@ -460,30 +469,43 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       ?.level ?? "human_first";
 
   // ---------- 裏に頼む ----------
-  // いまの画面のまま頼んで、できごとで描き直す。断られたら、理由を設定の中の知らせに出す
+  // いまの画面のまま頼んで、できごとで描き直す。終わったら true。同じ相手の、前の仕事の途中なら false
   // after の here：頼んだときの場所を、まだ見ているか。よそへ移っていたら、画面はそのままにする
-  function ask<T>(
-    key: string,
-    title: string,
-    work: () => Promise<T>,
-    after?: (out: T, here: boolean) => void
-  ): void {
+  type After<T> = (out: T, here: boolean) => void;
+  async function run<T>(key: string, work: () => Promise<T>, after?: After<T>): Promise<boolean> {
     const still = place();
-    once(key, work).then(
-      (out) => {
-        if (out === undefined) return;
-        const here = still();
-        after?.(out, here);
-        if (!here) return quiet();
-        // 中身の変わりは、できごとでもう描き直してある。目立たせる行や小窓があるときだけ、はじめから描く
-        whenTyped(() => {
-          if (!isOpen()) return;
-          if (!flash && !entering && shownDlg === dlg) quiet();
-          else render();
-        });
-      },
-      (error: unknown) => sorry(title, error)
-    );
+    const out = await once(key, work);
+    if (out === undefined) return false;
+    const here = still();
+    after?.(out, here);
+    if (!here) quiet();
+    // 中身の変わりは、できごとでもう描き直してある。目立たせる行や小窓があるときだけ、はじめから描く
+    else
+      whenTyped(() => {
+        if (!isOpen()) return;
+        if (!flash && !entering && shownDlg === dlg) quiet();
+        else render();
+      });
+    return true;
+  }
+  // 断られたら、理由を設定の中の知らせに出す
+  function ask<T>(key: string, title: string, work: () => Promise<T>, after?: After<T>): void {
+    run(key, work, after).catch((error: unknown) => sorry(title, error));
+  }
+  // 消す・外す前に、1枚はさむ。閉じたら、開いたボタン（from のセレクタ）に戻る。なくなっていたら、設定の小窓に
+  function sure<T>(
+    q: Pick<Question, "title" | "act" | "forever" | "name">,
+    from: string,
+    key: string,
+    work: () => Promise<T>,
+    after?: After<T>
+  ): void {
+    confirm({
+      ...q,
+      aim: { at: q.name },
+      work: () => run(key, work, after),
+      back: () => root.querySelector<HTMLElement>(from) ?? el?.modal ?? null
+    });
   }
   // いま見ている場所。終わるまでに時間のかかる仕事は、頼んだ場所にまだいるときだけ画面を変える
   let visit = 0;
@@ -510,8 +532,8 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     v()[k] !== DEF[k]
       ? `<button type="button" class="st-rs" data-st-reset="${k}" title="Reset to default">${IC.reset}</button>`
       : "";
-  const row = ({ id, lead = "", t, d = "", c = "", k, cls = "" }: RowOptions): string =>
-    `<div class="st-row${cls ? " " + cls : ""}${flash && flash === id ? " is-flash" : ""}"${id ? ` data-st-row="${esc(id)}"` : ""}>${lead ? `<span class="lead">${lead}</span>` : ""}<div class="tx"><div class="st-tt">${t}${k ? rsBtn(k) : ""}</div>${d ? `<div class="st-ds">${d}</div>` : ""}</div>${c ? `<div class="ctl">${c}</div>` : ""}</div>`;
+  const row = ({ id, lead = "", t, own, d = "", c = "", k, cls = "" }: RowOptions): string =>
+    `<div class="st-row${cls ? " " + cls : ""}${flash && flash === id ? " is-flash" : ""}"${id ? ` data-st-row="${esc(id)}"` : ""}>${lead ? `<span class="lead">${lead}</span>` : ""}<div class="tx"><div class="st-tt"${own ? ' translate="no"' : ""}>${t}${k ? rsBtn(k) : ""}</div>${d ? `<div class="st-ds">${d}</div>` : ""}</div>${c ? `<div class="ctl">${c}</div>` : ""}</div>`;
   const sec = (
     title: string,
     body: string,
@@ -1179,6 +1201,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
           id: "auto" + a.id,
           lead: kindMark(a),
           t: esc(a.text),
+          own: true,
           d: `${esc(whenOf(a))} · ${busy === "auto" + a.id ? "Running…" : esc(statusOf(a))}`,
           c: `${dd("am" + a.id, modeItems, a.mode, anim, { sm: true })}${sw("auto" + a.id, a.enabled, "Turn on")}${more("ax" + a.id, [["edit", "Edit", IC.pen], ["run", "Run now", IC.play], ...(a.first_item_id && store.item(a.first_item_id) ? [["open", "Open first thread", IC.open] satisfies MoreItem] : []), "hr", ["del", "Delete", IC.trash, true]], anim)}`,
           cls: a.enabled ? "" : "is-off"
@@ -1209,8 +1232,17 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
 
   // ---------- Inbox › Rules ----------
   // 非表示の理由・優先度の変え方・決め方から増える。何回効いたかを出す。⋯ から文を直せる
-  const levelOf = (t: string): Priority =>
-    /Urgent|緊急/i.test(t) ? "urgent" : /High|高/i.test(t) ? "high" : /Low|低/i.test(t) ? "low" : "medium";
+  // 「高橋さんは「低」で届く」のように、名前にも同じ字が入る。かぎかっこの中を先に見る
+  const levelOf = (text: string): Priority => {
+    const t = /「(緊急|高|中|低)」/.exec(text)?.[1] ?? text;
+    return /Urgent|緊急/i.test(t)
+      ? "urgent"
+      : /High|高/i.test(t)
+        ? "high"
+        : /Low|低/i.test(t)
+          ? "low"
+          : "medium";
+  };
   function rules(anim: boolean): string {
     const K: [kind: Rule["kind"], name: string, desc: string][] = [
       ["hide", "Hide", "Kept out of To decide"],
@@ -1225,7 +1257,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       row({
         id: "rule" + r.id,
         lead: r.kind === "priority" ? `<span class="st-mark">${priBars(levelOf(r.text))}</span>` : "",
-        t: `${esc(r.text)}${r.source !== "written" && !known.has(r.id) ? '<span class="st-new">New</span>' : ""}`,
+        t: `<span translate="no">${esc(r.text)}</span>${r.source !== "written" && !known.has(r.id) ? '<span class="st-new">New</span>' : ""}`,
         d: `${esc(r.origin)} · ${used(r)}`,
         c: `${sw("rule" + r.id, r.enabled, "Turn on")}${more("rm-" + r.id, [["edit", "Edit", IC.pen], "hr", ["delete", "Delete", IC.trash, true]], anim)}`,
         cls: r.enabled ? "" : "is-off"
@@ -1252,7 +1284,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
   }
 
   // ---------- Inbox › Projects ----------
-  // 作る・直すのは、サイドバーと同じ小窓（名前・色・アイコン・フォルダ）。ここは一覧と、アーカイブから戻すところ
+  // 足す・変えるのは、サイドバーと同じ部品。ここは一覧と、アーカイブから戻すところ
   function projects(): string {
     const live = store.data.projects.filter((p) => !p.archived);
     const arch = store.data.projects.filter((p) => p.archived);
@@ -1275,10 +1307,11 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
               id: "proj-" + p.id,
               lead: `<span class="st-pm">${projMark(p)}</span>`,
               t: esc(p.name),
+              own: true,
               d: p.folders[0]
-                ? `<span class="st-mono">${esc(p.folders[0].path)}</span>${p.folders.length > 1 ? ` · ${p.folders.length - 1} more` : ""}`
+                ? `${folderHtml(p.folders[0].path)}${p.folders.length > 1 ? ` · ${p.folders.length - 1} more` : ""}`
                 : "No folder yet",
-              c: `<button type="button" class="st-btn is-sm" data-st-editproj="${esc(p.id)}">Edit</button>`
+              c: `<button type="button" class="st-ib" data-st-proj="${esc(p.id)}" aria-label="More" title="More" aria-haspopup="menu">${IC.more}</button>`
             })
           )
           .join(""),
@@ -1295,6 +1328,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
                 row({
                   lead: `<span class="st-pm" style="opacity:.5">${projMark(p)}</span>`,
                   t: esc(p.name),
+                  own: true,
                   c: `<button type="button" class="st-btn is-sm" data-st-unarch="${esc(p.id)}">Restore</button>`
                 })
               )
@@ -1535,12 +1569,8 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
         row({
           id: "delete",
           t: "Delete all data",
-          d: confirmDel
-            ? "Delete everything? This can’t be undone."
-            : "Removes items, decisions, and learned rules from this computer.",
-          c: confirmDel
-            ? '<button type="button" class="st-btn is-sm" data-st-delno>Cancel</button><button type="button" class="st-btn is-sm is-pri is-danger" data-st-delyes>Delete</button>'
-            : '<button type="button" class="st-btn is-sm is-danger" data-st-del>Delete…</button>'
+          d: "Removes items, decisions, and learned rules from this computer.",
+          c: '<button type="button" class="st-btn is-sm is-danger" data-st-del>Delete…</button>'
         }),
         { cls: "is-danger" }
       )
@@ -1824,7 +1854,8 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
         i.focus();
         i.setSelectionRange(i.value.length, i.value.length);
       }
-    } else if (!root.contains(document.activeElement)) modal.focus({ preventScroll: true });
+    } else if (front() === "settings" && !root.contains(document.activeElement))
+      modal.focus({ preventScroll: true });
     entering = false;
   }
   function goPage(p: SettingsPage): void {
@@ -1832,7 +1863,6 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     menu = null;
     entering = true;
     q = "";
-    confirmDel = false;
     if (newAuto) closeAuto(true);
     mdDetail = false;
     if (navOpen) setNav(false);
@@ -2340,7 +2370,8 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     const ac = at("[data-st-act]");
     if (ac) {
       const m = menu ?? "",
-        act = ac.dataset.stAct;
+        act = ac.dataset.stAct,
+        dots = `[data-st-menu="${CSS.escape(m)}"]`;
       menu = null;
       const of = (head: string): string | undefined =>
         m.startsWith(head) ? m.slice(head.length) : undefined;
@@ -2360,9 +2391,10 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       if (a && act === "del") {
         // 消したあとで、同じ例からもう一度作れるように
         const ex = AUTOMATION_EXAMPLES.find((x) => x.text === a.text);
-        ask(
+        sure(
+          { title: "Delete this automation?", act: "Delete", forever: true, name: a.text },
+          dots,
           `auto:${a.id}`,
-          a.text,
           () => store.call("delete_automation", { automation_id: a.id }),
           () => ex && tries.forget(`auto-example:${ex.id}`)
         );
@@ -2372,7 +2404,9 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
         return onOpenThread(a.first_item_id);
       }
       if (app && act === "remove")
-        ask(`app:${app.id}`, app.name, () => store.call("remove_app", { app_id: app.id }));
+        sure({ title: `Remove ${app.name}?`, act: "Remove", name: app.name }, dots, `app:${app.id}`, () =>
+          store.call("remove_app", { app_id: app.id })
+        );
       if (s && act === "toggle")
         ask(`mcp:${s.id}`, s.name, () =>
           store.call("save_mcp", {
@@ -2384,16 +2418,23 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
             secret: null
           })
         );
-      if (s && act === "remove") ask(`mcp:${s.id}`, s.name, () => store.call("delete_mcp", { mcp_id: s.id }));
+      if (s && act === "remove")
+        sure(
+          { title: `Remove ${s.name}?`, act: "Remove", forever: true, name: s.name },
+          dots,
+          `mcp:${s.id}`,
+          () => store.call("delete_mcp", { mcp_id: s.id })
+        );
       if (s && act === "edit") {
         newForm(s);
         dlg = "addMcp";
       }
       if (r && act === "edit") return openRule(r);
       if (r && act === "delete")
-        ask(
+        sure(
+          { title: "Delete this rule?", act: "Delete", forever: true, name: "Rules" },
+          dots,
           `rule:${r.id}`,
-          "Rules",
           () => store.call("delete_rule", { rule_id: r.id }),
           () => toast("<b>Rule deleted</b>")
         );
@@ -2520,9 +2561,10 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     }
     const eo = engineBy(at("[data-st-engout]")?.dataset.stEngout);
     if (eo)
-      return ask(
+      return sure(
+        { title: `Sign out of ${engName(eo)}?`, act: "Sign out", name: engName(eo) },
+        `[data-st-engout="${CSS.escape(eo.id)}"]`,
         `eng:${eo.id}`,
-        engName(eo),
         () => store.call("sign_out_engine", { engine_id: eo.id }),
         () => toast(`<b>Signed out of ${engName(eo)}</b><div class="tr">${esc(eo.plan ?? "")}</div>`)
       );
@@ -2580,9 +2622,14 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     }
     const off = connBy(at("[data-st-off]")?.dataset.stOff);
     if (off)
-      return ask(
+      return sure(
+        {
+          title: `Disconnect ${SOURCES[off.service].name}?`,
+          act: "Disconnect",
+          name: SOURCES[off.service].name
+        },
+        `[data-st-off="${CSS.escape(off.id)}"]`,
         `con:${off.id}`,
-        SOURCES[off.service].name,
         () => store.call("disconnect", { connector_id: off.id }),
         () =>
           toast(
@@ -2621,10 +2668,9 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     if (cp) return copyIt(cp.dataset.stCopy ?? "");
     const ua = store.project(at("[data-st-unarch]")?.dataset.stUnarch);
     if (ua) return ask(`proj:${ua.id}`, ua.name, () => store.call("restore_project", { project_id: ua.id }));
-    const ep = at("[data-st-editproj]");
-    if (ep) return onEditProject(ep.dataset.stEditproj ?? null, ep);
-    const np = at("[data-st-newproj]");
-    if (np) return onEditProject(null, np);
+    const pm = at("[data-st-proj]");
+    if (pm) return onProjectMenu(pm.dataset.stProj ?? "", pm);
+    if (at("[data-st-newproj]")) return onAddProject();
     if (at("[data-st-newauto]")) return openAuto();
     if (at("[data-st-autoback]")) {
       closeAuto(true);
@@ -2679,16 +2725,14 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
           if (path) toast(`<b>Exported</b><div class="tr">${esc(path.split(/[/\\]/).pop() ?? path)}</div>`);
         }
       );
-    if (at("[data-st-del]")) {
-      confirmDel = true;
-      return render();
-    }
-    // すべて消す。消えたら data.deleted が届いて、はじめの練習から開き直す
-    if (at("[data-st-delyes]")) return ask("delete", "Delete all data", () => store.call("delete_all", {}));
-    if (at("[data-st-delno]")) {
-      confirmDel = false;
-      return render();
-    }
+    // 消えたら data.deleted が届いて、はじめの練習から開き直す
+    if (at("[data-st-del]"))
+      return sure(
+        { title: "Delete all data?", act: "Delete", forever: true, name: "Delete all data" },
+        "[data-st-del]",
+        "delete",
+        () => store.call("delete_all", {})
+      );
     if (at("[data-st-checkupd]")) {
       updateState = "busy";
       return later(
@@ -2842,14 +2886,15 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     }
   });
 
-  // page：開くページ。app：Apps で選んでおくつながる先（Inbox の知らせの帯から）
-  const open: SettingsScreen["open"] = ({ page: p = page, app } = {}) => {
+  // page：開くページ。app：Apps で選んでおくつながる先（Inbox の知らせの帯から）。add：アプリを足す小窓も出す
+  const open: SettingsScreen["open"] = ({ page: p = page, app, add } = {}) => {
     if (closing) return;
     visit++;
     closeAfter = false;
     if (!isOpen()) lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (app) appSel = app;
     goPage(p);
+    if (add) dlg = "addApp";
     let frame = el;
     if (!isOpen() || !frame) {
       root.hidden = false;

@@ -1,7 +1,7 @@
 # メッセージ一覧
 
 状態：たたき台
-最終更新：2026-12-22
+最終更新：2026-12-23
 
 ## 1. 目的・方針
 
@@ -14,6 +14,8 @@
 - 文は英語で書き、表示のときに訳す（ファイル仕様書 FL1）。この一覧には英語と日本語を並べる
 - 短く書く。何が起きたかと、次にできることだけ
 - 取り消せる操作のあとは、取り消しのボタンを出す
+- 説明の一文には、しくみの名前（学習する、振り分ける など）ではなく、何が起きるかを書く。「変えたことから覚えます」ではなく「同じ相手を2回変えると、次から自動でその優先度になります」
+- 日本語では「ルール」と呼ぶ（設計書の「決まり」）
 - 責める言い方をしない。エラーでも、ユーザーがすることを書く
 - `{x}` などは、ファイル仕様書 3-2 の型
 
@@ -40,28 +42,39 @@
 
 | ID | 英語 | 日本語 | 出すとき |
 |---|---|---|---|
-| C01 | Why didn’t this need you? | なぜ要らなかった？ | 非表示にするとき（書かなくてもよい） |
-| C02 | Delete everything? This can’t be undone. | すべて消しますか？元に戻せません。 | すべて消すとき |
+| C01 | Why didn’t this need you? — Add a reason to hide similar ones too | なぜ要らなかった？ — 書くと、次から似たものも隠します | 非表示にするとき（書かなくてもよい。学習がオフなら、欄には「任意」だけ） |
+| C02 | Delete all data? | すべてのデータを削除しますか？ | すべて消すとき（C04 も出す） |
 | C03 | An agent is still working. Quit anyway? | エージェントがまだ作業中です。終わりますか？ | 終わる前に聞く設定がオンで、作業中のとき |
+| C04 | This can’t be undone. | この操作は元に戻せません。 | 元に戻せないもの（C02・C05〜C07）の題の下 |
+| C05 | Delete this automation? | この自動の作業を削除しますか？ | 自動の作業を消すとき |
+| C06 | Delete this rule? | このルールを削除しますか？ | 決まりを消すとき |
+| C07 | Remove {x}? | {x}を外しますか？ | MCP サーバーを消すとき |
+| C08 | Remove {x}? | {x}を外しますか？ | ほかのアプリを外すとき（C04 は出さない） |
+| C09 | Disconnect {x}? | {x}の接続を解除しますか？ | つないだアプリを外すとき |
+| C10 | Sign out of {x}? | {x}からサインアウトしますか？ | エンジンからサインアウトするとき |
 
 ## 4. お知らせ（I）
 
 | ID | 英語 | 日本語 | 取り消し |
 |---|---|---|---|
 | I01 | Marked done | 完了にしました | あり |
-| I02 | Hidden / Hidden · rule learned | 非表示にしました／非表示にしました · 決まりを覚えました | あり |
+| I02 | Hidden / Hidden · rule learned | 非表示にしました／非表示にしました · 次から似たものも隠します | あり |
 | I03 | Sent to {x} | {x} に送りました | あり（送る前のあいだ） |
 | I04 | Started in {x} | {x} で始めました | あり |
 | I05 | Transcribing reply | 返事を文字にしています | あり |
 | I06 | 選択肢ごとの結果（例：Merged、Allowed once. Claude Code resumed、Going with A） | （訳の表のとおり） | あり |
-| I07 | Priority: {x} / Priority: {x} · rule learned | 優先度：{x}／優先度：{x} · 決まりを覚えました | あり（Inbox から変えたとき） |
+| I07 | Priority: {x} | 優先度：{x} | あり（Inbox から変えたとき） |
+| I07b | From now on, {x} arrives as {y} / From now on, items from {x} arrive as {y}（下の行は I07） | {x}さんは、次から「{y}」で届きます／{x} からのものは、次から「{y}」で届きます | あり（同じ相手を2回変えて、ルールができたとき。取り消すとルールも消える） |
 | I08 | Moved to {x} | {x} に移しました | なし |
 | I09 | Opened in {x} | {x} で開きました | なし |
-| I10 | Archived {x} — Restore it in Settings › Projects | {x} をアーカイブしました — 設定の Projects で戻せます | なし |
-| I11 | Created {x} — Ready to use with Git / Also on GitHub · Private | {x} を作りました — Git ですぐ使えます／GitHub にも作りました · 非公開 | なし |
+| I10 | Archived {x} | {x} をアーカイブしました | あり（ボタンは「Put back」＝元に戻す） |
+| I11 | Removed {x} | {x} を外しました | あり（プロジェクトからフォルダを外したとき。ボタンは I10 と同じ） |
+| I11b | Added {x} | {x} を追加しました | なし（プロジェクトを足す小窓を閉じたあとに、できたとき） |
+| I11c | {x} — This folder is already a project / Brought back from the archive | {x} — このフォルダは、もうプロジェクトになっています／アーカイブから戻しました | なし |
+| I11d | {題} — Moved back to To decide | {題} — 判断待ちに戻しました | なし（［開く］。非表示の一覧から戻したとき） |
 | I12 | {x} connected — Things start coming into Inbox | {x} をつなぎました — Inbox に届きはじめます | なし |
 | I13 | {x} reconnected — Things come into Inbox again | {x} をつなぎ直しました — また Inbox に届きます | なし |
-| I14 | {x} disconnected — Nothing comes in from it now | {x} を外しました — もう届きません | なし |
+| I14 | {x} disconnected — Nothing comes in from it now | {x} の接続を解除しました — もう届きません | なし |
 | I15 | Signed in to {x} / Signed out of {x} | {x} にサインインしました／サインアウトしました | なし |
 | I16 | {x} added — Every agent can use it / Sign in to finish | {x} を足しました — どのエージェントも使えます／サインインして仕上げてください | なし |
 | I17 | Automation added — {x} | 自動の作業を足しました — {x} | なし |
@@ -94,15 +107,17 @@
 | E02 | {x} isn’t signed in | {x} にサインインしていません | 設定の Providers を開く |
 | E03 | {x} plan ran out — Resets at {t} | {x} の使える量を使い切りました — {t} に戻ります | 代わりのモデルで始める |
 | E04 | Not found yet — Run the command, then check again | まだ見つかりません — コマンドを動かしてから、もう一度確かめてください | ［Check again］ |
-| E05 | Couldn’t create the folder | フォルダを作れませんでした | 場所を選び直す |
+| E05 | Couldn’t create the folder | フォルダを作れませんでした | 名前を変えて、もう一度押す |
 | E06 | Couldn’t reach {x} | {x} につながりません | あとで自動でやり直す |
 | E07 | No results for “{x}” | 「{x}」は見つかりませんでした | 検索の言葉を変える |
 | E08 | Couldn’t sign in to {x}. Check the key and try again. | {x} につなげませんでした。キーを確かめて、もう一度試してください。 | キー・アプリパスワードを入れ直す |
 | E09 | That didn’t work. Try again. | うまくいきませんでした。もう一度試してください。 | もう一度試す（ほかのどれにも当たらないとき） |
 | E10 | Too late to undo | もう取り消せません | 案件を開いて見直す |
+| E12 | GitHub isn’t connected yet / GitHub is disconnected | GitHub は、まだつないでいません／GitHub の接続が切れています | ［GitHub をつなぐ］［つなぎ直す］で、設定の Apps へ |
+| E13 | Use an https:// or git@ URL without a name or password | 名前とパスワードの入っていない、https:// か git@ のURLを使ってください | 住所を直す |
 | E11 | Files can be up to 10 MB | ファイルは 10 MB までです | 小さいファイルを選ぶ |
 
-- 断られた操作の理由は、右上（設定の中なら設定の右上）の知らせに、案件の題と一緒に出す。画面はそのまま
+- 断られた操作の理由は、右上（設定の中なら設定の右上）の知らせに、案件の題と一緒に出す。画面はそのまま。プロジェクトを足す小窓では、欄の下に出す
 - E03 の「戻る時刻」は、使い切った枠の時刻を「 · 」でつなぐ
 
 ## 7. ほかのアプリ向け（A）

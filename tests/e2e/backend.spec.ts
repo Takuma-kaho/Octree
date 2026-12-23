@@ -139,12 +139,16 @@ test("自分で作ったプロジェクト・フォルダ・別のコピー・�
   await closeSettings(page);
 
   await page.locator("#sideAddProject").click();
+  await page.locator('[data-pe-from="folder"]').click();
+  await page.locator('[data-nav="project"]', { hasText: "notes" }).click({ button: "right" });
+  await page.locator('[data-pe-act="folder"]').click();
+  await page.locator("[data-pe-addf]").click();
+  await expect(page.locator(".pe-folder")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await page.locator('[data-nav="project"]', { hasText: "notes" }).click({ button: "right" });
+  await page.locator('[data-pe-act="name"]').click();
   await page.locator("[data-pe-name]").fill("ノート");
-  for (const path of paths) {
-    await page.locator("[data-pe-addf]").click();
-    await expect(page.locator(".pe-folder", { hasText: path }).first()).toBeVisible();
-  }
-  await page.locator("[data-pe-save]").click();
+  await page.keyboard.press("Enter");
   await expect(page.locator("#sideProjects")).toContainText("ノート");
 
   await page.keyboard.press("n");
@@ -233,7 +237,8 @@ test("名前に書いた HTML は、どこに出ても文字のまま", async ({
     await closeSettings(page);
   }
   await page.locator('[data-nav="project"][data-id="prj_02"]').click({ button: "right" });
-  await page.locator('[data-pe-act="rename"]').click();
+  await clean("プロジェクトのメニュー（右クリック）");
+  await page.locator('[data-pe-act="folder"]').click();
   await clean("プロジェクトの小窓");
   await app.close();
 });
@@ -262,11 +267,51 @@ test("外したアカウントをつなぎ直すと、その名前が出る。�
 
   await page.locator('[data-st-app="con_01"]').click();
   await page.locator('[data-st-off="con_01"]').click();
+  await page.locator("[data-cf-ok]").click();
   await expect(page.locator('[data-st-app="con_01"]')).toHaveCount(0);
   await page.locator('[data-st-dlg="addApp"]').click();
   await connectGmail(page);
   await expect(page.locator(".st-md-detail .acct")).toHaveText("minato.cafe@gmail.com");
   await expect(page.locator("#settings")).not.toContainText("undefined");
+});
+
+test("同じ相手の優先度を2回変えると、次からどうなるかを知らせる。取り消すと、ルールも消える", async ({
+  page
+}) => {
+  await enterInbox(page);
+  const item_id = "itm_D04";
+  const rules = async (): Promise<number> =>
+    (await call<{ rules: unknown[] }>(page, "list_rules", {})).rules.length;
+  const before = await rules();
+  await call(page, "set_priority", { item_id, priority: "low" });
+  await call(page, "set_priority", { item_id, priority: "medium" });
+  await row(page, item_id).click();
+  await page.locator("[data-primenu]").click();
+  await expect(page.locator(".pri-note")).toHaveText(
+    "同じ相手を2回変えると、次から自動でその優先度になります"
+  );
+  await page.locator('#item [data-setpri="low"]').click();
+  await expect(page.locator(".itm-toast b")).toHaveText("佐藤 美咲さんは、次から「低」で届きます");
+  expect(await rules()).toBe(before + 1);
+  await page.keyboard.press("z");
+  await expect(page.locator(".itm-toast")).toHaveCount(0);
+  await expect(page.locator("[data-primenu]")).toHaveText("中");
+  expect(await rules()).toBe(before);
+});
+
+test("スレッドで優先度を2回変えたときも、知らせが出て、Z で取り消せる", async ({ page }) => {
+  await enterInbox(page);
+  const item_id = "itm_P01";
+  await call(page, "set_priority", { item_id, priority: "urgent" });
+  await call(page, "set_priority", { item_id, priority: "medium" });
+  await page.locator('.ibx-tab[data-tab="progress"]').click();
+  await row(page, item_id).click();
+  await page.locator('[data-ntmenu="pri"]').click();
+  await page.locator('[data-ntset="pri|urgent"]').click();
+  await expect(page.locator(".itm-toast b")).toContainText("次から「緊急」で届きます");
+  await page.keyboard.press("z");
+  await expect(page.locator(".itm-toast")).toHaveCount(0);
+  await expect(page.locator('[data-ntmenu="pri"]')).toHaveText("中");
 });
 
 test("理由を書いて隠したあとに取り消すと、覚えた決まりも消える", async ({ page }) => {
@@ -277,7 +322,7 @@ test("理由を書いて隠したあとに取り消すと、覚えた決まり�
   await page.keyboard.press("x");
   await page.locator("[data-whyin]").fill("通知は不要");
   await page.keyboard.press("Enter");
-  await expect(page.locator(".itm-toast")).toContainText("決まりを覚えました");
+  await expect(page.locator(".itm-toast")).toContainText("次から似たものも隠します");
   expect(await rules()).toContain("通知は不要");
   await page.keyboard.press("z");
   await expect(page.locator(".itm-title")).toHaveText("メモが1万件を超えると検索が遅い");
@@ -398,7 +443,7 @@ test("決めたこと、設定、送っていない返信は、閉じて開い�
   // すべて消すと、はじめの練習から
   await openSettings(page, "data");
   await page.locator("[data-st-del]").click();
-  await page.locator("[data-st-delyes]").click();
+  await page.locator("[data-cf-ok]").click();
   await expect(page.locator(".tr-card.is-open")).toBeVisible();
   await enterInbox(page);
   await expect(page.locator(".ibx-row")).toHaveCount(15);

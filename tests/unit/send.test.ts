@@ -43,7 +43,7 @@ const KEY = "ask:a";
 const go = (sent: Press) =>
   sent.send("save_rule", (refs) => ({
     id: null,
-    text: [sent.text, ...refs.map((r) => ("name" in r ? r.name : r.id))].join("|"),
+    text: [sent.text, ...refs.map((r) => ("name" in r ? r.name : "id" in r ? r.id : r.body))].join("|"),
     enabled: true
   }));
 const last = (): Call => {
@@ -150,6 +150,27 @@ describe("欄から消すもの", () => {
     last().done({});
     await work;
     expect(draftOf(KEY).refs).toEqual([image("three")]);
+  });
+  it("送っているあいだに書き直したコメントは残る。残したコメントは、窓を開き直しても読める", async () => {
+    const { press, draftBox, setDraft, draftOf, flushDrafts } = await load();
+    const said = (body: string): Ref => ({
+      kind: "comment",
+      artifact_id: "art",
+      path: "a.ts",
+      side: "new",
+      line: 1,
+      body
+    });
+    const kept = said("残す");
+    setDraft(KEY, { refs: [kept, said("前")] });
+    const work = go(press(draftBox(KEY)));
+    await flush();
+    setDraft(KEY, { refs: [kept, said("あと")] });
+    last().done({});
+    await work;
+    expect(draftOf(KEY).refs).toEqual([said("あと")]);
+    flushDrafts();
+    expect((await load()).draftOf(KEY).refs).toEqual([said("あと")]);
   });
   it("画面に出ている欄も、同じときに直す", async () => {
     const { press, draftBox, setDraft } = await load();

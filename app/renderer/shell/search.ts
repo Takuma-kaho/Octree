@@ -84,7 +84,7 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
     return {
       type: "item",
       id: x.id,
-      html: `<span class="sr-mark">${sourceMark(x.source)}</span><span class="sr-line"><span class="sr-t">${markup(x.title, hit?.title_ranges ?? [])}</span><span class="sr-d">${hit?.excerpt ? markup(hit.excerpt.text, hit.excerpt.ranges) : markup(who, hit?.sender_ranges ?? [])}</span></span><span class="sr-end">${end}<span class="sr-time">${timeLabel(x.arrived_at)}</span></span>`
+      html: `<span class="sr-mark">${sourceMark(x.source)}</span><span class="sr-line"><span class="sr-t" translate="no">${markup(x.title, hit?.title_ranges ?? [])}</span><span class="sr-d"${hit?.excerpt || x.sender ? ' translate="no"' : ""}>${hit?.excerpt ? markup(hit.excerpt.text, hit.excerpt.ranges) : markup(who, hit?.sender_ranges ?? [])}</span></span><span class="sr-end">${end}<span class="sr-time">${timeLabel(x.arrived_at)}</span></span>`
     };
   }
 
@@ -116,7 +116,7 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
           {
             type: "project",
             id,
-            html: `<span class="sr-mark">${projMark(p)}</span><span class="sr-line"><span class="sr-t">${markup(p.name, name_ranges)}</span></span><span class="sr-end"><span class="sr-time">${n || ""}</span></span>`
+            html: `<span class="sr-mark">${projMark(p)}</span><span class="sr-line"><span class="sr-t" translate="no">${markup(p.name, name_ranges)}</span></span><span class="sr-end"><span class="sr-time">${n || ""}</span></span>`
           }
         ];
       })

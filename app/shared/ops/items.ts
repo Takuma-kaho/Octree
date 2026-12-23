@@ -1,7 +1,7 @@
 import { z } from "zod";
 import * as C from "../codes";
 import { Artifact } from "../model/artifact";
-import { Attachment, ItemDetail, ItemSummary, ModelChoice } from "../model/item";
+import { Attachment, DiffComment, ItemDetail, ItemSummary, ModelChoice } from "../model/item";
 import { Settings } from "../model/settings";
 import { Overview, Rule } from "../model/world";
 import { defineOp, HUMAN } from "./define";
@@ -87,10 +87,12 @@ export const itemOps = {
   }),
   reply: defineOp({
     about:
-      "Reply to an item in your own words. To a person it is sent through the connected service; to an agent it continues the work.",
+      "Reply to an item in your own words. To a person it is sent through the connected service; to an agent it continues the work. Comments on lines of a diff can go with a reply to an agent.",
     input: ItemId.extend({
       body: z.string(),
       attachments: z.array(Attachment),
+      // 差分へのコメント。何か所か書いたものを、まとめて1回で送る。エンジンへの返信だけ
+      comments: z.array(DiffComment).default([]),
       // エンジンへの返信だけ。別のエンジンなら、要約を渡して新しいスレッドになる
       choice: ModelChoice.nullable()
     }),
@@ -128,6 +130,31 @@ export const itemOps = {
     input: ItemId.extend({ reason: z.string().nullable() }),
     output: ChangedAndLearned,
     callers: { human: true, ai: false, auto: true },
+    effect: "reversible",
+    errors: ["not_found", "duplicate"]
+  }),
+  list_hidden: defineOp({
+    about: "List hidden items with why each one was hidden, newest first.",
+    input: z.object({}),
+    output: z.object({
+      items: z.array(
+        z.object({
+          item: ItemSummary,
+          // 本人が書いた理由。書かなかったときと、決まりで隠したときは null
+          reason: z.string().nullable(),
+          by: z.enum(["user", "rule"])
+        })
+      )
+    }),
+    callers: HUMAN,
+    effect: "read",
+    errors: []
+  }),
+  unhide: defineOp({
+    about: "Bring a hidden item back to where it was. A rule learned from the reason stays.",
+    input: ItemId,
+    output: z.object({ item: ItemSummary }),
+    callers: HUMAN,
     effect: "reversible",
     errors: ["not_found", "duplicate"]
   }),

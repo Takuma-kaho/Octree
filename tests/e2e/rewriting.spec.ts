@@ -64,6 +64,17 @@ test("文頭を直しても同じ文、全部を打ちかえたら別の文。�
   for (let i = 0; i < 4 && (await asking(page).inputValue()) !== "あとで"; i++)
     await page.keyboard.press("ControlOrMeta+z");
   await expect(asking(page)).toHaveValue("");
+  // 打ちかえて、⌘Z で戻し、⇧⌘Z でやり直したら、また別の文。はじまりが同じでも、削らない
+  await asking(page).fill("ab");
+  await page.keyboard.press("Enter");
+  await retype(page, "abXYZ");
+  for (let i = 0; i < 6 && (await asking(page).inputValue()) !== "ab"; i++)
+    await page.keyboard.press("ControlOrMeta+z");
+  for (let i = 0; i < 6 && (await asking(page).inputValue()) !== "abXYZ"; i++)
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+  await page.waitForTimeout(500);
+  await expect(asking(page)).toHaveValue("abXYZ");
+  await asking(page).fill("");
   // 2枚目が先に読めて、答えも届かなかった
   await reads(page, { slow: { "one.png": 250 } });
   await shape(app, { ask: { lose: 1 } });
@@ -83,13 +94,13 @@ test("文頭を直しても同じ文、全部を打ちかえたら別の文。�
   await page.keyboard.press("Enter");
   await expect(asking(page)).toHaveValue("");
   const all = await turns(page);
-  expect(all.map((t) => t.question)).toEqual(["はじめ", "続けて", "あとで", "この2枚は？"]);
-  expect(all[3]?.attachments.map((a) => a.name)).toEqual(["one.png", "two.png"]);
+  expect(all.map((t) => t.question)).toEqual(["はじめ", "続けて", "あとで", "ab", "この2枚は？"]);
+  expect(all[4]?.attachments.map((a) => a.name)).toEqual(["one.png", "two.png"]);
   // 答えが届かないまま新しい会話にして、同じ問いをもう一度送る
   await shape(app, { ask: { lose: 1 }, reset_ask: { wait: 300 } });
   await asking(page).fill("何枚まで？");
   await page.keyboard.press("Enter");
-  await expect.poll(async () => (await turns(page)).length).toBe(5);
+  await expect.poll(async () => (await turns(page)).length).toBe(6);
   await expect(failure(page)).toBeVisible();
   await page.locator("[data-ak-new]").click();
   await asking(page).focus();
@@ -205,7 +216,7 @@ test("設定：待つあいだに閉じても書き足した分は残り、全�
     save_automation: { wait: 250 },
     save_rule: { wait: 250 },
     save_mcp: { wait: 250 },
-    save_project: { wait: 250 }
+    create_project: { wait: 250 }
   });
   await openSettings(page, "automations");
   // 残しているあいだに書き足して、Esc で一覧に戻った
@@ -295,13 +306,24 @@ test("設定：待つあいだに閉じても書き足した分は残り、全�
   await expect(page.locator("#settings")).toBeHidden();
   // プロジェクト
   await page.locator("#sideAddProject").click();
-  await page.locator("[data-pe-name]").fill("ひとつめ");
+  await page.locator('[data-pe-from="new"]').click();
+  await page.locator('[data-pe-field="name"]').fill("ひとつめ");
   await page.keyboard.press("Enter");
   await retype(page, "ふたつめ");
   await page.waitForTimeout(400);
   await page.keyboard.press("Enter");
-  await expect(page.locator(".pe")).toHaveCount(0);
+  await expect(page.locator(".pe-dlg")).toHaveCount(0);
   expect((await added()).projects.sort()).toEqual(["ひとつめ", "ふたつめ"]);
+  // 直しただけなら、できたものの続き
+  await page.locator("#sideAddProject").click();
+  await page.locator('[data-pe-from="new"]').click();
+  await page.locator('[data-pe-field="name"]').fill("みっつめ");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("のメモ");
+  await page.waitForTimeout(400);
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".pe-dlg")).toHaveCount(0);
+  expect((await added()).projects.sort()).toEqual(["ひとつめ", "ふたつめ", "みっつめのメモ"]);
 });
 
 test("答えの届かなかった番号は、アプリを開き直して作るものには使わない", async ({ app, page }) => {
@@ -324,4 +346,24 @@ test("答えの届かなかった番号は、アプリを開き直して作る�
   await write();
   await expect(page.locator(".st-dlg")).toHaveCount(0);
   expect(await same()).toHaveLength(1);
+});
+
+test("新しいスレッドでも、打ちかえて ⌘Z・⇧⌘Z をくり返した文は、先頭を削らずに残る", async ({ app, page }) => {
+  await enterInbox(page);
+  await page.keyboard.press("n");
+  const box = page.locator("[data-ntin]");
+  await shape(app, { start_thread: { wait: 1500 } });
+  await box.fill("ab");
+  await page.keyboard.press("Enter");
+  await retype(page, "abXYZ");
+  const until = async (keys: string, text: string): Promise<void> => {
+    for (let i = 0; i < 8 && (await box.inputValue()) !== text; i++) await page.keyboard.press(keys);
+    await expect(box).toHaveValue(text);
+  };
+  for (let i = 0; i < 2; i++) {
+    await until("ControlOrMeta+z", "ab");
+    await until("ControlOrMeta+Shift+z", "abXYZ");
+  }
+  await page.waitForTimeout(1800);
+  await expect(box).toHaveValue("abXYZ");
 });
