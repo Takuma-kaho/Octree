@@ -18,7 +18,7 @@ export type ParityGroup = {
 const PROJECT = { memo: "prj_01" } as const;
 const either = (attr: string, ...values: string[]): string =>
   `:is(${values.map((v) => `[${attr}="${v}"]`).join(", ")})`;
-const row = (id: string): string => `.ibx-row${either("data-id", id, `itm_${id}`)}`;
+export const row = (id: string): string => `.ibx-row${either("data-id", id, `itm_${id}`)}`;
 
 const ALL_DECIDE_ITEMS = [
   "D01",

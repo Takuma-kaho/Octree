@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { closeWithTests } from "../orphan";
 
 // 裏の操作を、画面と同じ入口から直接呼ぶ（画面に出ない値を確かめるとき、よそから変わったことにするとき）
 export const call = <T = unknown>(page: Page, op: string, input: object): Promise<T> =>
@@ -22,6 +23,7 @@ export async function launch(dataDir: string): Promise<ElectronApplication> {
     args: [...(process.env["CI"] ? ["--no-sandbox"] : []), "--lang=ja", "."],
     env: { ...process.env, OCTREE_DATA_DIR: dataDir }
   });
+  await closeWithTests(app);
   // OS の選ぶ窓は、テストからは閉じられない。出さずに、やめたことにする（選ぶテストは、自分で差し替える）
   await app.evaluate(({ dialog }) => {
     dialog.showOpenDialog = () => Promise.resolve({ canceled: true, filePaths: [] });
