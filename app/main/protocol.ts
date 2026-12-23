@@ -1,4 +1,5 @@
 import { net, protocol } from "electron";
+import "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { attachmentResponse } from "./files/storage";
 import { dataPath } from "./paths";
@@ -22,7 +23,10 @@ const CSP = [
   "frame-ancestors 'none'"
 ].join("; ");
 
+// Electron は app:// を渡すとき、はじめて使う瞬間に Node の通信の部品（Request・Response）を読みこむ。
+// 起動の途中と重なると、まれに読みこみに失敗し、その起動のあいだはずっと真っ白な窓になる。先に読んでおく
 export function registerScheme(): void {
+  void new Response();
   protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true } }]);
 }
 
