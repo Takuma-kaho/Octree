@@ -7,9 +7,11 @@ import {
   enterInbox,
   expect,
   get,
+  give,
   hurry,
   itemsOf,
   openSettings,
+  reads,
   row,
   shape,
   stateOf,
@@ -27,40 +29,6 @@ async function openThread(page: Page, id: string): Promise<void> {
   await page.keyboard.press("r");
   await expect(field(page)).toBeFocused();
 }
-// ファイルを読むのに時間がかかる（または読めない）ことにする。names に当たるものだけ
-const reads = (page: Page, how: { wait?: number; fail?: string }): Promise<void> =>
-  page.evaluate(({ wait = 0, fail = "" }) => {
-    type Read = (this: FileReader, blob: Blob) => void;
-    const proto = FileReader.prototype,
-      kept = window as unknown as { read?: Read };
-    const real = (kept.read ??= Reflect.get<FileReader, "readAsDataURL">(proto, "readAsDataURL"));
-    proto.readAsDataURL = function (blob) {
-      setTimeout(() => {
-        if (fail && blob instanceof File && blob.name === fail)
-          this.onerror?.(new ProgressEvent("error") as ProgressEvent<FileReader>);
-        else real.call(this, blob);
-      }, wait);
-    };
-  }, how);
-const PNG =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-// how：paste は貼りつけ、drop は落とす
-const give = (page: Page, selector: string, names: string[], how: "drop" | "paste" = "drop"): Promise<void> =>
-  page.locator(selector).evaluate(
-    (at, { names, png, how }) => {
-      const data = new DataTransfer();
-      const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
-      for (const name of names)
-        data.items.add(new File([bytes], name, { type: `image/${name.split(".").pop() ?? ""}` }));
-      at.dispatchEvent(
-        how === "drop"
-          ? new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data })
-          : new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data })
-      );
-    },
-    { names, png: PNG, how }
-  );
-
 test("送る選択肢のない案件の下書きも、「送る」と ⌘↵ で、画面に出ている文を送る", async ({ app, page }) => {
   await enterInbox(page);
   await shape(app, {});
@@ -243,7 +211,7 @@ test("ファイルを読めなければ、送らずに、文とほかのファ�
   expect(await called(app, "reply_thread")).toBe(1);
 });
 
-test("貼りつけた画像の住所は、外す・送る・捨てると手放す。見えているあいだは残す", async ({ page }) => {
+test("貼りつけた画像の住所は、外す・送る・捨てると手放す。見えているあいだは残す", async ({ app, page }) => {
   await enterInbox(page);
   await page.evaluate(() => {
     const live = new Set<string>();
@@ -257,7 +225,8 @@ test("貼りつけた画像の住所は、外す・送る・捨てると手放�
     };
     URL.revokeObjectURL = (url) => {
       // まだ画面に出ているのに手放した
-      if (document.querySelector(`[style*="${url}"]`)) throw new Error("still shown");
+      const at = [...document.querySelectorAll(`[style*="${url}"]`)];
+      if (at.some((el) => el.checkVisibility())) throw new Error("still shown");
       live.delete(url);
       drop(url);
     };
@@ -283,6 +252,19 @@ test("貼りつけた画像の住所は、外す・送る・捨てると手放�
   await expect.poll(live).toBe(1);
   await page.locator("[data-replyin]").press("Enter");
   await expect.poll(live).toBe(0);
+  // スレッドの返信を送って、すぐに戻る。隠れた画面に絵が残っていても手放す
+  await page.locator("#navBack").click();
+  await page.locator('.ibx-tab[data-tab="progress"]').click();
+  await row(page, "itm_P01").click();
+  await expect(page.locator(".nt-title")).toBeVisible();
+  await page.keyboard.press("r");
+  await give(page, "#newThreadView [data-ak-comp]", ["back.png"]);
+  await expect(thumbs).toHaveCount(1);
+  await shape(app, { reply_thread: { wait: 250 } });
+  await page.keyboard.press("Enter");
+  await page.locator("#navBack").click();
+  await expect.poll(live).toBe(0);
+  await shape(app, {});
   // 自動の作業を、書きかけのまま閉じたら残り、やめたら手放す
   await openSettings(page, "automations");
   await page.locator("[data-st-newauto]").click();

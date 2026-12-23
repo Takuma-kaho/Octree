@@ -155,9 +155,23 @@ test("フォーカスのあるボタンの Enter は、そのボタンだけを�
   await expect(page.locator("#pager")).toHaveText("2 / 14");
 });
 
-test("話しているあいだに検索を重ねたら、Space を離しても送らない", async ({ page }) => {
+test("話しているあいだに検索や設定を重ねたら、閉じてから Space を離しても送らない", async ({ page }) => {
   await enterInbox(page);
   await row(page, MAIL).click();
+  // 重ねたときに、もうやめている。閉じてから離しても同じ
+  for (const [open, at] of [
+    ["Meta+k", "#search"],
+    ["Meta+,", "#settings"]
+  ] as const) {
+    await page.keyboard.down(" ");
+    await expect(page.locator(".voice-bar")).toBeVisible();
+    await page.keyboard.press(open);
+    await expect(page.locator(at)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(at)).toBeHidden();
+    await expect(page.locator(".voice-bar")).toHaveCount(0);
+    await page.keyboard.up(" ");
+  }
   await page.keyboard.down(" ");
   await expect(page.locator(".voice-bar")).toBeVisible();
   await page.keyboard.press("Meta+k");
@@ -184,6 +198,35 @@ test("はじめて開いたときの画面の後ろで、案件は片づかな�
   await page.keyboard.press("Enter");
   await expect(page.locator("#settings")).toBeVisible();
   await expect(page.locator("#welcome")).toBeVisible();
+});
+
+test("サインインが終わって描き直しても、フォーカスは残る。Enter で Inbox へは進まない", async ({ page }) => {
+  await page.locator(".tr-skipall").click();
+  await page.locator("[data-wl-in]").first().click();
+  await page.locator('[data-wl-app="gmail"]').focus();
+  await expect(page.locator("[data-wl-in]")).toHaveCount(0);
+  await expect(page.locator(".wl-ok")).toHaveCount(2);
+  await expect(page.locator('[data-wl-app="gmail"]')).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#settings")).toBeVisible();
+  await expect(page.locator("#welcome")).toBeVisible();
+});
+
+test("マウスで開いたキーの一覧は、はじめの ? で閉じる。設定は、閉じたあとの Enter で開き直さない", async ({
+  page
+}) => {
+  await enterInbox(page);
+  await page.locator("#keysOpen").click();
+  await expect(page.locator("#keys .box")).toBeVisible();
+  await page.keyboard.press("?");
+  await expect(page.locator("#keys")).toBeHidden();
+  await page.locator('[data-nav="settings"]').click();
+  await expect(page.locator("#settings")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#settings")).toBeHidden();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(100);
+  await expect(page.locator("#settings")).toBeHidden();
 });
 
 test("はじめての練習の後ろで、案件は片づかない", async ({ page }) => {
@@ -295,7 +338,13 @@ test("日本語の変換を確定する Enter では、どの欄からも送ら�
   await page.locator('[data-st-dlg="addApp"]').click();
   await page.locator('[data-st-connect="gmail"]').click();
   await page.locator('[data-st-key="0"]').fill("a@example.com");
-  await at('[data-st-key="1"]');
+  await page.locator('[data-st-key="1"]').fill("abcd efgh");
+  await convert('[data-st-key="1"]');
+  // つなぎはじめるのは 0.9秒あと。押した直後の形と、そのあとの回数の両方を見る
+  await expect(page.locator("[data-st-keyok]")).toBeEnabled();
+  await expect(page.locator(".st-dlg .ak-think")).toHaveCount(0);
+  await page.waitForTimeout(1000);
+  expect(await called(app, "connect")).toBe(0);
   await page.locator(".st-dlg-h [data-st-dlgclose]").click();
   await page.locator("[data-st-q]").fill("言語");
   await convert("[data-st-q]");

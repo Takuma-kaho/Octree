@@ -15,6 +15,9 @@ async function finishPractice(page: Page): Promise<void> {
   await page.locator("[data-vsend], .tr-card [data-tr='mic']").first().click();
   await page.keyboard.press("Enter");
   await card(page).locator('[data-tr="pri"]').click();
+  // Tab はメニューの中だけを回る。後ろの「Skip practice」へは行かない
+  await page.keyboard.press("Tab");
+  await expect(card(page).locator(".ak-menu :focus")).toHaveCount(1);
   await card(page).locator('[data-setpri="urgent"]').click();
   await page.keyboard.press("Enter");
   await page.keyboard.press("a");

@@ -166,6 +166,17 @@ test("絞っていたところの最後の1件が片づいたら、絞り込み�
   }
   await expect(page.locator(".ibx-row")).toHaveCount(all - n);
   await expect(page.locator('.ibx-chip[data-src="all"]')).toHaveClass(/is-on/);
+  // FYI を隠しているとき。残りが隠した FYI だけなら、一覧と同じく「もうない」と見る
+  await call(page, "set_view", { changes: { show_fyi: false } });
+  await page.locator('.ibx-chip[data-src="claude_code"]').click();
+  await expect(page.locator('.ibx-chip[data-src="claude_code"]')).toHaveClass(/is-on/);
+  const ids = await page
+    .locator(".ibx-row")
+    .evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.id ?? ""));
+  for (const item_id of ids) await call(page, "mark_done", { item_id });
+  await expect(page.locator('.ibx-chip[data-src="claude_code"]')).toHaveCount(1);
+  await expect(page.locator('.ibx-chip[data-src="all"]')).toHaveClass(/is-on/);
+  await expect(page.locator(".ibx-row").first()).toBeVisible();
 });
 
 test("エンジンが1つもなくても、Providers の見出しと「足す」が出て、ほかの設定も開ける", async ({

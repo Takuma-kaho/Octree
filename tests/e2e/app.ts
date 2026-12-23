@@ -35,7 +35,8 @@ export async function launch(dataDir: string): Promise<ElectronApplication> {
 // 答えの届き方を変える。操作の名前ごとに決め、もう一度呼ぶと入れ替わる
 // - wait：裏が答えを作ったあと、画面に届くまで（ミリ秒）。waits は1回ずつちがう待ち時間（使い切ったら wait）
 // - lose：裏は受けたが、答えが届かない。fail：裏まで届かない。どちらも、はじめの n 回だけ
-export type Rule = { wait?: number; waits?: number[]; lose?: number; fail?: number };
+// fails：何回目の呼び出しが裏まで届かないか（1から）
+export type Rule = { wait?: number; waits?: number[]; lose?: number; fail?: number; fails?: number[] };
 export async function shape(app: ElectronApplication, rules: Record<string, Rule>): Promise<void> {
   await app.evaluate(({ ipcMain }, given) => {
     type Handler = (event: unknown, name: string, ...rest: unknown[]) => unknown;
@@ -48,7 +49,8 @@ export async function shape(app: ElectronApplication, rules: Record<string, Rule
     ipcMain.handle("octree:call", async (event, name: string, ...rest: unknown[]) => {
       calls.push(name);
       const rule = given[name] ?? {};
-      if (rule.fail && rule.fail-- > 0) throw new Error(`no way to ${name}`);
+      const nth = calls.filter((x) => x === name).length;
+      if (rule.fails?.includes(nth) || (rule.fail && rule.fail-- > 0)) throw new Error(`no way to ${name}`);
       const reply = await real(event, name, ...rest);
       if (rule.lose && rule.lose-- > 0) throw new Error(`answer of ${name} is lost`);
       const wait = rule.waits?.shift() ?? rule.wait;
@@ -167,3 +169,47 @@ export async function arrive(page: Page, dataDir: string, n = 1): Promise<void> 
   await page.locator(".snd-toast").waitFor();
 }
 export const row = (page: Page, id: string) => page.locator(`.ibx-row[data-id="${id}"]`);
+// ファイルを読むのに時間がかかる（または fail が読めない）ことにする。slow は、そのファイルだけの待ち時間
+export const reads = (
+  page: Page,
+  how: { wait?: number; fail?: string; slow?: Record<string, number> }
+): Promise<void> =>
+  page.evaluate(({ wait = 0, fail = "", slow = {} }) => {
+    type Read = (this: FileReader, blob: Blob) => void;
+    const proto = FileReader.prototype,
+      kept = window as unknown as { read?: Read };
+    const real = (kept.read ??= Reflect.get<FileReader, "readAsDataURL">(proto, "readAsDataURL"));
+    proto.readAsDataURL = function (blob) {
+      setTimeout(
+        () => {
+          if (fail && blob instanceof File && blob.name === fail)
+            this.onerror?.(new ProgressEvent("error") as ProgressEvent<FileReader>);
+          else real.call(this, blob);
+        },
+        (blob instanceof File ? slow[blob.name] : undefined) ?? wait
+      );
+    };
+  }, how);
+export const PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+// how：paste は貼りつけ、drop は落とす
+export const give = (
+  page: Page,
+  selector: string,
+  names: string[],
+  how: "drop" | "paste" = "drop"
+): Promise<void> =>
+  page.locator(selector).evaluate(
+    (at, { names, png, how }) => {
+      const data = new DataTransfer();
+      const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+      for (const name of names)
+        data.items.add(new File([bytes], name, { type: `image/${name.split(".").pop() ?? ""}` }));
+      at.dispatchEvent(
+        how === "drop"
+          ? new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data })
+          : new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data })
+      );
+    },
+    { names, png: PNG, how }
+  );
