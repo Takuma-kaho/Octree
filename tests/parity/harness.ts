@@ -6,6 +6,7 @@ import { extname, join, resolve } from "node:path";
 import { build as viteBuild } from "vite";
 import { composeSideBySide, compareRgba, decodePng, type MaskRect } from "./png";
 import { knownDifferencesForScene, type KnownDifference } from "./known-differences";
+import { closeWithTests } from "../orphan";
 
 export const VIEWPORT = { width: 1280, height: 800 } as const;
 
@@ -30,7 +31,12 @@ export const WINDOW_BUTTONS_MASK: MaskRect = {
   label: "macOS window controls"
 };
 
-const REPORT_DIR = resolve("test-results/parity");
+// 見比べる見た目と言語。何も指定しなければ、ライトの日本語
+// 例：PARITY_THEME=dark pnpm test:parity / PARITY_LANG=en pnpm test:parity
+const THEME = process.env["PARITY_THEME"] === "dark" ? "dark" : "light";
+const LANG = process.env["PARITY_LANG"] || "ja";
+
+const REPORT_DIR = resolve("test-results/parity", `${THEME}-${LANG}`);
 const FIXED_EPOCH_MS = Date.parse("2026-12-22T03:00:00.000Z"); // 2026-12-22 12:00 JST
 
 const MIME: Record<string, string> = {
@@ -207,20 +213,23 @@ export type SideInstance = {
   close: () => Promise<void>;
 };
 
-async function prepareWindow(electron: ElectronApplication, page: Page): Promise<void> {
+// moving：動きを見比べるとき。倍率も動きも変えず、ふつうに開いたときのまま動かす
+export type SideOptions = { moving?: boolean };
+
+async function prepareWindow(electron: ElectronApplication, page: Page, moving: boolean): Promise<void> {
   await electron.evaluate(
-    ({ BrowserWindow, nativeTheme }, size) => {
-      nativeTheme.themeSource = "light";
+    ({ BrowserWindow, nativeTheme }, { theme, ...size }) => {
+      nativeTheme.themeSource = theme;
       const [win] = BrowserWindow.getAllWindows();
       if (win) {
         win.setContentSize(size.width, size.height);
       }
     },
-    { width: VIEWPORT.width, height: VIEWPORT.height }
+    { width: VIEWPORT.width, height: VIEWPORT.height, theme: THEME } as const
   );
 
-  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  await page.addInitScript(freezePageScript, FIXED_EPOCH_MS);
+  await page.emulateMedia({ colorScheme: THEME, reducedMotion: moving ? "no-preference" : "reduce" });
+  if (!moving) await page.addInitScript(freezePageScript, FIXED_EPOCH_MS);
   await page.evaluate(() => {
     try {
       localStorage.clear();
@@ -234,26 +243,26 @@ async function prepareWindow(electron: ElectronApplication, page: Page): Promise
   });
 }
 
-const ELECTRON_COMMON_ARGS = [
+const commonArgs = (moving: boolean): string[] => [
   ...(process.env["CI"] ? ["--no-sandbox"] : []),
-  "--lang=ja",
-  "--force-device-scale-factor=1",
+  `--lang=${LANG}`,
   // macOS のディスプレイ色プロファイル差で彩度が揺れるのを防ぎ、両側を sRGB に揃える
-  "--force-color-profile=srgb"
+  ...(moving ? [] : ["--force-device-scale-factor=1", "--force-color-profile=srgb"])
 ];
 
-export async function launchPrototypeSide(): Promise<SideInstance> {
+export async function launchPrototypeSide({ moving = false }: SideOptions = {}): Promise<SideInstance> {
   const built = await ensurePrototypeBuilt();
   const dataDir = mkdtempSync(join(tmpdir(), "octree-proto-user-"));
   const hostScript = resolve("tests/parity/prototype-host.mjs");
   const electron = await _electron.launch({
-    args: [...ELECTRON_COMMON_ARGS, hostScript],
+    args: [...commonArgs(moving), hostScript],
     env: {
       ...process.env,
       OCTREE_PROTO_URL: built.url,
       OCTREE_PROTO_DATA_DIR: dataDir
     }
   });
+  await closeWithTests(electron);
   const page = await electron.firstWindow();
   const problems: string[] = [];
   page.on("pageerror", (err) => problems.push(`prototype pageerror: ${err.message}`));
@@ -261,7 +270,7 @@ export async function launchPrototypeSide(): Promise<SideInstance> {
     if (msg.type() === "error") problems.push(`prototype console.error: ${msg.text()}`);
   });
   await page.waitForLoadState("domcontentloaded");
-  await prepareWindow(electron, page);
+  await prepareWindow(electron, page, moving);
 
   return {
     kind: "prototype",
@@ -276,15 +285,24 @@ export async function launchPrototypeSide(): Promise<SideInstance> {
   };
 }
 
-export async function launchAppSide(): Promise<SideInstance> {
+export async function launchAppSide({ moving = false }: SideOptions = {}): Promise<SideInstance> {
   const dataDir = mkdtempSync(join(tmpdir(), "octree-app-parity-"));
   const electron = await _electron.launch({
-    args: [...ELECTRON_COMMON_ARGS, "."],
+    args: [...commonArgs(moving), "."],
     env: {
       ...process.env,
-      OCTREE_DATA_DIR: dataDir
+      OCTREE_DATA_DIR: dataDir,
+      // 窓の時計と同じ時刻から始めて、「3m」などの見え方をそろえる
+      OCTREE_START_TIME: String(FIXED_EPOCH_MS)
     }
   });
+  // OS の選ぶ窓は、テストからは押せない。いつも同じ場所を選んだことにする
+  await electron.evaluate(({ dialog }, dir) => {
+    dialog.showOpenDialog = () =>
+      Promise.resolve({ canceled: false, filePaths: ["/Users/demo/Developer/notes"] });
+    dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath: `${dir}/export.zip` });
+  }, dataDir);
+  await closeWithTests(electron);
   const page = await electron.firstWindow();
   const problems: string[] = [];
   page.on("pageerror", (err) => problems.push(`app pageerror: ${err.message}`));
@@ -292,7 +310,7 @@ export async function launchAppSide(): Promise<SideInstance> {
     if (msg.type() === "error") problems.push(`app console.error: ${msg.text()}`);
   });
   await page.waitForLoadState("domcontentloaded");
-  await prepareWindow(electron, page);
+  await prepareWindow(electron, page, moving);
 
   return {
     kind: "app",
@@ -315,9 +333,9 @@ export type ParityPair = {
 };
 
 // 試作品とアプリを同じ設定で起動し、同じ手順を両側へ流すペアを作る
-export async function launchParityPair(): Promise<ParityPair> {
-  const proto = await launchPrototypeSide();
-  const app = await launchAppSide();
+export async function launchParityPair(options: SideOptions = {}): Promise<ParityPair> {
+  const proto = await launchPrototypeSide(options);
+  const app = await launchAppSide(options);
   return {
     proto,
     app,
@@ -351,6 +369,19 @@ type DomSnapshot = {
   allowedMasks: MaskRect[];
 };
 
+// アプリの部品に書いてある値（コード定義書の値と、裏の ID）を、試作品の短い値にそろえてから見比べる
+const PROTOTYPE_VALUES: readonly [app: string, prototype: string][] = [
+  ['"itm_', '"'],
+  ["prj_01", "memo"],
+  ["prj_02", "cafe"],
+  ["prj_03", "post"],
+  ["prj_04", "old"],
+  ["claude_code", "cc"],
+  ["google_calendar", "gcal"]
+];
+const normalizeKey = (key: string): string =>
+  PROTOTYPE_VALUES.reduce((k, [app, prototype]) => k.replaceAll(app, prototype), key);
+
 // 画面の描画が落ち着くのを待つ
 export async function settleFrame(page: Page): Promise<void> {
   await page.evaluate(async () => {
@@ -363,8 +394,10 @@ export async function settleFrame(page: Page): Promise<void> {
 async function captureDomSnapshot(page: Page, allowedSelectors: readonly string[]): Promise<DomSnapshot> {
   return page.evaluate(
     (selectors) => {
-      const isVisible = (el: Element): boolean => {
+      const isVisible = (el: Element, skipKnown = true): boolean => {
         if (el.closest(".traffic")) return false;
+        // 意図した差分の範囲は、見比べない（場所は allowedMasks で返す）
+        if (skipKnown && selectors.some((s) => el.closest(s))) return false;
         const style = getComputedStyle(el);
         if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0)
           return false;
@@ -483,7 +516,7 @@ async function captureDomSnapshot(page: Page, allowedSelectors: readonly string[
       const allowedMasks: Array<{ x: number; y: number; width: number; height: number; label?: string }> = [];
       for (const sel of selectors) {
         for (const el of document.querySelectorAll(sel)) {
-          if (!isVisible(el)) continue;
+          if (!isVisible(el, false)) continue;
           const r = el.getBoundingClientRect();
           allowedMasks.push({
             x: Math.max(0, Math.floor(r.left) - 2),
@@ -501,19 +534,12 @@ async function captureDomSnapshot(page: Page, allowedSelectors: readonly string[
   );
 }
 
-function diffTexts(
-  proto: readonly TextEntry[],
-  app: readonly TextEntry[],
-  ignoreKeys: readonly string[]
-): string[] {
-  const skip = (key: string): boolean => ignoreKeys.some((sel) => key.includes(sel.replace(/^[.#]/, "")));
-  const pFiltered = proto.filter((e) => !skip(e.key));
-  const aFiltered = app.filter((e) => !skip(e.key));
+function diffTexts(proto: readonly TextEntry[], app: readonly TextEntry[]): string[] {
   const diffs: string[] = [];
-  const max = Math.max(pFiltered.length, aFiltered.length);
+  const max = Math.max(proto.length, app.length);
   for (let i = 0; i < max; i++) {
-    const p = pFiltered[i];
-    const a = aFiltered[i];
+    const p = proto[i];
+    const a = app[i];
     if (!p && a) {
       diffs.push(`+ app のみ [${a.key}]: "${a.text}"`);
     } else if (p && !a) {
@@ -526,14 +552,9 @@ function diffTexts(
   return diffs;
 }
 
-function diffGeoms(
-  proto: readonly GeomEntry[],
-  app: readonly GeomEntry[],
-  ignoreKeys: readonly string[]
-): string[] {
-  const skip = (key: string): boolean => ignoreKeys.some((sel) => key.includes(sel.replace(/^[.#]/, "")));
-  const pMap = new Map(proto.filter((g) => !skip(g.key)).map((g) => [g.key, g]));
-  const aMap = new Map(app.filter((g) => !skip(g.key)).map((g) => [g.key, g]));
+function diffGeoms(proto: readonly GeomEntry[], app: readonly GeomEntry[]): string[] {
+  const pMap = new Map(proto.map((g) => [g.key, g]));
+  const aMap = new Map(app.map((g) => [g.key, g]));
   const diffs: string[] = [];
 
   for (const [key, p] of pMap) {
@@ -598,7 +619,11 @@ export async function assertSceneParity(pair: ParityPair, sceneId: string): Prom
 
   const [protoDom, appDom] = await Promise.all([
     captureDomSnapshot(pair.proto.page, allowedSelectors),
-    captureDomSnapshot(pair.app.page, allowedSelectors)
+    captureDomSnapshot(pair.app.page, allowedSelectors).then((dom) => ({
+      ...dom,
+      texts: dom.texts.map((e) => ({ ...e, key: normalizeKey(e.key) })),
+      geoms: dom.geoms.map((e) => ({ ...e, key: normalizeKey(e.key) }))
+    }))
   ]);
 
   const [protoBuf, appBuf] = await Promise.all([
@@ -615,8 +640,8 @@ export async function assertSceneParity(pair: ParityPair, sceneId: string): Prom
     masks
   });
 
-  const textDiffs = diffTexts(protoDom.texts, appDom.texts, allowedSelectors);
-  const geomDiffs = diffGeoms(protoDom.geoms, appDom.geoms, allowedSelectors);
+  const textDiffs = diffTexts(protoDom.texts, appDom.texts);
+  const geomDiffs = diffGeoms(protoDom.geoms, appDom.geoms);
 
   const pixelFailed = pixel.diffPixels > PIXEL_TOLERANCE.maxDiffPixels;
   const failed = pixelFailed || textDiffs.length > 0 || geomDiffs.length > 0;

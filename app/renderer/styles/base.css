@@ -73,8 +73,8 @@ kbd {
 .is-ic svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Text size（設定の Appearance）：アプリ全体を少し小さく・大きく。高さは縮めたぶんを戻して画面にぴったり */
-:root[data-size="s"] .app { zoom: .9; height: calc(100vh / .9); }
-:root[data-size="l"] .app { zoom: 1.12; height: calc(100vh / 1.12); }
+:root[data-size="small"] .app { zoom: .9; height: calc(100vh / .9); }
+:root[data-size="large"] .app { zoom: 1.12; height: calc(100vh / 1.12); }
 
 /* Reduce motion：On で動きを止める。System は Mac の「視差効果を減らす」に合わせる */
 :root[data-motion="on"] *, :root[data-motion="on"] *::before, :root[data-motion="on"] *::after {

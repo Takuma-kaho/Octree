@@ -2,6 +2,7 @@
 // - サイドバー下の ⌨ ボタンでも開く
 // - はじめて使うときだけ、右上の知らせで「? で見られる」と1回だけ教える
 import { near, targetOf } from "./dom";
+import { FIELD, onKeys } from "./front";
 import { prefs } from "./prefs";
 
 export type ScreenKey = "inbox" | "item" | "thread";
@@ -38,8 +39,8 @@ const SETS: Record<ScreenKey, [name: string, rows: KeyRow[] | (() => KeyRow[])]>
   thread: [
     "New thread",
     () => [
-      ["Send", prefs.send === "cmd" ? ["⌘", "↵"] : ["↵"]],
-      ["New line", prefs.send === "cmd" ? ["↵"] : ["⇧", "↵"]],
+      ["Send", prefs().send_key === "cmd_enter" ? ["⌘", "↵"] : ["↵"]],
+      ["New line", prefs().send_key === "cmd_enter" ? ["↵"] : ["⇧", "↵"]],
       ["Reply", ["R"]],
       ["Back", ["esc"]]
     ]
@@ -55,15 +56,11 @@ const ANYWHERE: KeyRow[] = [
 const X = '<svg viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>';
 const grid = (rows: KeyRow[]): string =>
   `<div class="kg">${rows.map(([n, ks]) => `<div><span>${n}</span><span>${ks.map((k) => `<kbd>${k}</kbd>`).join("")}</span></div>`).join("")}</div>`;
-const typing = (e: Event): boolean =>
-  !!near(e, "input, textarea, [contenteditable='true'], [contenteditable='']");
 
 // root：シートを置く入れ物（画面の中身の上）。screen()：いまの画面（inbox / item / thread）
-// blocked()：設定や検索が開いているときは true（そちらがキーを受ける）
 export interface KeysOptions {
   root: HTMLElement;
   screen: () => ScreenKey;
-  blocked: () => boolean;
   trigger: HTMLElement;
   toastLayer: HTMLElement;
 }
@@ -74,7 +71,7 @@ export interface Keys {
   isOpen: () => boolean;
   showTip: (o?: { force?: boolean }) => void;
 }
-export function initKeys({ root, screen, blocked, trigger, toastLayer }: KeysOptions): Keys {
+export function initKeys({ root, screen, trigger, toastLayer }: KeysOptions): Keys {
   root.classList.add("keys");
   root.hidden = true;
 
@@ -98,27 +95,17 @@ export function initKeys({ root, screen, blocked, trigger, toastLayer }: KeysOpt
   });
   trigger.addEventListener("click", toggle);
 
-  // 先に受けて、ほかの画面の Esc や ? と重ならないようにする
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
-      // 開いているあいだは、後ろの画面にキーを渡さない（Esc か ? で閉じる）
-      if (isOpen()) {
-        e.stopPropagation();
-        if (e.key === "Escape" || e.key === "?") {
-          e.preventDefault();
-          close();
-        }
-        return;
-      }
-      if (e.key !== "?" || typing(e) || blocked()) return;
-      e.preventDefault();
-      e.stopPropagation();
-      open();
-    },
-    true
-  );
+  const plain = (e: KeyboardEvent): boolean => !e.metaKey && !e.ctrlKey && !e.altKey;
+  onKeys("keys", (e) => {
+    if (!plain(e) || (e.key !== "Escape" && e.key !== "?")) return;
+    e.preventDefault();
+    close();
+  });
+  onKeys("screen", (e) => {
+    if (!plain(e) || e.key !== "?" || near(e, FIELD)) return;
+    e.preventDefault();
+    open();
+  });
 
   // ---------- はじめてだけの知らせ ----------
   let tipEl: HTMLElement | null = null;

@@ -21,8 +21,9 @@ export class OpError extends Error {
 
 // 画面から裏を呼ぶ道はここだけ。操作の定義から、引数と答えの型が決まる
 export const api = {
-  async call<N extends OpName>(op: N, input: OpInput<N>): Promise<OpOutput<N>> {
-    const reply = await window.octree.call(op, input);
+  // op_id：同じ番号の2回目は、裏が実行せずに、はじめの答えを返す
+  async call<N extends OpName>(op: N, input: OpInput<N>, op_id?: string): Promise<OpOutput<N>> {
+    const reply = await window.octree.call(op, op_id === undefined ? input : { ...input, op_id });
     if (!reply.ok) throw new OpError(op, reply.error.code, reply.error.hint);
     return reply.value as OpOutput<N>;
   },

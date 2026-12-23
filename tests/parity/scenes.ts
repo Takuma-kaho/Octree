@@ -13,6 +13,23 @@ export type ParityGroup = {
   scenes: readonly ParityScene[];
 };
 
+// 試作品とアプリで、部品に書いてある値がちがうところ（試作品は短い値、アプリはコード定義書の値）。
+// どちらの画面でも当たるセレクタにして、同じ手順を両方に流す
+const PROJECT = { memo: "prj_01" } as const;
+const either = (attr: string, ...values: string[]): string =>
+  `:is(${values.map((v) => `[${attr}="${v}"]`).join(", ")})`;
+export const row = (id: string): string => `.ibx-row${either("data-id", id, `itm_${id}`)}`;
+
+// 練習のページの、出てくる動きが終わるまで待つ。何ページも続けて進む場面で使う。
+// クリックは部品が止まって見えるまで待つだけなので、動きの終わりぎわに次へ進むと、最後の数ミリ秒だけ切れることがある
+const landed = (page: Page): Promise<void> =>
+  page.evaluate(async () => {
+    const parts = [...document.querySelectorAll(".tr-tx, .tr-card")];
+    await Promise.allSettled(parts.flatMap((el) => el.getAnimations()).map((a) => a.finished));
+    // 終わったことが、動きの記録にも届くまで
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+
 const ALL_DECIDE_ITEMS = [
   "D01",
   "D02",
@@ -187,21 +204,36 @@ export const FIRST_RUN_GROUP: ParityGroup = {
       // 決めるページで選択肢 2 を選んだ経路のまとめ（既知差分 practice-summary-matches-choice の対象）
       id: "tour-end-choice2",
       run: async (page) => {
+        await landed(page);
         await page.locator('.tr-card [data-tr="again"]').click();
+        await landed(page);
         await page.locator('.tr-card button[data-tr="next"]').click();
+        await landed(page);
         await page.locator('.tr-card [data-tr="opt"][data-i="1"]').click();
         await page.locator(".tr-card.is-stop").waitFor({ state: "visible" });
+        await landed(page);
         await page.locator('.tr-card [data-tr="halt"]').click();
+        await landed(page);
         await page.locator('.tr-card [data-tr="halt"]').click();
+        await landed(page);
         await page.locator('.tr-card button[data-tr="next"]').click();
+        await landed(page);
         await page.keyboard.press("x");
+        await landed(page);
         await page.locator('.tr-card button[data-tr="next"]').click();
+        await landed(page);
         await page.locator('.tr-card button[data-tr="next"]').click();
+        await landed(page);
         await page.locator('.tr-card [data-tr="skip1"]').click();
+        await landed(page);
         await page.locator('.tr-card [data-tr="pri"]').click();
+        await landed(page);
         await page.locator('.tr-prih [data-setpri="urgent"]').click();
+        await landed(page);
         await page.locator('.tr-card button[data-tr="next"]').click();
+        await landed(page);
         await page.locator('.tr-card [data-tr="ask"]').click();
+        await landed(page);
         await page.locator('.tr-card button[data-tr="next"]').click();
         await page.locator(".tr-card.is-end").waitFor({ state: "visible" });
       }
@@ -231,14 +263,14 @@ export const INBOX_GROUP: ParityGroup = {
       id: "inbox-in-progress",
       run: async (page) => {
         await page.locator('.ibx-tab[data-tab="progress"]').click();
-        await page.locator('.ibx-row[data-id="P01"]').waitFor({ state: "visible" });
+        await page.locator(row("P01")).waitFor({ state: "visible" });
       }
     },
     {
       id: "inbox-progress-sort-oldest",
       run: async (page) => {
         await page.locator("#viewOptions").click();
-        await page.locator('[data-vsort="old"]').click();
+        await page.locator(either("data-vsort", "old", "oldest")).click();
         await page.locator("#viewOptions").click();
       }
     },
@@ -246,7 +278,7 @@ export const INBOX_GROUP: ParityGroup = {
       id: "inbox-done",
       run: async (page) => {
         await page.locator('.ibx-tab[data-tab="done"]').click();
-        await page.locator('.ibx-row[data-id="C01"]').waitFor({ state: "visible" });
+        await page.locator(row("C01")).waitFor({ state: "visible" });
       }
     },
     {
@@ -260,7 +292,7 @@ export const INBOX_GROUP: ParityGroup = {
     {
       id: "inbox-sort-newest",
       run: async (page) => {
-        await page.locator('[data-vsort="new"]').click();
+        await page.locator(either("data-vsort", "new", "newest")).click();
         await page.keyboard.press("Escape");
       }
     },
@@ -268,7 +300,7 @@ export const INBOX_GROUP: ParityGroup = {
       id: "inbox-sort-oldest",
       run: async (page) => {
         await page.locator("#viewOptions").click();
-        await page.locator('[data-vsort="old"]').click();
+        await page.locator(either("data-vsort", "old", "oldest")).click();
         await page.keyboard.press("Escape");
       }
     },
@@ -276,7 +308,7 @@ export const INBOX_GROUP: ParityGroup = {
       id: "inbox-group-project",
       run: async (page) => {
         await page.locator("#viewOptions").click();
-        await page.locator('[data-vsort="pri"]').click();
+        await page.locator(either("data-vsort", "pri", "priority")).click();
         await page.locator('[data-vgroup="project"]').click();
         await page.keyboard.press("Escape");
         await page.locator(".ibx-group").first().waitFor({ state: "visible" });
@@ -305,27 +337,27 @@ export const INBOX_GROUP: ParityGroup = {
         await page.locator("#viewOptions").click();
         await page.locator("[data-vreset]").click();
         await page.keyboard.press("Escape");
-        await page.locator('[data-nav="project"][data-id="memo"]').click();
+        await page.locator(`[data-nav="project"]${either("data-id", "memo", PROJECT.memo)}`).click();
       }
     },
     {
       id: "inbox-source-filter",
       run: async (page) => {
         await page.locator('[data-nav="inbox"]').click();
-        await page.locator('.ibx-chip[data-src="cc"]').click();
+        await page.locator(`.ibx-chip${either("data-src", "cc", "claude_code")}`).click();
       }
     },
     {
       id: "inbox-row-hover",
       run: async (page) => {
         await page.locator('.ibx-chip[data-src="all"]').click();
-        await page.locator('.ibx-row[data-id="D01"]').hover();
+        await page.locator(row("D01")).hover();
       }
     },
     {
       id: "inbox-priority-menu",
       run: async (page) => {
-        await page.locator('.ibx-row[data-id="D01"] [data-act="pri"]').click();
+        await page.locator(`${row("D01")} [data-act="pri"]`).click();
         await page.locator(".ibx-prilayer .ak-menu").waitFor({ state: "visible" });
       }
     },
@@ -333,8 +365,8 @@ export const INBOX_GROUP: ParityGroup = {
       id: "inbox-hide-reason-dialog",
       run: async (page) => {
         await page.keyboard.press("Escape");
-        await page.locator('.ibx-row[data-id="D08"]').hover();
-        await page.locator('.ibx-row[data-id="D08"] [data-act="hide"]').click();
+        await page.locator(row("D08")).hover();
+        await page.locator(`${row("D08")} [data-act="hide"]`).click();
         await page.locator("[data-iwhyin]").fill("通知は不要");
       }
     },
@@ -368,7 +400,7 @@ export const ITEMS_GROUP: ParityGroup = {
           await page.locator("#navBack").click();
           await page.locator("#inbox").waitFor({ state: "visible" });
         }
-        await page.locator(`.ibx-row[data-id="${id}"]`).click();
+        await page.locator(row(id)).click();
         await page.locator("#item").waitFor({ state: "visible" });
       }
     })),
@@ -376,7 +408,7 @@ export const ITEMS_GROUP: ParityGroup = {
       id: "item-D01-artifact-beside",
       run: async (page) => {
         await page.locator("#navBack").click();
-        await page.locator('.ibx-row[data-id="D01"]').click();
+        await page.locator(row("D01")).click();
         await page.locator('#item [data-pane="0"]').click();
         await page.locator(".itm-pane .pane-canvas").waitFor({ state: "visible" });
       }
@@ -402,7 +434,7 @@ export const ITEMS_GROUP: ParityGroup = {
       id: "item-D11-comment-pins",
       run: async (page) => {
         await page.locator("#navBack").click();
-        await page.locator('.ibx-row[data-id="D11"]').click();
+        await page.locator(row("D11")).click();
         await page.locator('#item [data-pane="0"]').click();
         await page.locator('.pane-foot [data-comment="1"]').click();
         // 予約フォームの入力欄とボタンにピンを2本立てる
@@ -418,7 +450,7 @@ export const ITEMS_GROUP: ParityGroup = {
       id: "item-D01-reply-model-picker",
       run: async (page) => {
         await page.locator("#navBack").click();
-        await page.locator('.ibx-row[data-id="D01"]').click();
+        await page.locator(row("D01")).click();
         await page.locator("#item [data-reply]").click();
         await page.locator(".itm-replywrap [data-ak-model]").click();
         await page.locator(".itm-replywrap .ak-pop").waitFor({ state: "visible" });
@@ -428,7 +460,7 @@ export const ITEMS_GROUP: ParityGroup = {
       id: "item-D04-sending-menu",
       run: async (page) => {
         await page.locator("#navBack").click();
-        await page.locator('.ibx-row[data-id="D04"]').click();
+        await page.locator(row("D04")).click();
         await page.locator(".snd-chip").click();
         await page.locator(".snd-menu").waitFor({ state: "visible" });
       }
@@ -437,7 +469,7 @@ export const ITEMS_GROUP: ParityGroup = {
       id: "item-D01-more-menu",
       run: async (page) => {
         await page.locator("#navBack").click();
-        await page.locator('.ibx-row[data-id="D01"]').click();
+        await page.locator(row("D01")).click();
         await page.locator("#itemMore").click();
         await page.locator(".itm-mm").waitFor({ state: "visible" });
       }
@@ -454,7 +486,7 @@ export const THREADS_GROUP: ParityGroup = {
       id: "thread-P01",
       run: async (page) => {
         await page.locator('.ibx-tab[data-tab="progress"]').click();
-        await page.locator('.ibx-row[data-id="P01"]').click();
+        await page.locator(row("P01")).click();
         await page.locator("#newThreadView .nt-doc").waitFor({ state: "visible" });
       }
     },
@@ -462,7 +494,7 @@ export const THREADS_GROUP: ParityGroup = {
       id: "thread-P03",
       run: async (page) => {
         await page.locator("#navBack").click();
-        await page.locator('.ibx-row[data-id="P03"]').click();
+        await page.locator(row("P03")).click();
         await page.locator("#newThreadView .nt-doc").waitFor({ state: "visible" });
       }
     },
@@ -471,7 +503,7 @@ export const THREADS_GROUP: ParityGroup = {
       run: async (page) => {
         await page.locator("#navBack").click();
         await page.locator('.ibx-tab[data-tab="done"]').click();
-        await page.locator('.ibx-row[data-id="C01"]').click();
+        await page.locator(row("C01")).click();
         await page.locator("#newThreadView .nt-doc").waitFor({ state: "visible" });
       }
     },
@@ -479,13 +511,18 @@ export const THREADS_GROUP: ParityGroup = {
       id: "thread-C05",
       run: async (page) => {
         await page.locator("#navBack").click();
-        await page.locator('.ibx-row[data-id="C05"]').click();
+        await page.locator(row("C05")).click();
         await page.locator("#newThreadView .nt-doc").waitFor({ state: "visible" });
       }
     },
     {
       id: "new-thread-idle",
       run: async (page) => {
+        // 試作品は、前に見たスレッドのモデルから始まる（アプリは設定のモデル）。同じモデルのものを見てから開く
+        await page.locator("#navBack").click();
+        await page.locator('.ibx-tab[data-tab="progress"]').click();
+        await page.locator(row("P01")).click();
+        await page.locator("#newThreadView .nt-doc").waitFor({ state: "visible" });
         await page.locator("#newThreadTop").click();
         await page.locator(".nt-hero").waitFor({ state: "visible" });
       }
@@ -515,7 +552,7 @@ export const THREADS_GROUP: ParityGroup = {
       id: "new-thread-menu-folder",
       run: async (page) => {
         // フォルダがあるプロジェクト（memo）を選んでフォルダメニューを開く
-        await page.locator('[data-ntset="proj|memo"]').click();
+        await page.locator(either("data-ntset", "proj|memo", `proj|${PROJECT.memo}`)).click();
         await page.locator('#newThreadView [data-ntmenu="folder"]').click();
         await page.locator("#newThreadView .ak-menu").waitFor({ state: "visible" });
       }
@@ -646,7 +683,7 @@ export const SETTINGS_GROUP: ParityGroup = {
       run: async (page) => {
         await page.locator(".st-dlg-h [data-st-dlgclose]").click();
         await page.locator('.st-toc [data-st-page="projects"]').click();
-        await page.locator('[data-st-editproj="memo"]').click();
+        await page.locator(either("data-st-editproj", "memo", PROJECT.memo)).click();
         await page.locator(".pe-layer .pe").waitFor({ state: "visible" });
       }
     }
@@ -706,7 +743,7 @@ export const SEARCH_AND_KEYS_GROUP: ParityGroup = {
       id: "keys-item",
       run: async (page) => {
         await page.keyboard.press("Escape");
-        await page.locator('.ibx-row[data-id="D01"]').click();
+        await page.locator(row("D01")).click();
         await page.locator("#keysOpen").click();
         await page.locator("#keys .box").waitFor({ state: "visible" });
       }

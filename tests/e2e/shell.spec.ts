@@ -3,7 +3,7 @@ import { enterInbox, expect, test } from "./app";
 test("はじめての練習から Inbox まで進み、案件を開ける", async ({ page, problems }) => {
   await expect(page.locator("#tour")).toBeVisible();
   await enterInbox(page);
-  await page.locator('.ibx-row[data-id="D01"]').click();
+  await page.locator('.ibx-row[data-id="itm_D01"]').click();
   await expect(page.locator("#item")).toBeVisible();
   await expect(page.locator("#item")).toContainText("マージする？");
   expect(problems).toEqual([]);

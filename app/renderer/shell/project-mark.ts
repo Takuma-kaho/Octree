@@ -27,9 +27,15 @@ export const PROJ_ICONS: Record<string, string> = {
   pen: '<path d="M11.2 2.8a1.4 1.4 0 0 1 2 2L6 12l-2.7.7.7-2.7Z"/>'
 };
 
-type Marked = { color: string; icon?: string | null };
+type Marked = { color: string; icon: string };
+// style に入れてよい色だけを通す（色は、裏から届いた文字なので）
+export const safeColor = (c: string | null | undefined, fallback = "var(--faint)"): string =>
+  c && /^#[0-9A-Fa-f]{6}$/.test(c) ? c : fallback;
 // cls：場所ごとの四角の大きさ（dot・side-dot など）。アイコンのときは is-ic を足して、同じ場所に色つきの線画を置く
-export const projMark = (p: Marked | undefined, cls = "dot"): string =>
-  p?.icon && PROJ_ICONS[p.icon]
-    ? `<span class="${cls} is-ic" style="--c:${p.color}" aria-hidden="true"><svg viewBox="0 0 16 16">${PROJ_ICONS[p.icon]}</svg></span>`
-    : `<span class="${cls}" style="--c:${p?.color || "var(--faint)"}" aria-hidden="true"></span>`;
+export function projMark(p: Marked | undefined, cls = "dot"): string {
+  const icon = p && Object.hasOwn(PROJ_ICONS, p.icon) ? PROJ_ICONS[p.icon] : "";
+  const style = `style="--c:${safeColor(p?.color)}" aria-hidden="true"`;
+  return icon
+    ? `<span class="${cls} is-ic" ${style}><svg viewBox="0 0 16 16">${icon}</svg></span>`
+    : `<span class="${cls}" ${style}></span>`;
+}

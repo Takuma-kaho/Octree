@@ -117,7 +117,8 @@ export function t(s: string): string {
 export const currentLang = (): Language => lang;
 
 // ---------- 画面に効かせる ----------
-const ATTRS = ["title", "aria-label", "placeholder"] as const;
+// data-text は、考え中の光が文字の上に重ねる文字。訳さないと、光が通るところだけ英語に変わって見える
+const ATTRS = ["title", "aria-label", "placeholder", "data-text"] as const;
 type Attr = (typeof ATTRS)[number];
 const SKIP =
   "textarea, input, [contenteditable='true'], [contenteditable=''], script, style, kbd, code, pre, .st-mono, .st-mask, [translate='no']";

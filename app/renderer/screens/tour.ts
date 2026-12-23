@@ -2,8 +2,9 @@
 // - 1ページに1つの操作。左に見出しと1〜2文、右の景色の真ん中に、本物と同じ部品のカード。言われた操作をすると、次へ進む
 // - 上に進み具合と「Skip practice」、左下に「Back」。どこにも送らず、設定も変えない
 // - 文は locales/tour.ts。[↵] のような印は、キーの形にして出す
-import type { SourceKey } from "../data/demo";
+import type { Source } from "@shared/codes";
 import { blurActive, near, need, targetOf } from "../shell/dom";
+import { onKeys } from "../shell/front";
 import { sourceMark } from "../shell/sidebar-nav";
 import { appMark, APP_NAME } from "../shell/app-mark";
 import { esc, ic, IC, av, haltBtn } from "../shell/agent-ui";
@@ -79,17 +80,17 @@ const PAGES: [Page, ...Page[]] = [
 ];
 const STEPS = 9;
 
-type SampleRow = [src: SourceKey, who: string, title: string, pri: PriChoice];
+type SampleRow = [src: Source, who: string, title: string, pri: PriChoice];
 const rows: SampleRow[] = [
-  ["cc", "Claude Code", "Fixed the sync issue", "high"],
-  ["slack", "Naoto Takahashi", "Souvenirs in the kitchenette", "mid"],
-  ["gmail", "Misaki Sato", "Swap the homepage photo", "mid"]
+  ["claude_code", "Claude Code", "Fixed the sync issue", "high"],
+  ["slack", "Naoto Takahashi", "Souvenirs in the kitchenette", "medium"],
+  ["gmail", "Misaki Sato", "Swap the homepage photo", "medium"]
 ];
 // 見本の人とメッセージも、表の言語で出す（人の名前の1文字目が印になる）
-const person = (name: string, color: string, src: SourceKey, sub: string): string =>
+const person = (name: string, color: string, src: Source, sub: string): string =>
   `<div class="itm-th"><span class="itm-av" style="background:${color}" translate="no">${[...tr(name)][0] ?? ""}</span><b>${name}</b><span class="sub">${sub}</span><span class="t">${sourceMark(src)} now</span></div>`;
 const agent = (sub = ""): string =>
-  `<div class="itm-th"><span class="itm-av app">${sourceMark("cc")}</span><b>Claude Code</b>${sub ? `<span class="sub">${sub}</span>` : ""}<span class="t">now</span></div>`;
+  `<div class="itm-th"><span class="itm-av app">${sourceMark("claude_code")}</span><b>Claude Code</b>${sub ? `<span class="sub">${sub}</span>` : ""}<span class="t">now</span></div>`;
 const btn = (act: string, label: string, key: string): string =>
   `<button type="button" class="tr-go" data-tr="${act}">${label} <kbd>${key}</kbd></button>`;
 // 下のバー。hit：押してほしいもの（薄く光らせる）
@@ -162,14 +163,14 @@ export function initTour({ root, onDone }: { root: HTMLElement; onDone: () => vo
     why: () =>
       `<div class="itm-why tr-why"><b>Why didn’t this need you?</b><input data-tr-why value="${esc(tr("I work from home, so I don’t need office notices"))}" autocomplete="off"><div class="wr"><button type="button" data-tr="next" class="pri">Hide <kbd>↵</kbd></button></div></div>`,
     send: () => `${person("Misaki Sato", "#C98A5B", "gmail", "")}<p class="itm-p">Could you swap the photo on the homepage?</p>
-      <div class="itm-draft"><div class="to">To Misaki Sato</div><div class="tx" contenteditable="true" spellcheck="false" data-tr-draft>${esc(tr("Hi Misaki, thanks for the photo. I’ll swap it today and send you a link to check."))}</div><div class="df">${sourceMark("cc")}<span>Drafted by Claude Code</span><span class="grow"></span><button type="button" class="itm-sendb is-hit" data-tr="next">Send to Misaki <kbd>⌘↵</kbd></button></div></div>`,
+      <div class="itm-draft"><div class="to">To Misaki Sato</div><div class="tx" contenteditable="true" spellcheck="false" data-tr-draft>${esc(tr("Hi Misaki, thanks for the photo. I’ll swap it today and send you a link to check."))}</div><div class="df">${sourceMark("claude_code")}<span>Drafted by Claude Code</span><span class="grow"></span><button type="button" class="itm-sendb is-hit" data-tr="next">Send to Misaki <kbd>⌘↵</kbd></button></div></div>`,
     talk: () =>
       `${person("Ken Tanaka", "#5B8AC9", "slack", "#release")}<p class="itm-p">Is Friday’s release still on track?</p>${st.said ? `<div class="tr-said"><div class="ak-bub">Looks good. Two things left, and both should be done today.</div></div><div class="tr-f">${btn("next", "Next", "↵")}</div>` : `<div class="tr-dock">${st.rec ? `<div class="voice-bar"><button type="button" class="voice-rec" data-tr="mic">${wave()}<span class="lb">${st.rec === "hold" ? "Release to send" : "Click to send"}</span></button></div>` : bar("Reply in #release", "talk")}</div><div class="tr-f"><button type="button" class="tr-skip" data-tr="skip1">Skip for now</button></div>`}`,
     pri: () =>
-      `${person("Misaki Sato", "#C98A5B", "gmail", "")}<div class="tr-prih"><span class="itm-prihost"><button type="button" class="itm-pri is-hit" data-tr="pri" aria-haspopup="menu">${priBars("mid")}${PRI_NAME.mid}</button>${st.menu ? priMenu("mid", "is-new") : ""}</span></div><p class="itm-q">Can you swap it before today’s meeting?</p>`,
+      `${person("Misaki Sato", "#C98A5B", "gmail", "")}<div class="tr-prih"><span class="itm-prihost"><button type="button" class="itm-pri is-hit" data-tr="pri" aria-haspopup="menu">${priBars("medium")}${PRI_NAME.medium}</button>${st.menu ? priMenu("medium", "is-new") : ""}</span></div><p class="itm-q">Can you swap it before today’s meeting?</p>`,
     top: () => `<h3>To decide</h3>${list([2, 0, 1], -1)}<div class="tr-f">${btn("next", "Next", "↵")}</div>`,
     ask: () =>
-      `${agent("wants to run a command")}<p class="itm-q">Run npm install sharp?</p>${st.asked ? `<div class="tr-ask"><div class="ak-me"><div class="ak-bub">Is this package safe?</div></div><div class="ak-ai"><div class="ak-who">${av("claude")}<b>Opus 5.5</b></div><div class="ak-md">It’s a widely used package for shrinking images. Installing it adds about 30 MB to the project.</div></div></div><div class="tr-f">${btn("next", "Next", "↵")}</div>` : `<div class="tr-dock">${bar("Allow once", "ask", true)}</div>`}`,
+      `${agent("wants to run a command")}<p class="itm-q">Run npm install sharp?</p>${st.asked ? `<div class="tr-ask"><div class="ak-me"><div class="ak-bub">Is this package safe?</div></div><div class="ak-ai"><div class="ak-who">${av("claude_code")}<b>Opus 5.5</b></div><div class="ak-md">It’s a widely used package for shrinking images. Installing it adds about 30 MB to the project.</div></div></div><div class="tr-f">${btn("next", "Next", "↵")}</div>` : `<div class="tr-dock">${bar("Allow once", "ask", true)}</div>`}`,
     end: () =>
       `<h3>What you tried</h3><ul class="tr-did">${triedLines(did, picked)
         .map((line) => `<li>${OK}${line}</li>`)
@@ -293,60 +294,54 @@ export function initTour({ root, onDone }: { root: HTMLElement; onDone: () => vo
   });
   // 開いているあいだのキーは、全部ここで受ける（後ろの画面に効かせない）
   const ENTER = new Set<PageKey>(["open", "stop", "top", "why", "talk", "ask"]);
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (root.hidden || e.isComposing || e.keyCode === 229) return;
-      e.stopImmediatePropagation();
-      const k = key(),
-        typing = near(e, "input, [contenteditable='true']"),
-        K = e.key;
-      if ((e.metaKey || e.ctrlKey) && K === "Enter") {
-        if (k === "send") {
-          e.preventDefault();
-          act("next");
-        }
-        return;
-      }
-      if (e.metaKey || e.ctrlKey || e.altKey || K === "Tab") return;
-      if (typing) {
-        if (K === "Enter" && k === "why") {
-          e.preventDefault();
-          act("next");
-        } else if (K === "Escape") blurActive();
-        return;
-      }
-      if (near(e, "button") && (K === "Enter" || K === " ") && k !== "talk") return;
-      if (K === " ") {
+  onKeys("tour", (e) => {
+    const k = key(),
+      typing = near(e, "input, [contenteditable='true']"),
+      K = e.key;
+    if ((e.metaKey || e.ctrlKey) && K === "Enter") {
+      if (k === "send") {
         e.preventDefault();
-        if (k === "talk" && !e.repeat && !st.rec && !st.said) talk("hold");
-        return;
+        act("next");
       }
-      if (e.repeat) return;
-      if (k === "decide") {
-        if (K === "1" || K === "2") {
-          st.sel = Number(K) - 1;
-          return render();
-        }
-        if (K === "ArrowDown" || K === "ArrowUp") {
-          e.preventDefault();
-          st.sel = st.sel ? 0 : 1;
-          return render();
-        }
-        if (K === "Enter" && !busy) return pick();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey || K === "Tab") return;
+    if (typing) {
+      if (K === "Enter" && k === "why") {
+        e.preventDefault();
+        act("next");
+      } else if (K === "Escape") blurActive();
+      return;
+    }
+    if (near(e, "button") && K === " " && k !== "talk") return;
+    if (K === " ") {
+      e.preventDefault();
+      if (k === "talk" && !e.repeat && !st.rec && !st.said) talk("hold");
+      return;
+    }
+    if (e.repeat) return;
+    if (k === "decide") {
+      if (K === "1" || K === "2") {
+        st.sel = Number(K) - 1;
+        return render();
       }
-      if (K === "Enter" && k === "end") return close();
-      if (K === "Enter" && ENTER.has(k) && root.querySelector<HTMLElement>('.tr-card [data-tr="next"]'))
-        return act("next");
-      if (K.toLowerCase() === "x" && k === "hide") return act("hide");
-      if (K.toLowerCase() === "a" && k === "ask" && !st.asked) return act("ask");
-      if (K === "Escape" && st.menu) {
-        st.menu = false;
-        render();
+      if (K === "ArrowDown" || K === "ArrowUp") {
+        e.preventDefault();
+        st.sel = st.sel ? 0 : 1;
+        return render();
       }
-    },
-    true
-  );
+      if (K === "Enter" && !busy) return pick();
+    }
+    if (K === "Enter" && k === "end") return close();
+    if (K === "Enter" && ENTER.has(k) && root.querySelector<HTMLElement>('.tr-card [data-tr="next"]'))
+      return act("next");
+    if (K.toLowerCase() === "x" && k === "hide") return act("hide");
+    if (K.toLowerCase() === "a" && k === "ask" && !st.asked) return act("ask");
+    if (K === "Escape" && st.menu) {
+      st.menu = false;
+      render();
+    }
+  });
   document.addEventListener(
     "keyup",
     (e) => {
@@ -365,7 +360,7 @@ export function initTour({ root, onDone }: { root: HTMLElement; onDone: () => vo
     need(document, "#app").classList.add("is-tour");
     did = new Set();
     goto(0);
-    scenery.show(prefs.scenery);
+    scenery.show(prefs().scenery);
   }
   function close(): void {
     if (root.hidden) return;

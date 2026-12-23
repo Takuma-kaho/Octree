@@ -46,38 +46,4 @@ export type Language = z.infer<typeof Language>;
 export type Settings = z.infer<typeof Settings>;
 export type SettingKey = keyof Settings;
 
-// 言語のはじめの値は OS から決めるので、ここには入れない
-export const SETTING_DEFAULTS: Omit<Settings, "language"> = {
-  notify: "all",
-  sound: true,
-  badge: true,
-  quiet_hours: true,
-  quiet_from: "22:00",
-  quiet_to: "8:00",
-  morning_summary: false,
-  morning_summary_at: "9:00",
-  open_at_login: true,
-  open_to: "to_decide",
-  send_key: "enter",
-  time_format: "relative",
-  ask_before_quit: true,
-  theme: "system",
-  text_size: "default",
-  inbox_rows: "one_line",
-  reduce_motion: "system",
-  scenery: true,
-  default_model: { engine: "claude_code", model: "Opus 5.5", effort: "medium", speed: "standard" },
-  fallback_model: "none",
-  default_mode: "ask_first",
-  default_priority: "agent_decides",
-  show_work: "live",
-  learn: true,
-  auto_sort: true,
-  keep_done: "90",
-  allow_other_apps: true,
-  favorite_models: ["claude_code|Opus 5.5", "codex|GPT-5.5"],
-  sort_to_decide: "priority",
-  sort_others: "newest",
-  group_by: "none",
-  show_fyi: true
-};
+export { SETTING_DEFAULTS } from "./setting-defaults";

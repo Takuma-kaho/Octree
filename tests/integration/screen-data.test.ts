@@ -98,12 +98,32 @@ it("鍵の欄は、くらべるための目印にも残さない", () => {
 
 it("エンジンを調べると、調べた時刻が変わる。アプリの版と受け付け口の住所も返る", () => {
   const { call, advance } = fixture();
-  const before = call("get_overview", {}).engines[0]?.checked_at ?? 0;
+  // 見本では、開く1分前に調べたことにする（画面の「Checked 1m ago」）
+  const { engines, now } = call("get_overview", {});
+  expect(now - (engines[0]?.checked_at ?? 0)).toBe(60000);
   advance(60000);
-  expect(call("check_engines", {}).engines[0]?.checked_at).toBe(before + 60000);
+  expect(call("check_engines", {}).engines[0]?.checked_at).toBe(now + 60000);
   const { version, latest } = call("check_app_update", {});
   expect(latest).toBe(version);
   expect(call("connect_app", { kind: "cursor", level: "suggest" }).endpoint).toMatch(
     /^http:\/\/127\.0\.0\.1:\d+\/mcp$/
   );
+});
+
+it.each([1, 28, "last"] as const)("毎月 %s 日の自動の作業を作れて、同じ日にちが返る", (date) => {
+  const { call } = fixture();
+  const repeat: Repeat = { kind: "monthly", days: [], date, every: null, time: "9:00" };
+  const { automation } = call("save_automation", {
+    id: null,
+    text: "請求書を作る",
+    attachments: [],
+    keep_attachments: [],
+    repeat,
+    match_text: null,
+    mode: "ask_first",
+    choice,
+    project_id: null,
+    enabled: true
+  });
+  expect(automation.repeat).toEqual(repeat);
 });

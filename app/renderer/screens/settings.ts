@@ -5,47 +5,49 @@
 // - たくさん並ぶもの（Providers・Apps）は、左に一覧・右に中身。折りたたみは使わない
 // - つながる先は Connections（Apps・MCP servers・Other apps）。つないだものは、どのエンジンでも使える
 // - メニュー・考え中・モデルのポップアップ・切り替えの下じきは shell/agent-ui.ts と seg.ts（右パネルと共通）
-import type { AppLevel, Mode } from "@shared/codes";
+// - 値はどれも裏が持つ。ここが持つのは、開いているページやメニューと、書きかけだけ
+import type { AppLevel, Mode, Priority, Service, Source } from "@shared/codes";
+import { CONNECT_FIELDS, CONNECT_METHOD } from "@shared/model/connect";
+import type { ModelChoice } from "@shared/model/item";
+import type { SettingKey, Settings } from "@shared/model/settings";
+import type {
+  Automation,
+  Connector,
+  EngineInfo,
+  FoundMcpServer,
+  McpServer,
+  Policy,
+  Rule
+} from "@shared/model/world";
+import type { OpInput, OpOutput } from "@shared/ops";
 import {
-  CONNECTIONS,
-  NOTICES,
-  PROJECTS,
-  SOURCES,
-  type AppKey,
-  type Connection,
-  type PriKey
-} from "../data/demo";
-import {
-  APP_CATALOG,
-  APP_KEYS,
-  ENGINES,
-  MCP_SERVERS,
-  FOUND_MCP,
-  OUTSIDE,
-  DELEGATED,
-  AUTOMATIONS,
+  APP_KINDS,
+  APP_LOGO,
+  APPS,
   AUTOMATION_EXAMPLES,
-  RULES,
-  NEWS,
+  DEFAULT_ENDPOINT,
+  HEARD,
+  HOWTO,
+  KEY_FORMS,
   LICENSES,
-  type Automation,
-  type ClientKind,
-  type InstalledEngine,
-  type McpServer,
-  type Rule
-} from "../data/demo-settings";
+  NEWS,
+  SOURCES,
+  type HowtoKind,
+  type KeyedApp
+} from "../data/labels";
+import { isRunning, once, store } from "../store";
 import { sourceMark } from "../shell/sidebar-nav";
 import { logo } from "../shell/brand";
 import { copyText, esc, fieldAt, inputAt, hits, keysOf, must, need, oneOf, targetOf } from "../shell/dom";
-import {
-  isPrefKey,
-  prefs,
-  PREF_CHOICES,
-  PREF_DEFAULTS,
-  savePrefs,
-  type PrefKey,
-  type Prefs
-} from "../shell/prefs";
+import { failText } from "../shell/failure";
+import { attachTo } from "../shell/attach";
+import { onKeys } from "../shell/front";
+import { letGo } from "../shell/previews";
+import { isReading, press, wrote, type Box } from "../shell/send";
+import { showToast } from "../shell/toast";
+import { tries } from "../shell/tries";
+import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
+import { agoLabel, isPrefKey, prefs, PREF_CHOICES, PREF_DEFAULTS } from "../shell/prefs";
 import { APP_NAME, appMark } from "../shell/app-mark";
 import {
   REPEAT,
@@ -55,10 +57,11 @@ import {
   EVERY,
   freshRepeat,
   repeatLabel,
-  nextRun,
+  nextLabel,
   dateShort,
   everyName,
   toggleDay,
+  trimRepeat,
   timeFromKeys,
   centerCurrent,
   type RepeatDraft
@@ -70,21 +73,23 @@ import {
   ic,
   IC as BASE_IC,
   av,
-  PROVIDERS,
   createModelPicker,
+  engineName,
   bindMotionCleanup,
   matrix,
   PERMS,
-  PERM_DEFAULT,
   keepInside,
-  type ModelPicker,
-  type ModelSnapshot,
-  type ProviderKey
+  type ModelPicker
 } from "../shell/agent-ui";
 import { priBars, priItems } from "../shell/pri-menu";
-import { SEND_LEVELS, sendLevel, setSendLevel } from "../shell/sending";
-import { composerHtml as composer, trayHtml as tray, fitInput, imageRefs, type Ref } from "../shell/composer";
-import { HEARD } from "../data/demo-thread";
+import { SEND_LEVELS } from "../shell/sending";
+import {
+  composerHtml as composer,
+  fitInput,
+  trayHtml as tray,
+  type FileRef,
+  type Ref
+} from "../shell/composer";
 
 const IC = {
   ...BASE_IC,
@@ -266,68 +271,62 @@ const modeItems = MODES.map(([v, n, d, i]): PickItem<Mode> => [v, n, i, d]);
 // 時刻はどこでも 0:00〜23:30 の30分刻み（数字を打つとそこへ飛ぶ）
 const HOURS = TIMES.map((h): PickItem => [h, h]);
 const MORN = HOURS;
-const TIME_KEYS = ["qFrom", "qTo", "digestAt"] as const;
+const TIME_KEYS = ["quiet_from", "quiet_to", "morning_summary_at"] as const;
 const TIME_MENUS = new Set<string>([...TIME_KEYS, "ed-time"]);
 // スイッチの設定と、決まった値から選ぶ設定
 const SWITCH_KEYS = [
   "sound",
   "badge",
-  "quiet",
-  "digest",
-  "login",
-  "askQuit",
+  "quiet_hours",
+  "morning_summary",
+  "open_at_login",
+  "ask_before_quit",
   "scenery",
   "learn",
-  "autoSort"
+  "auto_sort",
+  "allow_other_apps"
 ] as const;
 type SwitchKey = (typeof SWITCH_KEYS)[number];
 type ChoiceKey = keyof typeof PREF_CHOICES;
 
 // 決まった値（変えたら名前の横に ↺。値は shell/prefs.ts）。ページごとに「元に戻す」の対象
 const DEF = PREF_DEFAULTS;
-const PAGE_KEYS: Partial<Record<SettingsPage, PrefKey[]>> = {
+const PAGE_KEYS: Partial<Record<SettingsPage, SettingKey[]>> = {
   general: [
     "notify",
     "sound",
     "badge",
-    "quiet",
-    "qFrom",
-    "qTo",
-    "digest",
-    "digestAt",
-    "login",
-    "openTo",
-    "send",
-    "lang",
-    "askQuit"
+    "quiet_hours",
+    "quiet_from",
+    "quiet_to",
+    "morning_summary",
+    "morning_summary_at",
+    "open_at_login",
+    "open_to",
+    "send_key",
+    "language",
+    "ask_before_quit"
   ],
-  appearance: ["theme", "size", "rows", "time", "motion", "scenery"],
-  threads: ["fallback", "defMode", "pri", "stream"]
+  appearance: ["theme", "text_size", "inbox_rows", "time_format", "reduce_motion", "scenery"],
+  threads: ["fallback_model", "default_mode", "default_priority", "show_work"]
 };
-// テーマ：System なら OS に合わせる（tokens.css の data-theme）
-function applyTheme(t: Prefs["theme"]): void {
-  if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
-  else delete document.documentElement.dataset.theme;
-}
 
-// onChange()：つながる先・プロジェクトが変わった（サイドバーの点・Inbox の知らせの帯・プロジェクトの名前と色を描き直す）
 // onOpenThread(id)：自動の作業の最初のスレッドを開く（New thread の Automate で作ったもの）
 // onEditProject(id | null, anchor)：プロジェクトを作る・直す小窓（サイドバーと同じもの）を開く
-// onPrefs(key)：画面全体に効く設定（文字の大きさ・時刻・言語など）が変わったとき
 export interface SettingsOptions {
   root: HTMLElement;
-  onChange: () => void;
   onOpenThread: (id: string) => void;
   onEditProject: (id: string | null, anchor: HTMLElement) => void;
-  onPrefs: (key: PrefKey) => void;
 }
 export interface SettingsScreen {
   open: (o?: { page?: SettingsPage | undefined; app?: string }) => void;
-  connectApp: (src: AppKey) => void;
+  connectApp: (src: Service) => void;
   close: () => void;
   isOpen: () => boolean;
   flash: (id: string) => void;
   refresh: () => void;
+  // 裏からできごとが届いたとき。変わったところだけを直す
+  update: () => void;
 }
 const DIALOGS = ["addApp", "appKey", "addMcp", "rule", "connect", "news", "licenses"] as const;
 type Dialog = (typeof DIALOGS)[number];
@@ -337,22 +336,32 @@ interface McpForm {
   how: "url" | "cmd";
   where: string;
   auth: "auto" | "key";
-  edit?: string;
+  // auth が key のときの鍵。残すのは裏だけ
+  secret: string;
+  edit?: McpServer;
+  bad?: string | undefined;
 }
-const freshForm = (): McpForm => ({ name: "", how: "url", where: "", auth: "auto" });
+const freshForm = (): McpForm => ({ name: "", how: "url", where: "", auth: "auto", secret: "" });
+// 書いている決まり。rule：直しているもの
+interface RuleForm {
+  rule: Rule | undefined;
+  text: string;
+}
 // 作っている・直している自動の作業
 interface AutoDraft {
   // 直しているもの。新しく作るときはない
-  id?: number;
+  old?: Automation;
+  // 作るのを待つあいだに書き足していた。old は、そのときできたもの
+  grown?: boolean;
   text: string;
-  refs: Ref[];
+  refs: FileRef[];
+  // 直すとき、残す添付（もう裏にあるもの）
+  kept: Automation["attachments"];
   repeat: RepeatDraft;
   mode: Mode;
-  // 直す前の、いつ動くかの文
-  was?: string;
   // マイクで聞き取っている
   rec?: boolean;
-  engine?: ModelSnapshot;
+  choice?: ModelChoice;
 }
 interface RowOptions {
   id?: string;
@@ -361,7 +370,7 @@ interface RowOptions {
   d?: string;
   c?: string;
   // 設定のキー。変えてあれば、名前の横に ↺ を出す
-  k?: PrefKey;
+  k?: SettingKey;
   cls?: string;
 }
 interface SectionOptions {
@@ -389,18 +398,10 @@ interface Frame {
   toasts: HTMLElement;
   dlg: HTMLElement;
 }
-export function initSettings({
-  root,
-  onChange,
-  onOpenThread,
-  onEditProject,
-  onPrefs
-}: SettingsOptions): SettingsScreen {
+export function initSettings({ root, onOpenThread, onEditProject }: SettingsOptions): SettingsScreen {
   const picker = createModelPicker();
   const autoPicker = createModelPicker(); // 自動の作業を作る画面のモデル
   const P = (): ModelPicker => (newAuto ? autoPicker : picker);
-  const v = prefs;
-  applyTheme(v.theme);
 
   let page: SettingsPage = "general";
   let menu: string | null = null; // 開いている小さいメニュー
@@ -412,56 +413,114 @@ export function initSettings({
   let copied: string | null = null;
   let toastHtml = "";
   let toastTimer = 0;
-  let keyFor: { src: AppKey; v: string[]; bad?: boolean; only?: boolean } | null = null; // 鍵を入れているアプリ。only：はじめての画面から来た
+  let keyFor: { src: KeyedApp; v: string[]; bad?: boolean; only?: boolean } | null = null; // 鍵を入れているアプリ。only：はじめての画面から来た
   let dlg: Dialog | null = null; // 開いている小窓
   let form = freshForm();
-  let appSel = CONNECTIONS[0]?.id;
-  let provSel = ENGINES[0]?.id;
-  let checked = "1m ago";
-  let client: ClientKind = "cc";
+  let appSel = store.data.connectors[0]?.id;
+  let provSel = store.data.engines[0]?.id;
+  let client: HowtoKind = "claude_code";
   let connLevel: AppLevel = "suggest"; // Connect an app で選んでいる「どこまでできるか」
-  let outside = true;
+  // ほかのアプリに渡した鍵。同じ相手なら、写し直しても作り直さない。小窓を閉じたら忘れる
+  let made: { kind: HowtoKind; level: AppLevel; id: string; key: string; url: string } | null = null;
   let newAuto: AutoDraft | null = null; // 作っている・直している自動の作業（書きかけ）。ここで作ったものは今すぐは動かない
   let confirmDel = false;
   let updateState: "idle" | "busy" | "done" = "idle";
-  let ruleForm: { id: number | undefined; text: string } | null = null; // 決まりを書く・直す小窓
+  let ruleForm: RuleForm | null = null; // 決まりを書く・直す小窓
   let autoKeep: AutoDraft | null = null; // 途中で閉じた、書きかけの自動の作業
   let lastFocus: HTMLElement | null = null;
   let closing = false;
-  let seq = 100;
+  let closeAfter = false; // はじめての画面から、鍵の要らないアプリをつないでいる。つながったら設定も閉じる
+  const known = new Set(store.data.rules.map((r) => r.id)); // 開いたときからある決まり。ほかは New の印を付ける
+  const found = new Map<string, FoundMcpServer>(); // 見つかったもの。足したあとも「Added」と見せておく
+  let sizes: OpOutput<"get_storage"> | null = null;
+  // いまの版と、いちばん新しい版（Check for updates で調べたもの）
+  let version = NEWS.version,
+    latest = NEWS.version;
   let mdDetail = false; // 狭いとき（左に一覧・右に中身が並ばない）：中身を出しているか
   let navOpen = false; // 狭いとき：アイコンだけの目次を広げているか
   const shownMail = new Set<string>(); // 押して見せているメールアドレス（閉じると、また隠す）
 
   const isOpen = (): boolean => !root.hidden;
-  const save = savePrefs;
-  const installed = (): InstalledEngine[] => ENGINES.filter((g) => !g.missing);
-  const liveEngines = (): InstalledEngine[] => installed().filter((g) => g.on);
-  const engName = (g: InstalledEngine): string => PROVIDERS[g.p].name;
+  const v = (): Settings => prefs();
+  const installed = (): EngineInfo[] => store.data.engines.filter((g) => g.state !== "not_installed");
+  const liveEngines = (): EngineInfo[] => installed().filter((g) => g.enabled);
+  const engName = (g: EngineInfo): string => engineName(g.engine);
+  const behind = (g: EngineInfo): boolean => !!g.latest_version && g.version !== g.latest_version;
   // 押したボタンに書いてある id から、もとのものを探す
-  const engineBy = (id: string | undefined): InstalledEngine | undefined =>
-    installed().find((g) => g.id === id);
-  const connBy = (id: string | undefined): Connection | undefined => CONNECTIONS.find((c) => c.id === id);
-  const mcpBy = (id: string | undefined): McpServer | undefined => MCP_SERVERS.find((m) => m.id === id);
-  const autoBy = (id: number): Automation | undefined => AUTOMATIONS.find((a) => a.id === id);
-  const ruleBy = (id: number): Rule | undefined => RULES.find((r) => r.id === id);
+  const engineBy = (id: string | undefined): EngineInfo | undefined =>
+    store.data.engines.find((g) => g.id === id);
+  const connBy = (id: string | undefined): Connector | undefined => store.connector(id);
+  const mcpBy = (id: string | undefined): McpServer | undefined =>
+    store.data.mcp_servers.find((m) => m.id === id);
+  const autoBy = (id: string | undefined): Automation | undefined => store.automation(id);
+  const ruleBy = (id: string | undefined): Rule | undefined => store.data.rules.find((r) => r.id === id);
+  // つながる先ごとの、任せる範囲
+  const policyOf = (c: Connector, kind: Policy["kind"], target: string | null): Policy["level"] =>
+    store.data.policies.find((q) => q.connector_id === c.id && q.kind === kind && q.target === target)
+      ?.level ?? "human_first";
+
+  // ---------- 裏に頼む ----------
+  // いまの画面のまま頼んで、できごとで描き直す。断られたら、理由を設定の中の知らせに出す
+  // after の here：頼んだときの場所を、まだ見ているか。よそへ移っていたら、画面はそのままにする
+  function ask<T>(
+    key: string,
+    title: string,
+    work: () => Promise<T>,
+    after?: (out: T, here: boolean) => void
+  ): void {
+    const still = place();
+    once(key, work).then(
+      (out) => {
+        if (out === undefined) return;
+        const here = still();
+        after?.(out, here);
+        if (!here) return quiet();
+        // 中身の変わりは、できごとでもう描き直してある。目立たせる行や小窓があるときだけ、はじめから描く
+        whenTyped(() => {
+          if (!isOpen()) return;
+          if (!flash && !entering && shownDlg === dlg) quiet();
+          else render();
+        });
+      },
+      (error: unknown) => sorry(title, error)
+    );
+  }
+  // いま見ている場所。終わるまでに時間のかかる仕事は、頼んだ場所にまだいるときだけ画面を変える
+  let visit = 0;
+  function place(): () => boolean {
+    const now = (): unknown[] => [visit, page, dlg, keyFor, form, ruleForm, newAuto];
+    const from = now();
+    return () => isOpen() && !closing && now().every((x, i) => x === from[i]);
+  }
+  // いま書いている欄
+  const inField = (): Element | null =>
+    document.activeElement?.matches("input, textarea") ? document.activeElement : null;
+  // 書いている途中の欄を触らずに描き直す
+  const quiet = (): void =>
+    whenTyped(() => {
+      if (isOpen() && !closing) keepFocus(root, () => render(true));
+    });
+  function sorry(title: string, error: unknown, at?: string): void {
+    toast(`<b>${esc(title)}</b><div class="tr">${esc(failText(error, { at: at ?? title }))}</div>`);
+    quiet();
+  }
 
   // ---------- 部品 ----------
-  const rsBtn = (k: PrefKey): string =>
-    v[k] !== DEF[k]
+  const rsBtn = (k: SettingKey): string =>
+    v()[k] !== DEF[k]
       ? `<button type="button" class="st-rs" data-st-reset="${k}" title="Reset to default">${IC.reset}</button>`
       : "";
   const row = ({ id, lead = "", t, d = "", c = "", k, cls = "" }: RowOptions): string =>
-    `<div class="st-row${cls ? " " + cls : ""}${flash && flash === id ? " is-flash" : ""}"${id ? ` data-st-row="${id}"` : ""}>${lead ? `<span class="lead">${lead}</span>` : ""}<div class="tx"><div class="st-tt">${t}${k ? rsBtn(k) : ""}</div>${d ? `<div class="st-ds">${d}</div>` : ""}</div>${c ? `<div class="ctl">${c}</div>` : ""}</div>`;
+    `<div class="st-row${cls ? " " + cls : ""}${flash && flash === id ? " is-flash" : ""}"${id ? ` data-st-row="${esc(id)}"` : ""}>${lead ? `<span class="lead">${lead}</span>` : ""}<div class="tx"><div class="st-tt">${t}${k ? rsBtn(k) : ""}</div>${d ? `<div class="st-ds">${d}</div>` : ""}</div>${c ? `<div class="ctl">${c}</div>` : ""}</div>`;
   const sec = (
     title: string,
     body: string,
     { act = "", p = "", card = true, cls = "", id = "", fill = false }: SectionOptions = {}
   ): string =>
-    `<section class="st-sec${fill ? " is-fill" : ""}"${id ? ` data-st-row="${id}"` : ""}>${title ? `<div class="st-sec-h"><h2>${title}</h2><span class="grow"></span>${act}</div>` : ""}${p ? `<p class="st-sec-p">${p}</p>` : ""}${card ? `<div class="st-card${cls ? " " + cls : ""}">${body}</div>` : body}</section>`;
+    `<section class="st-sec${fill ? " is-fill" : ""}"${id ? ` data-st-row="${esc(id)}"` : ""}>${title ? `<div class="st-sec-h"><h2>${title}</h2><span class="grow"></span>${act}</div>` : ""}${p ? `<p class="st-sec-p">${p}</p>` : ""}${card ? `<div class="st-card${cls ? " " + cls : ""}">${body}</div>` : body}</section>`;
   const sw = (k: string, on: boolean, label: string): string =>
-    `<button type="button" class="st-sw${on ? " is-on" : ""}" data-st-sw="${k}" role="switch" aria-checked="${on}" aria-label="${esc(label)}"><i></i></button>`;
-  const swv = (k: SwitchKey, label: string): string => sw(k, v[k], label);
+    `<button type="button" class="st-sw${on ? " is-on" : ""}" data-st-sw="${esc(k)}" role="switch" aria-checked="${on}" aria-label="${esc(label)}"><i></i></button>`;
+  const swv = (k: SwitchKey, label: string): string => sw(k, v()[k], label);
   function dd(
     id: string,
     items: PickItem[],
@@ -471,14 +530,14 @@ export function initSettings({
   ): string {
     const open = menu === id;
     const c = must(items.find((x) => x[0] === cur) || items[0], id);
-    return `<span class="st-anc"><button type="button" class="st-dd${sm ? " is-sm" : ""}${open ? " is-on" : ""}" data-st-menu="${id}" aria-expanded="${open}"><span class="v">${c[2] || ""}${esc(c[1])}</span>${IC.chev}</button>${open ? `<div class="ak-menu${left ? "" : " is-right"}${wide ? " is-wide" : ""}${items.length > 12 ? " is-scroll" : ""}${anim ? " is-new" : ""}" role="menu"${wide ? "" : ' style="min-width:100%"'}>${items.map(([val, n, pre, d]) => `<button type="button" class="ak-mi${cur === val ? " is-cur" : ""}" role="menuitem" data-st-pick="${id}|${val}">${pre || ""}<span class="tx">${esc(n)}${d ? `<small>${esc(d)}</small>` : ""}</span>${cur === val ? '<span class="chk">✓</span>' : ""}</button>`).join("")}</div>` : ""}</span>`;
+    return `<span class="st-anc"><button type="button" class="st-dd${sm ? " is-sm" : ""}${open ? " is-on" : ""}" data-st-menu="${esc(id)}" aria-expanded="${open}"><span class="v">${c[2] || ""}${esc(c[1])}</span>${IC.chev}</button>${open ? `<div class="ak-menu${left ? "" : " is-right"}${wide ? " is-wide" : ""}${items.length > 12 ? " is-scroll" : ""}${anim ? " is-new" : ""}" role="menu"${wide ? "" : ' style="min-width:100%"'}>${items.map(([val, n, pre, d]) => `<button type="button" class="ak-mi${cur === val ? " is-cur" : ""}" role="menuitem" data-st-pick="${esc(`${id}|${val}`)}">${pre || ""}<span class="tx">${esc(n)}${d ? `<small>${esc(d)}</small>` : ""}</span>${cur === val ? '<span class="chk">✓</span>' : ""}</button>`).join("")}</div>` : ""}</span>`;
   }
   const ddv = <K extends ChoiceKey>(
     k: K,
-    items: PickItem<Prefs[K]>[],
+    items: PickItem<Settings[K]>[],
     anim: boolean,
     o?: PickOptions
-  ): string => dd(k, items, v[k], anim, o);
+  ): string => dd(k, items, v()[k], anim, o);
   // いくつでも選べるメニュー（押しても閉じない）
   function multi(id: string, label: string, items: string[], sel: string[], anim: boolean): string {
     const open = menu === id;
@@ -488,16 +547,16 @@ export function initSettings({
         : !sel.length
           ? "None"
           : sel.slice(0, 2).join(", ") + (sel.length > 2 ? ` +${sel.length - 2}` : "");
-    return `<span class="st-anc"><button type="button" class="st-dd${open ? " is-on" : ""}" data-st-menu="${id}" aria-expanded="${open}"><span class="v">${esc(txt)}</span>${IC.chev}</button>${open ? `<div class="ak-menu is-right${anim ? " is-new" : ""}" role="menu" style="min-width:210px"><h5>${label}</h5>${items.map((x) => `<button type="button" class="ak-mi" role="menuitemcheckbox" aria-checked="${sel.includes(x)}" data-st-multi="${id}|${esc(x)}"><span class="st-check${sel.includes(x) ? " is-on" : ""}">${IC.ok}</span><span class="tx">${esc(x)}</span></button>`).join("")}</div>` : ""}</span>`;
+    return `<span class="st-anc"><button type="button" class="st-dd${open ? " is-on" : ""}" data-st-menu="${esc(id)}" aria-expanded="${open}"><span class="v">${esc(txt)}</span>${IC.chev}</button>${open ? `<div class="ak-menu is-right${anim ? " is-new" : ""}" role="menu" style="min-width:210px"><h5>${label}</h5>${items.map((x) => `<button type="button" class="ak-mi" role="menuitemcheckbox" aria-checked="${sel.includes(x)}" data-st-multi="${esc(`${id}|${x}`)}"><span class="st-check${sel.includes(x) ? " is-on" : ""}">${IC.ok}</span><span class="tx">${esc(x)}</span></button>`).join("")}</div>` : ""}</span>`;
   }
   function more(id: string, items: MoreItem[], anim: boolean): string {
     const open = menu === id;
-    return `<span class="st-anc"><button type="button" class="st-ib${open ? " is-on" : ""}" data-st-menu="${id}" aria-label="More" title="More" aria-expanded="${open}">${IC.more}</button>${open ? `<div class="ak-menu is-right${anim ? " is-new" : ""}" role="menu" style="min-width:170px">${items.map((it) => (it === "hr" ? '<div class="hr"></div>' : `<button type="button" class="ak-mi" role="menuitem" data-st-act="${it[0]}"${it[3] ? ' style="color:var(--st-danger)"' : ""}>${it[2]}<span class="tx">${it[1]}</span></button>`)).join("")}</div>` : ""}</span>`;
+    return `<span class="st-anc"><button type="button" class="st-ib${open ? " is-on" : ""}" data-st-menu="${esc(id)}" aria-label="More" title="More" aria-expanded="${open}">${IC.more}</button>${open ? `<div class="ak-menu is-right${anim ? " is-new" : ""}" role="menu" style="min-width:170px">${items.map((it) => (it === "hr" ? '<div class="hr"></div>' : `<button type="button" class="ak-mi" role="menuitem" data-st-act="${it[0]}"${it[3] ? ' style="color:var(--st-danger)"' : ""}>${it[2]}<span class="tx">${it[1]}</span></button>`)).join("")}</div>` : ""}</span>`;
   }
   // メールアドレスはぼかして出す。押すと見える（もう一度押すと隠す）
   const mail = (key: string, m: string): string => {
     const on = shownMail.has(key);
-    return `<button type="button" class="st-mask${on ? " is-shown" : ""}" data-st-reveal="${key}" title="${on ? "Click to hide" : "Click to show"}" aria-label="${on ? esc(m) : "Email hidden. Click to show"}"><span aria-hidden="true">${esc(m)}</span></button>`;
+    return `<button type="button" class="st-mask${on ? " is-shown" : ""}" data-st-reveal="${esc(key)}" title="${on ? "Click to hide" : "Click to show"}" aria-label="${on ? esc(m) : "Email hidden. Click to show"}"><span aria-hidden="true">${esc(m)}</span></button>`;
   };
   // 一覧の中（押すと行を選ぶ）では、ぼかしだけ。見せるのは右の中身で
   const mailText = (key: string, m: string): string =>
@@ -506,16 +565,16 @@ export function initSettings({
   const backBtn = (name: string): string =>
     `<button type="button" class="st-back" data-st-mdback>${IC.back}${name}</button>`;
   const think = (t: string): string => `<span class="ak-think sm">${matrix("orbit")}${t}…</span>`;
-  const mark = (src: AppKey): string => `<span class="st-mark">${sourceMark(src)}</span>`;
-  const pav = (p: ProviderKey): string => `<span class="st-pav">${logo(PROVIDERS[p].logo)}</span>`;
+  const mark = (src: Source): string => `<span class="st-mark">${sourceMark(src)}</span>`;
+  const pav = (g: EngineInfo): string => `<span class="st-pav">${logo(g.engine)}</span>`;
   const usedBy = (): string =>
     `<div class="st-used"><span class="av">${liveEngines()
-      .map((g) => av(g.p))
+      .map((g) => av(g.engine))
       .join(
         ""
       )}</span><span class="st-ds" style="margin:0">${liveEngines().map(engName).join(", ")}</span></div>`;
   const copyBtn = (k: string): string =>
-    `<button type="button" class="st-ib" data-st-copy="${k}" aria-label="Copy" title="Copy">${copied === k ? IC.ok : IC.copy}</button>`;
+    `<button type="button" class="st-ib" data-st-copy="${esc(k)}" aria-label="Copy" title="Copy">${copied === k ? IC.ok : IC.copy}</button>`;
 
   // ---------- General ----------
   function general(anim: boolean): string {
@@ -526,8 +585,8 @@ export function initSettings({
           id: "lang",
           t: "Display language",
           d: "Buttons, menus, and notices. What people and agents write stays as it is.",
-          k: "lang",
-          c: ddv("lang", LANGS, anim)
+          k: "language",
+          c: ddv("language", LANGS, anim)
         })
       ) +
       sec(
@@ -563,15 +622,15 @@ export function initSettings({
             id: "quiet",
             t: "Quiet hours",
             d: "No notifications at night. Urgent still comes through.",
-            k: "quiet",
-            c: `${v.quiet ? `${dd("qFrom", HOURS, v.qFrom, anim, { sm: true })}<span style="color:var(--muted)">–</span>${dd("qTo", MORN, v.qTo, anim, { sm: true })}` : ""}${swv("quiet", "Quiet hours")}`
+            k: "quiet_hours",
+            c: `${v().quiet_hours ? `${dd("quiet_from", HOURS, v().quiet_from, anim, { sm: true })}<span style="color:var(--muted)">–</span>${dd("quiet_to", MORN, v().quiet_to, anim, { sm: true })}` : ""}${swv("quiet_hours", "Quiet hours")}`
           }) +
           row({
             id: "digest",
             t: "Morning summary",
             d: "One notification with what’s waiting.",
-            k: "digest",
-            c: `${v.digest ? dd("digestAt", MORN, v.digestAt, anim, { sm: true }) : ""}${swv("digest", "Morning summary")}`
+            k: "morning_summary",
+            c: `${v().morning_summary ? dd("morning_summary_at", MORN, v().morning_summary_at, anim, { sm: true }) : ""}${swv("morning_summary", "Morning summary")}`
           })
       ) +
       sec(
@@ -580,17 +639,17 @@ export function initSettings({
           id: "login",
           t: "Open at login",
           d: "Start the app when you log in to your Mac.",
-          k: "login",
-          c: swv("login", "Open at login")
+          k: "open_at_login",
+          c: swv("open_at_login", "Open at login")
         }) +
           row({
             t: "Open to",
             d: "What you see first when the app opens.",
-            k: "openTo",
+            k: "open_to",
             c: ddv(
-              "openTo",
+              "open_to",
               [
-                ["decide", "To decide"],
+                ["to_decide", "To decide"],
                 ["last", "Where I left off"]
               ],
               anim
@@ -603,15 +662,15 @@ export function initSettings({
           id: "send",
           t: "Send with",
           d:
-            v.send === "enter"
+            v().send_key === "enter"
               ? "Enter sends. Shift + Enter adds a new line."
               : "⌘ + Enter sends. Enter adds a new line.",
-          k: "send",
+          k: "send_key",
           c: ddv(
-            "send",
+            "send_key",
             [
               ["enter", "Enter"],
-              ["cmd", "⌘ Enter"]
+              ["cmd_enter", "⌘ Enter"]
             ],
             anim
           )
@@ -622,8 +681,8 @@ export function initSettings({
         row({
           t: "Ask before quitting",
           d: "Only while an agent is still working.",
-          k: "askQuit",
-          c: swv("askQuit", "Ask before quitting")
+          k: "ask_before_quit",
+          c: swv("ask_before_quit", "Ask before quitting")
         })
       )
     );
@@ -633,7 +692,7 @@ export function initSettings({
   function appearance(anim: boolean): string {
     const pane = (c: string): string =>
       `<div class="p ${c}"><div class="s"><i style="width:80%"></i><i></i><i style="width:60%"></i></div><div class="m"><i style="width:55%"></i><i style="width:80%"></i><i style="width:40%"></i><div class="cmp"><b></b></div></div></div>`;
-    const win = (k: Prefs["theme"]): string =>
+    const win = (k: Settings["theme"]): string =>
       k === "system" ? pane("lt") + pane("dk half") : pane(k === "light" ? "lt" : "dk");
     return (
       sec(
@@ -647,7 +706,7 @@ export function initSettings({
         )
           .map(
             ([k, n]) =>
-              `<button type="button" class="st-scheme${v.theme === k ? " is-on" : ""}" data-st-set="theme|${k}" aria-pressed="${v.theme === k}"><span class="st-win">${win(k)}</span>${n}</button>`
+              `<button type="button" class="st-scheme${v().theme === k ? " is-on" : ""}" data-st-set="theme|${k}" aria-pressed="${v().theme === k}"><span class="st-win">${win(k)}</span>${n}</button>`
           )
           .join("")}</div>`,
         { card: false, id: "theme" }
@@ -658,13 +717,13 @@ export function initSettings({
           id: "size",
           t: "Text size",
           d: "Everywhere in the app.",
-          k: "size",
+          k: "text_size",
           c: ddv(
-            "size",
+            "text_size",
             [
-              ["s", "Small"],
-              ["m", "Default"],
-              ["l", "Large"]
+              ["small", "Small"],
+              ["default", "Default"],
+              ["large", "Large"]
             ],
             anim
           )
@@ -673,15 +732,15 @@ export function initSettings({
             id: "rows",
             t: "Inbox rows",
             d:
-              v.rows === "two"
+              v().inbox_rows === "two_lines"
                 ? "Title on top, what it needs below."
                 : "Everything on one line. More fit on screen.",
-            k: "rows",
+            k: "inbox_rows",
             c: ddv(
-              "rows",
+              "inbox_rows",
               [
-                ["one", "One line"],
-                ["two", "Two lines"]
+                ["one_line", "One line"],
+                ["two_lines", "Two lines"]
               ],
               anim
             )
@@ -689,10 +748,10 @@ export function initSettings({
           row({
             id: "time",
             t: "Time format",
-            d: v.time === "relative" ? "Shown like “3m”." : "Shown like “14:05”.",
-            k: "time",
+            d: v().time_format === "relative" ? "Shown like “3m”." : "Shown like “14:05”.",
+            k: "time_format",
             c: ddv(
-              "time",
+              "time_format",
               [
                 ["relative", "Relative"],
                 ["clock", "Clock"]
@@ -704,9 +763,9 @@ export function initSettings({
             id: "motion",
             t: "Reduce motion",
             d: "System follows your Mac.",
-            k: "motion",
+            k: "reduce_motion",
             c: ddv(
-              "motion",
+              "reduce_motion",
               [
                 ["system", "System"],
                 ["on", "On"],
@@ -728,71 +787,75 @@ export function initSettings({
 
   // ---------- Agents › Providers（左に一覧・右に中身） ----------
   function providers(anim: boolean): string {
-    const upd = installed().some((g) => g.ver !== g.latest);
+    const engines = store.data.engines;
+    // エンジンが1つもなくても、見出しと「Add provider」は出す
+    const g = engineBy(provSel) ?? engines[0];
     const list =
-      ENGINES.map((g) => {
-        if (g.missing)
-          return `<div class="st-mi${provSel === g.id ? " is-on" : ""}" data-st-prov="${g.id}"><span class="st-pav is-miss">${logo(g.id)}</span><div class="tx"><div class="nm">${esc(g.name)}</div><div class="st-ds">Not installed</div></div></div>`;
-        const u = g.ver !== g.latest;
-        return `<div class="st-mi${provSel === g.id ? " is-on" : ""}" data-st-prov="${g.id}">${pav(g.p)}<div class="tx"><div class="nm">${PROVIDERS[g.p].name}<span class="st-mono">v${g.ver}</span>${u ? `<span class="up" title="Update available">${IC.update}</span>` : ""}</div><div class="st-ds${g.out ? " is-warn" : ""}">${g.out ? "Signed out" : `Signed in · ${esc(g.plan)}`}</div></div>${sw("eng-" + g.id, g.on, `Use ${PROVIDERS[g.p].name}`)}</div>`;
-      }).join("") + `<button type="button" class="st-md-add" data-st-addprov>${IC.plus}Add provider</button>`;
-    const g = must(
-      ENGINES.find((x) => x.id === provSel),
-      "selected provider"
+      engines
+        .map((e) => {
+          const on = g?.id === e.id ? " is-on" : "";
+          if (e.state === "not_installed")
+            return `<div class="st-mi${on}" data-st-prov="${esc(e.id)}"><span class="st-pav is-miss">${logo(e.engine)}</span><div class="tx"><div class="nm">${engName(e)}</div><div class="st-ds">Not installed</div></div></div>`;
+          const out = e.state === "signed_out";
+          return `<div class="st-mi${on}" data-st-prov="${esc(e.id)}">${pav(e)}<div class="tx"><div class="nm">${engName(e)}<span class="st-mono">v${esc(e.version ?? "")}</span>${behind(e) ? `<span class="up" title="Update available">${IC.update}</span>` : ""}</div><div class="st-ds${out ? " is-warn" : ""}">${out ? "Signed out" : `Signed in · ${esc(e.plan ?? "")}`}</div></div>${sw("eng-" + e.id, e.enabled, `Use ${engName(e)}`)}</div>`;
+        })
+        .join("") + `<button type="button" class="st-md-add" data-st-addprov>${IC.plus}Add provider</button>`;
+    const det = !g ? "" : g.state === "not_installed" ? missingHtml(g) : engineHtml(g, anim);
+    const checked = Math.max(0, ...engines.map((e) => e.checked_at ?? 0));
+    const act = `${installed().some(behind) ? '<button type="button" class="st-tb" data-st-updall>Update all</button>' : ""}${busy === "checkall" ? `<span class="st-tb">${think("Checking")}</span>` : `<button type="button" class="st-tb" data-st-checkall>${IC.refresh}${g ? `Checked ${agoLabel(checked)}` : "Check again"}</button>`}`;
+    return sec(
+      "Providers",
+      `<div class="st-md${mdDetail ? " show-detail" : ""}"><div class="st-md-list">${list}</div><div class="st-md-detail${detailCls("prov:" + (g?.id ?? ""))}">${det}</div></div>`,
+      { card: false, act, fill: true }
     );
-    let det: string;
-    if (g.missing) {
-      det = `${backBtn("Providers")}<div class="st-dh"><span class="st-pav is-miss">${logo(g.id)}</span><b>${esc(g.name)}</b></div>
-        <div class="st-dsec"><h3>Install</h3><div class="st-drow"><div class="tx"><div class="st-ds">Run this in Terminal, then check again.</div></div><div class="ctl">${busy === g.id ? think("Checking") : `<button type="button" class="st-btn is-sm" data-st-recheck="${g.id}">${IC.refresh}Check again</button>`}</div></div><div class="st-code"><span class="st-mono">${esc(g.install)}</span>${copyBtn("inst-" + g.id)}</div></div>`;
-    } else {
-      const u = g.ver !== g.latest;
-      const models = PROVIDERS[g.p].models;
-      const hidden = models.filter((n) => g.hidden.includes(n)).length;
-      const tools = [
-        ...CONNECTIONS.filter((c) => c.agents && c.on && c.state === "connected").map(
-          (c) => `<span class="st-chip">${sourceMark(c.source)}${esc(SOURCES[c.source].name)}</span>`
-        ),
-        ...MCP_SERVERS.filter((m) => m.on && m.state !== "need").map(
-          (m) => `<span class="st-chip">${IC.mcp}${esc(m.id)}</span>`
-        )
-      ];
-      // 使い切ったときの代わり（Threads › Fallback model）
-      const fb = {
-        none: "It waits until it resets",
-        codex: "New threads switch to GPT-5.5",
-        claude: "New threads switch to Claude Sonnet 5.5"
-      }[v.fallback];
-      const meter = ([n, pct, reset]: InstalledEngine["usage"][number]): string =>
-        `<div class="st-drow is-use"><div class="tx"><div class="st-use-h"><span class="st-tt">${n}</span><span class="st-ds">${pct}% used · ${reset}</span></div><div class="st-meter${pct >= 80 ? " is-hi" : ""}"><i style="width:${pct}%"></i></div></div></div>`;
-      det = `${backBtn("Providers")}<div class="st-dh">${pav(g.p)}<b>${PROVIDERS[g.p].name}</b><span class="grow"></span><span class="st-mono" style="color:var(--muted)">v${g.ver}</span></div>
-        ${
-          g.out
-            ? `<div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-tt">Signed out</div><div class="st-ds">New threads can’t use it until you sign in.</div></div><div class="ctl">${busy === "in-" + g.id ? think("Waiting for your browser") : `<button type="button" class="st-btn is-sm is-pri" data-st-engin="${g.id}">Sign in</button>`}</div></div></div>`
-            : `<div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-ds">Signed in as ${mail("acct-" + g.id, g.account)} · ${esc(g.plan)}</div>${u ? `<div class="st-ds" style="color:color-mix(in srgb,var(--accent) 85%,var(--fg))">v${g.latest} is available</div>` : ""}</div><div class="ctl">${busy === g.id ? think("Updating") : u ? `<button type="button" class="st-btn is-sm is-pri" data-st-update="${g.id}">${IC.out}Update now</button>` : '<span class="st-state">Up to date</span>'}</div></div></div>
-        <div class="st-dsec"><h3>Usage <small>· ${esc(g.plan)}</small></h3>${g.usage.map(meter).join("")}<div class="st-drow"><div class="tx"><div class="st-ds">When it runs out: ${fb}</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-page="threads">Fallback${IC.fwd}</button></div></div></div>
-        <div class="st-dsec"><h3>Account</h3><div class="st-drow"><div class="tx"><div class="st-tt">${mail("acct-" + g.id, g.account)}</div><div class="st-ds">Uses the plan you already pay for. To use another account, sign out and sign in again.</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-engout="${g.id}">Sign out</button></div></div></div>`
-        }
+  }
+  function missingHtml(g: EngineInfo): string {
+    return `${backBtn("Providers")}<div class="st-dh"><span class="st-pav is-miss">${logo(g.engine)}</span><b>${engName(g)}</b></div>
+        <div class="st-dsec"><h3>Install</h3><div class="st-drow"><div class="tx"><div class="st-ds">Run this in Terminal, then check again.</div></div><div class="ctl">${busy === g.id ? think("Checking") : `<button type="button" class="st-btn is-sm" data-st-recheck="${esc(g.id)}">${IC.refresh}Check again</button>`}</div></div><div class="st-code"><span class="st-mono">${esc(g.install_command ?? "")}</span>${copyBtn("inst-" + g.id)}</div></div>`;
+  }
+  function engineHtml(g: EngineInfo, anim: boolean): string {
+    const id = esc(g.id),
+      plan = esc(g.plan ?? ""),
+      account = mail("acct-" + g.id, g.account ?? "");
+    const hidden = g.models.filter((m) => m.hidden).length;
+    const tools = [
+      ...store.data.connectors
+        .filter((c) => c.agents_allowed && c.enabled && c.state === "connected")
+        .map((c) => `<span class="st-chip">${sourceMark(c.service)}${esc(SOURCES[c.service].name)}</span>`),
+      ...store.data.mcp_servers
+        .filter((m) => m.enabled && m.state !== "needs_sign_in")
+        .map((m) => `<span class="st-chip">${IC.mcp}${esc(m.name)}</span>`)
+    ];
+    // 使い切ったときの代わり（Threads › Fallback model）
+    const fb = {
+      none: "It waits until it resets",
+      codex: "New threads switch to GPT-5.5",
+      claude: "New threads switch to Claude Sonnet 5.5"
+    }[v().fallback_model];
+    const meter = ({ window: n, percent, resets }: EngineInfo["usage"][number]): string =>
+      `<div class="st-drow is-use"><div class="tx"><div class="st-use-h"><span class="st-tt">${esc(n)}</span><span class="st-ds">${percent}% used · ${esc(resets)}</span></div><div class="st-meter${percent >= 80 ? " is-hi" : ""}"><i style="width:${Math.min(100, percent)}%"></i></div></div></div>`;
+    const status =
+      g.state === "signed_out"
+        ? `<div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-tt">Signed out</div><div class="st-ds">New threads can’t use it until you sign in.</div></div><div class="ctl">${busy === "in-" + g.id ? think("Waiting for your browser") : `<button type="button" class="st-btn is-sm is-pri" data-st-engin="${id}">Sign in</button>`}</div></div></div>`
+        : `<div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-ds">Signed in as ${account} · ${plan}</div>${behind(g) ? `<div class="st-ds" style="color:color-mix(in srgb,var(--accent) 85%,var(--fg))">v${esc(g.latest_version ?? "")} is available</div>` : ""}</div><div class="ctl">${busy === g.id ? think("Updating") : behind(g) ? `<button type="button" class="st-btn is-sm is-pri" data-st-update="${id}">${IC.out}Update now</button>` : '<span class="st-state">Up to date</span>'}</div></div></div>
+        <div class="st-dsec"><h3>Usage <small>· ${plan}</small></h3>${g.usage.map(meter).join("")}<div class="st-drow"><div class="tx"><div class="st-ds">When it runs out: ${fb}</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-page="threads">Fallback${IC.fwd}</button></div></div></div>
+        <div class="st-dsec"><h3>Account</h3><div class="st-drow"><div class="tx"><div class="st-tt">${account}</div><div class="st-ds">Uses the plan you already pay for. To use another account, sign out and sign in again.</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-engout="${id}">Sign out</button></div></div></div>`;
+    return `${backBtn("Providers")}<div class="st-dh">${pav(g)}<b>${engName(g)}</b><span class="grow"></span><span class="st-mono" style="color:var(--muted)">v${esc(g.version ?? "")}</span></div>
+        ${status}
         <div class="st-dsec"><h3>Permissions</h3><div class="st-drow is-inline"><div class="tx"><div class="st-tt">New threads</div></div><div class="ctl">${dd(
-          "perm-" + g.p,
+          "perm-" + g.id,
           PERMS.map((x): PickItem => [x.id, x.name, x.icon, x.desc]),
-          PERM_DEFAULT[g.p],
+          g.default_permission,
           anim,
           { wide: true }
         )}</div></div></div>
-        <div class="st-dsec"><h3>Models <small>· ${models.length} models${hidden ? ` · ${hidden} hidden` : ""}</small></h3>${models
-          .map((n) => {
-            const on = !g.hidden.includes(n);
-            return `<div class="st-drow is-model${on ? "" : " is-off"}"><div class="tx"><div class="st-tt">${esc(PROVIDERS[g.p].label(n))}</div>${on ? "" : '<div class="st-ds">Hidden from the model list</div>'}</div><div class="ctl">${sw(`model|${g.id}|${n}`, on, `Show ${n}`)}</div></div>`;
-          })
+        <div class="st-dsec"><h3>Models <small>· ${g.models.length} models${hidden ? ` · ${hidden} hidden` : ""}</small></h3>${g.models
+          .map(
+            (m) =>
+              `<div class="st-drow is-model${m.hidden ? " is-off" : ""}"><div class="tx"><div class="st-tt">${esc(m.label)}</div>${m.hidden ? '<div class="st-ds">Hidden from the model list</div>' : ""}</div><div class="ctl">${sw(`model|${g.id}|${m.name}`, !m.hidden, `Show ${m.name}`)}</div></div>`
+          )
           .join("")}</div>
         <div class="st-dsec"><h3>What it can use</h3><div class="st-drow"><div class="tx"><div class="st-ds">From Connections. Its own settings stay as they are.</div><div class="st-chips">${tools.join("") || '<span class="st-ds">Nothing yet</span>'}</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-page="apps">Connections${IC.fwd}</button></div></div></div>`;
-    }
-    const act = `${upd ? '<button type="button" class="st-tb" data-st-updall>Update all</button>' : ""}${busy === "checkall" ? `<span class="st-tb">${think("Checking")}</span>` : `<button type="button" class="st-tb" data-st-checkall>${IC.refresh}Checked ${checked}</button>`}`;
-    return sec(
-      "Providers",
-      `<div class="st-md${mdDetail ? " show-detail" : ""}"><div class="st-md-list">${list}</div><div class="st-md-detail${detailCls("prov:" + g.id)}">${det}</div></div>`,
-      { card: false, act, fill: true }
-    );
   }
 
   // ---------- Agents › Threads ----------
@@ -811,13 +874,13 @@ export function initSettings({
             id: "fallback",
             t: "Fallback model",
             d: "Used when the main model’s plan runs out.",
-            k: "fallback",
+            k: "fallback_model",
             c: ddv(
-              "fallback",
+              "fallback_model",
               [
                 ["none", "None"],
                 ["codex", "GPT-5.5", av("codex")],
-                ["claude", "Claude Sonnet 5.5", av("claude")]
+                ["claude", "Claude Sonnet 5.5", av("claude_code")]
               ],
               anim
             )
@@ -826,15 +889,15 @@ export function initSettings({
             id: "defMode",
             t: "When it’s done",
             d: "How much it checks with you before finishing.",
-            k: "defMode",
-            c: ddv("defMode", modeItems, anim, { wide: true })
+            k: "default_mode",
+            c: ddv("default_mode", modeItems, anim, { wide: true })
           }) +
           row({
             id: "pri",
             t: "Priority",
             d: "Agent decides sets it from what you write.",
-            k: "pri",
-            c: ddv("pri", priItems, anim)
+            k: "default_priority",
+            c: ddv("default_priority", priItems, anim)
           })
       ) +
       sec(
@@ -843,13 +906,15 @@ export function initSettings({
           id: "stream",
           t: "Show the work",
           d:
-            v.stream === "live" ? "Steps and text appear while the agent works." : "Only the result appears.",
-          k: "stream",
+            v().show_work === "live"
+              ? "Steps and text appear while the agent works."
+              : "Only the result appears.",
+          k: "show_work",
           c: ddv(
-            "stream",
+            "show_work",
             [
               ["live", "As it happens"],
-              ["done", "When it’s finished"]
+              ["when_done", "When it’s finished"]
             ],
             anim
           )
@@ -872,7 +937,7 @@ export function initSettings({
         text: a.text,
         placeholder: "What should it do?",
         aria: "What should it do?",
-        refs: a.refs,
+        refs: [...a.kept, ...a.refs],
         unrefAttr: "data-st-unref",
         rec: !!a.rec,
         tray: menu === "autotray" ? tray({ anim, imgAttr: "data-st-autoimg" }) : "",
@@ -889,20 +954,20 @@ export function initSettings({
           dd(
             "ed-freq",
             REPEAT.map(([k, n]): PickItem => [k, n]),
-            r.freq,
+            r.kind,
             anim,
             o
           )
         )}
-        ${r.freq === "week" ? f("Days", `<span class="nt-days">${DAYS.map(([k, n]) => `<button type="button" class="${r.days.includes(k) ? "is-on" : ""}" aria-pressed="${r.days.includes(k)}" data-st-day="${k}">${n}</button>`).join("")}</span>`) : ""}
+        ${r.kind === "weekly" ? f("Days", `<span class="nt-days">${DAYS.map(([k, n]) => `<button type="button" class="${r.days.includes(k) ? "is-on" : ""}" aria-pressed="${r.days.includes(k)}" data-st-day="${k}">${n}</button>`).join("")}</span>`) : ""}
         ${
-          r.freq === "month"
+          r.kind === "monthly"
             ? f(
                 "Date",
                 dd(
                   "ed-date",
-                  DATES.map((d): PickItem => [d, dateShort(d)]),
-                  r.date,
+                  DATES.map((d): PickItem => [String(d), dateShort(d)]),
+                  String(r.date),
                   anim,
                   o
                 )
@@ -910,41 +975,75 @@ export function initSettings({
             : ""
         }
         ${
-          r.freq === "hours"
+          r.kind === "hourly"
             ? f(
                 "Interval",
                 dd(
                   "ed-every",
-                  EVERY.map((n): PickItem => [n, everyName(n)]),
-                  r.every,
+                  EVERY.map((n): PickItem => [String(n), everyName(n)]),
+                  String(r.every),
                   anim,
                   o
                 )
               )
             : ""
         }
-        ${r.freq !== "like" && r.freq !== "hours" ? f("Time", dd("ed-time", HOURS, r.time, anim, o)) : ""}
+        ${r.kind !== "similar" && r.kind !== "hourly" ? f("Time", dd("ed-time", HOURS, r.time, anim, o)) : ""}
         ${f("When it’s done", dd("ed-mode", modeItems, a.mode, anim, o))}
       </div>`
     );
   }
+  // 読んでいる途中のファイルがあれば、まだ何も書いていなくても書きかけ
+  const canSave = (a: AutoDraft): boolean =>
+    !!a.text.trim() || a.refs.length > 0 || a.kept.length > 0 || isReading(a.refs);
+  const autoKey = (a: AutoDraft): string => (a.old ? `auto:${a.old.id}` : "auto");
+  // 書く欄。残したあとをどうするかは saveAuto が決めるので、ここでは何も消さない
+  const autoBox = (a: AutoDraft): Box => ({
+    key: autoKey(a),
+    owner: a.refs,
+    read: () => ({ text: a.text, refs: a.refs }),
+    write: () => {},
+    filled: () => a.kept.length > 0
+  });
+  const noteAuto = (a: AutoDraft): void =>
+    wrote(autoKey(a), a, a.refs.length > 0 || a.kept.length > 0 || isReading(a.refs));
   const autoBtns = (a: AutoDraft): string =>
-    `<button type="button" class="st-btn" data-st-autocancel>Cancel</button><button type="button" class="st-btn is-pri" data-st-autosave${a.text.trim() || a.refs.length ? "" : " disabled"}>${a.id ? "Save" : "Schedule"}</button>`;
-  // id があれば直す。なければ新しく作る（途中で閉じたものがあれば、その続き）
-  function openAuto(id?: number): void {
-    const a = id ? autoBy(id) : undefined;
-    autoPicker.restore((a || autoKeep)?.engine || picker.snapshot());
-    newAuto = a
-      ? {
-          id: a.id,
-          text: a.text,
-          refs: [...(a.refs || [])],
-          repeat: { ...freshRepeat(), ...a.repeat },
-          mode: a.mode,
-          was: a.when
-        }
-      : autoKeep || { text: "", refs: [], repeat: freshRepeat(), mode: v.defMode };
-    if (!a) autoKeep = null;
+    `<button type="button" class="st-btn" data-st-autocancel>Cancel</button><button type="button" class="st-btn is-pri" data-st-autosave${canSave(a) ? "" : " disabled"}>${a.old ? "Save" : "Schedule"}</button>`;
+  // old があれば直す。なければ新しく作る（途中で閉じたものがあれば、その続き）
+  function openAuto(old?: Automation): void {
+    // 書きかけを閉じているあいだに、できたものを一覧で変えていることがある
+    const was = autoKeep?.old,
+      now = store.data.automations.find((a) => a.id === was?.id);
+    if (autoKeep && was && now) {
+      if (autoKeep.mode === was.mode) autoKeep.mode = now.mode;
+      autoKeep.old = now;
+    } else if (autoKeep && was) {
+      // 消していたら、新しく作るものに戻す
+      delete autoKeep.old;
+      Object.assign(autoKeep, { kept: [], grown: false });
+    }
+    const kept = !old || autoKeep?.old?.id === old.id ? autoKeep : null,
+      choice = kept?.choice ?? old?.choice;
+    if (choice) autoPicker.restore(choice);
+    else autoPicker.start(v().default_model);
+    newAuto =
+      kept ??
+      (old
+        ? {
+            old,
+            text: old.text,
+            refs: [],
+            kept: old.attachments,
+            repeat: freshRepeat(old.repeat),
+            mode: old.mode
+          }
+        : { text: "", refs: [], kept: [], repeat: freshRepeat(), mode: v().default_mode });
+    if (kept) autoKeep = null;
+    // 続きでなければ、前に送ったものとは別のもの
+    else {
+      wrote(autoKey(newAuto), { text: "", refs: [] });
+      tries.forget(autoKey(newAuto));
+    }
     menu = null;
     entering = true;
     render();
@@ -954,48 +1053,140 @@ export function initSettings({
   }
   // 閉じる。keep：書きかけを残す（Esc・一覧に戻る・別のページを押したとき）。Cancel なら捨てる
   function closeAuto(keep: boolean): void {
-    if (keep && newAuto && !newAuto.id && (newAuto.text.trim() || newAuto.refs.length))
-      autoKeep = { ...newAuto, rec: false, engine: autoPicker.snapshot() };
+    if (keep && newAuto && (!newAuto.old || newAuto.grown) && canSave(newAuto))
+      autoKeep = Object.assign(newAuto, { rec: false, choice: autoPicker.choice() });
+    else if (newAuto) {
+      letGo(newAuto.refs);
+      wrote(autoKey(newAuto), { text: "", refs: [] });
+    }
     newAuto = null;
     menu = null;
     entering = true;
   }
   function saveAuto(): void {
-    if (!newAuto) return;
-    const { text, refs, repeat: rr, mode, id: old, was } = newAuto;
-    const like = rr.freq === "like";
-    const next: Omit<Automation, "id" | "status" | "on"> = {
+    const a = newAuto;
+    if (!a || isRunning("auto")) return;
+    if (a.rec) {
+      a.rec = false;
+      render();
+    }
+    const { old, text, kept } = a,
+      sent = press(autoBox(a));
+    // 待っているあいだに変えたものを、混ぜない
+    const made = {
+      id: old?.id ?? null,
       text: text.trim(),
-      kind: like ? "like" : "sched",
-      repeat: rr,
-      when: like && was ? was : repeatLabel(rr),
-      mode,
-      refs,
-      engine: autoPicker.snapshot()
+      keep_attachments: kept.map((f) => f.src),
+      repeat: trimRepeat(a.repeat),
+      match_text: a.repeat.kind === "similar" ? (old?.match_text ?? null) : null,
+      mode: a.mode,
+      choice: autoPicker.choice(),
+      project_id: old?.project_id ?? null,
+      // オンとオフは、一覧で変える。ここでは、いまのまま
+      enabled: (store.data.automations.find((x) => x.id === old?.id) ?? old)?.enabled ?? true
     };
-    const id = old || ++seq;
-    const a = old ? autoBy(old) : undefined;
-    if (a) Object.assign(a, next, like ? {} : { status: nextRun(rr) });
-    else AUTOMATIONS.unshift({ id, ...next, status: nextRun(rr) || "Never run", on: true });
-    closeAuto(false);
-    flash = "auto" + id;
-    render();
+    // 文とファイルのほかに、変えられるもの
+    const rest = (): string =>
+      JSON.stringify([
+        a.kept.map((f) => f.src),
+        trimRepeat(a.repeat),
+        a.mode,
+        newAuto === a ? autoPicker.choice() : a.choice
+      ]);
+    const before = rest();
+    let files: Ref[] = [];
+    ask(
+      "auto",
+      "Automations",
+      () =>
+        sent.send("save_automation", (refs) => {
+          files = refs;
+          return { ...made, attachments: refs.filter((r) => "data" in r) };
+        }),
+      (out, here) => {
+        if (!out) return;
+        const same =
+          a.text === text &&
+          rest() === before &&
+          a.refs.length === files.length &&
+          a.refs.every((r, i) => r === files[i]) &&
+          !isReading(a.refs) &&
+          !(sent.rewritten && !old);
+        if (same) {
+          // 一覧に戻っていたら、残した書きかけも、もう要らない
+          if (autoKeep === a) {
+            letGo(a.refs);
+            autoKeep = null;
+          }
+          if (newAuto === a) closeAuto(false);
+          if (here) flash = "auto" + out.automation.id;
+          return;
+        }
+        // 待っているあいだに直していたら、閉じずに残す。続きの直しは、いま作ったものへの直し
+        // （全部消して書き直していたら、これから作る別のもの）
+        const all = out.automation.attachments,
+          left = [...kept, ...files].flatMap((f, i) => {
+            const now = all[i];
+            return now &&
+              (kept.some((k) => k === f) ? a.kept.some((k) => k === f) : a.refs.some((r) => r === f))
+              ? [now]
+              : [];
+          });
+        const gone = a.refs.filter((r) => files.includes(r));
+        letGo(gone);
+        a.refs.splice(0, a.refs.length, ...a.refs.filter((r) => !gone.includes(r)));
+        if (sent.rewritten && !old) return;
+        // 一覧に戻っていても、書き足した分は書きかけ（autoKeep）に残っている
+        Object.assign(a, { old: out.automation, kept: left, grown: !old || a.grown });
+      }
+    );
   }
+  // スイッチや任せ方だけを変える
+  function changeAuto(a: Automation, change: Partial<Pick<Automation, "mode" | "enabled">>): void {
+    const { id, text, attachments, repeat, match_text, mode, choice, project_id, enabled } = a;
+    ask(`auto:${id}`, text, () =>
+      store.call("save_automation", {
+        id,
+        text,
+        attachments: [],
+        keep_attachments: attachments.map((f) => f.src),
+        repeat,
+        match_text,
+        mode,
+        choice,
+        project_id,
+        enabled,
+        ...change
+      })
+    );
+  }
+  // いつ動くか（似たものが来たときは、その条件の文）と、前に動いた・次に動くとき
+  const whenOf = (a: Pick<Automation, "repeat" | "match_text">): string =>
+    (a.repeat.kind === "similar" && a.match_text) || repeatLabel(a.repeat);
+  const statusOf = (a: Automation): string =>
+    [a.last_run_at === null ? "" : `Last ran ${agoLabel(a.last_run_at)}`, nextLabel(a.repeat, a.next_run_at)]
+      .filter(Boolean)
+      .join(" · ") || "Never run";
+  const kindMark = (a: Pick<Automation, "repeat">): string =>
+    `<span class="st-mark">${a.repeat.kind === "similar" ? IC.bolt : IC.clock}</span>`;
 
   function automations(anim: boolean): string {
     if (newAuto)
       return `<div class="st-compose">${autoForm(newAuto, anim)}<div class="st-compose-f">${autoBtns(newAuto)}</div></div>`;
-    const rows = AUTOMATIONS.map((a) =>
-      row({
-        id: "auto" + a.id,
-        lead: `<span class="st-mark">${a.kind === "sched" ? IC.clock : IC.bolt}</span>`,
-        t: esc(a.text),
-        d: `${esc(a.when)} · ${busy === "auto" + a.id ? "Running…" : esc(a.status)}`,
-        c: `${dd("am" + a.id, modeItems, a.mode, anim, { sm: true })}${sw("auto" + a.id, a.on, "Turn on")}${more("ax" + a.id, [["edit", "Edit", IC.pen], ["run", "Run now", IC.play], ...(a.thread ? [["open", "Open first thread", IC.open] satisfies MoreItem] : []), "hr", ["del", "Delete", IC.trash, true]], anim)}`,
-        cls: a.on ? "" : "is-off"
-      })
-    ).join("");
-    const ex = AUTOMATION_EXAMPLES.filter((t) => !t.used);
+    const rows = store.data.automations
+      .map((a) =>
+        row({
+          id: "auto" + a.id,
+          lead: kindMark(a),
+          t: esc(a.text),
+          d: `${esc(whenOf(a))} · ${busy === "auto" + a.id ? "Running…" : esc(statusOf(a))}`,
+          c: `${dd("am" + a.id, modeItems, a.mode, anim, { sm: true })}${sw("auto" + a.id, a.enabled, "Turn on")}${more("ax" + a.id, [["edit", "Edit", IC.pen], ["run", "Run now", IC.play], ...(a.first_item_id && store.item(a.first_item_id) ? [["open", "Open first thread", IC.open] satisfies MoreItem] : []), "hr", ["del", "Delete", IC.trash, true]], anim)}`,
+          cls: a.enabled ? "" : "is-off"
+        })
+      )
+      .join("");
+    // もう作ったものは、例から外す
+    const ex = AUTOMATION_EXAMPLES.filter((t) => !store.data.automations.some((a) => a.text === t.text));
     return (
       `<section class="st-sec"><div class="st-sec-h"><h2>Your automations</h2><span class="grow"></span><button type="button" class="st-btn is-sm" data-st-newauto>${IC.plus}New automation</button></div><div class="st-card">${rows || row({ t: '<span style="color:var(--muted);font-weight:400">No automations yet</span>' })}</div></section>` +
       (ex.length
@@ -1004,9 +1195,9 @@ export function initSettings({
             ex
               .map((t) =>
                 row({
-                  lead: `<span class="st-mark">${t.kind === "sched" ? IC.clock : IC.bolt}</span>`,
+                  lead: kindMark(t),
                   t: esc(t.text),
-                  d: esc(t.when),
+                  d: esc(whenOf(t)),
                   c: `<button type="button" class="st-btn is-sm" data-st-use="${t.id}">Use</button>`
                 })
               )
@@ -1018,8 +1209,8 @@ export function initSettings({
 
   // ---------- Inbox › Rules ----------
   // 非表示の理由・優先度の変え方・決め方から増える。何回効いたかを出す。⋯ から文を直せる
-  const levelOf = (t: string): PriKey =>
-    /Urgent|緊急/i.test(t) ? "urgent" : /High|高/i.test(t) ? "high" : /Low|低/i.test(t) ? "low" : "mid";
+  const levelOf = (t: string): Priority =>
+    /Urgent|緊急/i.test(t) ? "urgent" : /High|高/i.test(t) ? "high" : /Low|低/i.test(t) ? "low" : "medium";
   function rules(anim: boolean): string {
     const K: [kind: Rule["kind"], name: string, desc: string][] = [
       ["hide", "Hide", "Kept out of To decide"],
@@ -1028,16 +1219,16 @@ export function initSettings({
     ];
     const used = (r: Rule): string =>
       r.hits
-        ? `Applied ${r.hits} time${r.hits > 1 ? "s" : ""} · last ${esc(String(r.last))}`
+        ? `Applied ${r.hits} time${r.hits > 1 ? "s" : ""} · last ${agoLabel(r.last_hit_at ?? r.created_at)}`
         : "Not applied yet";
     const rr = (r: Rule): string =>
       row({
         id: "rule" + r.id,
         lead: r.kind === "priority" ? `<span class="st-mark">${priBars(levelOf(r.text))}</span>` : "",
-        t: `${esc(r.text)}${r.fresh ? '<span class="st-new">New</span>' : ""}`,
-        d: `${esc(r.from)} · ${used(r)}`,
-        c: `${sw("rule" + r.id, r.on, "Turn on")}${more("rm-" + r.id, [["edit", "Edit", IC.pen], "hr", ["delete", "Delete", IC.trash, true]], anim)}`,
-        cls: r.on ? "" : "is-off"
+        t: `${esc(r.text)}${r.source !== "written" && !known.has(r.id) ? '<span class="st-new">New</span>' : ""}`,
+        d: `${esc(r.origin)} · ${used(r)}`,
+        c: `${sw("rule" + r.id, r.enabled, "Turn on")}${more("rm-" + r.id, [["edit", "Edit", IC.pen], "hr", ["delete", "Delete", IC.trash, true]], anim)}`,
+        cls: r.enabled ? "" : "is-off"
       });
     return (
       sec(
@@ -1045,7 +1236,7 @@ export function initSettings({
         row({
           id: "learn",
           t: "Learn from what I do",
-          d: v.learn
+          d: v().learn
             ? "New rules are added from what you hide, how you change priority, and what you decide."
             : "Paused. The rules below still apply.",
           k: "learn",
@@ -1054,7 +1245,7 @@ export function initSettings({
         { act: `<button type="button" class="st-btn is-sm" data-st-newrule>${IC.plus}New rule</button>` }
       ) +
       K.map(([k, n, d]) => {
-        const L = RULES.filter((r) => r.kind === k);
+        const L = store.data.rules.filter((r) => r.kind === k);
         return L.length ? sec(`${n} <small>${d}</small>`, L.map(rr).join("")) : "";
       }).join("")
     );
@@ -1063,8 +1254,8 @@ export function initSettings({
   // ---------- Inbox › Projects ----------
   // 作る・直すのは、サイドバーと同じ小窓（名前・色・アイコン・フォルダ）。ここは一覧と、アーカイブから戻すところ
   function projects(): string {
-    const live = Object.entries(PROJECTS).filter(([, p]) => !p.archived);
-    const arch = Object.entries(PROJECTS).filter(([, p]) => p.archived);
+    const live = store.data.projects.filter((p) => !p.archived);
+    const arch = store.data.projects.filter((p) => p.archived);
     return (
       sec(
         "Sorting",
@@ -1072,22 +1263,22 @@ export function initSettings({
           id: "autoSort",
           t: "Sort new items into projects",
           d: "Decides from the sender and what it’s about.",
-          k: "autoSort",
-          c: swv("autoSort", "Sort new items into projects")
+          k: "auto_sort",
+          c: swv("auto_sort", "Sort new items into projects")
         })
       ) +
       sec(
         "Projects",
         live
-          .map(([id, p]) =>
+          .map((p) =>
             row({
-              id: "proj-" + id,
+              id: "proj-" + p.id,
               lead: `<span class="st-pm">${projMark(p)}</span>`,
               t: esc(p.name),
-              d: p.folders?.[0]
-                ? `<span class="st-mono">${esc(p.folders[0])}</span>${p.folders.length > 1 ? ` · ${p.folders.length - 1} more` : ""}`
+              d: p.folders[0]
+                ? `<span class="st-mono">${esc(p.folders[0].path)}</span>${p.folders.length > 1 ? ` · ${p.folders.length - 1} more` : ""}`
                 : "No folder yet",
-              c: `<button type="button" class="st-btn is-sm" data-st-editproj="${id}">Edit</button>`
+              c: `<button type="button" class="st-btn is-sm" data-st-editproj="${esc(p.id)}">Edit</button>`
             })
           )
           .join(""),
@@ -1100,11 +1291,11 @@ export function initSettings({
         ? sec(
             "Archived",
             arch
-              .map(([id, p]) =>
+              .map((p) =>
                 row({
                   lead: `<span class="st-pm" style="opacity:.5">${projMark(p)}</span>`,
                   t: esc(p.name),
-                  c: `<button type="button" class="st-btn is-sm" data-st-unarch="${id}">Restore</button>`
+                  c: `<button type="button" class="st-btn is-sm" data-st-unarch="${esc(p.id)}">Restore</button>`
                 })
               )
               .join("")
@@ -1114,20 +1305,26 @@ export function initSettings({
   }
 
   // ---------- Connections › Apps（左に一覧・右に中身） ----------
+  // もう1つアカウントをつなげるか
+  const roomFor = (src: Service): boolean =>
+    store.data.connectors.filter((c) => c.service === src).length < (APPS[src].many ? 2 : 1);
   function apps(anim: boolean): string {
-    if (!connBy(appSel)) appSel = CONNECTIONS[0]?.id;
+    const all = store.data.connectors;
+    if (!connBy(appSel)) appSel = all[0]?.id;
     const list =
-      CONNECTIONS.map((c) => {
-        const A = APP_CATALOG[c.source],
-          feed = A.feeds.find((f) => f[0] === c.feed)?.[1] || "";
-        const ds =
-          c.state === "expired"
-            ? '<div class="st-ds is-warn">Reconnect needed</div>'
-            : !c.on
-              ? '<div class="st-ds">Paused</div>'
-              : `<div class="st-ds">${c.feed === "off" ? "Nothing comes in" : esc(feed)}</div>`;
-        return `<div class="st-mi${appSel === c.id ? " is-on" : ""}" data-st-app="${c.id}">${mark(c.source)}<div class="tx"><div class="nm">${esc(SOURCES[c.source].name)}</div><div class="st-ds">${mailText("app-" + c.id, c.account)}</div>${ds}</div>${c.state === "expired" ? "" : sw("on-" + c.id, c.on, `Bring in from ${SOURCES[c.source].name}`)}</div>`;
-      }).join("") + `<button type="button" class="st-md-add" data-st-dlg="addApp">${IC.plus}Add app</button>`;
+      all
+        .map((c) => {
+          const name = esc(SOURCES[c.service].name),
+            feed = APPS[c.service].feeds.find((f) => f[0] === c.feed)?.[1] ?? "";
+          const ds =
+            c.state === "expired"
+              ? '<div class="st-ds is-warn">Reconnect needed</div>'
+              : !c.enabled
+                ? '<div class="st-ds">Paused</div>'
+                : `<div class="st-ds">${c.feed === "off" ? "Nothing comes in" : esc(feed)}</div>`;
+          return `<div class="st-mi${appSel === c.id ? " is-on" : ""}" data-st-app="${esc(c.id)}">${mark(c.service)}<div class="tx"><div class="nm">${name}</div><div class="st-ds">${mailText("app-" + c.id, c.account)}</div>${ds}</div>${c.state === "expired" ? "" : sw("on-" + c.id, c.enabled, `Bring in from ${SOURCES[c.service].name}`)}</div>`;
+        })
+        .join("") + `<button type="button" class="st-md-add" data-st-dlg="addApp">${IC.plus}Add app</button>`;
     const c = connBy(appSel);
     if (!c)
       return sec(
@@ -1135,33 +1332,48 @@ export function initSettings({
         `<div class="st-card">${row({ t: '<span style="color:var(--muted);font-weight:400">No apps yet</span>', c: `<button type="button" class="st-btn is-sm" data-st-dlg="addApp">${IC.plus}Add app</button>` })}</div>`,
         { card: false }
       );
-    const A = APP_CATALOG[c.source];
+    const A = APPS[c.service],
+      id = esc(c.id);
     const status =
       busy === c.id
         ? think("Waiting for your browser")
         : c.state === "expired"
-          ? `<button type="button" class="st-btn is-sm is-pri" data-st-reconnect="${c.id}">Reconnect</button>`
+          ? `<button type="button" class="st-btn is-sm is-pri" data-st-reconnect="${id}">Reconnect</button>`
           : busy === "chk-" + c.id
             ? think("Checking")
-            : `<button type="button" class="st-btn is-sm" data-st-check="${c.id}">${IC.refresh}Check now</button>`;
-    const det = `${backBtn("Apps")}<div class="st-dh">${mark(c.source)}<b>${esc(SOURCES[c.source].name)}</b><span class="acct">${mail("app-" + c.id, c.account)}</span><span class="grow"></span>${c.state === "expired" ? '<span class="st-state is-warn">Reconnect needed</span>' : c.on ? '<span class="st-state">Connected</span>' : '<span class="st-state is-off">Paused</span>'}</div>
-      <div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-ds">${c.state === "expired" ? "Signed out. Nothing comes in until you reconnect." : `Last checked ${esc(c.checked)}`}</div></div><div class="ctl">${status}</div></div></div>
+            : `<button type="button" class="st-btn is-sm" data-st-check="${id}">${IC.refresh}Check now</button>`;
+    // 相手ごとの段階。アカウントがちがえば、同じ相手でも別のもの
+    const people = store.data.policies.filter((q) => q.connector_id === c.id && q.target !== null);
+    const level = (key: string, cur: string): string =>
+      dd(key, SEND_LEVELS, cur, anim, { sm: true, wide: true });
+    const det = `${backBtn("Apps")}<div class="st-dh">${mark(c.service)}<b>${esc(SOURCES[c.service].name)}</b><span class="acct">${mail("app-" + c.id, c.account)}</span><span class="grow"></span>${c.state === "expired" ? '<span class="st-state is-warn">Reconnect needed</span>' : c.enabled ? '<span class="st-state">Connected</span>' : '<span class="st-state is-off">Paused</span>'}</div>
+      <div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-ds">${c.state === "expired" ? "Signed out. Nothing comes in until you reconnect." : c.checked_at === null ? "" : `Last checked ${agoLabel(c.checked_at)}`}</div></div><div class="ctl">${status}</div></div></div>
       <div class="st-dsec"><h3>Inbox</h3>
         <div class="st-drow"><div class="tx"><div class="st-tt">Bring into Inbox</div><div class="st-ds">What lands in To decide</div></div><div class="ctl">${dd("feed-" + c.id, A.feeds, c.feed, anim)}</div></div>
-        ${A.scope ? `<div class="st-drow"><div class="tx"><div class="st-tt">From</div><div class="st-ds">Only these ${A.scope[0].toLowerCase()}</div></div><div class="ctl">${multi("scope-" + c.id, A.scope[0], A.scope[1], c.scope || A.scope[1], anim)}</div></div>` : ""}
+        ${
+          A.scope && c.scopes.length
+            ? `<div class="st-drow"><div class="tx"><div class="st-tt">From</div><div class="st-ds">Only these ${A.scope.toLowerCase()}</div></div><div class="ctl">${multi(
+                "scope-" + c.id,
+                A.scope,
+                c.scopes.map((x) => x.name),
+                c.scopes.filter((x) => x.selected).map((x) => x.name),
+                anim
+              )}</div></div>`
+            : ""
+        }
       </div>
-      <div class="st-dsec"><h3>Agents</h3><div class="st-drow"><div class="tx"><div class="st-tt">Agents can use it</div><div class="st-ds">${esc(A.can)}</div>${usedBy()}</div><div class="ctl">${sw("ag-" + c.id, c.agents, "Agents can use it")}</div></div></div>
+      <div class="st-dsec"><h3>Agents</h3><div class="st-drow"><div class="tx"><div class="st-tt">Agents can use it</div><div class="st-ds">${esc(A.can)}</div>${usedBy()}</div><div class="ctl">${sw("ag-" + c.id, c.agents_allowed, "Agents can use it")}</div></div></div>
       <div class="st-dsec"><h3>Sending</h3>
-        ${A.own ? `<div class="st-drow is-inline"><div class="tx"><div class="st-tt">${A.own}</div></div><div class="ctl">${dd(`snd-${c.source}|${A.own}`, SEND_LEVELS, sendLevel(c.source, A.own), anim, { sm: true, wide: true })}</div></div>` : ""}
-        ${DELEGATED.filter((d) => d.src === c.source && d.who !== A.own)
+        ${A.own ? `<div class="st-drow is-inline"><div class="tx"><div class="st-tt">${A.own.name}</div></div><div class="ctl">${level("own-" + c.id, policyOf(c, A.own.kind, null))}</div></div>` : ""}
+        ${people
           .map(
-            (d) =>
-              `<div class="st-drow is-inline" data-st-row="snd-${esc(d.who)}"><div class="tx"><div class="st-tt">${esc(d.who)}</div><div class="st-ds">${d.kind}</div></div><div class="ctl">${dd(`snd-${c.source}|${d.who}`, SEND_LEVELS, d.level, anim, { sm: true, wide: true })}</div></div>`
+            (q) =>
+              `<div class="st-drow is-inline" data-st-row="snd-${esc(q.id)}"><div class="tx"><div class="st-tt">${esc(q.target ?? "")}</div><div class="st-ds">Replies</div></div><div class="ctl">${level("snd-" + q.id, q.level)}</div></div>`
           )
           .join("")}
-        <div class="st-drow is-inline"><div class="tx"><div class="st-tt">${DELEGATED.some((d) => d.src === c.source && d.who !== A.own) ? "Everyone else" : "Everyone"}</div><div class="st-ds">Replies</div></div><div class="ctl"><span class="st-ds" style="margin:0">Ask me first</span></div></div>
+        <div class="st-drow is-inline"><div class="tx"><div class="st-tt">${people.length ? "Everyone else" : "Everyone"}</div><div class="st-ds">Replies</div></div><div class="ctl"><span class="st-ds" style="margin:0">Ask me first</span></div></div>
       </div>
-      <div class="st-dsec"><h3>Account</h3><div class="st-drow"><div class="tx"><div class="st-tt">${mail("app-" + c.id, c.account)}</div><div class="st-ds">Kept in your Mac’s Keychain</div></div><div class="ctl">${A.alt && !CONNECTIONS.some((x) => x.source === c.source && x.account === A.alt) ? `<button type="button" class="st-btn is-sm" data-st-another="${c.source}">${IC.plus}Another account</button>` : ""}<button type="button" class="st-btn is-sm is-ghost is-danger" data-st-off="${c.id}">Disconnect</button></div></div></div>`;
+      <div class="st-dsec"><h3>Account</h3><div class="st-drow"><div class="tx"><div class="st-tt">${mail("app-" + c.id, c.account)}</div><div class="st-ds">Kept in your Mac’s Keychain</div></div><div class="ctl">${A.many && roomFor(c.service) ? `<button type="button" class="st-btn is-sm" data-st-another="${c.service}">${IC.plus}Another account</button>` : ""}<button type="button" class="st-btn is-sm is-ghost is-danger" data-st-off="${id}">Disconnect</button></div></div></div>`;
     return sec(
       "Apps",
       `<div class="st-md${mdDetail ? " show-detail" : ""}"><div class="st-md-list">${list}</div><div class="st-md-detail${detailCls("app:" + c.id)}">${det}</div></div>`,
@@ -1174,47 +1386,56 @@ export function initSettings({
     const st = (m: McpServer): string =>
       busy === m.id
         ? think("Waiting for your browser")
-        : !m.on
+        : !m.enabled
           ? '<span class="st-state is-off">Turned off</span>'
-          : m.state === "need"
-            ? `<span class="st-state is-warn">Needs sign-in</span><button type="button" class="st-btn is-sm is-pri" data-st-signin="${m.id}">Sign in</button>`
+          : m.state === "needs_sign_in"
+            ? `<span class="st-state is-warn">Needs sign-in</span><button type="button" class="st-btn is-sm is-pri" data-st-signin="${esc(m.id)}">Sign in</button>`
             : m.local
               ? '<span class="st-state">Runs on this Mac</span>'
               : '<span class="st-state">Signed in</span>';
+    store.data.found_mcp_servers.forEach((f) => found.set(f.name, f));
+    const waiting = new Set(store.data.found_mcp_servers.map((f) => f.name));
     return (
       sec(
         "MCP servers",
-        MCP_SERVERS.length
-          ? MCP_SERVERS.map((m) =>
-              row({
-                id: "mcp-" + m.id,
-                lead: `<span class="st-mark">${m.local ? IC.laptop : IC.mcp}</span>`,
-                t: esc(m.id),
-                d: `<span class="st-mono">${esc(m.where)}</span>`,
-                c: `${st(m)}${more("mm-" + m.id, [["edit", "Edit", IC.pen], ["toggle", m.on ? "Turn off" : "Turn on", IC.pause], "hr", ["remove", "Remove", IC.trash, true]], anim)}`,
-                cls: m.on ? "" : "is-off"
-              })
-            ).join("")
-          : row({ t: '<span style="color:var(--muted);font-weight:400">No MCP servers yet</span>' }),
+        store.data.mcp_servers
+          .map((m) =>
+            row({
+              id: "mcp-" + m.id,
+              lead: `<span class="st-mark">${m.local ? IC.laptop : IC.mcp}</span>`,
+              t: esc(m.name),
+              d: `<span class="st-mono">${esc(m.address)}</span>`,
+              c: `${st(m)}${more("mm-" + m.id, [["edit", "Edit", IC.pen], ["toggle", m.enabled ? "Turn off" : "Turn on", IC.pause], "hr", ["remove", "Remove", IC.trash, true]], anim)}`,
+              cls: m.enabled ? "" : "is-off"
+            })
+          )
+          .join("") ||
+          row({ t: '<span style="color:var(--muted);font-weight:400">No MCP servers yet</span>' }),
         {
           p: `Every agent gets these: ${liveEngines().map(engName).join(", ")}. Their own settings stay as they are. Nothing comes into Inbox from them.`,
           act: `<button type="button" class="st-btn is-sm" data-st-dlg="addMcp">${IC.plus}Add server</button>`
         }
       ) +
-      sec(
-        "Found in your agents",
-        FOUND_MCP.map((f) =>
-          row({
-            lead: `<span class="st-mark">${f.local ? IC.laptop : IC.mcp}</span>`,
-            t: esc(f.id),
-            d: `<span class="st-mono">${esc(f.where)}</span> · In ${esc(f.from)}`,
-            c: f.added
-              ? '<span class="st-state">Added</span>'
-              : `<button type="button" class="st-btn is-sm" data-st-import="${f.id}">Add</button>`
-          })
-        ).join(""),
-        { p: "Already set up in Claude Code or Codex. Adding copies it here without changing their files." }
-      )
+      (found.size
+        ? sec(
+            "Found in your agents",
+            [...found.values()]
+              .map((f) =>
+                row({
+                  lead: `<span class="st-mark">${f.local ? IC.laptop : IC.mcp}</span>`,
+                  t: esc(f.name),
+                  d: `<span class="st-mono">${esc(f.address)}</span> · In ${f.found_in.map(engineName).join(", ")}`,
+                  c: waiting.has(f.name)
+                    ? `<button type="button" class="st-btn is-sm" data-st-import="${esc(f.name)}">Add</button>`
+                    : '<span class="st-state">Added</span>'
+                })
+              )
+              .join(""),
+            {
+              p: "Already set up in Claude Code or Codex. Adding copies it here without changing their files."
+            }
+          )
+        : "")
     );
   }
 
@@ -1226,6 +1447,14 @@ export function initSettings({
     ["work", "Can work", IC.play, "Start threads, tidy up items"]
   ];
   function other(anim: boolean): string {
+    const allowed = v().allow_other_apps;
+    // 鍵を渡しただけで、まだつながっていないものは出さない
+    const clients = store.data.client_apps.filter((c) => c.state !== "waiting");
+    // 1日前は「yesterday」と出す（設定のほかの場所より、ゆっくり変わるもの）
+    const used = (at: number | null): string => {
+      const label = at === null ? "just now" : agoLabel(at);
+      return label === "1d ago" ? "yesterday" : label;
+    };
     return (
       sec(
         "",
@@ -1233,27 +1462,27 @@ export function initSettings({
           id: "outside",
           lead: `<span class="st-mark">${IC.inbox}</span>`,
           t: "Let other apps use Octree",
-          c: sw("outside", outside, "Let other apps use Octree")
+          c: swv("allow_other_apps", "Let other apps use Octree")
         })
       ) +
       sec(
         "Connected",
-        OUTSIDE.clients.length
-          ? OUTSIDE.clients
-              .map((c) =>
-                row({
-                  id: "cl-" + c.id,
-                  lead: `<span class="st-mark">${logo(c.logo)}</span>`,
-                  t: esc(c.name),
-                  d: c.on && outside ? `Last used ${c.last}` : "Paused",
-                  c: `${dd("lv-" + c.id, LEVELS, c.level, anim, { sm: true, wide: true })}${sw("cl-" + c.id, c.on && outside, `Let ${c.name} use Octree`)}${more("ox-" + c.id, [["remove", "Remove", IC.trash, true]], anim)}`,
-                  cls: c.on && outside ? "" : "is-off"
-                })
-              )
-              .join("")
-          : row({ t: '<span style="color:var(--muted);font-weight:400">No apps yet</span>' }),
+        clients
+          .map((c) => {
+            const on = c.state === "connected" && allowed,
+              l = APP_LOGO[c.kind];
+            return row({
+              id: "cl-" + c.id,
+              lead: `<span class="st-mark">${l ? logo(l) : IC.apps}</span>`,
+              t: esc(c.name),
+              d: on ? `Last used ${used(c.last_used_at)}` : "Paused",
+              c: `${dd("lv-" + c.id, LEVELS, c.level, anim, { sm: true, wide: true })}${sw("cl-" + c.id, on, `Let ${c.name} use Octree`)}${more("ox-" + c.id, [["remove", "Remove", IC.trash, true]], anim)}`,
+              cls: on ? "" : "is-off"
+            });
+          })
+          .join("") || row({ t: '<span style="color:var(--muted);font-weight:400">No apps yet</span>' }),
         {
-          act: `<button type="button" class="st-btn is-sm" data-st-dlg="connect"${outside ? "" : " disabled"}>${IC.plus}Connect an app</button>`
+          act: `<button type="button" class="st-btn is-sm" data-st-dlg="connect"${allowed ? "" : " disabled"}>${IC.plus}Connect an app</button>`
         }
       )
     );
@@ -1261,21 +1490,31 @@ export function initSettings({
 
   // ---------- Data・About ----------
   function data(anim: boolean): string {
+    const s = sizes ?? { items: 0, logs: 0, settings: 0 };
+    const total = s.items + s.logs + s.settings;
+    const mb = (n: number): string => {
+      const x = n / 1024 / 1024;
+      return `${x >= 10 || x === 0 ? Math.round(x) : Math.max(0.1, Math.round(x * 10) / 10)} MB`;
+    };
+    // 棒の右は、まだ空いていることが分かるように残す
+    const part = (n: number, look: string): string =>
+      `<i style="width:${total ? Math.round((n / total) * 72) : 0}%;background:${look}"></i>`;
     return (
       sec(
         "Storage",
         row({
+          id: "storage",
           t: "On this computer",
-          d: "Items 31 MB · Logs 15 MB · Settings 2 MB",
-          c: '<span class="st-bar"><i style="width:46%;background:var(--fg);opacity:.7"></i><i style="width:22%;background:var(--fg);opacity:.35"></i><i style="width:4%;background:var(--accent)"></i></span><span class="st-ds" style="margin:0">48 MB</span>'
+          d: `Items ${mb(s.items)} · Logs ${mb(s.logs)} · Settings ${mb(s.settings)}`,
+          c: `<span class="st-bar">${part(s.items, "var(--fg);opacity:.7")}${part(s.logs, "var(--fg);opacity:.35")}${part(s.settings, "var(--accent)")}</span><span class="st-ds" style="margin:0">${mb(total)}</span>`
         }) +
           row({
             id: "keep",
             t: "Keep done items",
             d: "Older ones are removed from Done.",
-            k: "keep",
+            k: "keep_done",
             c: ddv(
-              "keep",
+              "keep_done",
               [
                 ["30", "30 days"],
                 ["90", "90 days"],
@@ -1313,11 +1552,11 @@ export function initSettings({
       updateState === "busy"
         ? think("Checking")
         : updateState === "done"
-          ? '<span class="st-state">Up to date</span>'
+          ? `<span class="st-state">${version === latest ? "Up to date" : `v${esc(latest)} is available`}</span>`
           : '<button type="button" class="st-btn is-sm" data-st-checkupd>Check for updates</button>';
     return sec(
       "",
-      row({ id: "version", lead: logo, t: APP_NAME, d: "Version 0.1.0", c: upd }) +
+      row({ id: "version", lead: logo, t: APP_NAME, d: `Version ${esc(version)}`, c: upd }) +
         row({
           t: "What’s new",
           d: `Version ${NEWS.version}`,
@@ -1348,19 +1587,18 @@ export function initSettings({
   function dlgHtml(same: boolean): string {
     const still = same ? " is-static" : "";
     if (dlg === "addApp") {
-      const tiles = keysOf(APP_CATALOG)
+      const tiles = keysOf(APPS)
         .map((src) => {
-          const A = APP_CATALOG[src],
-            mine = CONNECTIONS.filter((c) => c.source === src);
-          const full = mine.length >= (A.alt ? 2 : 1) || (mine.length && !A.alt);
+          const mine = store.data.connectors.some((c) => c.service === src),
+            full = !roomFor(src);
           const sub =
             busy === "add-" + src
               ? think("Waiting for your browser")
               : full
                 ? "Connected"
-                : mine.length
+                : mine
                   ? `${IC.plus}Add another account`
-                  : esc(A.feeds[0][1]);
+                  : esc(APPS[src].feeds[0][1]);
           return `<button type="button" class="st-tile" data-st-connect="${src}"${full || busy === "add-" + src ? " disabled" : ""}>${mark(src)}<span class="tx"><b>${esc(SOURCES[src].name)}</b><small>${sub}</small></span></button>`;
         })
         .join("");
@@ -1369,44 +1607,50 @@ export function initSettings({
         <h4>Something else?</h4><div class="st-tiles"><button type="button" class="st-tile" style="grid-column:1/-1" data-st-dlg="addMcp"><span class="st-mark">${IC.mcp}</span><span class="tx"><b>Custom MCP server</b><small>Agents only. A URL, or a command that runs on this Mac</small></span>${IC.fwd}</button></div></div></div></div>`;
     }
     const kf = keyFor,
-      K = kf && APP_KEYS[kf.src];
+      K = kf && KEY_FORMS[kf.src];
     if (dlg === "appKey" && kf && K) {
       const name = SOURCES[kf.src].name,
-        ok = K.fields.every((_, i) => kf.v[i]?.trim()),
+        ok = K.labels.every((_, i) => kf.v[i]?.trim()),
         wait = busy === "add-" + kf.src;
       return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg is-key" role="dialog" aria-label="Connect ${name}"><div class="st-dlg-h">${mark(kf.src)}<b>Connect ${name}</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div><div class="st-form">
-        ${K.fields.map(([n, ph, secret], i) => `<label>${n}<input class="st-inp${secret ? " st-mono" : ""}" type="${secret ? "password" : "text"}" data-st-key="${i}" placeholder="${ph}" value="${esc(kf.v[i] || "")}" autocomplete="off"${kf.bad ? ' aria-invalid="true"' : ""}></label>`).join("")}
+        ${K.labels
+          .map(([n, ph], i) => [n, ph, CONNECT_FIELDS[kf.src][i]?.secret ?? true] as const)
+          .map(
+            ([n, ph, secret], i) =>
+              `<label>${n}<input class="st-inp${secret ? " st-mono" : ""}" type="${secret ? "password" : "text"}" data-st-key="${i}" placeholder="${ph}" value="${esc(kf.v[i] || "")}" autocomplete="off"${kf.bad ? ' aria-invalid="true"' : ""}></label>`
+          )
+          .join("")}
         ${kf.bad ? `<div class="st-err">Couldn’t sign in to ${name}. Check the key and try again.</div>` : ""}
         <button type="button" class="st-link" data-st-keylink>${K.link}${IC.open}</button>
       </div><div class="st-dlg-f"><small>${K.note || ""}</small>${wait ? think("Checking") : `<button type="button" class="st-btn is-sm" data-st-keyback>${kf.only ? "Cancel" : "Back"}</button><button type="button" class="st-btn is-sm is-pri" data-st-keyok${ok ? "" : " disabled"}>Connect</button>`}</div></div></div>`;
     }
     if (dlg === "addMcp") {
-      const ok = form.name.trim() && form.where.trim();
+      const ok = mcpReady();
       return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="Add an MCP server"><div class="st-dlg-h"><b>${form.edit ? "Edit MCP server" : "Add an MCP server"}</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div><div class="st-form">
         <label>Name<input class="st-inp" data-st-f="name" placeholder="my-tools" value="${esc(form.name)}"></label>
         <label>How to reach it<div class="ak-seg" data-seg="how"><button type="button" class="${form.how === "url" ? "is-on" : ""}" data-st-how="url">URL</button><button type="button" class="${form.how === "cmd" ? "is-on" : ""}" data-st-how="cmd">Command on this Mac</button></div></label>
         <label>${form.how === "url" ? "URL" : "Command"}<input class="st-inp st-mono" data-st-f="where" placeholder="${form.how === "url" ? "https://mcp.example.com/mcp" : "npx -y @me/my-tools"}" value="${esc(form.where)}"></label>
         ${form.how === "url" ? `<label>Sign-in<div class="ak-seg" data-seg="auth"><button type="button" class="${form.auth === "auto" ? "is-on" : ""}" data-st-auth="auto">Automatic</button><button type="button" class="${form.auth === "key" ? "is-on" : ""}" data-st-auth="key">API key</button></div><small>${form.auth === "auto" ? "If the server asks, you sign in with your browser." : "Sent with every request. Kept in your Mac’s Keychain."}</small></label>` : ""}
+        ${needsSecret() ? `<label>API key<input class="st-inp st-mono" type="password" data-st-f="secret" value="${esc(form.secret)}" autocomplete="off"></label>` : ""}
+        ${form.bad ? `<div class="st-err">${esc(form.bad)}</div>` : ""}
       </div><div class="st-dlg-f"><small>Every agent gets it. Their own settings stay as they are.</small><button type="button" class="st-btn is-sm" data-st-dlgclose>Cancel</button><button type="button" class="st-btn is-sm is-pri" data-st-addmcp${ok ? "" : " disabled"}>${form.edit ? "Save" : "Add server"}</button></div></div></div>`;
     }
     if (dlg === "rule" && ruleForm) {
-      return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="New rule"><div class="st-dlg-h"><b>${ruleForm.id ? "Edit rule" : "New rule"}</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div><div class="st-form"><textarea class="st-inp st-ta" data-st-rulein rows="2" placeholder="例：広告のメールは出さない" aria-label="Rule">${esc(ruleForm.text)}</textarea></div><div class="st-dlg-f"><span class="grow"></span><button type="button" class="st-btn" data-st-dlgclose>Cancel</button><button type="button" class="st-btn is-pri" data-st-addrule${ruleForm.text.trim() ? "" : " disabled"}>${ruleForm.id ? "Save" : "Add"}</button></div></div></div>`;
+      return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="New rule"><div class="st-dlg-h"><b>${ruleForm.rule ? "Edit rule" : "New rule"}</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div><div class="st-form"><textarea class="st-inp st-ta" data-st-rulein rows="2" placeholder="例：広告のメールは出さない" aria-label="Rule">${esc(ruleForm.text)}</textarea></div><div class="st-dlg-f"><span class="grow"></span><button type="button" class="st-btn" data-st-dlgclose>Cancel</button><button type="button" class="st-btn is-pri" data-st-addrule${ruleForm.text.trim() ? "" : " disabled"}>${ruleForm.rule ? "Save" : "Add"}</button></div></div></div>`;
     }
     if (dlg === "connect") {
-      const [name, , where, code] = OUTSIDE.howto[client];
+      const { name, where, code } = HOWTO[client];
       const lv = must(
         LEVELS.find((x) => x[0] === connLevel),
         "level"
       );
       return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="Connect an app"><div class="st-dlg-h"><b>Connect an app</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div><div class="st-form">
-        <div class="st-fl"><div class="ak-seg" data-seg="client">${keysOf(OUTSIDE.howto)
-          .map((k) => {
-            const [n, l] = OUTSIDE.howto[k];
-            return `<button type="button" class="${client === k ? "is-on" : ""}" data-st-client="${k}">${logo(l)}${n}</button>`;
-          })
-          .join("")}</div></div>
+        <div class="st-fl"><div class="ak-seg" data-seg="client">${APP_KINDS.map((k) => {
+          const { name: n, logo: l } = HOWTO[k];
+          return `<button type="button" class="${client === k ? "is-on" : ""}" data-st-client="${k}">${logo(l)}${n}</button>`;
+        }).join("")}</div></div>
         <div class="st-fl"><span>What it can do</span><div class="ak-seg" data-seg="level">${LEVELS.map(([k, n]) => `<button type="button" class="${connLevel === k ? "is-on" : ""}" data-st-level="${k}">${n}</button>`).join("")}</div><small>${lv[3]}</small></div>
-        <div class="st-fl"><span>${where}</span><div class="st-code"><span class="st-mono">${esc(code.replace("{key}", "oct_••••••••"))}</span>${copyBtn("howto-" + client)}</div></div>
+        <div class="st-fl"><span>${where}</span><div class="st-code"><span class="st-mono">${esc(code.replace("{url}", made?.url ?? DEFAULT_ENDPOINT).replace("{key}", "oct_••••••••"))}</span>${copyBtn("howto-" + client)}</div></div>
       </div><div class="st-dlg-f"><span class="grow">${think(`Waiting for ${name}`)}</span></div></div></div>`;
     }
     if (dlg === "news") {
@@ -1436,7 +1680,7 @@ export function initSettings({
       );
       return `<div class="st-res">${L.length ? L.map(([p, t]) => `<button type="button" class="st-nv" data-st-page="${p}">${hit(tr(t), qq)}<small>${NAME[p]}</small></button>`).join("") : '<div class="none">No settings found</div>'}</div>`;
     }
-    const warn = CONNECTIONS.some((c) => c.state === "expired");
+    const warn = store.data.connectors.some((c) => c.state === "expired");
     return `<nav class="st-toc" data-seg="st-toc" data-axis="y" aria-label="Settings sections">${TOC.map(([h, items], gi) => `${h ? `<div class="st-toc-h">${h}</div>` : gi ? '<div class="st-toc-gap"></div>' : ""}${items.map(([id, n, i]) => `<button type="button" class="st-nv${page === id ? " is-on" : ""}" data-st-page="${id}" title="${n}"${page === id ? ' aria-current="page"' : ""}>${i}${n}${id === "apps" && warn ? '<span class="dot" title="Needs attention"></span>' : ""}</button>`).join("")}`).join("")}</nav>`;
   }
   // 外枠（ぼかし・小窓・目次の検索）は開いたときに1回だけ作る。あとは中身だけ入れ替える
@@ -1496,10 +1740,15 @@ export function initSettings({
   };
   const FILL = new Set<SettingsPage>(["providers", "apps"]); // 一覧と中身が、それぞれ別にスクロールするページ
 
-  function render(): void {
+  // quiet：できごとで描き直すとき。開いているメニュー、入力中の文、スクロールの位置、動きの途中を触らない
+  function render(quiet = false): void {
     if (!el) return;
+    const draw = quiet ? repaint : paint;
+    if (page === "threads" && menu !== "model") {
+      picker.start(v().default_model);
+    }
     const { modal, scroll, doc } = el;
-    const anim = menu !== shownMenu;
+    const anim = !quiet && menu !== shownMenu;
     shownMenu = menu;
     if (menu !== "model") P().close();
     const top = entering ? 0 : scroll.scrollTop;
@@ -1510,13 +1759,18 @@ export function initSettings({
     );
     const prev = captureSegs(root),
       prevSw = captureSwitches(root);
-    const changed = (PAGE_KEYS[page] || []).some((k) => v[k] !== DEF[k]);
+    const changed = (PAGE_KEYS[page] || []).some((k) => v()[k] !== DEF[k]);
     if (el.q.value !== q) el.q.value = q;
-    el.nav.innerHTML = navHtml();
-    const sub = page === "automations" && newAuto ? (newAuto.id ? "Edit automation" : "New automation") : "";
-    el.head.innerHTML = `<div class="st-crumb"><span class="c1">Settings</span><span class="sep">/</span>${sub ? `<button type="button" class="c1 is-link" data-st-autoback>${NAME[page]}</button><span class="sep">/</span><span>${sub}</span>` : `<span>${NAME[page]}</span>`}</div><span class="grow"></span>${changed ? `<button type="button" class="st-tb" data-st-restore title="Restore defaults">${IC.reset}Restore defaults</button>` : ""}<button type="button" class="st-ib" data-st-close aria-label="Close" title="Close">${IC.x}</button>`;
+    draw(el.nav, navHtml());
+    const sub = page === "automations" && newAuto ? (newAuto.old ? "Edit automation" : "New automation") : "";
+    draw(
+      el.head,
+      `<div class="st-crumb"><span class="c1">Settings</span><span class="sep">/</span>${sub ? `<button type="button" class="c1 is-link" data-st-autoback>${NAME[page]}</button><span class="sep">/</span><span>${sub}</span>` : `<span>${NAME[page]}</span>`}</div><span class="grow"></span>${changed ? `<button type="button" class="st-tb" data-st-restore title="Restore defaults">${IC.reset}Restore defaults</button>` : ""}<button type="button" class="st-ib" data-st-close aria-label="Close" title="Close">${IC.x}</button>`
+    );
     scroll.classList.toggle("is-fill", FILL.has(page));
-    doc.innerHTML = PAGES[page](anim);
+    const body = PAGES[page](anim),
+      dialog = dlgHtml(dlg === shownDlg);
+    draw(doc, body);
     if (entering) {
       doc.classList.remove("is-entering");
       void doc.offsetWidth;
@@ -1526,11 +1780,12 @@ export function initSettings({
       el.toasts.innerHTML = toastHtml;
       shownToast = toastHtml;
     }
-    el.dlg.innerHTML = dlgHtml(dlg === shownDlg);
+    draw(el.dlg, dialog);
     shownDlg = dlg;
     playSegs(root, prev);
     playSwitches(root, prevSw);
     P().afterRender(root);
+    if (quiet) return;
     root.querySelectorAll<HTMLElement>("[data-st-autoin]").forEach((t) => fitInput(t, 300));
     scroll.scrollTop = top;
     if (!entering)
@@ -1582,44 +1837,98 @@ export function initSettings({
     mdDetail = false;
     if (navOpen) setNav(false);
     flash = null;
+    if (p === "data")
+      store.call("get_storage", {}).then(
+        (out) => {
+          sizes = out;
+          if (isOpen() && page === "data") render(true);
+        },
+        () => {} // 大きさが分からなくても、ほかの設定は使える
+      );
   }
   function toast(html: string): void {
+    // 設定を閉じたあとに終わった仕事は、窓の知らせで伝える
+    if (!isOpen() || closing) return void showToast(`<div class="itm-toast">${html}</div>`);
     toastHtml = `<div class="st-toast">${html}<span class="line"></span></div>`;
     clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => {
       toastHtml = "";
-      if (isOpen()) render();
+      quiet();
     }, 4000);
   }
-  // 少し待ってから終わる（デモ：つなぐ・確かめる・更新）
-  function later(key: string, fn: () => void, ms = 1400): void {
+  // 考え中を少し見せてから、裏に頼む（ブラウザを待つ、調べる、更新する）
+  // here：頼んだときの場所を、まだ見ているか（ask と同じ）
+  function later<T>(
+    key: string,
+    title: string,
+    work: () => Promise<T>,
+    after?: (out: T, here: boolean) => void,
+    ms = 1400,
+    onFail: (error: unknown, here: boolean) => void = (error) => sorry(title, error)
+  ): void {
+    if (busy === key) return;
     busy = key;
+    const still = place();
     render();
+    const opened = menu,
+      writing = inField();
     setTimeout(() => {
-      busy = null;
-      fn();
-      if (isOpen()) render();
+      let here = false;
+      work()
+        .then(
+          (out) => {
+            here = still();
+            after?.(out, here);
+          },
+          (error: unknown) => {
+            here = still();
+            onFail(error, here);
+          }
+        )
+        .finally(() => {
+          if (busy === key) busy = null;
+          // 待っているあいだに開いたメニューと、書いている途中の欄は、そのまま
+          whenTyped(() => {
+            if (!here || menu !== opened || inField() !== writing) quiet();
+            else if (isOpen()) render();
+          });
+        });
     }, ms);
   }
-  function setPref<K extends PrefKey>(k: K, val: Prefs[K]): void {
-    v[k] = val;
-    save();
-    if (k === "theme") applyTheme(v.theme);
-    onPrefs(k);
+  function change(changes: Partial<Settings>): void {
+    store.call("set_setting", { changes }).then(
+      () => isOpen() && render(true),
+      (error: unknown) => sorry("Settings", error)
+    );
   }
-  const resetPref = <K extends PrefKey>(k: K): void => setPref(k, DEF[k]);
+  const resetPrefs = (keys: SettingKey[]): void => change(Object.fromEntries(keys.map((k) => [k, DEF[k]])));
   // 押した行の値で変える（知らない値なら、何もしない）
   function pickPref<K extends ChoiceKey>(k: K, val: string): void {
     const to = PREF_CHOICES[k].find((c) => c === val);
-    if (to !== undefined) setPref(k, to);
+    if (to !== undefined) change({ [k]: to });
   }
-  function fixed(): void {
-    onChange();
+  // 新しいスレッドのモデル。許可だけは、エンジンごとのはじめの値として残す
+  function saveModel(): void {
+    const { engine, model, effort, speed, permission } = picker.choice(),
+      now = v().default_model;
+    if (JSON.stringify({ engine, model, effort, speed }) !== JSON.stringify(now))
+      change({ default_model: { engine, model, effort, speed } });
+    const g = store.engine(engine);
+    if (picker.picked && g && g.default_permission !== permission) {
+      picker.picked = null;
+      saveEngine(g, { default_permission: permission });
+    }
   }
-  function dropNotice(id: string): void {
-    const i = NOTICES.findIndex((n) => n.id === id);
-    if (i >= 0) NOTICES.splice(i, 1);
-  }
+  const saveEngine = (g: EngineInfo, changes: Omit<OpInput<"save_engine">, "engine_id">): void =>
+    ask(`eng:${g.id}`, engName(g), () => store.call("save_engine", { engine_id: g.id, ...changes }));
+  const saveConn = (c: Connector, changes: Omit<OpInput<"save_connector">, "connector_id">): void =>
+    ask(`con:${c.id}`, SOURCES[c.service].name, () =>
+      store.call("save_connector", { connector_id: c.id, ...changes })
+    );
+  // API key を選んだときだけ、鍵の欄を出す
+  const needsSecret = (): boolean => form.how === "url" && form.auth === "key";
+  const mcpReady = (): boolean =>
+    !!form.name.trim() && !!form.where.trim() && (!needsSecret() || form.secret.trim().length >= 4);
 
   function close(): void {
     if (!isOpen() || closing) return;
@@ -1631,30 +1940,41 @@ export function initSettings({
       root.classList.remove("is-closing");
       root.innerHTML = "";
       shownMail.clear();
+      made = null;
       closing = false;
       lastFocus?.focus({ preventScroll: true });
     }, 170);
   }
-  // 決まりを足す・直す。どの組に入るかは、書いた文から決める
+  const ruleKey = (f: RuleForm): string => (f.rule ? `rule:${f.rule.id}` : "rule");
+  // 決まりを足す・直す。どの組に入るかは、書いた文から裏が決める
   function saveRule(): void {
-    const text = ruleForm?.text.trim();
-    if (!ruleForm || !text) return;
-    const kind: Rule["kind"] = /出さない|隠す|要らない|非表示/.test(text)
-      ? "hide"
-      : /Urgent|High|Low|優先|上げ|下げ/.test(text)
-        ? "priority"
-        : "recommendation";
-    const old = ruleForm.id === undefined ? undefined : ruleBy(ruleForm.id),
-      id = old?.id || ++seq;
-    if (old) Object.assign(old, { text, kind });
-    else RULES.push({ id, kind, text, from: "You wrote this", on: true });
-    ruleForm = null;
-    dlg = null;
-    flash = "rule" + id;
-    render();
+    const f = ruleForm,
+      text = f?.text.trim();
+    if (!f || !text || isRunning("rule")) return;
+    const sent = press({ key: ruleKey(f), read: () => ({ text: f.text, refs: [] }), write: () => {} }),
+      made = { id: f.rule?.id ?? null, text, enabled: f.rule?.enabled ?? true };
+    ask(
+      "rule",
+      "Rules",
+      () => sent.send("save_rule", () => made),
+      (out, here) => {
+        // もう閉じていたら、そのまま
+        if (!out || ruleForm !== f) return;
+        const other = sent.rewritten && !made.id;
+        if (f.text === sent.text && !other) {
+          closeRule();
+          if (here) flash = "rule" + out.rule.id;
+        }
+        // 待っているあいだに書き足していたら、閉じずに残す。続きは、いま作ったものへの直し
+        // （全部消して書き直していたら、これから足す別のもの）
+        else if (!other) f.rule = out.rule;
+      }
+    );
   }
   function openRule(r?: Rule): void {
-    ruleForm = { id: r?.id, text: r?.text || "" };
+    ruleForm = { rule: r, text: r?.text || "" };
+    // 前に開いたときの番号は、アプリを開き直したあとにも残っている
+    tries.forget(ruleKey(ruleForm));
     menu = null;
     dlg = "rule";
     render();
@@ -1662,131 +1982,230 @@ export function initSettings({
     t?.focus();
     t?.setSelectionRange(t.value.length, t.value.length);
   }
-  function copyIt(k: string): void {
-    const kind = oneOf(keysOf(OUTSIDE.howto), k.replace(/^howto-/, ""));
-    copyText(
-      kind
-        ? OUTSIDE.howto[kind][3].replace("{key}", OUTSIDE.key)
-        : ENGINES.map((g) => (g.missing && "inst-" + g.id === k ? g.install : "")).join("")
-    );
+  // 小窓を閉じると、書いた文もなくなる。次に書くものは、同じ文でも別のもの
+  function closeRule(): void {
+    if (ruleForm) wrote(ruleKey(ruleForm), { text: "", refs: [] });
+    ruleForm = dlg = null;
+  }
+  function copied1(k: string, text: string): void {
+    copyText(text);
     copied = k;
-    render();
-    // デモ：貼りつけたことにして、少しあとにつながる
-    if (kind) {
-      const [name, l] = OUTSIDE.howto[client],
-        level = connLevel;
-      setTimeout(() => {
-        if (dlg !== "connect") return;
-        const id = `new${++seq}`;
-        OUTSIDE.clients.unshift({ id, logo: l, name, level, on: true, last: "just now" });
-        dlg = null;
-        flash = "cl-" + id;
-        toast(`<b>${esc(name)}</b><div class="tr">Connected</div>`);
-        if (isOpen()) render();
-      }, 2400);
-    }
+    quiet();
     setTimeout(() => {
       copied = null;
-      if (isOpen()) render();
+      quiet();
     }, 1500);
+  }
+  function copyIt(k: string): void {
+    const kind = oneOf(APP_KINDS, k.replace(/^howto-/, ""));
+    if (!kind) return copied1(k, store.data.engines.find((g) => "inst-" + g.id === k)?.install_command ?? "");
+    const level = connLevel;
+    const write = ({ url, key }: { url: string; key: string }): void =>
+      copied1(k, HOWTO[kind].code.replace("{url}", url).replace("{key}", key));
+    if (made?.kind === kind && made.level === level) return write(made);
+    // 鍵は、写すときに作る。上限や相手を選び直したら、前の鍵は使えなくする
+    const old = made;
+    ask(
+      "app",
+      HOWTO[kind].name,
+      async () => {
+        const out = await store.call("connect_app", { kind, level });
+        if (old && store.data.client_apps.some((c) => c.id === old.id && c.state === "waiting"))
+          await store.call("remove_app", { app_id: old.id });
+        return out;
+      },
+      ({ app, key, endpoint: url }) => {
+        made = { kind, level, id: app.id, key, url };
+        write(made);
+      }
+    );
+  }
+  // 渡した鍵で、アプリがつながった（I22）
+  function appArrived(): void {
+    const c = made && store.data.client_apps.find((x) => x.id === made?.id && x.state === "connected");
+    if (!c) return;
+    made = null;
+    toast(`<b>${esc(c.name)}</b><div class="tr">Connected</div>`);
+    if (dlg !== "connect") return;
+    dlg = null;
+    flash = "cl-" + c.id;
+    render();
   }
 
   // アプリをつなぐ。鍵が要るもの（Gmail・X など）は、先に鍵の欄を出す
-  function connect(src: AppKey): void {
-    const A = APP_CATALOG[src],
-      mine = CONNECTIONS.some((c) => c.source === src);
-    return later("add-" + src, () => {
-      const id = `con_${++seq}`,
-        only = keyFor?.only;
-      CONNECTIONS.push({
-        id,
-        source: src,
-        account: String(mine ? A.alt : A.account),
-        state: "connected",
-        on: true,
-        feed: A.feeds[0][0],
-        scope: A.scope ? [...A.scope[1]] : undefined,
-        agents: true,
-        checked: "just now"
-      });
-      dlg = null;
-      keyFor = null;
-      page = "apps";
-      appSel = id;
-      flash = null;
-      fixed();
-      if (only) return close();
-      toast(
-        `<b>${esc(SOURCES[src].name)} connected</b><div class="tr">${mine ? "Another account added" : "Things start coming into Inbox"}</div>`
-      );
-    });
-  }
-  // デモ：4文字より短い鍵は、つなげなかったことにする
-  function tryKey(): void {
-    const kf = keyFor;
-    if (!kf) return;
-    if ((kf.v.at(-1) ?? "").trim().length >= 4) return connect(kf.src);
-    return later(
-      "add-" + kf.src,
-      () => {
-        if (keyFor) keyFor.bad = true;
+  function connect(src: Service, keys: string[] = []): void {
+    const first = !store.data.connectors.some((c) => c.service === src),
+      only = keyFor?.only || closeAfter,
+      kf = keyFor,
+      name = SOURCES[src].name;
+    const names = isKeyed(src) ? CONNECT_FIELDS[src].map((f) => f.name) : [];
+    // 送るのは、押したときに書いてあった鍵
+    const fields = Object.fromEntries(names.map((n, i) => [n, keys[i] ?? ""]));
+    later(
+      "add-" + src,
+      name,
+      () =>
+        store.call("connect", {
+          service: src,
+          method: CONNECT_METHOD[src],
+          fields
+        }),
+      ({ connector }, here) => {
+        if (here) {
+          dlg = null;
+          keyFor = null;
+          page = "apps";
+          appSel = connector.id;
+          flash = null;
+          closeAfter = false;
+          if (only) return close();
+        }
+        toast(
+          `<b>${esc(name)} connected</b><div class="tr">${first ? "Things start coming into Inbox" : "Another account added"}</div>`
+        );
       },
-      900
+      isKeyed(src) ? 900 : 1400,
+      (error, here) => {
+        // 鍵がちがう：欄を赤くして、打ち直せるようにする（E08）。もう閉じていたら、知らせだけ
+        if (here) closeAfter = false;
+        if (here && kf) kf.bad = true;
+        else sorry(name, error);
+      }
     );
   }
+  const isKeyed = (src: Service): src is KeyedApp => Object.hasOwn(KEY_FORMS, src);
 
   // 選ぶ箱（dd）で選んだとき。id は箱の名前
   function pickValue(id: string, val: string): void {
     const time = oneOf(TIME_KEYS, id),
-      choice = oneOf(keysOf(PREF_CHOICES), id);
-    const mode = oneOf(
+      choice = oneOf(keysOf(PREF_CHOICES), id),
+      mode = oneOf(
         MODES.map(([k]) => k),
         val
       ),
+      level = oneOf(
+        SEND_LEVELS.map(([k]) => k),
+        val
+      ),
       a = newAuto;
-    if (time) setPref(time, val);
-    else if (choice) pickPref(choice, val);
-    else if (id.startsWith("feed-")) {
-      const c = connBy(id.slice(5)),
-        feed = c && APP_CATALOG[c.source].feeds.find(([k]) => k === val);
-      if (feed) c.feed = feed[0];
-    } else if (id.startsWith("am")) {
-      const auto = autoBy(Number(id.slice(2)));
-      if (auto && mode) auto.mode = mode;
-    } else if (a && id === "ed-freq")
-      a.repeat.freq =
+    const of = (head: string): string | undefined =>
+      id.startsWith(head) ? id.slice(head.length) : undefined;
+    if (time) return change({ [time]: val });
+    if (choice) return pickPref(choice, val);
+    if (a && id === "ed-freq")
+      a.repeat.kind =
         oneOf(
           REPEAT.map(([k]) => k),
           val
-        ) ?? a.repeat.freq;
-    else if (a && id === "ed-date") a.repeat.date = val;
-    else if (a && id === "ed-every") a.repeat.every = val;
+        ) ?? a.repeat.kind;
+    else if (a && id === "ed-date") a.repeat.date = DATES.find((d) => String(d) === val) ?? a.repeat.date;
+    else if (a && id === "ed-every") a.repeat.every = EVERY.find((n) => String(n) === val) ?? a.repeat.every;
     else if (a && id === "ed-time") a.repeat.time = val;
     else if (a && id === "ed-mode") a.mode = mode ?? a.mode;
-    else if (id.startsWith("perm-")) {
-      const p = oneOf(keysOf(PROVIDERS), id.slice(5)),
-        perm = oneOf(
-          PERMS.map((x) => x.id),
-          val
-        );
-      if (p && perm) PERM_DEFAULT[p] = perm;
-    } else if (id.startsWith("snd-")) {
-      const [s, who = ""] = id.slice(4).split("|");
-      const src = oneOf(keysOf(APP_CATALOG), s),
-        level = oneOf(
-          SEND_LEVELS.map(([k]) => k),
-          val
-        );
-      if (src && level) setSendLevel(src, who, level, who === APP_CATALOG[src].own ? who : "Replies");
-    } else if (id.startsWith("lv-")) {
-      const c = OUTSIDE.clients.find((x) => x.id === id.slice(3)),
-        level = oneOf(
-          LEVELS.map(([k]) => k),
-          val
-        );
-      if (c && level) c.level = level;
-    }
+    const conn = connBy(of("feed-")),
+      feed = conn && APPS[conn.service].feeds.find(([k]) => k === val);
+    if (conn && feed) saveConn(conn, { feed: feed[0] });
+    const auto = autoBy(of("am"));
+    if (auto && mode) changeAuto(auto, { mode });
+    const g = engineBy(of("perm-")),
+      perm = oneOf(
+        PERMS.map((x) => x.id),
+        val
+      );
+    if (g && perm) saveEngine(g, { default_permission: perm });
+    const app = store.data.client_apps.find((x) => x.id === of("lv-")),
+      can = oneOf(
+        LEVELS.map(([k]) => k),
+        val
+      );
+    if (app && can)
+      ask(`app:${app.id}`, app.name, () => store.call("set_app_level", { app_id: app.id, level: can }));
+    // 任せる範囲。相手ごとのものと、自分から出すもの（投稿・マージ）
+    const person = store.data.policies.find((q) => q.id === of("snd-"));
+    if (person && level) setPolicy(person.connector_id, person.kind, person.target, level);
+    const mine = connBy(of("own-")),
+      own = mine && APPS[mine.service].own;
+    if (mine && own && level) setPolicy(mine.id, own.kind, null, level);
   }
+  // 空の小窓から足すものは、前に足したものとは別のもの
+  function newForm(edit?: McpServer): void {
+    form = freshForm();
+    if (edit)
+      Object.assign(form, {
+        name: edit.name,
+        how: edit.local ? "cmd" : "url",
+        where: edit.local ? "" : edit.address,
+        edit
+      });
+    tries.forget(mcpKey(form));
+  }
+  const mcpKey = (f: McpForm): string => (f.edit ? `mcp:${f.edit.id}` : "mcp");
+  // 出ている欄が全部空になったら、次に書くものは別のもの（しまった鍵の欄は数えない）
+  type McpField = "name" | "where" | "secret";
+  function noteMcp(at?: McpField): void {
+    const shown: McpField[] = needsSecret() ? ["name", "where", "secret"] : ["name", "where"];
+    wrote(
+      mcpKey(form),
+      { text: shown.map((k) => form[k]).join(""), refs: [] },
+      shown.some((k) => k !== at && form[k])
+    );
+  }
+  function saveMcp(): void {
+    const f = form,
+      { edit } = f;
+    if (isRunning("mcp")) return;
+    const look = (): string => JSON.stringify([f.name, f.how, f.where, f.auth, f.secret]),
+      before = look(),
+      sent = press(
+        { key: mcpKey(f), read: () => ({ text: f.name + f.where, refs: [] }), write: () => {} },
+        { secret: true }
+      ),
+      made = {
+        id: edit?.id ?? null,
+        name: f.name.trim(),
+        address: f.where.trim(),
+        local: f.how === "cmd",
+        enabled: edit?.enabled ?? true,
+        secret: needsSecret() ? f.secret.trim() : null
+      };
+    ask(
+      "mcp",
+      made.name,
+      () =>
+        sent
+          .send("save_mcp", () => made)
+          .catch((error: unknown) => {
+            // 小窓は開いたまま、理由を欄の下に出す
+            if (form !== f || dlg !== "addMcp") throw error;
+            f.bad = failText(error, { at: made.name });
+            quiet();
+            return undefined;
+          }),
+      (out, here) => {
+        if (!out) return;
+        const { server } = out;
+        // 待っているあいだに直していたら、閉じずに残す。続きは、いま足したものへの直し
+        // （全部消して書き直していたら、これから足す別のもの）
+        const other = sent.rewritten && !edit;
+        if (here && (other || look() !== before)) {
+          if (!other) f.edit = server;
+        } else if (here) {
+          dlg = null;
+          page = "mcp";
+          flash = "mcp-" + server.id;
+        }
+        toast(
+          `<b>${esc(server.name)} ${edit ? "saved" : "added"}</b><div class="tr">${server.state === "needs_sign_in" ? "Sign in to finish" : "Every agent can use it"}</div>`
+        );
+      }
+    );
+  }
+  const setPolicy = (
+    connector_id: string,
+    kind: Policy["kind"],
+    target: string | null,
+    level: Policy["level"]
+  ): void => ask("policy", "Sending", () => store.call("set_policy", { connector_id, kind, target, level }));
 
   // ---------- 操作 ----------
   root.addEventListener("click", (e) => {
@@ -1800,30 +2219,31 @@ export function initSettings({
           menu = null;
           return render();
         }
-        ruleForm = null;
-        dlg = null;
+        closeRule();
         return render();
       }
       const go = at("[data-st-dlg]");
       if (go) {
         dlg = oneOf(DIALOGS, go.dataset.stDlg) ?? null;
-        form = freshForm();
+        newForm();
         return render();
       }
       const hw = at("[data-st-how]");
       if (hw) {
         form.how = hw.dataset.stHow === "cmd" ? "cmd" : "url";
+        noteMcp();
         return render();
       }
       const au = at("[data-st-auth]");
       if (au) {
         form.auth = au.dataset.stAuth === "key" ? "key" : "auto";
+        noteMcp();
         return render();
       }
       // アプリをつなぐ（Other apps）
       const cl = at("[data-st-client]");
       if (cl) {
-        client = oneOf(keysOf(OUTSIDE.howto), cl.dataset.stClient) ?? client;
+        client = oneOf(APP_KINDS, cl.dataset.stClient) ?? client;
         return render();
       }
       const lvb = at("[data-st-level]");
@@ -1837,17 +2257,16 @@ export function initSettings({
       }
       const cpy = at("[data-st-copy]");
       if (cpy) return copyIt(cpy.dataset.stCopy ?? "");
-      const cn = at("[data-st-connect]:not([disabled])"),
-        src = oneOf(keysOf(APP_CATALOG), cn?.dataset.stConnect);
+      const src = oneOf(keysOf(APPS), at("[data-st-connect]:not([disabled])")?.dataset.stConnect);
       if (src) {
-        if (APP_KEYS[src]) {
-          keyFor = { src, v: [] };
-          dlg = "appKey";
-          render();
-          return root.querySelector<HTMLElement>("[data-st-key]")?.focus();
-        }
-        return connect(src);
+        if (!isKeyed(src)) return connect(src);
+        keyFor = { src, v: [] };
+        dlg = "appKey";
+        render();
+        return root.querySelector<HTMLElement>("[data-st-key]")?.focus();
       }
+      // 鍵を作るページは、いつものブラウザで開く（窓の外へ出すのは裏の仕事）
+      if (at("[data-st-keylink]") && keyFor) return void window.open(KEY_FORMS[keyFor.src].url);
       if (at("[data-st-keyback]")) {
         if (keyFor?.only) {
           dlg = null;
@@ -1856,27 +2275,8 @@ export function initSettings({
         dlg = "addApp";
         return render();
       }
-      if (at("[data-st-keyok]")) return tryKey();
-      if (at("[data-st-addmcp]")) {
-        const m: McpServer = {
-          id: form.name.trim(),
-          where: form.how === "url" ? form.where.trim() : "Runs on this Mac",
-          local: form.how === "cmd",
-          state: form.how === "cmd" ? "local" : form.auth === "key" ? "signed" : "need",
-          on: true
-        };
-        if (form.edit) {
-          const i = MCP_SERVERS.findIndex((x) => x.id === form.edit);
-          if (i >= 0) MCP_SERVERS[i] = m;
-        } else MCP_SERVERS.push(m);
-        dlg = null;
-        page = "mcp";
-        flash = "mcp-" + m.id;
-        toast(
-          `<b>${esc(m.id)} ${form.edit ? "saved" : "added"}</b><div class="tr">${m.state === "need" ? "Sign in to finish" : "Every agent can use it"}</div>`
-        );
-        return render();
-      }
+      if (at("[data-st-keyok]")) return keyFor ? connect(keyFor.src, keyFor.v) : undefined;
+      if (at("[data-st-addmcp]")) return saveMcp();
       if (dlg !== "rule") return;
     }
     if (t.matches("[data-st-out]") || at("[data-st-close]")) return close();
@@ -1896,7 +2296,10 @@ export function initSettings({
       P().open();
       return render();
     }
-    if (P().click(t, menu === "model")) return render();
+    if (P().click(t, menu === "model")) {
+      if (!newAuto) saveModel();
+      return render();
+    }
     // 作る画面の書く欄：＋（画像）・マイク
     if (newAuto) {
       if (at("[data-ak-attach]")) {
@@ -1910,7 +2313,11 @@ export function initSettings({
       }
       const ur = at("[data-st-unref]");
       if (ur) {
-        newAuto.refs.splice(Number(ur.dataset.stUnref), 1);
+        // 前に付けたものが先、いま付けたものが後ろに並んでいる
+        const n = Number(ur.dataset.stUnref);
+        if (n < newAuto.kept.length) newAuto.kept = newAuto.kept.filter((_, i) => i !== n);
+        else letGo(newAuto.refs.splice(n - newAuto.kept.length, 1));
+        noteAuto(newAuto);
         return render();
       }
       if (at("[data-ak-mic]")) {
@@ -1926,14 +2333,8 @@ export function initSettings({
     }
     if (at("[data-st-q]")) return;
     const rs = at("[data-st-reset]")?.dataset.stReset;
-    if (isPrefKey(rs)) {
-      resetPref(rs);
-      return render();
-    }
-    if (at("[data-st-restore]")) {
-      (PAGE_KEYS[page] || []).forEach((k) => resetPref(k));
-      return render();
-    }
+    if (isPrefKey(rs)) return resetPrefs([rs]);
+    if (at("[data-st-restore]")) return resetPrefs(PAGE_KEYS[page] ?? []);
 
     // ⋯ のメニューの中身
     const ac = at("[data-st-act]");
@@ -1941,57 +2342,61 @@ export function initSettings({
       const m = menu ?? "",
         act = ac.dataset.stAct;
       menu = null;
-      if (m.startsWith("ax")) {
-        const a = autoBy(Number(m.slice(2)));
-        if (!a) return render();
-        if (act === "edit") return openAuto(a.id);
-        if (act === "run")
-          return later(
-            "auto" + a.id,
-            () => {
-              a.status = "Last ran just now";
-              toast(`<b>Ran it</b><div class="tr">${esc(a.text.slice(0, 18))}…</div>`);
-            },
-            1500
-          );
-        if (act === "del") AUTOMATIONS.splice(AUTOMATIONS.indexOf(a), 1);
-        if (act === "open" && a.thread) {
-          close();
-          return onOpenThread(a.thread);
-        }
-      }
-      if (m.startsWith("ox-"))
-        OUTSIDE.clients.splice(
-          OUTSIDE.clients.findIndex((c) => c.id === m.slice(3)),
-          1
+      const of = (head: string): string | undefined =>
+        m.startsWith(head) ? m.slice(head.length) : undefined;
+      const a = autoBy(of("ax")),
+        app = store.data.client_apps.find((c) => c.id === of("ox-")),
+        s = mcpBy(of("mm-")),
+        r = ruleBy(of("rm-"));
+      if (a && act === "edit") return openAuto(a);
+      if (a && act === "run")
+        return later(
+          "auto" + a.id,
+          a.text,
+          () => store.call("run_automation", { automation_id: a.id }),
+          () => toast(`<b>Ran it</b><div class="tr">${esc(a.text.slice(0, 18))}…</div>`),
+          1500
         );
-      if (m.startsWith("mm-")) {
-        const s = mcpBy(m.slice(3));
-        if (!s) return render();
-        if (act === "toggle") s.on = !s.on;
-        if (act === "remove") MCP_SERVERS.splice(MCP_SERVERS.indexOf(s), 1);
-        if (act === "edit") {
-          form = {
-            name: s.id,
-            how: s.local ? "cmd" : "url",
-            where: s.local ? "" : s.where,
-            auth: "auto",
-            edit: s.id
-          };
-          dlg = "addMcp";
-        }
+      if (a && act === "del") {
+        // 消したあとで、同じ例からもう一度作れるように
+        const ex = AUTOMATION_EXAMPLES.find((x) => x.text === a.text);
+        ask(
+          `auto:${a.id}`,
+          a.text,
+          () => store.call("delete_automation", { automation_id: a.id }),
+          () => ex && tries.forget(`auto-example:${ex.id}`)
+        );
       }
-      if (m.startsWith("rm-")) {
-        const id = Number(m.slice(3));
-        if (act === "edit") return openRule(ruleBy(id));
-        if (act === "delete") {
-          RULES.splice(
-            RULES.findIndex((r) => r.id === id),
-            1
-          );
-          toast("<b>Rule deleted</b>");
-        }
+      if (a?.first_item_id && act === "open") {
+        close();
+        return onOpenThread(a.first_item_id);
       }
+      if (app && act === "remove")
+        ask(`app:${app.id}`, app.name, () => store.call("remove_app", { app_id: app.id }));
+      if (s && act === "toggle")
+        ask(`mcp:${s.id}`, s.name, () =>
+          store.call("save_mcp", {
+            id: s.id,
+            name: s.name,
+            address: s.address,
+            local: s.local,
+            enabled: !s.enabled,
+            secret: null
+          })
+        );
+      if (s && act === "remove") ask(`mcp:${s.id}`, s.name, () => store.call("delete_mcp", { mcp_id: s.id }));
+      if (s && act === "edit") {
+        newForm(s);
+        dlg = "addMcp";
+      }
+      if (r && act === "edit") return openRule(r);
+      if (r && act === "delete")
+        ask(
+          `rule:${r.id}`,
+          "Rules",
+          () => store.call("delete_rule", { rule_id: r.id }),
+          () => toast("<b>Rule deleted</b>")
+        );
       return render();
     }
     const sd = oneOf(
@@ -2005,46 +2410,45 @@ export function initSettings({
     const mu = at("[data-st-multi]");
     if (mu) {
       const [id = "", val = ""] = (mu.dataset.stMulti ?? "").split("|");
-      const c = connBy(id.slice(6)),
-        all = c && APP_CATALOG[c.source].scope?.[1];
-      if (!c || !all) return;
-      const sel = c.scope || [...all];
-      c.scope = sel.includes(val)
-        ? sel.filter((x) => x !== val)
-        : all.filter((x) => sel.includes(x) || x === val);
-      return render();
+      const c = connBy(id.slice(6));
+      if (c)
+        saveConn(c, {
+          scopes: c.scopes.filter((x) => x.selected !== (x.name === val)).map((x) => x.name)
+        });
+      return;
     }
     const s = at("[data-st-sw]");
     if (s) {
       const k = s.dataset.stSw ?? "";
-      if (k.startsWith("eng-")) {
-        const g = engineBy(k.slice(4));
-        if (g) g.on = !g.on;
-      } else if (k.startsWith("model|")) {
-        const [, id, n = ""] = k.split("|");
-        const g = engineBy(id);
-        if (g) g.hidden = g.hidden.includes(n) ? g.hidden.filter((x) => x !== n) : [...g.hidden, n];
-      } else if (k.startsWith("on-")) {
-        const c = connBy(k.slice(3));
-        if (c) c.on = !c.on;
-      } else if (k.startsWith("ag-")) {
-        const c = connBy(k.slice(3));
-        if (c) c.agents = !c.agents;
-      } else if (/^auto\d+$/.test(k)) {
-        const a = autoBy(Number(k.slice(4)));
-        if (a) a.on = !a.on;
-      } else if (k.startsWith("rule")) {
-        const r = ruleBy(Number(k.slice(4)));
-        if (r) r.on = !r.on;
-      } else if (k === "outside") outside = !outside;
-      else if (k.startsWith("cl-")) {
-        const c = OUTSIDE.clients.find((x) => x.id === k.slice(3));
-        if (c) c.on = !c.on;
-      } else {
-        const key = oneOf(SWITCH_KEYS, k);
-        if (key) setPref(key, !v[key]);
-      }
-      return render();
+      const of = (head: string): string | undefined =>
+        k.startsWith(head) ? k.slice(head.length) : undefined;
+      const [engine, model = ""] = (of("model|") ?? "").split("|");
+      const g = engineBy(of("eng-")),
+        gm = engineBy(engine),
+        on = connBy(of("on-")),
+        ag = connBy(of("ag-")),
+        a = autoBy(of("auto")),
+        r = ruleBy(of("rule")),
+        c = store.data.client_apps.find((x) => x.id === of("cl-")),
+        key = oneOf(SWITCH_KEYS, k);
+      if (g) saveEngine(g, { enabled: !g.enabled });
+      if (gm)
+        saveEngine(gm, {
+          hidden_models: gm.models.filter((x) => x.hidden !== (x.name === model)).map((x) => x.name)
+        });
+      if (on) saveConn(on, { enabled: !on.enabled });
+      if (ag) saveConn(ag, { agents_allowed: !ag.agents_allowed });
+      if (a) changeAuto(a, { enabled: !a.enabled });
+      if (r)
+        ask(`rule:${r.id}`, "Rules", () =>
+          store.call("save_rule", { id: r.id, text: r.text, enabled: !r.enabled })
+        );
+      if (c)
+        ask(`app:${c.id}`, c.name, () =>
+          store.call("pause_app", { app_id: c.id, paused: c.state === "connected" })
+        );
+      if (key) change({ [key]: !v()[key] });
+      return;
     }
     const mn = at("[data-st-menu]");
     if (mn) {
@@ -2070,15 +2474,11 @@ export function initSettings({
     if (st) {
       const [k, val = ""] = (st.dataset.stSet ?? "").split("|");
       if (k === "theme") pickPref(k, val);
-      return render();
+      return;
     }
     const pv = at("[data-st-prov]");
     if (pv && !at(".st-sw")) {
-      provSel =
-        oneOf(
-          ENGINES.map((g) => g.id),
-          pv.dataset.stProv
-        ) ?? provSel;
+      provSel = engineBy(pv.dataset.stProv)?.id ?? provSel;
       mdDetail = true;
       return render();
     }
@@ -2088,164 +2488,139 @@ export function initSettings({
       mdDetail = true;
       return render();
     }
-    const up = at("[data-st-update]");
-    if (up) {
-      const g = engineBy(up.dataset.stUpdate);
-      return (
-        g &&
-        later(
-          g.id,
-          () => {
-            g.ver = g.latest;
-          },
-          1600
-        )
+    const up = engineBy(at("[data-st-update]")?.dataset.stUpdate);
+    if (up)
+      return later(
+        up.id,
+        engName(up),
+        () => store.call("update_engine", { engine_id: up.id }),
+        undefined,
+        1600
       );
-    }
     if (at("[data-st-updall]"))
       return later(
         "checkall",
-        () => {
-          installed().forEach((g) => {
-            g.ver = g.latest;
-          });
-          checked = "just now";
-        },
+        "Providers",
+        () =>
+          Promise.all(
+            installed()
+              .filter(behind)
+              .map((g) => store.call("update_engine", { engine_id: g.id }))
+          ),
+        undefined,
         1600
       );
     if (at("[data-st-checkall]"))
-      return later(
-        "checkall",
-        () => {
-          checked = "just now";
-        },
-        1200
-      );
+      return later("checkall", "Providers", () => store.call("check_engines", {}), undefined, 1200);
     const rv = at("[data-st-reveal]");
     if (rv) {
       const k = rv.dataset.stReveal ?? "";
       if (!shownMail.delete(k)) shownMail.add(k);
       return render();
     }
-    const eo = at("[data-st-engout]");
-    if (eo) {
-      const g = engineBy(eo.dataset.stEngout);
-      if (!g) return;
-      g.out = true;
-      toast(`<b>Signed out of ${PROVIDERS[g.p].name}</b><div class="tr">${esc(g.plan)}</div>`);
-      return render();
-    }
-    const ei = at("[data-st-engin]");
-    if (ei) {
-      const g = engineBy(ei.dataset.stEngin);
-      return (
-        g &&
-        later("in-" + g.id, () => {
-          g.out = false;
-          toast(`<b>Signed in to ${PROVIDERS[g.p].name}</b><div class="tr">${esc(g.plan)}</div>`);
-        })
+    const eo = engineBy(at("[data-st-engout]")?.dataset.stEngout);
+    if (eo)
+      return ask(
+        `eng:${eo.id}`,
+        engName(eo),
+        () => store.call("sign_out_engine", { engine_id: eo.id }),
+        () => toast(`<b>Signed out of ${engName(eo)}</b><div class="tr">${esc(eo.plan ?? "")}</div>`)
       );
-    }
-    const rc = at("[data-st-recheck]");
+    const ei = engineBy(at("[data-st-engin]")?.dataset.stEngin);
+    if (ei)
+      return later(
+        "in-" + ei.id,
+        engName(ei),
+        () => store.call("sign_in_engine", { engine_id: ei.id }),
+        () => toast(`<b>Signed in to ${engName(ei)}</b><div class="tr">${esc(ei.plan ?? "")}</div>`)
+      );
+    const rc = engineBy(at("[data-st-recheck]")?.dataset.stRecheck);
     if (rc)
       return later(
-        rc.dataset.stRecheck ?? "",
-        () => toast('<b>Not found yet</b><div class="tr">Run the command, then check again</div>'),
+        rc.id,
+        engName(rc),
+        () => store.call("check_engines", {}),
+        () => {
+          if (engineBy(rc.id)?.state === "not_installed")
+            toast('<b>Not found yet</b><div class="tr">Run the command, then check again</div>');
+        },
         1200
       );
     if (at("[data-st-addprov]")) {
-      provSel = "opencode";
+      // 1つも知らないときは、探すところから
+      if (!store.data.engines.length)
+        return later("checkall", "Providers", () => store.call("check_engines", {}), undefined, 1200);
+      provSel = store.data.engines.find((g) => g.state === "not_installed")?.id ?? provSel;
       return render();
     }
-    const rcn = at("[data-st-reconnect]");
-    if (rcn) {
-      const c = connBy(rcn.dataset.stReconnect);
-      return (
-        c &&
-        later(c.id, () => {
-          c.state = "connected";
-          c.checked = "just now";
-          dropNotice(c.id);
+    const rcn = connBy(at("[data-st-reconnect]")?.dataset.stReconnect);
+    if (rcn)
+      return later(
+        rcn.id,
+        SOURCES[rcn.service].name,
+        () => store.call("reconnect", { connector_id: rcn.id }),
+        () =>
           toast(
-            `<b>${esc(SOURCES[c.source].name)} reconnected</b><div class="tr">Things come into Inbox again</div>`
-          );
-          fixed();
-        })
+            `<b>${esc(SOURCES[rcn.service].name)} reconnected</b><div class="tr">Things come into Inbox again</div>`
+          )
       );
-    }
-    const ck = at("[data-st-check]");
-    if (ck) {
-      const c = connBy(ck.dataset.stCheck);
-      return (
-        c &&
-        later(
-          "chk-" + c.id,
-          () => {
-            c.checked = "just now";
-          },
-          1100
-        )
+    const ck = connBy(at("[data-st-check]")?.dataset.stCheck);
+    if (ck)
+      return later(
+        "chk-" + ck.id,
+        SOURCES[ck.service].name,
+        () => store.call("check_connector", { connector_id: ck.id }),
+        undefined,
+        1100
       );
-    }
     const an = at("[data-st-another]");
     if (an) {
       dlg = "addApp";
       return render();
     }
-    const off = at("[data-st-off]");
-    if (off) {
-      const c = connBy(off.dataset.stOff);
-      if (!c) return;
-      CONNECTIONS.splice(CONNECTIONS.indexOf(c), 1);
-      dropNotice(c.id);
-      toast(
-        `<b>${esc(SOURCES[c.source].name)} disconnected</b><div class="tr">Nothing comes in from it now</div>`
+    const off = connBy(at("[data-st-off]")?.dataset.stOff);
+    if (off)
+      return ask(
+        `con:${off.id}`,
+        SOURCES[off.service].name,
+        () => store.call("disconnect", { connector_id: off.id }),
+        () =>
+          toast(
+            `<b>${esc(SOURCES[off.service].name)} disconnected</b><div class="tr">Nothing comes in from it now</div>`
+          )
       );
-      render();
-      return fixed();
-    }
     const dl = at("[data-st-dlg]");
     if (dl) {
       dlg = oneOf(DIALOGS, dl.dataset.stDlg) ?? null;
-      form = freshForm();
+      newForm();
       render();
       root.querySelector<HTMLElement>("[data-st-f]")?.focus();
       return;
     }
-    const sg = at("[data-st-signin]");
-    if (sg) {
-      const m = mcpBy(sg.dataset.stSignin);
-      return (
-        m &&
-        later(m.id, () => {
-          m.state = "signed";
-        })
+    const sg = mcpBy(at("[data-st-signin]")?.dataset.stSignin);
+    if (sg) return later(sg.id, sg.name, () => store.call("sign_in_mcp", { mcp_id: sg.id }));
+    const f = found.get(at("[data-st-import]")?.dataset.stImport ?? "");
+    if (f)
+      return ask(
+        `mcp:${f.name}`,
+        f.name,
+        () =>
+          store.call("save_mcp", {
+            id: null,
+            name: f.name,
+            address: f.address,
+            local: f.local,
+            enabled: true,
+            secret: null
+          }),
+        ({ server }, here) => {
+          if (here) flash = "mcp-" + server.id;
+        }
       );
-    }
-    const im = at("[data-st-import]");
-    if (im) {
-      const f = FOUND_MCP.find((x) => x.id === im.dataset.stImport);
-      if (!f) return;
-      f.added = true;
-      MCP_SERVERS.push({
-        id: f.id,
-        where: f.where,
-        local: f.local,
-        state: f.local ? "local" : "signed",
-        on: true
-      });
-      flash = "mcp-" + f.id;
-      return render();
-    }
     const cp = at("[data-st-copy]");
     if (cp) return copyIt(cp.dataset.stCopy ?? "");
-    const ua = at("[data-st-unarch]");
-    const back = PROJECTS[ua?.dataset.stUnarch ?? ""];
-    if (back) {
-      back.archived = false;
-      render();
-      return fixed();
-    }
+    const ua = store.project(at("[data-st-unarch]")?.dataset.stUnarch);
+    if (ua) return ask(`proj:${ua.id}`, ua.name, () => store.call("restore_project", { project_id: ua.id }));
     const ep = at("[data-st-editproj]");
     if (ep) return onEditProject(ep.dataset.stEditproj ?? null, ep);
     const np = at("[data-st-newproj]");
@@ -2264,55 +2639,72 @@ export function initSettings({
     if (use) {
       const ex = AUTOMATION_EXAMPLES.find((x) => x.id === use.dataset.stUse);
       if (!ex) return;
-      ex.used = true;
-      const id = ++seq;
-      AUTOMATIONS.unshift({
-        id,
-        text: ex.text,
-        kind: ex.kind,
-        repeat: ex.repeat,
-        when: ex.when,
-        status: ex.status,
-        mode: v.defMode,
-        on: true
-      });
-      flash = "auto" + id;
-      el.scroll.scrollTop = 0;
-      toast(`<b>Automation added</b><div class="tr">${esc(ex.when)}</div>`);
-      return render();
+      if (isRunning("auto")) return;
+      autoPicker.start(v().default_model);
+      const sent = press(`auto-example:${ex.id}`),
+        made = {
+          id: null,
+          text: ex.text,
+          attachments: [],
+          keep_attachments: [],
+          repeat: ex.repeat,
+          match_text: ex.match_text,
+          mode: v().default_mode,
+          choice: autoPicker.choice(),
+          project_id: null,
+          enabled: true
+        };
+      return ask(
+        "auto",
+        "Automations",
+        () => sent.send("save_automation", () => made),
+        (out, here) => {
+          if (!out) return;
+          const { automation } = out;
+          if (here) flash = "auto" + automation.id;
+          if (here && el) el.scroll.scrollTop = 0;
+          toast(`<b>Automation added</b><div class="tr">${esc(whenOf(ex))}</div>`);
+        }
+      );
     }
     if (at("[data-st-newrule]")) return openRule();
     if (at("[data-st-addrule]")) return saveRule();
-    if (at("[data-st-export]")) {
-      toast('<b>Exported</b><div class="tr">octree-export.json</div>');
-      return render();
-    }
+    if (at("[data-st-export]"))
+      return ask(
+        "export",
+        "Export",
+        () => store.call("export_data", {}),
+        ({ path }) => {
+          // 場所を選ばずにやめたら、何も出さない
+          if (path) toast(`<b>Exported</b><div class="tr">${esc(path.split(/[/\\]/).pop() ?? path)}</div>`);
+        }
+      );
     if (at("[data-st-del]")) {
       confirmDel = true;
       return render();
     }
-    // すべて消す：はじめの状態で開き直す（はじめて開いたときの画面から）
-    if (at("[data-st-delyes]")) {
-      try {
-        Object.keys(localStorage)
-          .filter((k) => k.startsWith("octree."))
-          .forEach((k) => localStorage.removeItem(k));
-      } catch {
-        /* 消せなくても開き直す */
-      }
-      return location.reload();
-    }
+    // すべて消す。消えたら data.deleted が届いて、はじめの練習から開き直す
+    if (at("[data-st-delyes]")) return ask("delete", "Delete all data", () => store.call("delete_all", {}));
     if (at("[data-st-delno]")) {
       confirmDel = false;
       return render();
     }
     if (at("[data-st-checkupd]")) {
       updateState = "busy";
-      render();
-      setTimeout(() => {
-        updateState = "done";
-        if (isOpen()) render();
-      }, 1400);
+      return later(
+        "update",
+        APP_NAME,
+        async () => {
+          ({ version, latest } = await store.call("check_app_update", {}));
+          updateState = "done";
+        },
+        undefined,
+        1400,
+        (error) => {
+          updateState = "idle";
+          sorry(APP_NAME, error);
+        }
+      );
     }
   });
 
@@ -2325,10 +2717,15 @@ export function initSettings({
       return render();
     }
     if (t.dataset.stF) {
-      if (t.dataset.stF === "name") form.name = t.value;
-      else form.where = t.value;
+      const field = oneOf(["name", "where", "secret"], t.dataset.stF);
+      if (field) {
+        form[field] = t.value;
+        noteMcp(field);
+      }
+      form.bad = undefined;
+      root.querySelector(".st-err")?.remove();
       const b = root.querySelector<HTMLButtonElement>("[data-st-addmcp]");
-      if (b) b.disabled = !(form.name.trim() && form.where.trim());
+      if (b) b.disabled = !mcpReady();
       return;
     }
     if (t.matches("[data-st-key]")) {
@@ -2339,12 +2736,13 @@ export function initSettings({
       root.querySelector(".st-err")?.remove();
       t.removeAttribute("aria-invalid");
       const b = root.querySelector<HTMLButtonElement>("[data-st-keyok]");
-      if (b) b.disabled = !APP_KEYS[kf.src]?.fields.every((_, i) => kf.v[i]?.trim());
+      if (b) b.disabled = !KEY_FORMS[kf.src].labels.every((_, i) => kf.v[i]?.trim());
       return;
     }
     if (t.matches("[data-st-rulein]")) {
       if (!ruleForm) return;
       ruleForm.text = t.value;
+      wrote(ruleKey(ruleForm), { text: t.value, refs: [] });
       fitInput(t, 160);
       const b = root.querySelector<HTMLButtonElement>("[data-st-addrule]");
       if (b) b.disabled = !t.value.trim();
@@ -2353,9 +2751,10 @@ export function initSettings({
     if (t.matches("[data-st-autoin]")) {
       if (!newAuto) return;
       newAuto.text = t.value;
+      noteAuto(newAuto);
       fitInput(t, 300);
       const b = root.querySelector<HTMLButtonElement>("[data-st-autosave]");
-      if (b) b.disabled = !newAuto.text.trim() && !newAuto.refs.length;
+      if (b) b.disabled = !canSave(newAuto);
       return;
     }
     P().input(t, root);
@@ -2369,74 +2768,85 @@ export function initSettings({
   });
   root.addEventListener("change", (e) => {
     const t = inputAt(e, "[data-ak-file]");
-    if (newAuto && t) {
-      newAuto.refs.push(...imageRefs(t.files));
-      render();
-    }
+    if (t) void addImages(t.files);
   });
   root.addEventListener("paste", (e) => {
     if (!newAuto || !hits(e, "[data-st-autoin]")) return;
-    const im = imageRefs(e.clipboardData?.files);
-    if (im.length) {
-      e.preventDefault();
-      newAuto.refs.push(...im);
-      render();
-    }
+    const im = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+    if (!im.length) return;
+    e.preventDefault();
+    void addImages(im);
   });
+  async function addImages(files: Iterable<File> | null): Promise<void> {
+    const a = newAuto;
+    if (!a) return;
+    // 読んでいるあいだに一覧へ戻っても、残した書きかけ（autoKeep）は同じ並びを持っている
+    const { refs } = a;
+    const work = attachTo(
+      refs,
+      files,
+      (add) => {
+        refs.push(...add);
+        if (newAuto?.refs === refs) quiet();
+      },
+      { imagesOnly: true }
+    );
+    // 読みはじめたら書きかけ。もう Schedule を押せる
+    if (newAuto?.refs === refs) quiet();
+    await work;
+    // 読めずに何も残らなかったら、書きかけではない
+    if (autoKeep?.refs === refs && !canSave(autoKeep)) autoKeep = null;
+    if (newAuto?.refs === refs) quiet();
+  }
   bindMotionCleanup(root);
 
-  // 開いているあいだは、キーを全部ここで受ける（後ろの Inbox や案件のキーは動かさない）
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (!isOpen() || document.querySelector<HTMLElement>(".pe-layer > .pe")) return;
-      e.stopPropagation();
-      if (e.isComposing) return;
-      // 時刻の一覧を開いているとき：数字を打つと、その時刻へ（9 → 9:00、930 → 9:30）
-      if (menu && TIME_MENUS.has(menu) && /^\d$/.test(e.key) && !hits(e, "input, textarea")) {
-        const tm = timeFromKeys(e.key),
-          b = tm && root.querySelector<HTMLElement>(`[data-st-pick="${menu}|${tm}"]`);
-        if (b) {
-          e.preventDefault();
-          b.focus();
-          const L = must(b.closest(".ak-menu"), "time list");
-          L.scrollTop = b.offsetTop - L.clientHeight / 2;
-        }
+  // 開いているあいだのキーは、全部ここで受ける
+  onKeys("settings", (e) => {
+    if (closing) return;
+    // 時刻の一覧を開いているとき：数字を打つと、その時刻へ（9 → 9:00、930 → 9:30）
+    if (menu && TIME_MENUS.has(menu) && /^\d$/.test(e.key) && !hits(e, "input, textarea")) {
+      const tm = timeFromKeys(e.key),
+        b = tm && root.querySelector<HTMLElement>(`[data-st-pick="${menu}|${tm}"]`);
+      if (b) {
+        e.preventDefault();
+        b.focus();
+        const L = must(b.closest(".ak-menu"), "time list");
+        L.scrollTop = b.offsetTop - L.clientHeight / 2;
+      }
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (dlg && menu) menu = null;
+      else if (dlg) {
+        closeRule();
+      } else if (navOpen) {
+        setNav(false);
         return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        if (dlg && menu) menu = null;
-        else if (dlg) {
-          ruleForm = null;
-          dlg = null;
-        } else if (navOpen) {
-          setNav(false);
-          return;
-        } else if (menu) menu = null;
-        else if (q) q = "";
-        else if (newAuto) closeAuto(true);
-        else return close();
-        return render();
-      }
-      if (e.key !== "Enter") return;
-      if (hits(e, "[data-st-q]")) {
-        e.preventDefault();
-        root.querySelector<HTMLElement>(".st-res [data-st-page]")?.click();
-      } else if (hits(e, "[data-st-key]")) {
-        e.preventDefault();
-        root.querySelector<HTMLElement>("[data-st-keyok]:not([disabled])")?.click();
-      } else if (hits(e, "[data-st-rulein]") && !e.shiftKey) {
-        e.preventDefault();
-        saveRule();
-      }
-    },
-    true
-  );
+      } else if (menu) menu = null;
+      else if (q) q = "";
+      else if (newAuto) closeAuto(true);
+      else return close();
+      return render();
+    }
+    if (e.key !== "Enter") return;
+    if (hits(e, "[data-st-q]")) {
+      e.preventDefault();
+      root.querySelector<HTMLElement>(".st-res [data-st-page]")?.click();
+    } else if (hits(e, "[data-st-key]")) {
+      e.preventDefault();
+      root.querySelector<HTMLElement>("[data-st-keyok]:not([disabled])")?.click();
+    } else if (hits(e, "[data-st-rulein]") && !e.shiftKey) {
+      e.preventDefault();
+      saveRule();
+    }
+  });
 
   // page：開くページ。app：Apps で選んでおくつながる先（Inbox の知らせの帯から）
   const open: SettingsScreen["open"] = ({ page: p = page, app } = {}) => {
     if (closing) return;
+    visit++;
+    closeAfter = false;
     if (!isOpen()) lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (app) appSel = app;
     goPage(p);
@@ -2453,11 +2863,16 @@ export function initSettings({
     // はじめての画面から：そのアプリをつなぐ小窓だけを出す
     connectApp(src) {
       open({ page: "apps" });
-      keyFor = { src, v: [], only: true };
-      dlg = APP_KEYS[src] ? "appKey" : "addApp";
-      render();
-      if (APP_KEYS[src]) root.querySelector<HTMLElement>("[data-st-key]")?.focus();
-      else connect(src);
+      if (isKeyed(src)) {
+        keyFor = { src, v: [], only: true };
+        dlg = "appKey";
+        render();
+        root.querySelector<HTMLElement>("[data-st-key]")?.focus();
+        return;
+      }
+      dlg = "addApp";
+      closeAfter = true;
+      connect(src);
     },
     close,
     isOpen,
@@ -2468,6 +2883,14 @@ export function initSettings({
     // 外（プロジェクトの小窓など）で中身が変わったとき
     refresh() {
       if (isOpen() && !closing) render();
+    },
+    update() {
+      if (!isOpen() || closing) return;
+      whenTyped(() => {
+        if (!isOpen() || closing) return;
+        appArrived();
+        quiet();
+      });
     }
   };
 }

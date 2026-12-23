@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, session } from "electron";
 import { join } from "node:path";
 import { IPC_CALL, IPC_EVENT } from "@shared/ipc";
 import { Language } from "@shared/model/settings";
+import { startClock } from "./clock";
 import { createBackend } from "./ops/entry";
 import { isOwnOrigin } from "./ipc-sender";
 import { dataPath, useDataDir } from "./paths";
@@ -32,6 +33,7 @@ if (!app.requestSingleInstanceLock()) {
     try {
       backend = createBackend({
         path: dataPath("app.db"),
+        clock: startClock(process.env["OCTREE_START_TIME"], app.isPackaged),
         version: app.getVersion(),
         dialogs: {
           chooseFolder: async () => {

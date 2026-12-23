@@ -2,9 +2,15 @@
 // - + と設定の Edit からは、すぐ小窓。サイドバーのプロジェクトを右クリックすると、先にメニュー（New thread here・Rename… など）
 // - 小窓は名前・色・アイコン・フォルダ（エージェントが作業する場所。いくつでも。新しく作ることもできる）。Save で反映、Cancel・Esc・外を押すとやめる
 // - 見た目はほかのメニューと同じ部品（.ak-menu）
-import { ITEMS, PROJECTS } from "../data/demo";
+import { once, store } from "../store";
 import { esc, inputAt, near, need, targetOf } from "./dom";
-import { PROJ_COLORS, PROJ_ICONS, projMark } from "./project-mark";
+import { failed } from "./failure";
+import { onKeys } from "./front";
+import { whenTyped } from "./paint";
+import { press, wrote } from "./send";
+import { PROJ_COLORS, PROJ_ICONS, projMark, safeColor } from "./project-mark";
+import { toast } from "./toast";
+import { tries } from "./tries";
 
 const ARCH =
   '<svg viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="3" rx="1"/><path d="M3.5 6v6.5h9V6M6.5 8.5h3"/></svg>';
@@ -13,8 +19,8 @@ const cap = (k: string): string => k.charAt(0).toUpperCase() + k.slice(1);
 const XS = '<svg viewBox="0 0 16 16"><path d="M5 5l6 6M11 5l-6 6"/></svg>';
 const PLUS = '<svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>';
 // 新しいプロジェクトの色は、8色を順番に
-const nextColor = (): string =>
-  PROJ_COLORS[Object.keys(PROJECTS).length % PROJ_COLORS.length] ?? PROJ_COLORS[0];
+export const nextColor = (n = store.data.projects.length): string =>
+  PROJ_COLORS[n % PROJ_COLORS.length] ?? PROJ_COLORS[0];
 // 新しいフォルダの名前（英数字だけにする。日本語の名前なら new-project）
 const slugOf = (n: string): string =>
   n
@@ -23,12 +29,9 @@ const slugOf = (n: string): string =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
 
-// app：位置の基準にするアプリの枠。onChange()：プロジェクトが増えた・変わったとき
-// onNewThread(id)：メニューの New thread here。toastLayer：アーカイブしたときの知らせ
+// app：位置の基準にするアプリの枠。onNewThread(id)：メニューの New thread here
 export interface ProjectEditorOptions {
   app: HTMLElement;
-  toastLayer: HTMLElement;
-  onChange: (id: string) => void;
   onNewThread: (id: string) => void;
 }
 type Focus = "name" | "look" | "folder";
@@ -47,12 +50,7 @@ interface DraftProject {
   // 新しく作るフォルダを、GitHub にも作る
   gh: boolean;
 }
-export function initProjectEditor({
-  app,
-  onChange,
-  onNewThread,
-  toastLayer
-}: ProjectEditorOptions): ProjectEditor {
+export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): ProjectEditor {
   const layer = document.createElement("div");
   layer.className = "pe-layer";
   app.append(layer);
@@ -70,10 +68,12 @@ export function initProjectEditor({
     ctx = { id };
     anchor = a;
     anchor?.classList.add("is-editing");
-    const unread = ITEMS.some((t) => t.proj === id && t.state === "decide" && t.unread);
+    const unread = store
+      .listed()
+      .some((t) => t.project_id === id && t.state === "needs_decision" && t.unread);
     const item = (act: string, name: string, off = false): string =>
       `<button type="button" class="ak-mi" role="menuitem" data-pe-act="${act}"${off ? " disabled" : ""}>${name}</button>`;
-    layer.innerHTML = `<div class="ak-menu pe-ctx is-new" role="menu" aria-label="${esc(PROJECTS[id]?.name ?? "")}">
+    layer.innerHTML = `<div class="ak-menu pe-ctx is-new" role="menu" aria-label="${esc(store.project(id)?.name ?? "")}">
       ${item("thread", "New thread here")}${item("read", "Mark all as read", !unread)}
       <div class="hr"></div>
       ${item("rename", "Rename…")}${item("look", "Color and icon…")}${item("folder", "Folder…")}
@@ -99,40 +99,38 @@ export function initProjectEditor({
       return open({ id, anchor: a, focus: act === "rename" ? "name" : act });
     close();
     if (act === "thread") return onNewThread(id);
-    if (act === "read") {
-      ITEMS.forEach((t) => {
-        if (t.proj === id) t.unread = false;
-      });
-      return onChange(id);
-    }
-    const p = PROJECTS[id];
-    if (act === "archive" && p) {
-      p.archived = true;
-      onChange(id);
-      toastLayer.innerHTML = `<div class="itm-toast"><b>Archived ${esc(p.name)}</b><div class="tr"><span>Restore it in Settings › Projects</span></div></div>`;
-      clearTimeout(toastTimer);
-      toastTimer = window.setTimeout(() => {
-        toastLayer.innerHTML = "";
-      }, 4000);
+    const name = store.project(id)?.name ?? "";
+    if (act === "read") void store.call("mark_project_read", { project_id: id }).catch(failed(name));
+    if (act === "archive") void archive(id, true);
+  }
+  // tell：右クリックのメニューからだけ、戻し方を知らせる
+  async function archive(id: string, tell = false): Promise<void> {
+    const name = store.project(id)?.name ?? "";
+    try {
+      const done = await once(`archive:${id}`, () => store.call("archive_project", { project_id: id }));
+      if (done && tell) toast(`Archived ${name}`, "Restore it in Settings › Projects");
+      if (done && !tell) close();
+    } catch (error) {
+      failed(name)(error);
     }
   }
-  let toastTimer = 0;
 
   // focus：name（はじめ）・look（色とアイコン）・folder。右クリックのメニューから来たときに、そこへ合わせる
   const open: ProjectEditor["open"] = ({ id = null, anchor: a, focus = "name" } = {}) => {
     ctx = null;
-    const p = id ? PROJECTS[id] : null;
-    st =
-      id && p
-        ? {
-            id,
-            name: p.name,
-            color: p.color,
-            icon: p.icon || "dot",
-            folders: (p.folders || []).map((path) => ({ path })),
-            gh: true
-          }
-        : { id: null, name: "", color: nextColor(), icon: "dot", folders: [], gh: true };
+    const p = store.project(id);
+    st = p
+      ? {
+          id: p.id,
+          name: p.name,
+          color: p.color,
+          icon: p.icon,
+          folders: p.folders.map(({ path }) => ({ path })),
+          gh: true
+        }
+      : { id: null, name: "", color: nextColor(), icon: "dot", folders: [], gh: true };
+    // 前に開いたときの番号は、アプリを開き直したあとにも残っている
+    tries.forget(keyOf(st));
     anchor?.classList.remove("is-editing");
     anchor = a || null;
     anchor?.classList.add("is-editing");
@@ -146,6 +144,7 @@ export function initProjectEditor({
     }
   };
   function close(): void {
+    if (st) tries.forget(keyOf(st));
     st = null;
     ctx = null;
     anchor?.classList.remove("is-editing");
@@ -165,7 +164,7 @@ export function initProjectEditor({
       <div class="pe-ics">${Object.entries(PROJ_ICONS)
         .map(
           ([k, svg]) =>
-            `<button type="button" class="${k === cur.icon ? "is-on" : ""}" style="--c:${cur.color}" data-pe-icon="${k}" aria-label="${k === "dot" ? "No icon" : cap(k)}" title="${k === "dot" ? "No icon" : cap(k)}">${k === "dot" ? "<i></i>" : `<svg viewBox="0 0 16 16">${svg}</svg>`}</button>`
+            `<button type="button" class="${k === cur.icon ? "is-on" : ""}" style="--c:${safeColor(cur.color)}" data-pe-icon="${k}" aria-label="${k === "dot" ? "No icon" : cap(k)}" title="${k === "dot" ? "No icon" : cap(k)}">${k === "dot" ? "<i></i>" : `<svg viewBox="0 0 16 16">${svg}</svg>`}</button>`
         )
         .join("")}</div>
       <h5>Folders <small>Where agents work</small></h5>
@@ -205,30 +204,79 @@ export function initProjectEditor({
     box.style.top = `${top}px`;
   }
 
-  function save(): void {
-    if (!st?.name.trim()) return;
-    const id = st.id ?? `p${Date.now()}`;
-    const made = st.folders.filter((f) => f.isNew).map((f) => f.path);
-    const gh = st.gh;
-    const old = PROJECTS[id],
-      next = {
-        name: st.name.trim(),
-        color: st.color,
-        icon: st.icon === "dot" ? null : st.icon,
-        folders: st.folders.map((f) => f.path)
-      };
-    if (old) Object.assign(old, next);
-    else PROJECTS[id] = next;
-    close();
-    // 新しく作ったフォルダ（git の準備まで）。GitHub にも作るなら非公開で
-    if (made[0]) {
-      toastLayer.innerHTML = `<div class="itm-toast"><b>Created ${esc(made[0])}</b><div class="tr"><span>${gh ? "Also on GitHub · Private" : "Ready to use with Git"}</span></div></div>`;
-      clearTimeout(toastTimer);
-      toastTimer = window.setTimeout(() => {
-        toastLayer.innerHTML = "";
-      }, 4000);
+  // 新しいフォルダを先に作り、できた場所でプロジェクトを残す。途中でだめなら、小窓は開いたまま
+  // 残すのは、押したときのもの。待っているあいだに直していたら、小窓を閉じずに、続きの直しにする
+  const keyOf = (p: DraftProject): string => `project:${p.id ?? "new"}`;
+  // 名前もフォルダも消したら、次に書くものは別のプロジェクト
+  const noteChange = (p: DraftProject): void =>
+    wrote(keyOf(p), { text: p.name, refs: [] }, p.folders.length > 0);
+  async function save(): Promise<void> {
+    const cur = st;
+    if (!cur?.name.trim()) return;
+    const sent = press({
+        key: keyOf(cur),
+        read: () => ({ text: cur.name, refs: [] }),
+        write: () => {}
+      }),
+      { id, color, icon } = cur,
+      name = cur.name.trim(),
+      folders = [...cur.folders];
+    const look = (): unknown[] => [cur.name, cur.color, cur.icon, cur.folders.length, ...cur.folders];
+    const before = look(),
+      changed = (): boolean => look().length !== before.length || look().some((x, i) => x !== before[i]);
+    const redraw = (): void => whenTyped(() => st === cur && render());
+    const made: string[] = [];
+    try {
+      for (const f of folders) {
+        if (!f.isNew) continue;
+        const { path } = await store.call("create_folder", {
+          name: f.path.split("/").pop() ?? "",
+          github: cur.gh
+        });
+        // もう作ったので、次に Save を押したときに、もう一度は作らない
+        f.path = path;
+        f.isNew = false;
+        made.push(path);
+      }
+    } catch {
+      redraw();
+      return void toast(name, "Couldn’t create the folder");
     }
-    onChange(id);
+    try {
+      const out = await sent.send("save_project", () => ({
+        id,
+        name,
+        color,
+        icon,
+        folders: folders.map((f) => f.path)
+      }));
+      // 待っているあいだに全部消して書き直していたら、これから作る別のもの
+      const other = sent.rewritten && !id;
+      if (st === cur && !changed() && !other) close();
+      else if (out && !other) cur.id = out.project.id;
+      redraw();
+    } catch (error) {
+      redraw();
+      return failed(name)(error);
+    }
+    // 新しく作ったフォルダ（git の準備まで）。GitHub にも作るなら非公開で
+    if (made[0]) toast(`Created ${made[0]}`, cur.gh ? "Also on GitHub · Private" : "Ready to use with Git");
+  }
+  const saveOnce = (): void => void once("project", save);
+  // Mac のフォルダ選びを開く。やめたら何もしない
+  async function addFolder(): Promise<void> {
+    const cur = st;
+    const picked = await once("folder", () => store.call("choose_folder", {})).catch(() => undefined);
+    if (!cur || st !== cur || !picked?.path) return;
+    if (!cur.folders.some((f) => f.path === picked.path)) cur.folders.push({ path: picked.path });
+    whenTyped(() => st === cur && render());
+  }
+  // 同じ名前のフォルダを2つ作らないように、後ろに番号を付ける
+  function newFolder(cur: DraftProject): string {
+    const base = `~/Developer/${slugOf(cur.name) || "new-project"}`;
+    let path = base;
+    for (let n = 2; cur.folders.some((f) => f.path === path); n++) path = `${base}-${n}`;
+    return path;
   }
 
   layer.addEventListener("click", (e) => {
@@ -243,17 +291,14 @@ export function initProjectEditor({
       st.icon = b.dataset.peIcon;
       return render();
     }
-    // デモ：本物は Mac のフォルダ選びが開く（Add）／名前と場所を決めて作る（Create）
-    if (b.hasAttribute("data-pe-addf")) {
-      st.folders.push({ path: `~/Developer/folder-${st.folders.length + 1}` });
-      return render();
-    }
+    if (b.hasAttribute("data-pe-addf")) return void addFolder();
     if (b.hasAttribute("data-pe-newf")) {
-      st.folders.push({ path: `~/Developer/${slugOf(st.name) || "new-project"}`, isNew: true });
+      st.folders.push({ path: newFolder(st), isNew: true });
       return render();
     }
     if (b.dataset.peRmf !== undefined) {
       st.folders.splice(Number(b.dataset.peRmf), 1);
+      noteChange(st);
       return render();
     }
     if (b.hasAttribute("data-pe-gh")) {
@@ -261,65 +306,29 @@ export function initProjectEditor({
       return render();
     }
     if (b.hasAttribute("data-pe-cancel")) return close();
-    if (b.hasAttribute("data-pe-save")) return save();
-    if (b.hasAttribute("data-pe-archive")) {
-      const id = st.id,
-        p = id && PROJECTS[id];
-      if (!p) return;
-      p.archived = true;
-      close();
-      onChange(id);
-    }
+    if (b.hasAttribute("data-pe-save")) return saveOnce();
+    if (b.hasAttribute("data-pe-archive") && st.id) void archive(st.id);
   });
   layer.addEventListener("input", (e) => {
     const t = inputAt(e, "[data-pe-name]");
     if (!t || !st) return;
     st.name = t.value;
+    noteChange(st);
     const b = layer.querySelector<HTMLButtonElement>("[data-pe-save]");
     if (b) b.disabled = !st.name.trim();
   });
-  // 開いているあいだの Esc・Enter はここで受ける（後ろの画面や設定には渡さない）
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (ctx) {
-        // メニュー：↑↓ で選び、↵ で決める、Esc で閉じる
-        if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          close();
-          return;
-        }
-        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-          e.preventDefault();
-          e.stopPropagation();
-          const L = [...layer.querySelectorAll<HTMLElement>("[data-pe-act]:not(:disabled)")];
-          const i = L.findIndex((b) => b === document.activeElement);
-          L[(i + (e.key === "ArrowDown" ? 1 : -1) + L.length) % L.length]?.focus();
-          return;
-        }
-        const act =
-          document.activeElement instanceof HTMLElement ? document.activeElement.dataset.peAct : undefined;
-        if (e.key === "Enter" && act) {
-          e.preventDefault();
-          e.stopPropagation();
-          menuAct(act);
-        } else e.stopPropagation();
-        return;
-      }
-      if (!st || e.isComposing || e.keyCode === 229) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        close();
-      } else if (e.key === "Enter" && inputAt(e, "[data-pe-name]")) {
-        e.preventDefault();
-        e.stopPropagation();
-        save();
-      }
-    },
-    true
-  );
+  // 開いているあいだの Esc・Enter はここで受ける
+  onKeys("project", (e) => {
+    if (e.key === "Escape") close();
+    else if (ctx && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      // メニュー：↑↓ で選び、↵ で決める（フォーカスのあるボタンを押す）
+      const L = [...layer.querySelectorAll<HTMLElement>("[data-pe-act]:not(:disabled)")];
+      const i = L.findIndex((b) => b === document.activeElement);
+      L[(i + (e.key === "ArrowDown" ? 1 : -1) + L.length) % L.length]?.focus();
+    } else if (st && e.key === "Enter" && inputAt(e, "[data-pe-name]")) saveOnce();
+    else return;
+    e.preventDefault();
+  });
   // 外を押すと、やめる
   document.addEventListener("pointerdown", (e) => {
     if (isOpen() && !layer.contains(targetOf(e)) && !(st && anchor?.contains(targetOf(e)))) close();

@@ -1,9 +1,12 @@
 // サイドバーの並び：Inbox → Projects → Recent → Settings
-// 件数・プロジェクト・最近の案件はデモデータから出す
-import { CONNECTIONS, ITEMS, PROJECTS, RECENT, SOURCES, type SourceKey } from "../data/demo";
+// 件数・プロジェクト・最近の案件は store から出す
+import type { Source } from "@shared/codes";
+import { SOURCES } from "../data/labels";
+import { store } from "../store";
 import { projMark } from "./project-mark";
 import { logo } from "./brand";
 import { esc, near, need, oneOf } from "./dom";
+import { repaint } from "./paint";
 
 const KEY_FOLDED = "octree.sidebar-folded.v1";
 
@@ -24,7 +27,7 @@ function writeFolded(set: Set<string>): void {
   }
 }
 
-export const sourceMark = (key: SourceKey): string =>
+export const sourceMark = (key: Source): string =>
   `<span class="src src-${key}" title="${esc(SOURCES[key].name)}">${logo(key)}</span>`;
 
 // onSelect({ type: "inbox" | "project" | "item" | "settings", id })
@@ -53,32 +56,45 @@ export function initSidebarNav({
   onProjectMenu
 }: SidebarNavOptions): SidebarNav {
   const folded = readFolded();
-  const decide = () => ITEMS.filter((x) => x.state === "decide");
+  // いまの場所。描き直しても、印を付け直せるように覚えておく
+  let here: { type: PlaceType; id: string } = { type: "inbox", id: "" };
 
   function renderCounts(): void {
-    const D = decide();
-    need(root, "#sideInboxCount").textContent = String(D.length || "");
+    const waiting = store.listed().filter((x) => x.state === "needs_decision");
+    need(root, "#sideInboxCount").textContent = String(waiting.length || "");
     // つながる先に直すことがあると、Settings の横に橙の点
-    need(root, "#sideSettingsWarn").hidden = !CONNECTIONS.some((c) => c.state === "expired");
-    need(root, "#sideProjects").innerHTML = Object.entries(PROJECTS)
-      .filter(([, p]) => !p.archived)
-      .map(([id, p]) => {
-        const n = D.filter((x) => x.proj === id).length;
-        return `<button type="button" class="side-row" data-nav="project" data-id="${id}">${projMark(p, "side-dot")}<span class="side-name">${esc(p.name)}</span><span class="side-count">${n || ""}</span></button>`;
-      })
-      .join("");
-    need(root, "#sideRecent").innerHTML = RECENT.map((id) => ITEMS.find((x) => x.id === id))
-      .filter((x) => x !== undefined)
-      .map(
-        (x) =>
-          `<button type="button" class="side-row" data-nav="item" data-id="${x.id}">${sourceMark(x.src)}<span class="side-name">${esc(x.title)}</span></button>`
-      )
-      .join("");
+    need(root, "#sideSettingsWarn").hidden = !store.data.connectors.some((c) => c.state === "expired");
+    repaint(
+      need(root, "#sideProjects"),
+      store.data.projects
+        .filter((p) => !p.archived)
+        .map(({ id, name, ...look }) => {
+          const n = waiting.filter((x) => x.project_id === id).length;
+          return `<button type="button" class="side-row" data-nav="project" data-id="${esc(id)}">${projMark(look, "side-dot")}<span class="side-name">${esc(name)}</span><span class="side-count">${n || ""}</span></button>`;
+        })
+        .join("")
+    );
+    repaint(
+      need(root, "#sideRecent"),
+      store.data.recent
+        .flatMap((id) => store.item(id) ?? [])
+        .filter((x) => x.state !== "hidden")
+        .map(
+          (x) =>
+            `<button type="button" class="side-row" data-nav="item" data-id="${esc(x.id)}">${sourceMark(x.source)}<span class="side-name">${esc(x.title)}</span></button>`
+        )
+        .join("")
+    );
+    markCurrent();
   }
 
   function setCurrent(type: PlaceType, id?: string | null): void {
+    here = { type, id: id || "" };
+    markCurrent();
+  }
+  function markCurrent(): void {
     root.querySelectorAll<HTMLElement>("[data-nav]").forEach((r) => {
-      const on = r.dataset.nav === type && (r.dataset.id || "") === (id || "");
+      const on = r.dataset.nav === here.type && (r.dataset.id || "") === here.id;
       r.classList.toggle("is-current", on);
       if (on) r.setAttribute("aria-current", "page");
       else r.removeAttribute("aria-current");

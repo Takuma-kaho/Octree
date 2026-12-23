@@ -1,13 +1,21 @@
 // 優先度と、移す先のプロジェクトを選ぶメニュー（Inbox の旗・案件の画面の優先度・その他メニューで同じものを使う）
-import { PROJECTS, type PriKey } from "../data/demo";
+import type { Priority } from "@shared/codes";
+import type { Settings } from "@shared/model/settings";
+import { store } from "../store";
+import { esc } from "./dom";
 import { projMark } from "./project-mark";
 import { prefs } from "./prefs";
 
-// agent：まだ決まっていない（AIが決める）。棒はぜんぶ薄い
-export type PriChoice = PriKey | "agent";
-export const PRI: Record<PriChoice, number> = { urgent: 4, high: 3, mid: 2, low: 1, agent: 0 };
-export const PRI_NAME: Record<PriKey, string> = { urgent: "Urgent", high: "High", mid: "Medium", low: "Low" };
-export const PRI_ORDER: PriKey[] = ["urgent", "high", "mid", "low"];
+// agent_decides：まだ決まっていない（AIが決める）。棒はぜんぶ薄い
+export type PriChoice = Settings["default_priority"];
+export const PRI: Record<PriChoice, number> = { urgent: 4, high: 3, medium: 2, low: 1, agent_decides: 0 };
+export const PRI_NAME: Record<Priority, string> = {
+  urgent: "Urgent",
+  high: "High",
+  medium: "Medium",
+  low: "Low"
+};
+export const PRI_ORDER: Priority[] = ["urgent", "high", "medium", "low"];
 
 export const priBars = (p: PriChoice): string =>
   `<span class="pri-bars p${PRI[p]}" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`;
@@ -15,30 +23,30 @@ export const priBars = (p: PriChoice): string =>
 // 選ぶ箱（設定）で使う形：[値, 名前, 棒]
 type PriItem = [value: PriChoice, name: string, bars: string];
 export const priItems: PriItem[] = [
-  ["agent", "Agent decides", priBars("agent")],
+  ["agent_decides", "Agent decides", priBars("agent_decides")],
   ...PRI_ORDER.map((k): PriItem => [k, PRI_NAME[k], priBars(k)])
 ];
 
 // cls：is-right / is-up / is-new など、置き方と出方
 export const priMenu = (
-  cur: PriKey,
+  cur: Priority,
   cls = ""
 ): string => `<div class="ak-menu pri-menu ${cls}" role="menu" aria-label="Priority">
     <h5>Priority</h5>
     ${PRI_ORDER.map((k) => `<button type="button" class="ak-mi" role="menuitemradio" aria-checked="${cur === k}" data-setpri="${k}">${priBars(k)}<span class="tx">${PRI_NAME[k]}</span>${cur === k ? '<span class="chk">✓</span>' : ""}</button>`).join("")}
-    ${prefs.learn ? '<div class="hr"></div><div class="pri-note">Learns from what you change</div>' : ""}
+    ${prefs().learn ? '<div class="hr"></div><div class="pri-note">Learns from what you change</div>' : ""}
   </div>`;
 
 export const projMenu = (
-  cur: string,
+  cur: string | null,
   cls = ""
 ): string => `<div class="ak-menu pri-menu ${cls}" role="menu" aria-label="Move to project">
     <h5>Move to project</h5>
-    ${Object.entries(PROJECTS)
-      .filter(([, p]) => !p.archived)
+    ${store.data.projects
+      .filter((p) => !p.archived)
       .map(
-        ([id, p]) =>
-          `<button type="button" class="ak-mi" role="menuitemradio" aria-checked="${cur === id}" data-setproj="${id}">${projMark(p)}<span class="tx">${p.name}</span>${cur === id ? '<span class="chk">✓</span>' : ""}</button>`
+        ({ id, ...p }) =>
+          `<button type="button" class="ak-mi" role="menuitemradio" aria-checked="${cur === id}" data-setproj="${esc(id)}">${projMark(p)}<span class="tx">${esc(p.name)}</span>${cur === id ? '<span class="chk">✓</span>' : ""}</button>`
       )
       .join("")}
   </div>`;

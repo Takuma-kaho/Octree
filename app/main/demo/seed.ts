@@ -38,7 +38,7 @@ export function seed(db: Db, now: number, language: Language) {
         insert(db, "connector_scopes", { connector_id: c.id, scope, selected: selected.includes(scope) });
       insert(db, "sync_state", { connector_id: c.id, state: "idle" });
     }
-    for (const a of agents) insert(db, "agents", { ...a, checked_at: now });
+    for (const a of agents) insert(db, "agents", { ...a, checked_at: ago(1) });
     for (const s of servers) insert(db, "mcp_servers", s);
     for (const { minutes, ...client } of clients)
       insert(db, "client_apps", { ...client, last_used_at: ago(minutes), connected_at: ago(minutes) });

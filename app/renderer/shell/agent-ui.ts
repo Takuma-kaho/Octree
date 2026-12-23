@@ -6,10 +6,15 @@
 // - 入力欄のマイク・送るボタン
 // 画面ごとに別の動きは作らず、ここの部品を使う
 
+import type { Effort, Engine, Permission, Source } from "@shared/codes";
+import type { ModelChoice } from "@shared/model/item";
+import type { Settings } from "@shared/model/settings";
+import type { EngineInfo } from "@shared/model/world";
+import { ENGINE_KEYS, SOURCES } from "../data/labels";
+import { store } from "../store";
 import { logo } from "./brand";
 import { prefs, savePrefs } from "./prefs";
-import { ENGINES } from "../data/demo-settings";
-import { esc, hits, keysOf, near, oneOf, targetOf } from "./dom";
+import { esc, hits, near, oneOf, STREAM_UNIT, targetOf } from "./dom";
 
 export { esc } from "./dom";
 
@@ -35,58 +40,37 @@ export const IC = {
 };
 
 // ---------- エンジンとモデル ----------
-export type ProviderKey = "claude" | "codex";
-interface Provider {
-  name: string;
-  logo: "cc" | "codex";
-  models: [string, ...string[]];
-  label: (model: string) => string;
-  efforts: string[];
-}
-export const PROVIDERS: Record<ProviderKey, Provider> = {
-  claude: {
-    name: "Claude Code",
-    logo: "cc",
-    models: ["Opus 5.5", "Sonnet 5.5", "Haiku 5.5"],
-    label: (n) => `Claude ${n}`,
-    efforts: ["Low", "Medium", "High", "Max"]
-  },
-  codex: {
-    name: "Codex",
-    logo: "codex",
-    models: ["GPT-5.5", "GPT-5-Codex", "GPT-5-Codex mini"],
-    label: (n) => n,
-    efforts: ["Low", "Medium", "High", "XHigh"]
-  }
+// モデルのあるもの（入っているエンジン）だけを、選べるものとして出す
+const providers = (): EngineInfo[] => store.data.engines.filter((e) => e.models.length > 0);
+// 案件を動かしているエンジン。人やサービスから来たものは undefined
+export const engineOf = (source: Source): Engine | undefined => oneOf(ENGINE_KEYS, source);
+export const engineName = (e: Engine): string => SOURCES[e].name;
+export const EFFORT_NAME: Record<Effort, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  max: "Max",
+  xhigh: "XHigh"
 };
+export const DEFAULT_EFFORT: Effort = "medium";
+type ModelInfo = EngineInfo["models"][number];
+type Row = [engine: Engine, model: ModelInfo];
+// お気に入りのモデル（どの入力欄でも同じ）。一覧の行に乗せると出る ☆ で入れる・外す。値は「エンジン|モデル」
+const isFav = (k: string): boolean => prefs().favorite_models.includes(k);
 // 設定の Providers で隠したモデルは、一覧にもお気に入りにも出さない（出すように戻せば、お気に入りにも戻る）
-const isShown = (p: ProviderKey, n: string): boolean =>
-  !ENGINES.some((g) => !g.missing && g.p === p && g.hidden.includes(n));
-// お気に入りのモデル（どの入力欄でも同じ）。一覧の行に乗せると出る ☆ で入れる・外す
-const isFav = (k: string): boolean => prefs.favModels.includes(k);
-type ModelKey = [provider: ProviderKey, name: string];
-// 「プロバイダー|モデル」を分ける。知らないプロバイダーなら undefined
-function modelKeyOf(k: string | undefined): ModelKey | undefined {
-  const [p, n = ""] = (k ?? "").split("|");
-  const provider = oneOf(keysOf(PROVIDERS), p);
-  return provider && [provider, n];
-}
-const favList = (): ModelKey[] =>
-  prefs.favModels.flatMap((k) => {
-    const m = modelKeyOf(k);
-    return m && PROVIDERS[m[0]].models.includes(m[1]) && isShown(...m) ? [m] : [];
-  });
-function toggleFav(k: string): void {
-  prefs.favModels = isFav(k) ? prefs.favModels.filter((x) => x !== k) : [...prefs.favModels, k];
-  savePrefs();
-}
-export const DEFAULT_EFFORT = "Medium";
-export const av = (p: ProviderKey): string => `<span class="ak-pav">${logo(PROVIDERS[p].logo)}</span>`;
+const rowsOf = (list: EngineInfo[]): Row[] =>
+  list.flatMap((e) => e.models.filter((m) => !m.hidden).map((m): Row => [e.engine, m]));
+const favRows = (): Row[] =>
+  prefs().favorite_models.flatMap((k) => rowsOf(providers()).filter(([e, m]) => `${e}|${m.name}` === k));
+const toggleFav = (k: string): Promise<void> => {
+  const list = prefs().favorite_models;
+  return savePrefs({ favorite_models: isFav(k) ? list.filter((x) => x !== k) : [...list, k] });
+};
+export const av = (e: Engine): string => `<span class="ak-pav">${logo(e)}</span>`;
 
 // 許可（Permissions）。左から、確かめる度合いが下がる
-export type PermId = "ask" | "edits" | "auto" | "full";
 interface Perm {
-  id: PermId;
+  id: Permission;
   name: string;
   desc: string;
   icon: string;
@@ -119,9 +103,7 @@ export const PERMS: [Perm, ...Perm[]] = [
     icon: ic('<path d="M8 2 13 4v3.5c0 3-2.3 5-5 6.5-2.7-1.5-5-3.5-5-6.5V4Z"/><path d="M2.5 2.5l11 11"/>')
   }
 ];
-// 新しいスレッドのはじめの権限（設定の Providers で変える）。入力欄で変えたら、そちらを使う
-export const PERM_DEFAULT: Record<ProviderKey, PermId> = { claude: "auto", codex: "auto" };
-export const permOf = (id: PermId): Perm => PERMS.find((p) => p.id === id) || PERMS[0];
+export const permOf = (id: Permission): Perm => PERMS.find((p) => p.id === id) || PERMS[0];
 
 // アイコンに乗せる（キーで移る）と、下の説明がそれに変わる。離すと、選んでいるものに戻る
 const showPerm = (e: Event): void => {
@@ -156,79 +138,81 @@ export function keepInside(m: HTMLElement, box: Element): void {
 
 // ---------- モデルのボタンとポップアップ ----------
 // 画面ごとに1つ作る。クリックは picker.click(t) に渡し、true が返ったら描き直す
-export interface Model {
-  p: ProviderKey;
-  name: string;
-  effort: string;
-}
-export interface ModelSnapshot {
-  model: Model;
-  fast: boolean;
-  picked: PermId | null;
-}
 export interface ModelPicker {
-  model: Model;
+  engine: Engine;
+  model: string;
+  effort: Effort;
   fast: boolean;
-  picked: PermId | null;
-  readonly perm: PermId;
+  picked: Permission | null;
+  readonly perm: Permission;
   permOpen: boolean;
   permShown: boolean;
-  tab: ProviderKey | "fav";
+  tab: Engine | "fav";
   mQuery: string;
   zap: boolean;
-  snapshot: () => ModelSnapshot;
-  restore: (s: ModelSnapshot) => void;
+  // 裏に渡す形
+  choice: () => ModelChoice;
+  // 前に選んだものに戻す（自動の作業、スレッドを動かしているモデルなど）
+  restore: (c: ModelChoice) => void;
+  // 設定の「新しいスレッドのモデル」から始める。許可は、エンジンごとのはじめの値
+  start: (m: Settings["default_model"]) => void;
   rows: () => string;
   html: (anim: boolean) => string;
   trigHtml: (open: boolean) => string;
   open: () => void;
   close: () => void;
-  pick: (p: ProviderKey, name: string) => void;
+  pick: (engine: Engine, name: string) => void;
   click: (t: Element, isOpen: boolean) => boolean;
   input: (t: Element, root: ParentNode) => boolean;
   afterRender: (root: ParentNode) => void;
 }
 export function createModelPicker(): ModelPicker {
   const m: ModelPicker = {
-    model: { p: "claude", name: "Opus 5.5", effort: DEFAULT_EFFORT },
+    engine: "claude_code",
+    model: "",
+    effort: DEFAULT_EFFORT,
     fast: false,
     picked: null, // 入力欄で選んだ権限。なければエンジンごとのはじめの値
     get perm() {
-      return this.picked ?? PERM_DEFAULT[this.model.p];
+      return this.picked ?? store.engine(this.engine)?.default_permission ?? "ask";
     },
     permOpen: false,
     permShown: false,
-    tab: "claude", // 一覧で見ているプロバイダー（fav はお気に入り）
+    tab: "claude_code", // 一覧で見ているプロバイダー（fav はお気に入り）
     mQuery: "",
     zap: false, // Fast にした直後だけ、稲妻を跳ねさせる
 
-    // 選んだものを残す・戻す（自動の作業など、あとで同じモデルと権限で動かすもの）
-    snapshot: () => ({ model: { ...m.model }, fast: m.fast, picked: m.picked }),
-    restore: (s) => {
-      m.model = { ...s.model };
-      m.fast = s.fast;
-      m.picked = s.picked;
-      m.tab = s.model.p;
+    choice: () => ({
+      engine: m.engine,
+      model: m.model,
+      effort: m.effort,
+      speed: m.fast ? "fast" : "standard",
+      permission: m.perm
+    }),
+    restore: (c) => {
+      m.start(c);
+      m.picked = c.permission;
+    },
+    start: ({ engine, model, effort, speed }) => {
+      Object.assign(m, { engine, model, effort, tab: engine });
+      m.fast = speed === "fast";
+      m.picked = null;
     },
 
     rows: () => {
       const q = m.mQuery.trim().toLowerCase(),
         tab = m.tab;
-      const all =
-        tab === "fav"
-          ? favList()
-          : PROVIDERS[tab].models.filter((n) => isShown(tab, n)).map((n): ModelKey => [tab, n]);
-      const list = all.filter(([p, n]) => PROVIDERS[p].label(n).toLowerCase().includes(q));
+      const all = tab === "fav" ? favRows() : rowsOf(providers().filter((e) => e.engine === tab));
+      const list = all.filter(([, x]) => x.label.toLowerCase().includes(q));
       if (!list.length)
         return `<div class="ak-mnone">${all.length ? "No models found" : "No favorites yet"}</div>`;
       return list
-        .map(([p, n], i) => {
-          const on = m.model.p === p && m.model.name === n;
-          const glyph = `<span class="glyph">${logo(PROVIDERS[p].logo)}</span>`;
-          const key = `${p}|${n}`,
+        .map(([e, x], i) => {
+          const on = m.engine === e && m.model === x.name;
+          const key = `${e}|${x.name}`,
             fav = isFav(key),
             tip = fav ? "Remove from favorites" : "Add to favorites";
-          return `<div class="ak-mline"><button type="button" class="ak-mrow" role="option" aria-selected="${on}" data-ak-pick="${esc(key)}">${glyph}<span class="mn">${esc(PROVIDERS[p].label(n))}</span>${on ? '<span class="chk">✓</span>' : ""}<kbd>⌘${i + 1}</kbd></button><button type="button" class="ak-fav${fav ? " is-on" : ""}" data-ak-fav="${esc(key)}" aria-pressed="${fav}" aria-label="${tip}" title="${tip}">${IC.star}</button></div>`;
+          return `<div class="ak-mline"><button type="button" class="ak-mrow" role="option" aria-selected="${on}" data-ak-pick="${esc(key)}"><span class="glyph">${logo(e)}</span><span class="mn">${esc(x.label)}</span>${on ? '<span class="chk">✓</span>' : ""}<kbd>⌘${i + 1}</kbd></button><button type="button" class="ak-fav${fav ? " is-on" : ""}" data-ak-fav="${esc(key)}" aria-pressed="${fav}" aria-label="${tip}" title="${tip}">${IC.star}</button></div>`;
         })
         .join("");
     },
@@ -242,15 +226,15 @@ export function createModelPicker(): ModelPicker {
       <nav class="rail" data-seg="ak-rail" data-axis="y" data-inset="8" aria-label="Providers">
         <button type="button" class="${m.tab === "fav" ? "is-on" : ""}" data-ak-tab="fav" aria-label="Favorites" title="Favorites">${IC.star}</button>
         <span class="hr"></span>
-        ${keysOf(PROVIDERS)
+        ${providers()
           .map(
-            (k) =>
-              `<button type="button" class="${m.tab === k ? "is-on" : ""}" data-ak-tab="${k}" aria-label="${PROVIDERS[k].name}" title="${PROVIDERS[k].name}">${av(k)}</button>`
+            ({ engine: e }) =>
+              `<button type="button" class="${m.tab === e ? "is-on" : ""}" data-ak-tab="${e}" aria-label="${engineName(e)}" title="${engineName(e)}">${av(e)}</button>`
           )
           .join("")}
       </nav>
       <section class="ml"><label class="ms">${IC.search}<input type="search" placeholder="Search models…" value="${esc(m.mQuery)}" data-ak-mq></label><div class="mr" role="listbox">${m.rows()}</div></section>
-      <section class="rs"><div class="rh">Reasoning<span>${esc(m.model.name)}</span></div><div class="rr">${PROVIDERS[m.model.p].efforts.map((e) => `<button type="button" class="ak-rrow" data-ak-effort="${e}">${e}${e === DEFAULT_EFFORT ? '<span class="d">Default</span>' : ""}${m.model.effort === e ? '<span class="chk">✓</span>' : ""}</button>`).join("")}</div></section>
+      <section class="rs"><div class="rh">Reasoning<span>${esc(m.model)}</span></div><div class="rr">${(store.engine(m.engine)?.efforts ?? []).map((e) => `<button type="button" class="ak-rrow" data-ak-effort="${e}">${EFFORT_NAME[e]}${e === DEFAULT_EFFORT ? '<span class="d">Default</span>' : ""}${m.effort === e ? '<span class="chk">✓</span>' : ""}</button>`).join("")}</div></section>
       <div class="bar">
         <div class="ak-seg" data-seg="ak-speed"><button type="button" class="${m.fast ? "" : "is-on"}" data-ak-speed="standard">Standard</button><button type="button" class="${m.fast ? "is-on" : ""}" data-ak-speed="fast">${IC.bolt}Fast</button></div>
         <div class="perm">
@@ -263,42 +247,43 @@ export function createModelPicker(): ModelPicker {
 
     // 入力欄の中のモデルのボタン
     trigHtml: (open) =>
-      `<button type="button" class="ak-trig${open ? " is-on" : ""}" data-ak-model aria-expanded="${open}" title="${esc(`${PROVIDERS[m.model.p].name} · ${m.model.name} · ${m.model.effort}${m.fast ? " · Fast" : ""}`)}">${av(m.model.p)}${m.fast ? IC.bolt : ""}<span class="nm">${esc(m.model.name)}</span><span class="ef">${esc(m.model.effort)}</span>${IC.chev}</button>`,
+      `<button type="button" class="ak-trig${open ? " is-on" : ""}" data-ak-model aria-expanded="${open}" title="${esc(`${engineName(m.engine)} · ${m.model} · ${EFFORT_NAME[m.effort]}${m.fast ? " · Fast" : ""}`)}">${av(m.engine)}${m.fast ? IC.bolt : ""}<span class="nm">${esc(m.model)}</span><span class="ef">${EFFORT_NAME[m.effort]}</span>${IC.chev}</button>`,
 
     open: () => {
-      m.tab = m.model.p;
+      m.tab = m.engine;
       m.mQuery = "";
     },
     close: () => {
       m.permOpen = m.permShown = false;
     },
-    pick: (p, name) => {
-      const effort = PROVIDERS[p].efforts.includes(m.model.effort) ? m.model.effort : DEFAULT_EFFORT;
-      m.model = { p, name, effort };
-      m.tab = p;
+    pick: (engine, name) => {
+      if (!store.engine(engine)?.efforts.includes(m.effort)) m.effort = DEFAULT_EFFORT;
+      m.engine = m.tab = engine;
+      m.model = name;
     },
 
     // ポップアップの中のクリック。描き直すときは true
     click: (t, isOpen) => {
       const tb = t.closest<HTMLElement>("[data-ak-tab]");
       if (tb) {
-        m.tab = oneOf(["fav", ...keysOf(PROVIDERS)], tb.dataset.akTab) ?? m.tab;
+        m.tab = oneOf(["fav", ...ENGINE_KEYS], tb.dataset.akTab) ?? m.tab;
         return true;
       }
       const fv = t.closest<HTMLElement>("[data-ak-fav]");
       if (fv) {
-        toggleFav(fv.dataset.akFav ?? "");
+        // 残ったら settings.changed で描き直す
+        void toggleFav(fv.dataset.akFav ?? "");
         return true;
       }
       const pk = t.closest<HTMLElement>("[data-ak-pick]");
       if (pk) {
-        const key = modelKeyOf(pk.dataset.akPick);
-        if (key) m.pick(...key);
+        const row = rowsOf(providers()).find(([e, x]) => `${e}|${x.name}` === pk.dataset.akPick);
+        if (row) m.pick(row[0], row[1].name);
         return true;
       }
       const ef = t.closest<HTMLElement>("[data-ak-effort]");
       if (ef) {
-        m.model = { ...m.model, effort: ef.dataset.akEffort ?? m.model.effort };
+        m.effort = oneOf(store.engine(m.engine)?.efforts ?? [], ef.dataset.akEffort) ?? m.effort;
         return true;
       }
       const sp = t.closest<HTMLElement>("[data-ak-speed]");
@@ -431,7 +416,7 @@ export function prepStream(root: Element, atomic = ""): HTMLElement[] {
   const nodes: Text[] = [];
   while (walker.nextNode()) if (walker.currentNode instanceof Text) nodes.push(walker.currentNode);
   nodes.forEach((n) => {
-    const parts = n.data.match(/[A-Za-z0-9_.,%¥$+\-−/]+|[぀-ヿ㐀-鿿＀-￯]{1,2}|\s+|[\s\S]/gu) || [];
+    const parts = n.data.match(STREAM_UNIT) || [];
     const frag = document.createDocumentFragment();
     parts.forEach((p) => {
       if (/^\s+$/.test(p)) return void frag.appendChild(document.createTextNode(p));
@@ -472,14 +457,4 @@ export async function streamIn(
     await wait(slow && u.matches(slow) ? 140 : 16);
     if (scroller && Math.random() < 0.1) scroller.scrollTop = scroller.scrollHeight;
   }
-}
-// 途中で止めた文：n 個目までを残し、まだ出していないものと、空になった段落や行を消す
-export function cutStream(node: Element, n: number, atomic: string): void {
-  prepStream(node, atomic).forEach((u, i) => {
-    if (i < n) u.classList.add("is-in");
-    else u.remove();
-  });
-  [...node.querySelectorAll<HTMLElement>("*")].reverse().forEach((e) => {
-    if (!e.matches("br") && !e.textContent.trim() && !e.closest<HTMLElement>(atomic)) e.remove();
-  });
 }

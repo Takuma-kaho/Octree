@@ -8,7 +8,7 @@ test.describe("画面の基本操作とキーだけの片づけ", () => {
     if ((await tipDismiss.count()) > 0) await tipDismiss.click();
 
     // 開く → 決める → Z で取り消す
-    await page.locator('.ibx-row[data-id="D01"]').click();
+    await page.locator('.ibx-row[data-id="itm_D01"]').click();
     await expect(page.locator("#item .itm-title")).toContainText("同期のずれを直した");
     await page.keyboard.press("Enter");
     await expect(page.locator(".itm-toast")).toBeVisible();
@@ -32,7 +32,7 @@ test.describe("画面の基本操作とキーだけの片づけ", () => {
 
     // ピン（D11 の予約フォームを横に開き、Comment モードでピンを立てる）
     await page.locator("#navBack").click();
-    await page.locator('.ibx-row[data-id="D11"]').click();
+    await page.locator('.ibx-row[data-id="itm_D11"]').click();
     await page.locator('#item [data-pane="0"]').click();
     await page.locator('.pane-foot [data-comment="1"]').click();
     await page
@@ -63,13 +63,13 @@ test.describe("画面の基本操作とキーだけの片づけ", () => {
     // 進行中の案件 P01 を開く
     await page.locator("#navBack").click();
     await expect(page.locator('.ibx-tab[data-tab="progress"]')).toHaveAttribute("aria-selected", "true");
-    await page.locator('.ibx-row[data-id="P01"]').click();
+    await page.locator('.ibx-row[data-id="itm_P01"]').click();
     await expect(page.locator("#newThreadView .nt-title")).toContainText("ダークモードの色を直す");
 
     // 完了の案件 C01 を開く
     await page.locator("#navBack").click();
     await page.locator('.ibx-tab[data-tab="done"]').click();
-    await page.locator('.ibx-row[data-id="C01"]').click();
+    await page.locator('.ibx-row[data-id="itm_C01"]').click();
     await expect(page.locator("#newThreadView .nt-title")).toContainText("見積もり、確認しました");
 
     // 設定を変えて反映を確かめる（ダークテーマ・2行表示・英語表示）
@@ -78,11 +78,11 @@ test.describe("画面の基本操作とキーだけの片づけ", () => {
     await page.locator('[data-nav="settings"]').click();
     await page.locator('.st-toc [data-st-page="appearance"]').click();
     await page.locator('[data-st-set="theme|dark"]').click();
-    await page.locator('[data-st-menu="rows"]').click();
-    await page.locator('[data-st-pick="rows|two"]').click();
+    await page.locator('[data-st-menu="inbox_rows"]').click();
+    await page.locator('[data-st-pick="inbox_rows|two_lines"]').click();
     await page.locator('.st-toc [data-st-page="general"]').click();
-    await page.locator('[data-st-menu="lang"]').click();
-    await page.locator('[data-st-pick="lang|en"]').click();
+    await page.locator('[data-st-menu="language"]').click();
+    await page.locator('[data-st-pick="language|en"]').click();
     await page.locator("[data-st-close]").click();
     await expect(page.locator("#settings")).toBeHidden();
 

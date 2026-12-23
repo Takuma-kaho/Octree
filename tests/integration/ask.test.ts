@@ -168,3 +168,24 @@ it("停止中に残した差分コメントは再開してから渡す", () => {
   advance(0);
   expect(delivered()?.event_type).toBe("prompt_engine");
 });
+
+it("やり直すとき、付けたものを渡さなければ、前に付けた画像とピンをそのまま使う", () => {
+  const { call, advance } = fixture();
+  const pin_id = call("add_pin", pin).pins[0]?.id ?? "";
+  const data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const { turn } = call("ask", {
+    ...ask,
+    question: "",
+    attachments: [
+      { kind: "pin", pin_id },
+      { kind: "image", name: "画面.png", mime: "image/png", data }
+    ]
+  });
+  advance(2600);
+  const again = call("ask", { ...ask, question: "", replace_turn_id: turn.id }).turn;
+  expect(again.attachments).toEqual(turn.attachments);
+  advance(2600);
+  expect(call("get_item", { item_id: ask.item_id }).ask.turns[0]?.answer).toContain(
+    "Pin 1 の場所についてですね。画像も見ました。"
+  );
+});

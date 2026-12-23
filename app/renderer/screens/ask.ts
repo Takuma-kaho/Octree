@@ -8,14 +8,18 @@
 // - モデル：すりガラスのポップアップ。左にプロバイダー、まん中にモデル、右に考える深さ、下に速さと許可
 // - 答えている間は、送る（↑）の場所が ■（止める）になる。止めると、そこまでの文を残して ▶（続ける）。何か書けば ↑ に戻る
 // - マイク：押すと赤くなって白い棒が振れる。もう一度押すと、聞き取った文が入力欄に入る（欄の形は変わらない）
+// 会話そのもの（問い、答え、止めたところ）は裏が持つ。ここが持つのは、どこまで見せたかと、書きかけだけ
+import type { AskTurn, ItemDetail, ItemSummary } from "@shared/model/item";
+import { isRunning as isBusy, once, store } from "../store";
 import { captureSegs, playSegs } from "../shell/seg";
-import type { AskData } from "../data/demo-detail";
-import type { Item } from "../data/demo";
+import { HEARD } from "../data/labels";
 import {
   ic,
   IC as BASE_IC,
   av,
   createModelPicker,
+  engineName,
+  engineOf,
   pickByNumber,
   sendHtml,
   bindMotionCleanup,
@@ -23,20 +27,28 @@ import {
   thinkHtml as thinkBox,
   swapThinkText,
   streamIn,
-  cutStream,
-  haltBtn,
-  type Model
+  haltBtn
 } from "../shell/agent-ui";
+import { attachTo } from "../shell/attach";
+import { draftBox, draftOf, setDraft } from "../shell/drafts";
 import { copyText, esc, fieldAt, hits, inputAt, near, need, targetOf } from "../shell/dom";
+import { failed } from "../shell/failure";
+import { frontOf, onKeys, whenCovered } from "../shell/front";
+import { fillField, keepFocus, paint, repaint, typed, whenTyped } from "../shell/paint";
 import { isSendKey } from "../shell/prefs";
+import { hold, isReading, press, type Box } from "../shell/send";
+import { tries } from "../shell/tries";
+import { here } from "../shell/turn";
 import {
   composerHtml as composer,
-  refHtml,
+  toAttachment,
   trayHtml as tray,
+  viewHtml,
   type ArtRef,
   type PinRef,
   type Ref
 } from "../shell/composer";
+import { ATOMIC, SLOW, shownPart, textHtml, unitEnds } from "./answer";
 
 // 共通の部品（入力欄・モデル・考え中・流れて出る動き）は shell/agent-ui.ts。ここは相談だけのもの
 const IC = {
@@ -49,66 +61,42 @@ const IC = {
   reply: ic('<path d="M3 4v5a2 2 0 0 0 2 2h8M10 8l3 3-3 3"/>')
 };
 
-// 答えを流すとき、まとめて出すもの（表・数式・コード・出典・絵）
-const ATOMIC = "table,.math,pre,code,.cite,.ak-sources,.ak-gen";
-const SLOW = "table,.math,pre,.ak-gen";
-
-// 地の文で始まる答えは、最初の段落を <p> でくるむ
-function toMd(pre: string, body: string): string {
-  if (body.startsWith("<")) return pre ? `<p>${pre}</p>${body}` : body;
-  const k = body.search(/<(table|div|pre|ul|ol|p|blockquote)\b/);
-  return k === -1 ? `<p>${pre}${body}</p>` : `<p>${pre}${body.slice(0, k)}</p>${body.slice(k)}`;
-}
-
-// onUnref(ref)：送る前のチップを消した。onSent(refs)：チップをつけて送った。onReset(id)：New conversation で会話を消した
+// refLabel：送ったあとのピンと成果物の名前。onUnref(ref)：送る前のチップを消した
 export interface AskOptions {
   el: HTMLElement;
-  item: () => Item | undefined;
-  data: (x: Item) => AskData;
-  agentName: (x: Item) => string;
+  // いま開いている案件と、その中身
+  item: () => ItemSummary | undefined;
   headExtra: () => string;
   refOptions: () => (PinRef | ArtRef)[];
+  refLabel: (kind: "pin" | "artifact", id: string) => string | undefined;
+  // もうないピンを外し、番号を今のものに合わせる
+  freshRefs: (refs: Ref[]) => Ref[];
   isShown: () => boolean;
   onClose: () => void;
   onPromote: (text: string, toDraft: boolean) => void;
   onFlashPin: (id: string) => void;
   onUnref: (ref: Ref) => void;
-  onSent: (refs: Ref[]) => void;
-  onReset: (id: string) => void;
 }
 export interface AskPanel {
   render: () => void;
-  ask: (text: string) => void;
+  // 裏からできごとが届いたとき。変わったところだけを直す
+  update: () => void;
   focus: () => void;
   startRec: (o?: { hold?: boolean }) => void;
-  stopRec: (insert?: boolean) => void;
+  stopRec: (insert?: boolean, back?: boolean) => void;
   isRecording: () => boolean;
   isHolding: () => boolean;
   addRef: (r: Ref) => void;
-  clearRefs: () => void;
-  setPinNumbers: (numbers: Map<string, number>) => void;
-  forget: (id: string) => void;
   closeMenu: () => boolean;
+  // ほかの案件へ移るとき。聞き取りとメニューをやめる（書きかけは残す）
+  leave: () => void;
 }
-// 会話の1つ。聞いた文か、答え
-interface Question {
-  who: "me";
-  text: string;
-  refs: Ref[];
-  shown?: boolean;
-  state?: undefined;
-}
-interface Answer {
-  who: "ai";
-  q: string;
-  refs: Ref[];
-  model: Model;
-  fast: boolean;
-  state: "thinking" | "done" | "stopped";
-  // 考え中の一言と、いま出しているもの
-  states: string[];
+// 1往復ぶんの、見せ方の途中
+interface Play {
+  // 前に受け取ったもの。変わり方で、流すか、続きから出すかを決める
+  last: AskTurn;
+  // 考え中の一言の番号
   ti: number;
-  html: string;
   // 出し終えたところ（文の数）。全部出ていれば Infinity
   at: number;
   // 流している途中の印。止めるか、続きから流し直すと入れ替わる
@@ -120,108 +108,195 @@ interface Answer {
   // 絵を描いているところ・描き終えた
   revealing: boolean;
   revealed: boolean;
-  shown?: boolean;
+  // 出たときの動きを付けるのは、はじめの1回だけ
+  shownMe: boolean;
+  shownAi: boolean;
 }
-type Message = Question | Answer;
 type MenuKey = "tray" | "model" | null;
 export function initAsk({
   el,
   item,
-  data,
-  agentName,
   headExtra,
   refOptions,
+  refLabel,
+  freshRefs,
   isShown,
   onClose,
   onPromote,
   onFlashPin,
-  onUnref,
-  onSent,
-  onReset
+  onUnref
 }: AskOptions): AskPanel {
-  const logs: Record<string, Message[]> = {}; // 案件ごとの会話
-  const drafts: Record<string, string> = {}; // 案件ごとの、入力中の文
-  let refs: Ref[] = []; // 次に送る相談につけるもの（ピン・成果物・画像）。案件ごとに残す（入力中の文と同じ）
-  const refsBy: Record<string, Ref[]> = {};
+  const plays = new Map<string, Play>();
+  const key = (x: ItemSummary): string => `ask:${x.id}`;
   let lastId: string | null = null;
   let menu: MenuKey = null;
   let shownMenu: MenuKey = null;
   let opts: (PinRef | ArtRef)[] = [];
   const picker = createModelPicker(); // モデル・速さ・許可（新しいスレッドと同じ部品）
-  let rec: { hold: boolean } | null = null; // 聞き取り中：{ hold }（スペースを押している間だけなら hold）
+  let rec: { hold: boolean; unwatch: () => void } | null = null; // 聞き取り中：{ hold }（スペースを押している間だけなら hold）
   let popin = false; // 聞き取った文が入った直後だけ、入力欄をふわっとさせる
   let thinkTimer = 0;
 
-  const logOf = (x: Item): Message[] => logs[x.id] || (logs[x.id] = []);
-  const openFor = (x: Item): boolean => item() === x && isShown();
+  const ask = (x: ItemSummary): ItemDetail["ask"] | undefined => store.detail(x.id)?.ask;
+  const turns = (x: ItemSummary): AskTurn[] => ask(x)?.turns ?? [];
+  const refsOf = (x: ItemSummary): Ref[] => freshRefs(draftOf(key(x)).refs);
+  const textOf = (x: ItemSummary): string => draftOf(key(x)).text;
+  const openFor = (id: string): boolean => item()?.id === id && isShown();
+  // 見えている欄は、描いたときの案件のもの。次の案件を待っているあいだに書いた文も、そちらに残す
+  let drawnFor: ItemSummary | null = null;
+  const field = (): HTMLTextAreaElement | null => el.querySelector<HTMLTextAreaElement>("[data-askin]");
+  const boxOf = (x: ItemSummary): Box =>
+    draftBox(key(x), ({ text }) => {
+      if (drawnFor?.id === x.id) fillField(field(), text);
+    });
+  // この画面で、押したあとに変わったら「触った」と見なすもの
+  const look = (): unknown[] => [item()?.id, isShown(), menu, rec];
+
+  // ---------- 見せ方を、届いたものに合わせる ----------
+  function play(t: AskTurn): Play {
+    let p = plays.get(t.id);
+    if (!p) {
+      // 前からある答えは、もう見たもの。流さずに全部出す
+      p = {
+        last: t,
+        ti: 0,
+        at: Infinity,
+        run: null,
+        timer: 0,
+        fresh: false,
+        streaming: false,
+        revealing: false,
+        revealed: t.state === "done",
+        shownMe: t.state !== "answering",
+        shownAi: t.state !== "answering"
+      };
+      plays.set(t.id, p);
+    }
+    return p;
+  }
+  function halted(p: Play): void {
+    clearTimeout(p.timer);
+    p.run = null;
+    p.streaming = p.fresh = p.revealing = false;
+  }
+  function sync(x: ItemSummary): void {
+    for (const t of turns(x)) {
+      const p = play(t),
+        was = p.last;
+      if (was === t || (was.state === t.state && was.answer === t.answer && was.at === t.at)) continue;
+      p.last = t;
+      if (t.state === "answering") {
+        halted(p);
+        p.revealed = false;
+        p.ti = 0;
+      } else if (t.state === "stopped") {
+        halted(p);
+        p.revealed = false;
+      } else if (was.state === "answering") {
+        // 見ていれば流す。見ていないあいだに届いた答えは、はじめから全部出しておく
+        p.revealed = false;
+        p.at = openFor(x.id) ? 0 : Infinity;
+        p.streaming = p.fresh = p.at === 0;
+      } else if (was.state === "stopped") {
+        // 続きから。文が全部出ていたら、残りは絵だけ
+        const from = unitEnds(was).length;
+        p.at = from >= unitEnds(t).length ? Infinity : from;
+        p.streaming = p.fresh = p.at !== Infinity;
+      }
+    }
+  }
 
   // ---------- 描く ----------
-
-  const thinkHtml = (m: Answer): string => thinkBox(m.states, m.ti);
+  function thinkStates(x: ItemSummary, t: AskTurn): string[] {
+    const s: string[] = [];
+    const pin = t.attachments.find((k) => k.kind === "pin");
+    if (pin) s.push(`Looking at ${pin.name}`);
+    if (t.attachments.some((k) => k.kind === "image")) s.push("Looking at the image");
+    const n = (ask(x)?.reads ?? "").split("、").length;
+    return [...s, `Reading ${n} sources`, "Checking the details", "Writing an answer"];
+  }
 
   // 途中で止めた答えは、返答の欄には入れない。まだ何も出ていなければ、コピーもない
-  const actsHtml = (i: number, m: Answer): string => {
-    const cut = m.state === "stopped";
-    return `<div class="ak-acts">${cut && !m.html ? "" : `<button type="button" data-ak-copy="${i}" aria-label="Copy" title="Copy">${IC.copy}</button>`}<button type="button" data-ak-retry="${i}" aria-label="Retry" title="Retry">${IC.retry}</button>${cut ? "" : `<button type="button" data-ak-use aria-label="Use as reply" title="Use as reply">${IC.reply}</button>`}</div>`;
+  const actsHtml = (t: AskTurn): string => {
+    const cut = t.state === "stopped";
+    return `<div class="ak-acts">${cut && !t.answer ? "" : `<button type="button" data-ak-copy="${esc(t.id)}" aria-label="Copy" title="Copy">${IC.copy}</button>`}<button type="button" data-ak-retry="${esc(t.id)}" aria-label="Retry" title="Retry">${IC.retry}</button>${cut ? "" : `<button type="button" data-ak-use="${esc(t.id)}" aria-label="Use as reply" title="Use as reply">${IC.reply}</button>`}</div>`;
   };
 
   // ---------- 止める・続ける ----------
-  const isAnswer = (m: Message): m is Answer => m.who === "ai";
-  const running = (log: Message[]): Answer[] =>
-    log.filter(isAnswer).filter((m) => m.state === "thinking" || m.streaming || (m.revealing && !m.revealed));
+  const isRunning = (t: AskTurn): boolean => {
+    const p = play(t);
+    return t.state === "answering" || p.streaming || (p.revealing && !p.revealed);
+  };
+  const running = (x: ItemSummary): AskTurn[] => turns(x).filter(isRunning);
   // 送る（↑）の場所に出すもの。動いていれば ■、最後の答えを止めていれば ▶
-  function haltHtml(x: Item): string {
-    const log = logOf(x);
-    if (running(log).length) return haltBtn(false, "ak-send", "data-ak-halt");
-    return log.at(-1)?.state === "stopped" ? haltBtn(true, "ak-send", "data-ak-halt") : "";
+  function haltHtml(x: ItemSummary): string {
+    if (running(x).length) return haltBtn(false, "ak-send", "data-ak-halt");
+    return turns(x).at(-1)?.state === "stopped" ? haltBtn(true, "ak-send", "data-ak-halt") : "";
   }
-  function halt(x: Item): void {
-    const log = logOf(x),
-      run = running(log);
+  async function halt(x: ItemSummary): Promise<void> {
+    const stay = here(look);
+    const run = running(x),
+      last = turns(x).at(-1);
     if (run.length) {
-      run.forEach((m) => {
-        clearTimeout(m.timer);
-        if (m.state !== "thinking" && !m.streaming) m.at = Infinity; // 絵を描いているところ。文は全部出ている
-        m.state = "stopped";
-        m.run = null;
-        m.streaming = m.fresh = m.revealing = false;
-      });
-    } else {
-      const m = log.at(-1);
-      if (m?.state !== "stopped") return;
-      if (!m.html) think(x, m);
-      else {
-        m.state = "done";
-        if (m.at !== Infinity) m.streaming = m.fresh = true;
-      }
-    }
-    render();
-    focus();
+      // 先に画面を止めてから、見えていたところまでを裏に伝える
+      const shown = run.map((t) => ({
+        turn_id: t.id,
+        shown_answer: t.state === "answering" ? "" : shownPart(t, play(t).at)
+      }));
+      run.forEach((t) => halted(play(t)));
+      await Promise.all(shown.map((s) => store.call("stop_ask", s)));
+    } else if (last?.state === "stopped") await store.call("resume_ask", { turn_id: last.id });
+    whenTyped(() => {
+      if (item()?.id !== x.id) return;
+      sync(x);
+      render(!stay());
+      if (stay()) focus();
+    });
   }
   // 描き直さずに、送るの場所だけを合わせる（文字を打っているとき・絵を描き始めたときと描き終えたとき）
-  function syncSend(x: Item): void {
+  function syncSend(x: ItemSummary): void {
     const s = el.querySelector<HTMLElement>(".ak-tool .ak-send");
     if (!s) return;
-    const has = !!(drafts[x.id] || "").trim() || refs.length > 0;
-    s.outerHTML = (has ? "" : haltHtml(x)) || sendHtml(has);
+    const has = !!textOf(x).trim() || refsOf(x).length > 0;
+    const html = (has ? "" : haltHtml(x)) || sendHtml(has);
+    const t = document.createElement("template");
+    t.innerHTML = html;
+    const next = t.content.firstElementChild;
+    // 同じものなら触らない（押している途中で入れ替わると、押したことにならないため）
+    if (
+      next &&
+      next.className === s.className &&
+      next.innerHTML === s.innerHTML &&
+      next.hasAttribute("disabled") === s.hasAttribute("disabled")
+    )
+      return;
+    s.outerHTML = html;
   }
 
-  function msgHtml(m: Message, i: number, log: Message[]): string {
-    const isNew = !m.shown;
-    m.shown = true;
-    const cls = isNew ? " is-new" : "";
-    if (m.who === "me") {
-      return `<div class="ak-me${cls}">${m.refs.length ? `<div class="ak-atts">${m.refs.map((r) => refHtml(r, -1)).join("")}</div>` : ""}${m.text ? `<div class="ak-bub">${esc(m.text)}</div>` : ""}</div>`;
-    }
-    const head = `<div class="ak-who">${av(m.model.p)}<b>${esc(m.model.name)}</b></div>`;
-    if (m.state === "thinking") return `<div class="ak-ai${cls}" data-i="${i}">${head}${thinkHtml(m)}</div>`;
-    const last = i === log.length - 1 ? " is-last" : "";
-    return `<div class="ak-ai${cls}${last}" data-i="${i}">${head}${m.html ? `<div class="ak-md">${m.html}</div>` : ""}${m.state === "stopped" ? '<div class="ak-cut">Stopped</div>' : ""}${m.streaming ? "" : actsHtml(i, m)}</div>`;
+  // HTML として出してよいのは、裏が持っている見本の答えだけ。本物のエンジンの答えは、文として出す
+  const answerHtml = (t: AskTurn): string => (t.format === "demo_html" ? t.answer : textHtml(t.answer));
+  function turnHtml(x: ItemSummary, t: AskTurn, last: boolean): string {
+    const p = play(t);
+    const me = p.shownMe ? "" : " is-new",
+      ai = p.shownAi ? "" : " is-new";
+    p.shownMe = p.shownAi = true;
+    const refs = t.attachments
+      .map((a) =>
+        viewHtml(a, a.kind === "pin" || a.kind === "artifact" ? refLabel(a.kind, a.src ?? "") : undefined)
+      )
+      .join("");
+    const head = `<div class="ak-who">${av(t.engine)}<b>${esc(t.model)}</b></div>`;
+    const body = t.answer ? `<div class="ak-md">${answerHtml(t)}</div>` : "";
+    return `<div class="ak-me${me}">${refs ? `<div class="ak-atts">${refs}</div>` : ""}${t.question ? `<div class="ak-bub">${esc(t.question)}</div>` : ""}</div>${
+      t.state === "answering"
+        ? `<div class="ak-ai${ai}" data-turn="${esc(t.id)}">${head}${thinkBox(thinkStates(x, t), p.ti)}</div>`
+        : `<div class="ak-ai${ai}${last ? " is-last" : ""}" data-turn="${esc(t.id)}">${head}${body}${t.state === "stopped" ? '<div class="ak-cut">Stopped</div>' : ""}${p.streaming ? "" : actsHtml(t)}</div>`
+    }`;
   }
 
-  function emptyHtml(a: AskData): string {
-    const reads = a.read.split("、");
-    return `<div class="ak-empty"><b>Ask about this item</b><span class="ak-uses">Uses ${reads.map(esc).join(" · ")}</span><div class="ak-chips">${a.chips.map((c) => `<button type="button" data-ak-chip>${esc(c)}</button>`).join("")}</div></div>`;
+  function emptyHtml(x: ItemSummary): string {
+    const { reads = "", suggestions = [] } = ask(x) ?? {};
+    return `<div class="ak-empty"><b>Ask about this item</b><span class="ak-uses">Uses ${reads.split("、").map(esc).join(" · ")}</span><div class="ak-chips">${suggestions.map((c) => `<button type="button" data-ak-chip>${esc(c)}</button>`).join("")}</div></div>`;
   }
 
   // ＋ のトレイ（共通の部品）。参照（ピン・成果物）と画像
@@ -230,16 +305,15 @@ export function initAsk({
     return tray({ refs: opts, anim });
   }
 
-  function composerHtml(x: Item): string {
-    const d = drafts[x.id] || "";
+  function composerHtml(x: ItemSummary): string {
     const anim = menu !== shownMenu;
     shownMenu = menu;
     if (!menu) picker.close();
     return composer({
       input: "data-askin",
-      text: d,
+      text: textOf(x),
       placeholder: "Ask about this…",
-      refs,
+      refs: refsOf(x),
       rec: !!rec,
       tray: menu === "tray" ? trayHtml(anim) : "",
       trayOn: menu === "tray",
@@ -251,40 +325,47 @@ export function initAsk({
     });
   }
 
-  // 別の案件に移ったら、つけたものをその案件の分に入れ替え、メニューは閉じる
+  // 別の案件に移ったら、メニューと聞き取りをやめる
   function syncItem(): void {
     const x = item();
     if (x && x.id !== lastId) {
-      if (lastId) refsBy[lastId] = refs;
       lastId = x.id;
-      refs = refsBy[x.id] || [];
       menu = null;
-      if (rec) rec = null;
+      dropRec();
+      if (!picker.model) picker.start(store.data.settings.default_model);
     }
   }
 
-  function render(): void {
+  // quiet：できごとで描き直すとき。入力欄と、流れている途中の文は触らない
+  function render(quiet = false): void {
     const x = item();
     if (!x) return;
     syncItem();
-    const a = data(x);
-    const log = logOf(x);
+    sync(x);
+    drawnFor = x;
+    const log = turns(x);
     const active = document.activeElement;
     const hadFocus = !!active && el.contains(active) && active.matches("[data-askin]");
     const prev = captureSegs(el);
-    el.innerHTML = `
+    const box0 = el.querySelector<HTMLElement>(".ak-msgs");
+    const atEnd = !box0 || box0.scrollHeight - box0.scrollTop - box0.clientHeight < 60;
+    const top = box0?.scrollTop ?? 0;
+    const html = `
       <div class="ask-h">${headExtra()}<b>Ask</b><span class="grow"></span><button type="button" class="chrome-btn" data-ak-new aria-label="New conversation" title="New conversation">${IC.edit}</button><button type="button" class="chrome-btn" data-closeask aria-label="Close" title="Close  Esc">${IC.close}</button></div>
-      <div class="ak-msgs">${log.length ? log.map((m, i) => msgHtml(m, i, log)).join("") : emptyHtml(a)}</div>
+      <div class="ak-msgs">${log.length ? log.map((t, i) => turnHtml(x, t, i === log.length - 1)).join("") : emptyHtml(x)}</div>
       ${composerHtml(x)}`;
+    if (quiet)
+      keepFocus(el, () => {
+        repaint(el, html);
+        // 送ったあとなど、前に描いた文と同じでも、見えている文が違うことがある
+        fillField(field(), textOf(x));
+      });
+    else paint(el, html);
     playSegs(el, prev);
-    log.forEach((m, i) => {
-      if (m.state === "stopped" && m.html && m.at !== Infinity)
-        cutStream(need(el, `.ak-ai[data-i="${i}"] .ak-md`), m.at, ATOMIC);
-    });
     hydrateGen(x);
     const box = need(el, ".ak-msgs");
-    box.scrollTop = box.scrollHeight;
-    const t = el.querySelector<HTMLElement>("[data-askin]");
+    box.scrollTop = quiet && !atEnd ? top : box.scrollHeight;
+    const t = field();
     if (t) {
       fit(t);
       if (popin) {
@@ -293,34 +374,43 @@ export function initAsk({
       }
     }
     picker.afterRender(el);
-    if (hadFocus) focus();
-    log.forEach((m, i) => {
-      if (m.who !== "ai" || (!m.fresh && !m.streaming)) return; // 流している途中で描き直したら、続きから流す
-      m.fresh = false;
-      const node = el.querySelector<HTMLElement>(`.ak-ai[data-i="${i}"] .ak-md`);
-      if (node) void playIn(node, m, x);
-      else m.streaming = false;
+    if (quiet) syncSend(x);
+    else if (hadFocus) focus();
+    log.forEach((turn) => {
+      const p = play(turn);
+      // 描き直したときは、流している途中のものも続きから流す
+      if (!p.fresh && (quiet || !p.streaming)) return;
+      p.fresh = false;
+      const node = answerEl(turn.id);
+      if (node) void playIn(node, turn, x.id);
+      else p.streaming = false;
     });
     syncThinkTimer();
   }
+  function toEnd(): void {
+    const box = need(el, ".ak-msgs");
+    box.scrollTop = box.scrollHeight;
+  }
+  const answerEl = (id: string): HTMLElement | null =>
+    el.querySelector<HTMLElement>(`.ak-ai[data-turn="${CSS.escape(id)}"] .ak-md`);
 
   function fit(t: HTMLElement): void {
     t.style.height = "auto";
     t.style.height = `${Math.min(140, t.scrollHeight)}px`;
   }
 
+  // すぐに移す。少しでも遅れると、続けて押した Esc が、欄ではなく画面を閉じる
   function focus(): void {
-    requestAnimationFrame(() => {
-      const t = el.querySelector<HTMLTextAreaElement>("[data-askin]");
-      if (!t) return;
-      t.focus();
-      t.setSelectionRange(t.value.length, t.value.length);
-    });
+    const t = field();
+    if (!t) return;
+    t.focus();
+    t.setSelectionRange(t.value.length, t.value.length);
   }
 
   // ---------- 考え中（入れ替わる一言） ----------
   function syncThinkTimer(): void {
-    const any = Object.values(logs).some((l) => l.some((m) => m.state === "thinking"));
+    const x = item();
+    const any = !!x && isShown() && turns(x).some((t) => t.state === "answering");
     if (any && !thinkTimer) thinkTimer = window.setInterval(swapThink, 1300);
     if (!any && thinkTimer) {
       clearInterval(thinkTimer);
@@ -329,56 +419,72 @@ export function initAsk({
   }
   function swapThink(): void {
     const x = item();
-    if (!x) return;
-    logOf(x).forEach((m, i) => {
-      if (m.state !== "thinking") return;
-      m.ti = (m.ti + 1) % m.states.length;
-      const box = el.querySelector<HTMLElement>(`.ak-ai[data-i="${i}"] .t-think`);
-      if (box) swapThinkText(box, m.states[m.ti] ?? "");
+    if (!x || !isShown()) return syncThinkTimer();
+    turns(x).forEach((t) => {
+      if (t.state !== "answering") return;
+      const p = play(t),
+        states = thinkStates(x, t);
+      p.ti = (p.ti + 1) % states.length;
+      const box = el.querySelector<HTMLElement>(`.ak-ai[data-turn="${CSS.escape(t.id)}"] .t-think`);
+      if (box) swapThinkText(box, states[p.ti] ?? "");
     });
   }
 
   // ---------- 答え ----------
-  async function playIn(node: HTMLElement, m: Answer, x: Item): Promise<void> {
-    const run = (m.run = {});
+  async function playIn(node: HTMLElement, t: AskTurn, id: string): Promise<void> {
+    const p = play(t);
+    const run = (p.run = {});
     await streamIn(node, {
       atomic: ATOMIC,
       slow: SLOW,
       scroller: el.querySelector<HTMLElement>(".ak-msgs"),
-      from: m.at,
+      from: p.at,
       onStep: (n) => {
-        if (m.run === run) m.at = n;
+        if (p.run === run) p.at = n;
       },
-      alive: () => m.run === run
+      alive: () => p.run === run
     });
-    if (m.run !== run) return; // 止めた。または、描き直して続きから流している
-    m.run = null;
-    m.streaming = false;
-    if (openFor(x)) render();
+    if (p.run !== run) return; // 止めた。または、描き直して続きから流している
+    p.run = null;
+    p.streaming = false;
+    p.at = Infinity;
+    // 流すために細かく分けた文を、もとの形に戻す
+    node.innerHTML = answerHtml(t);
+    // 出たときの動きは、とっくに終わっている。印が残っていると、次に描き直したときの形とずれる
+    const ai = node.closest(".ak-ai");
+    [ai, ai?.previousElementSibling].forEach((x) => x?.classList.remove("is-new"));
+    if (openFor(id)) render(true);
   }
 
   // 「直したらどう見える？」の絵：ドットがきらめいてから、まるく広がって見える
-  function hydrateGen(x: Item): void {
-    const log = logOf(x);
+  function hydrateGen(x: ItemSummary): void {
+    const done = `${IC.ok}<span>Mock · not sent to ${esc(engineName(engineOf(x.source) ?? "claude_code"))}</span>`;
     el.querySelectorAll<HTMLElement>(".ak-gen").forEach((g) => {
-      const i = Number(g.closest<HTMLElement>(".ak-ai")?.dataset.i);
-      const said = log[i],
-        m = said?.who === "ai" ? said : undefined;
+      const id = g.closest<HTMLElement>(".ak-ai")?.dataset.turn;
+      const t = turns(x).find((y) => y.id === id);
+      if (!t) return;
+      const p = play(t);
       const fields = (g.dataset.fields || "").split("|").filter(Boolean);
-      const done = `${IC.ok}<span>Mock · not sent to ${esc(agentName(x))}</span>`;
-      g.innerHTML = `<div class="dots">${Array.from({ length: 36 * 27 }, () => `<i style="--d:${Math.round(Math.random() * 1800)}"></i>`).join("")}</div>
+      const lab = p.revealed
+        ? done
+        : t.state === "stopped"
+          ? "<span>Stopped</span>"
+          : `${matrix("twinkle")}<span>Drawing…</span>`;
+      if (!g.firstElementChild)
+        g.innerHTML = `<div class="dots">${Array.from({ length: 36 * 27 }, () => `<i style="--d:${Math.round(Math.random() * 1800)}"></i>`).join("")}</div>
         <div class="img"><h5>${esc(g.dataset.title || "")}</h5>${fields.map((f) => `<div class="f${f.startsWith("+") ? " is-new" : ""}">${esc(f.replace(/^\+/, ""))}<span></span></div>`).join("")}${g.dataset.button ? `<div class="b">${esc(g.dataset.button)}</div>` : ""}</div>
-        <div class="lab">${m?.revealed ? done : m?.state === "stopped" ? "<span>Stopped</span>" : `${matrix("twinkle")}<span>Drawing…</span>`}</div>`;
-      if (m?.revealed) g.classList.add("is-revealed");
-      else if (m?.state === "stopped") g.classList.add("is-stopped");
-      else if (m && !m.streaming && !m.revealing) {
-        m.revealing = true;
+        <div class="lab">${lab}</div>`;
+      if (p.revealed) g.classList.add("is-revealed");
+      else if (t.state === "stopped") g.classList.add("is-stopped");
+      else if (!p.streaming && !p.revealing) {
+        p.revealing = true;
         syncSend(x);
-        m.timer = window.setTimeout(() => {
-          m.revealed = true;
-          if (openFor(x)) syncSend(x);
-          const g2 = el.querySelector<HTMLElement>(`.ak-ai[data-i="${i}"] .ak-gen`);
-          if (!g2 || item() !== x) return;
+        p.timer = window.setTimeout(() => {
+          p.revealed = true;
+          if (!openFor(x.id)) return;
+          syncSend(x);
+          const g2 = answerEl(t.id)?.querySelector<HTMLElement>(".ak-gen");
+          if (!g2) return;
           g2.classList.add("is-revealed");
           need(g2, ".lab").innerHTML = done;
         }, 2400);
@@ -386,146 +492,121 @@ export function initAsk({
     });
   }
 
-  function thinkStates(x: Item, r: Ref[]): string[] {
-    const s: string[] = [];
-    const pin = r.find((k) => k.kind === "pin");
-    if (pin) s.push(`Looking at Pin ${pin.n}`);
-    if (r.some((k) => k.kind === "img")) s.push("Looking at the image");
-    s.push(`Reading ${data(x).read.split("、").length} sources`, "Checking the details", "Writing an answer");
-    return s;
-  }
-
-  function answerFor(x: Item, q: string, r: Ref[]): string {
-    const a = data(x);
-    const hit = a.answers.find(([re]) => new RegExp(re).test(q));
-    const body = hit
-      ? hit[1]
-      : "その点も含めて、判断に要る材料を確認しました。ほかに気になることはありますか？";
-    const pin = r.find((k) => k.kind === "pin");
-    const pre = `${pin ? `Pin ${pin.n} の場所についてですね。` : ""}${r.some((k) => k.kind === "img") ? "画像も見ました。" : ""}`;
-    return toMd(pre, body);
-  }
-
-  function think(x: Item, m: Answer): void {
-    m.state = "thinking";
-    m.states = thinkStates(x, m.refs);
-    m.ti = 0;
-    const deep = ["High", "Max", "XHigh"].includes(m.model.effort) ? 700 : 0;
-    const ms = (1700 + Math.random() * 800 + deep) * (m.fast ? 0.6 : 1);
-    m.timer = window.setTimeout(() => {
-      if (!logs[x.id]?.includes(m)) return; // 会話を消した・案件を片づけた
-      m.html = answerFor(x, m.q, m.refs);
-      m.state = "done";
-      m.streaming = true;
-      m.fresh = true;
-      if (openFor(x)) render();
-      else {
-        m.fresh = false;
-        m.streaming = false;
-        syncThinkTimer();
-      }
-    }, ms);
-  }
-
-  function ask(text: string): void {
+  // 断られたら、書いた文はそのまま残る
+  // from：欄に書いた文か、例の問いか、やり直す答えか。待ったあとで、文をくらべて決めない
+  function send(from: "field" | { chip: string } | { again: AskTurn }): void {
     const x = item();
     if (!x) return;
-    const q = text.trim();
-    if (!q && !refs.length) return;
-    const r = refs;
-    refs = [];
-    drafts[x.id] = "";
-    onSent(r);
-    menu = null;
-    rec = null;
-    const log = logOf(x);
-    log.push({ who: "me", text: q, refs: r });
-    const m: Answer = {
-      who: "ai",
-      q,
-      refs: r,
-      model: { ...picker.model },
-      fast: picker.fast,
-      state: "thinking",
-      states: [],
-      ti: 0,
-      html: "",
-      at: 0,
-      run: null,
-      timer: 0,
-      fresh: false,
-      streaming: false,
-      revealing: false,
-      revealed: false
-    };
-    log.push(m);
-    think(x, m);
-    render();
-  }
-
-  function retry(i: number): void {
-    const x = item();
-    const m = x && logOf(x)[i];
-    if (!m || m.who !== "ai") return;
-    m.model = { ...picker.model };
-    m.fast = picker.fast;
-    clearTimeout(m.timer);
-    m.html = "";
-    m.run = null;
-    m.at = 0;
-    m.streaming = m.fresh = m.revealed = m.revealing = false;
-    m.shown = false;
-    think(x, m);
-    render();
+    const box = key(x),
+      again = typeof from === "object" && "again" in from ? from.again : null,
+      isField = from === "field";
+    if (isBusy(box) || (isField && !textOf(x).trim() && !refsOf(x).length && !isReading(box))) return;
+    const choice = picker.choice();
+    // メニューと聞き取りは、押したときに閉じる。待ったあとに開いているものは、あとから開いたもの
+    if (menu || rec) {
+      menu = null;
+      dropRec();
+      render();
+    }
+    const stay = here(look);
+    const sent = isField
+      ? press(boxOf(x), { refs: refsOf(x), stay })
+      : press(again ? `${box}:${again.id}` : `${box}:chip`, { stay });
+    const question = isField ? sent.text.trim() : again ? again.question : "chip" in from ? from.chip : "";
+    void once(box, () =>
+      sent.send("ask", (refs) => ({
+        item_id: x.id,
+        question,
+        attachments: refs.map(toAttachment),
+        choice,
+        replace_turn_id: again?.id ?? null
+      }))
+    ).then(
+      (out) => {
+        if (!out) return;
+        const p = plays.get(out.turn.id);
+        if (again && p) p.shownAi = false;
+        whenTyped(() => {
+          if (!openFor(x.id)) return;
+          // できごとのほうが先に届いて、もう出ているときは、丸ごと描き直さない（出たときの動きが切れるため）
+          const drawn = !again && !!p?.shownMe;
+          render(drawn || !sent.untouched());
+          if (drawn) toEnd();
+        });
+      },
+      failed(x.title, { engine: choice.engine })
+    );
   }
 
   function addRef(r: Ref | undefined): void {
-    if (!r) return;
-    if (
-      r.kind !== "img" &&
-      refs.some((k) => k.kind === r.kind && (r.id ? k.id === r.id : k.label === r.label && k.n === r.n))
-    )
+    const x = item();
+    if (!r || !x) return;
+    const refs = refsOf(x);
+    if ((r.kind === "pin" || r.kind === "artifact") && refs.some((k) => k.kind === r.kind && k.id === r.id))
       return;
-    refs.push(r);
+    setDraft(key(x), { refs: [...refs, r] });
   }
-  function addImages(files: Iterable<File>): void {
-    [...files]
-      .filter((f) => f.type.startsWith("image/"))
-      .forEach((f) => addRef({ kind: "img", url: URL.createObjectURL(f), name: f.name || "image.png" }));
+  async function addImages(files: Iterable<File> | null | undefined): Promise<void> {
+    const x = item();
+    if (!x) return;
+    // 読んでいるあいだにほかへ移っても、つけた欄に入れる
+    const box = key(x),
+      stay = here(look);
+    await attachTo(
+      box,
+      files,
+      (add) => {
+        setDraft(box, { refs: [...draftOf(box).refs, ...add] });
+        whenTyped(() => {
+          if (!openFor(x.id)) return;
+          render(true);
+          if (stay()) focus();
+        });
+      },
+      { imagesOnly: true }
+    );
   }
   function stripAt(): void {
-    const x = item(),
-      d = x && drafts[x.id];
-    if (x && d?.endsWith("@")) drafts[x.id] = d.slice(0, -1);
+    const x = item();
+    if (x && textOf(x).endsWith("@")) setDraft(key(x), { text: textOf(x).slice(0, -1) });
   }
 
   // 相談の結論を、返答の欄に入れる（下書きのある案件は、下書きを書きかえる）
-  function useAsReply(): void {
+  function useAsReply(turn_id: string): void {
     const x = item();
     if (!x) return;
-    const a = data(x);
-    onPromote(a.promote, !!a.toDraft);
+    const stay = here(look);
+    // 待っているあいだにほかの欄に書きはじめていたら、その文を上書きしない
+    store.call("use_as_reply", { turn_id }).then(({ body, target }) => {
+      if (openFor(x.id) && stay()) onPromote(body, target === "draft");
+    }, failed(x.title));
   }
 
   // ---------- 聞き取り（入力欄の形は変えない） ----------
   function startRec({ hold = false }: { hold?: boolean } = {}): void {
     if (rec || !item()) return;
-    rec = { hold };
+    // 検索などを重ねたら、その場でやめる。押しているあいだだけの録音は、メニューでもやめる
+    rec = { hold, unwatch: whenCovered(() => stopRec(false, false), hold) };
     menu = null;
     render();
   }
-  function stopRec(insert = true): void {
-    if (!rec) return;
+  function dropRec(): void {
+    rec?.unwatch();
     rec = null;
+  }
+  // back：カーソルを欄に戻す（何かが手前に出てやめたときは、戻さない）
+  function stopRec(insert = true, back = true): void {
+    if (!rec) return;
+    dropRec();
     const x = item();
     if (insert && x) {
-      const heard = data(x).chips[0] || "";
-      const d = drafts[x.id];
-      drafts[x.id] = d ? `${d.trimEnd()} ${heard}` : heard;
+      const heard = ask(x)?.suggestions[0] || HEARD.reply,
+        d = textOf(x);
+      setDraft(key(x), { text: d ? `${d.trimEnd()} ${heard}` : heard });
       popin = true;
     }
-    render();
-    focus();
+    render(!back);
+    if (back) focus();
   }
 
   // ---------- 操作 ----------
@@ -534,17 +615,37 @@ export function initAsk({
     const x = item();
     if (!t || !x) return;
     if (t.closest("[data-ak-new]")) {
-      delete logs[x.id];
-      refs = [];
-      drafts[x.id] = "";
-      onReset(x.id);
-      render();
-      return focus();
+      if (isBusy(key(x))) return;
+      const stay = here(look),
+        held = hold(boxOf(x));
+      return void once(key(x), () => store.call("reset_ask", { item_id: x.id }))
+        .then(async (out) => {
+          if (!out) return;
+          await typed();
+          // 消すのは、押したときに書いてあった分だけ
+          held.clear();
+          // 欄に残した文も、例の問いも、次に送ったら新しい会話の問い
+          tries.forget(key(x));
+          tries.forget(`${key(x)}:chip`);
+          // 裏はもう消した。取り直せなくても、できごとで描き直される
+          await store.load(x.id).catch(() => {});
+          whenTyped(() => {
+            if (!openFor(x.id)) return;
+            render(!stay());
+            if (stay()) focus();
+          });
+        })
+        .catch(failed(x.title))
+        .finally(held.end);
     }
     const ch = t.closest<HTMLElement>("[data-ak-chip]");
-    if (ch) return ask(ch.textContent);
-    if (t.closest("[data-ak-send]")) return ask(drafts[x.id] ?? "");
-    if (t.closest("[data-ak-halt]")) return halt(x);
+    // 訳した文字ではなく、もとの問いを送る
+    if (ch) {
+      const chip = ask(x)?.suggestions[[...(ch.parentElement?.children ?? [])].indexOf(ch)];
+      return chip ? send({ chip }) : undefined;
+    }
+    if (t.closest("[data-ak-send]")) return send("field");
+    if (t.closest("[data-ak-halt]")) return void once(`halt:${x.id}`, () => halt(x)).catch(failed(x.title));
     if (t.closest("[data-ak-mic]")) return rec ? stopRec(true) : startRec();
     if (t.closest("[data-ak-attach]")) {
       menu = menu === "tray" ? null : "tray";
@@ -571,7 +672,9 @@ export function initAsk({
     }
     const ur = t.closest<HTMLElement>("[data-ak-unref]");
     if (ur) {
-      const [r] = refs.splice(Number(ur.dataset.akUnref), 1);
+      const refs = refsOf(x),
+        [r] = refs.splice(Number(ur.dataset.akUnref), 1);
+      setDraft(key(x), { refs });
       if (r) onUnref(r);
       return render();
     }
@@ -579,8 +682,7 @@ export function initAsk({
     if (fl) return onFlashPin(fl.dataset.akFlash ?? "");
     const cp = t.closest<HTMLElement>("[data-ak-copy]");
     if (cp) {
-      const md = el.querySelector<HTMLElement>(`.ak-ai[data-i="${cp.dataset.akCopy}"] .ak-md`);
-      copyText(md?.innerText || "");
+      copyText(answerEl(cp.dataset.akCopy ?? "")?.innerText || "");
       cp.innerHTML = IC.ok;
       setTimeout(() => {
         cp.innerHTML = IC.copy;
@@ -588,8 +690,12 @@ export function initAsk({
       return;
     }
     const rt = t.closest<HTMLElement>("[data-ak-retry]");
-    if (rt) return retry(Number(rt.dataset.akRetry));
-    if (t.closest("[data-ak-use]")) return useAsReply();
+    if (rt) {
+      const again = turns(x).find((y) => y.id === rt.dataset.akRetry);
+      return again ? send({ again }) : undefined;
+    }
+    const us = t.closest<HTMLElement>("[data-ak-use]");
+    if (us) return useAsReply(us.dataset.akUse ?? "");
     if (menu && !t.closest(".ak-tray, .ak-pop")) {
       menu = null;
       render();
@@ -605,22 +711,29 @@ export function initAsk({
   });
 
   // モデルのポップアップを開いているとき：⌘1〜3 で一覧の上から選ぶ
-  document.addEventListener("keydown", (e) => {
+  onKeys("menu", (e) => {
     if (menu === "model") pickByNumber(e, el);
   });
 
   el.addEventListener("input", (e) => {
     const t = fieldAt(e, "input, textarea");
     const x = item();
-    if (!x || !t) return;
+    if (!t) return;
+    if (t.matches("[data-askin]") && drawnFor) setDraft(key(drawnFor), { text: t.value });
+    if (!x) return;
     if (t.matches("[data-askin]")) {
-      drafts[x.id] = t.value;
       fit(t);
       syncSend(x);
       if (e instanceof InputEvent && e.inputType === "insertText" && e.data === "@") {
         menu = "tray";
-        render();
+        return render();
       }
+      // 「@」を文字として書き続けたら、トレイは要らない（開いているあいだは送れないので、閉じておく）
+      if (menu === "tray")
+        whenTyped(() => {
+          menu = null;
+          render(true);
+        });
       return;
     }
     picker.input(t, el);
@@ -631,9 +744,7 @@ export function initAsk({
   el.addEventListener("change", (e) => {
     const t = inputAt(e, "[data-ak-file]");
     if (!t) return;
-    addImages(t.files ?? []);
-    render();
-    focus();
+    void addImages(t.files);
   });
 
   el.addEventListener("paste", (e) => {
@@ -641,9 +752,7 @@ export function initAsk({
     const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
     if (!files.length) return;
     e.preventDefault();
-    addImages(files);
-    render();
-    focus();
+    void addImages(files);
   });
 
   el.addEventListener("dragover", (e) => {
@@ -657,15 +766,16 @@ export function initAsk({
     const c = near(e, "[data-ak-comp]");
     if (!c) return;
     e.preventDefault();
-    addImages(e.dataTransfer?.files ?? []);
-    render();
-    focus();
+    c.classList.remove("is-drag");
+    void addImages(e.dataTransfer?.files);
   });
 
   el.addEventListener("keydown", (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
+    const at = frontOf(e);
+    if (at !== "screen" && at !== "menu") return;
     if (hits(e, "[data-ak-mq]") && e.key === "Escape") {
       e.preventDefault();
+      e.stopPropagation();
       menu = null;
       render();
       focus();
@@ -675,20 +785,21 @@ export function initAsk({
     if (!t) return;
     if (e.key === "Escape") {
       e.preventDefault();
+      e.stopPropagation();
       if (rec) stopRec(false);
       else if (menu) {
         menu = null;
         render();
       } else onClose();
-    } else if (isSendKey(e)) {
+    } else if (at === "screen" && isSendKey(e)) {
       e.preventDefault();
-      ask(t.value);
+      send("field");
     }
   });
 
   return {
-    render,
-    ask,
+    render: () => render(),
+    update: () => whenTyped(() => isShown() && render(true)),
     focus,
     startRec,
     stopRec,
@@ -698,30 +809,15 @@ export function initAsk({
       syncItem();
       addRef(r);
     },
-    clearRefs() {
-      refs = [];
-      menu = null;
-    },
-    // ピンを消して番号を詰めたとき、まだ送っていないチップの番号を合わせる
-    setPinNumbers(map: Map<string, number>) {
-      [refs, ...Object.values(refsBy)].forEach((L) =>
-        L.forEach((r) => {
-          if (r.kind === "pin") r.n = map.get(r.id) ?? r.n;
-        })
-      );
-      render();
-    },
-    forget(id: string) {
-      delete logs[id];
-      delete drafts[id];
-      delete refsBy[id];
-      if (lastId === id) refs = [];
-    },
     closeMenu() {
       if (!menu) return false;
       menu = null;
       render();
       return true;
+    },
+    leave() {
+      dropRec();
+      menu = null;
     }
   };
 }

@@ -1,163 +1,73 @@
-// 設定の値（S04 の設定で変える）。ほかの画面は読むだけ
-// この Mac に残す（閉じても、再読み込みしても戻らない）
-import type { Mode } from "@shared/codes";
-import type { Language } from "@shared/model/settings";
-import type { PriKey } from "../data/demo";
+// 設定を画面に効かせるための小さな道具。値は裏が持ち（store）、変えるときは set_setting を呼ぶ
+import type { SettingKey, Settings } from "@shared/model/settings";
+import { SETTING_DEFAULTS } from "@shared/model/setting-defaults";
+import { store } from "../store";
+import { failed } from "./failure";
 import { detectLang, LANGS } from "./i18n";
 
-const KEY = "octree.settings.v1";
+// いまの値（どの画面からも同じものを見る）
+export const prefs = (): Settings => store.data.settings;
+// 決まった値（変えたら名前の横に ↺）。言語のはじめの値は、このパソコンの言語
+export const PREF_DEFAULTS: Settings = { ...SETTING_DEFAULTS, language: detectLang() };
 
-export interface Prefs {
-  notify: "all" | "urgent" | "off";
-  sound: boolean;
-  badge: boolean;
-  quiet: boolean;
-  qFrom: string;
-  qTo: string;
-  digest: boolean;
-  digestAt: string;
-  login: boolean;
-  openTo: "decide" | "last";
-  send: "enter" | "cmd";
-  time: "relative" | "clock";
-  lang: Language;
-  askQuit: boolean;
-  theme: "system" | "light" | "dark";
-  size: "s" | "m" | "l";
-  rows: "one" | "two";
-  motion: "system" | "on" | "off";
-  scenery: boolean;
-  fallback: "none" | "codex" | "claude";
-  defMode: Mode;
-  pri: PriKey | "agent";
-  stream: "live" | "done";
-  learn: boolean;
-  autoSort: boolean;
-  keep: "30" | "90" | "forever";
-  favModels: string[];
-  ibxSort: "pri" | "new" | "old";
-  ibxSortOther: "new" | "old";
-  ibxGroup: "none" | "project" | "source";
-  ibxFyi: boolean;
-}
-export type PrefKey = keyof Prefs;
-
-export const PREF_DEFAULTS: Prefs = {
-  notify: "all",
-  sound: true,
-  badge: true,
-  quiet: true,
-  qFrom: "22:00",
-  qTo: "8:00",
-  digest: false,
-  digestAt: "9:00",
-  login: true,
-  openTo: "decide",
-  send: "enter",
-  time: "relative",
-  lang: detectLang(),
-  askQuit: true,
-  theme: "system",
-  size: "m",
-  rows: "one",
-  motion: "system",
-  scenery: true,
-  fallback: "none",
-  defMode: "ask_first",
-  pri: "agent",
-  stream: "live",
-  learn: true,
-  autoSort: true,
-  keep: "90",
-  // モデルのお気に入り（入れた順）。値は「プロバイダー|モデル」
-  favModels: ["claude|Opus 5.5", "codex|GPT-5.5"],
-  // Inbox の Sort and view（To decide の並べ方 / ほかのタブの並べ方 / まとめ方 / FYI を出すか）
-  ibxSort: "pri",
-  ibxSortOther: "new",
-  ibxGroup: "none",
-  ibxFyi: true
-};
-
-// 設定か（部品に書いておいた文字から戻すとき）
-export const isPrefKey = (k: string | undefined): k is PrefKey =>
+export const isPrefKey = (k: string | undefined): k is SettingKey =>
   k !== undefined && Object.hasOwn(PREF_DEFAULTS, k);
+
 // 決まった値から1つ選ぶ設定と、その値
 type ChoiceKey =
   | "notify"
-  | "openTo"
-  | "send"
-  | "time"
-  | "lang"
+  | "open_to"
+  | "send_key"
+  | "time_format"
+  | "language"
   | "theme"
-  | "size"
-  | "rows"
-  | "motion"
-  | "fallback"
-  | "defMode"
-  | "pri"
-  | "stream"
-  | "keep";
-export const PREF_CHOICES: { [K in ChoiceKey]: readonly Prefs[K][] } = {
+  | "text_size"
+  | "inbox_rows"
+  | "reduce_motion"
+  | "fallback_model"
+  | "default_mode"
+  | "default_priority"
+  | "show_work"
+  | "keep_done";
+export const PREF_CHOICES: { [K in ChoiceKey]: readonly Settings[K][] } = {
   notify: ["all", "urgent", "off"],
-  openTo: ["decide", "last"],
-  send: ["enter", "cmd"],
-  time: ["relative", "clock"],
-  lang: LANGS.map(([k]) => k),
+  open_to: ["to_decide", "last"],
+  send_key: ["enter", "cmd_enter"],
+  time_format: ["relative", "clock"],
+  language: LANGS.map(([k]) => k),
   theme: ["system", "light", "dark"],
-  size: ["s", "m", "l"],
-  rows: ["one", "two"],
-  motion: ["system", "on", "off"],
-  fallback: ["none", "codex", "claude"],
-  defMode: ["ask_first", "act_and_notify", "background"],
-  pri: ["agent", "urgent", "high", "mid", "low"],
-  stream: ["live", "done"],
-  keep: ["30", "90", "forever"]
+  text_size: ["small", "default", "large"],
+  inbox_rows: ["one_line", "two_lines"],
+  reduce_motion: ["system", "on", "off"],
+  fallback_model: ["none", "codex", "claude"],
+  default_mode: ["ask_first", "act_and_notify", "background"],
+  default_priority: ["agent_decides", "urgent", "high", "medium", "low"],
+  show_work: ["live", "when_done"],
+  keep_done: ["30", "90", "forever"]
 };
 
-function read(): Prefs {
-  let p: Prefs;
-  try {
-    p = { ...PREF_DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) || "{}") as Partial<Prefs>) };
-  } catch {
-    p = { ...PREF_DEFAULTS };
-  }
-  // 前の版の値を、いまの選びかたに合わせる
-  if (p.rows !== "one" && p.rows !== "two") p.rows = "one";
-  if (!Array.isArray(p.favModels)) p.favModels = PREF_DEFAULTS.favModels;
-  if (!LANGS.some(([k]) => k === p.lang)) p.lang = PREF_DEFAULTS.lang;
-  p.scenery = p.scenery !== false; // オフにしたときだけ消す
-  return p;
-}
-
-// いまの値（どの画面からも同じものを見る）
-export const prefs: Prefs = read();
-
-export function savePrefs(): void {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(prefs));
-  } catch {
-    // 保存できなくても、いまの画面の操作は続ける
-  }
-}
-
-// ---------- 設定を画面に効かせるための小さな道具 ----------
+export const savePrefs = (changes: Partial<Settings>): Promise<void> =>
+  store.call("set_setting", { changes }).then(() => undefined, failed("Settings"));
 
 // Send with：Enter で送るか、⌘ Enter で送るか（返信・New thread・相談）
 export function isSendKey(e: KeyboardEvent): boolean {
   if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return false;
-  return prefs.send === "cmd" ? e.metaKey || e.ctrlKey : !e.shiftKey && !e.metaKey && !e.ctrlKey;
+  return prefs().send_key === "cmd_enter" ? e.metaKey || e.ctrlKey : !e.shiftKey && !e.metaKey && !e.ctrlKey;
 }
-export const sendKbd = (): string => (prefs.send === "cmd" ? "⌘↵" : "↵");
 
-// Time format：「3m」か「14:05」か。min は何分前か。suffix は案件の画面の「40m ago」用
-export function timeLabel(min: number, { suffix = "" }: { suffix?: string } = {}): string {
-  if (prefs.time === "clock") {
-    const d = new Date(Date.now() - min * 60000);
+// 何分前か。時計が少し先に進んでいても、0 より小さくしない
+export const minutesAgo = (at: number): number => Math.max(0, Math.floor((Date.now() - at) / 60000));
+
+// Time format：「3m」か「14:05」か。suffix は案件の画面の「40m ago」用
+export function timeLabel(at: number, { suffix = "" }: { suffix?: string } = {}): string {
+  const min = minutesAgo(at);
+  if (prefs().time_format === "clock") {
+    const d = new Date(at);
     const now = new Date();
     if (d.toDateString() === now.toDateString())
       return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
     try {
-      return new Intl.DateTimeFormat(prefs.lang, { month: "short", day: "numeric" }).format(d);
+      return new Intl.DateTimeFormat(prefs().language, { month: "short", day: "numeric" }).format(d);
     } catch {
       return `${d.getMonth() + 1}/${d.getDate()}`;
     }
@@ -172,10 +82,25 @@ export function timeLabel(min: number, { suffix = "" }: { suffix?: string } = {}
           : `${Math.round(min / 1440)}d`;
   return min < 1 || !suffix ? s : s + suffix;
 }
+// 設定の中の「2h ago」。設定では、時刻の出し方に関わらずいつもこの形
+export function agoLabel(at: number): string {
+  const min = minutesAgo(at);
+  return min < 1
+    ? "just now"
+    : min < 60
+      ? `${min}m ago`
+      : min < 1440
+        ? `${Math.round(min / 60)}h ago`
+        : `${Math.round(min / 1440)}d ago`;
+}
 
-// Text size と Reduce motion：画面全体（tokens / base.css の data-size・data-motion）
+// Text size・Reduce motion・Color scheme：画面全体（tokens / base.css の data-size・data-motion・data-theme）
 export function applyLook(): void {
-  const r = document.documentElement;
-  r.dataset.size = prefs.size;
-  r.dataset.motion = prefs.motion;
+  const r = document.documentElement,
+    { text_size, reduce_motion, theme } = prefs();
+  r.dataset.size = text_size;
+  r.dataset.motion = reduce_motion;
+  // System なら OS に合わせる
+  if (theme === "system") delete r.dataset.theme;
+  else r.dataset.theme = theme;
 }
