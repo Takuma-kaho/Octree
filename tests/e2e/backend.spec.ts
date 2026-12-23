@@ -269,6 +269,30 @@ test("外したアカウントをつなぎ直すと、その名前が出る。�
   await expect(page.locator("#settings")).not.toContainText("undefined");
 });
 
+test("同じ相手の優先度を2回変えると、次からどうなるかを知らせる。取り消すと、ルールも消える", async ({
+  page
+}) => {
+  await enterInbox(page);
+  const item_id = "itm_D04";
+  const rules = async (): Promise<number> =>
+    (await call<{ rules: unknown[] }>(page, "list_rules", {})).rules.length;
+  const before = await rules();
+  await call(page, "set_priority", { item_id, priority: "low" });
+  await call(page, "set_priority", { item_id, priority: "medium" });
+  await row(page, item_id).click();
+  await page.locator("[data-primenu]").click();
+  await expect(page.locator(".pri-note")).toHaveText(
+    "同じ相手を2回変えると、次から自動でその優先度になります"
+  );
+  await page.locator('#item [data-setpri="low"]').click();
+  await expect(page.locator(".itm-toast b")).toHaveText("佐藤 美咲さんは、次から「低」で届きます");
+  expect(await rules()).toBe(before + 1);
+  await page.keyboard.press("z");
+  await expect(page.locator(".itm-toast")).toHaveCount(0);
+  await expect(page.locator("[data-primenu]")).toHaveText("中");
+  expect(await rules()).toBe(before);
+});
+
 test("理由を書いて隠したあとに取り消すと、覚えた決まりも消える", async ({ page }) => {
   await enterInbox(page);
   const rules = async (): Promise<string[]> =>
@@ -277,7 +301,7 @@ test("理由を書いて隠したあとに取り消すと、覚えた決まり�
   await page.keyboard.press("x");
   await page.locator("[data-whyin]").fill("通知は不要");
   await page.keyboard.press("Enter");
-  await expect(page.locator(".itm-toast")).toContainText("決まりを覚えました");
+  await expect(page.locator(".itm-toast")).toContainText("次から似たものも隠します");
   expect(await rules()).toContain("通知は不要");
   await page.keyboard.press("z");
   await expect(page.locator(".itm-title")).toHaveText("メモが1万件を超えると検索が遅い");

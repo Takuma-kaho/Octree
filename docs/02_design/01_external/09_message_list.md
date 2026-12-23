@@ -14,6 +14,8 @@
 - 文は英語で書き、表示のときに訳す（ファイル仕様書 FL1）。この一覧には英語と日本語を並べる
 - 短く書く。何が起きたかと、次にできることだけ
 - 取り消せる操作のあとは、取り消しのボタンを出す
+- 説明の一文には、しくみの名前（学習する、振り分ける など）ではなく、何が起きるかを書く。「変えたことから覚えます」ではなく「同じ相手を2回変えると、次から自動でその優先度になります」
+- 日本語では「ルール」と呼ぶ（設計書の「決まり」）
 - 責める言い方をしない。エラーでも、ユーザーがすることを書く
 - `{x}` などは、ファイル仕様書 3-2 の型
 
@@ -40,7 +42,7 @@
 
 | ID | 英語 | 日本語 | 出すとき |
 |---|---|---|---|
-| C01 | Why didn’t this need you? | なぜ要らなかった？ | 非表示にするとき（書かなくてもよい） |
+| C01 | Why didn’t this need you? — Add a reason to hide similar ones too | なぜ要らなかった？ — 書くと、次から似たものも隠します | 非表示にするとき（書かなくてもよい。学習がオフなら、欄には「任意」だけ） |
 | C02 | Delete everything? This can’t be undone. | すべて消しますか？元に戻せません。 | すべて消すとき |
 | C03 | An agent is still working. Quit anyway? | エージェントがまだ作業中です。終わりますか？ | 終わる前に聞く設定がオンで、作業中のとき |
 
@@ -49,12 +51,13 @@
 | ID | 英語 | 日本語 | 取り消し |
 |---|---|---|---|
 | I01 | Marked done | 完了にしました | あり |
-| I02 | Hidden / Hidden · rule learned | 非表示にしました／非表示にしました · 決まりを覚えました | あり |
+| I02 | Hidden / Hidden · rule learned | 非表示にしました／非表示にしました · 次から似たものも隠します | あり |
 | I03 | Sent to {x} | {x} に送りました | あり（送る前のあいだ） |
 | I04 | Started in {x} | {x} で始めました | あり |
 | I05 | Transcribing reply | 返事を文字にしています | あり |
 | I06 | 選択肢ごとの結果（例：Merged、Allowed once. Claude Code resumed、Going with A） | （訳の表のとおり） | あり |
-| I07 | Priority: {x} / Priority: {x} · rule learned | 優先度：{x}／優先度：{x} · 決まりを覚えました | あり（Inbox から変えたとき） |
+| I07 | Priority: {x} | 優先度：{x} | あり（Inbox から変えたとき） |
+| I07b | From now on, {x} arrives as {y} / From now on, items from {x} arrive as {y}（下の行は I07） | {x}さんは、次から「{y}」で届きます／{x} からのものは、次から「{y}」で届きます | あり（同じ相手を2回変えて、ルールができたとき。取り消すとルールも消える） |
 | I08 | Moved to {x} | {x} に移しました | なし |
 | I09 | Opened in {x} | {x} で開きました | なし |
 | I10 | Archived {x} — Restore it in Settings › Projects | {x} をアーカイブしました — 設定の Projects で戻せます | なし |

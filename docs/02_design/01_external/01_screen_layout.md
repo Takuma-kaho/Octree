@@ -291,7 +291,7 @@
 | P01 検索 | 入力欄と結果。何も打っていなければ、最近開いた案件（Recent）。打つと、判断待ち・進行中・完了の案件、プロジェクト、設定の順に、見出しで分けて出す。案件は1行（来たところの印、題、相手。右に優先度か作業の状態、時刻）。本文に当たったときは、相手の代わりに、当たったところの前後の文を出す。当たった文字は、薄い地を敷いて少し太く。↑↓ で選び、↵ で開く。Esc で閉じる |
 | P02 キーの一覧 | 今の画面のキーと、どこでも効くキー（N、⌘K、⌘,、?）。Esc か ? で閉じる。開いている間は、ほかのキーを止める |
 | P03 Sort and view | Sort（Priority・Newest・Oldest）、Group（None・Project・Source）、Show FYI、Reset |
-| P04 優先度 | 緊急・高・中・低（今のものに ✓）。下に「Learns from what you change」 |
+| P04 優先度 | 緊急・高・中・低（今のものに ✓）。下に「Change the same sender twice, and that becomes automatic」（学習がオンのとき） |
 | P05 その他 | Mark as unread、Change priority ›、Move to project ›、Open in（元のアプリ）、Hide。› は同じ場所でメニューが入れ替わる |
 | P06 非表示の理由 | 入力欄と Cancel・Hide |
 | P07 知らせ | 3章のとおり |

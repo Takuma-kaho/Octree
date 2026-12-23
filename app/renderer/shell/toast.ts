@@ -41,14 +41,19 @@ export function showToast(html: string, ms = TOAST_MS, acts: Acts = {}): Toast {
 }
 export const toastShown = (): boolean => now !== null;
 
-// 題と、その下の一行。button は右のボタン、line は消えるまでの線
+// 題と、その下の一行。button は右のボタン、line は消えるまでの線、wrap は題を折り返して全部出す
 export function toast(
   title: string,
   status: string,
-  { button = "", line = false, ...acts }: { button?: string; line?: boolean } & Acts = {}
+  {
+    button = "",
+    line = false,
+    wrap = false,
+    ...acts
+  }: { button?: string; line?: boolean; wrap?: boolean } & Acts = {}
 ): Toast {
   return showToast(
-    `<div class="itm-toast"><b>${esc(title)}</b><div class="tr"><span>${esc(status)}</span>${button ? `<span class="grow"></span>${button}` : ""}</div>${line ? '<span class="line"></span>' : ""}</div>`,
+    `<div class="itm-toast${wrap ? " is-line" : ""}"><b>${esc(title)}</b><div class="tr"><span>${esc(status)}</span>${button ? `<span class="grow"></span>${button}` : ""}</div>${line ? '<span class="line"></span>' : ""}</div>`,
     TOAST_MS,
     acts
   );

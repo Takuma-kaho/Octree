@@ -3,6 +3,7 @@
 import { store } from "../store";
 import { hits, near, need, targetOf } from "./dom";
 import { FIELD, onKeys } from "./front";
+import { prefs } from "./prefs";
 import { clearToast } from "./toast";
 
 // mark：部品につける印（data-why… か data-iwhy…）
@@ -20,7 +21,7 @@ export function askWhy(id: string, mark: Mark, onHide: (reason: string | null) =
   clearToast();
   const el = document.createElement("div");
   el.className = "itm-why";
-  el.innerHTML = `<b>Why didn’t this need you?</b><input data-${mark}in placeholder="Optional" autocomplete="off"><div class="wr"><button type="button" data-${mark}cancel>Cancel <kbd>esc</kbd></button><button type="button" class="pri" data-${mark}ok>Hide <kbd>↵</kbd></button></div>`;
+  el.innerHTML = `<b>Why didn’t this need you?</b><input data-${mark}in placeholder="${prefs().learn ? "Add a reason to hide similar ones too" : "Optional"}" autocomplete="off"><div class="wr"><button type="button" data-${mark}cancel>Cancel <kbd>esc</kbd></button><button type="button" class="pri" data-${mark}ok>Hide <kbd>↵</kbd></button></div>`;
   const input = need<HTMLInputElement>(el, "input");
   const ok = (): void => {
     const reason = input.value.trim() || null;

@@ -105,6 +105,158 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
   }
 ];
 
+// 何が起きるか分かるように書き直した文。試作品にも同じ文を入れてから見比べる（文のほかの違いは、これまでどおり見つける）
+// [前の英語, いまの英語, 前の日本語, いまの日本語]
+export const COPY_CHANGES: readonly [enWas: string, en: string, jaWas: string, ja: string][] = [
+  [
+    "Learns from what you change",
+    "Change the same sender twice, and that becomes automatic",
+    "変えたことから覚えます",
+    "同じ相手を2回変えると、次から自動でその優先度になります"
+  ],
+  ["Optional", "Add a reason to hide similar ones too", "任意", "書くと、次から似たものも隠します"],
+  [
+    "Threads running at the same time won’t step on each other",
+    "Threads running at the same time won’t step on each other",
+    "同時に動くスレッドどうしがぶつかりません",
+    "同時に動かしても、変更が混ざりません"
+  ],
+  [
+    "Reports that don’t need a decision",
+    "Reports that don’t need a decision",
+    "決めなくていい報告など",
+    "判断がいらない報告も、一覧に出します"
+  ],
+  [
+    "Why didn’t this need you?",
+    "Why didn’t this need you?",
+    "なぜあなたの判断が要らなかった？",
+    "なぜ要らなかった？"
+  ],
+  ["rule learned", "rule learned", "決まりを覚えました", "次から似たものも隠します"],
+  ["learned", "learned", "学習済み", "前の変更から自動設定"],
+  [
+    "↺ Recommended: Allow once. You usually allow package installs once (learned).",
+    "↺ Recommended: Allow once. You usually allow package installs once (learned).",
+    "↺ おすすめ：今回だけ許可。部品のインストールは、いつも今回だけ許可しています（学習済み）。",
+    "↺ おすすめ：今回だけ許可。部品のインストールは、いつも今回だけ許可しているからです。"
+  ],
+  ["Waits in To decide", "Waits in To decide", "判断待ちに入ります", "毎回、判断待ちであなたが決めます"],
+  [
+    "You can undo until then",
+    "You can undo until then",
+    "それまでは取り消せます",
+    "30秒のあいだは取り消せます"
+  ],
+  ["Only shows up in Done", "Only shows up in Done", "完了にだけ残ります", "聞かずに送って、完了に残します"],
+  [
+    "Set from what you write",
+    "Set from what you write",
+    "書いた内容から決めます",
+    "書いた内容を見て、優先度を決めます"
+  ],
+  [
+    "Sort it from what you write",
+    "Sort it from what you write",
+    "書いた内容から振り分けます",
+    "書いた内容を見て、プロジェクトを選びます"
+  ],
+  [
+    "Waits for your OK in To decide",
+    "Waits for your OK in To decide",
+    "判断待ちであなたの OK を待ちます",
+    "終える前に、判断待ちで OK を待ちます"
+  ],
+  [
+    "Finishes, then leaves a summary",
+    "Finishes, then leaves a summary",
+    "最後までやって、まとめを残します",
+    "最後までやって、まとめを判断待ちに出します"
+  ],
+  [
+    "Finishes quietly. Shows up in Done",
+    "Finishes quietly. Shows up in Done",
+    "静かに終えて、完了に入ります",
+    "最後までやって、知らせずに完了に入れます"
+  ],
+  ["Rules", "Rules", "決まり", "ルール"],
+  ["New rule", "New rule", "新しい決まり", "新しいルール"],
+  ["Edit rule", "Edit rule", "決まりを編集", "ルールを編集"],
+  ["Rule", "Rule", "決まり", "ルール"],
+  ["Rule deleted", "Rule deleted", "決まりを消しました", "ルールを削除しました"],
+  ["You wrote this", "You wrote this", "自分で書いた決まり", "自分で書いたルール"],
+  [
+    "Learn from what I do",
+    "Learn from what I do",
+    "わたしの操作から学ぶ",
+    "操作をもとに、ルールを自動で作る"
+  ],
+  [
+    "New rules are added from what you hide, how you change priority, and what you decide.",
+    "New rules are added from what you hide, how you change priority, and what you decide.",
+    "非表示にしたもの・優先度の変え方・決めたことから、決まりが増えます。",
+    "隠した理由を書く、同じ相手の優先度を2回変える、同じ確認に5回同じ答えを出す。どれかで、ルールが1つ増えます。"
+  ],
+  [
+    "Paused. The rules below still apply.",
+    "Paused. The rules below still apply.",
+    "止めています。下の決まりは効いたままです。",
+    "新しいルールは増えません。下のルールは、そのまま使います。"
+  ],
+  ["Kept out of To decide", "Kept out of To decide", "判断待ちに出さない", "届いても、判断待ちに出しません"],
+  ["Moved up or down", "Moved up or down", "上げ下げする", "届いたときに、自動で決めます"],
+  [
+    "What the AI suggests first",
+    "What the AI suggests first",
+    "AI が最初にすすめるもの",
+    "AI が最初にすすめるものを決めます"
+  ],
+  ["Applied {n} times", "Applied {n} times", "{n} 回効きました", "{n} 回使いました"],
+  ["Applied 1 time", "Applied 1 time", "1 回効きました", "1 回使いました"],
+  ["Not applied yet", "Not applied yet", "まだ効いていません", "まだ使っていません"],
+  ["As it happens", "As it happens", "その場で", "作業中に"],
+  ["Disconnect", "Disconnect", "接続を切る", "接続を解除"],
+  ["{x} disconnected", "{x} disconnected", "{x} の接続を切りました", "{x} の接続を解除しました"],
+  ["Storage", "Storage", "保存", "使っている容量"],
+  [
+    "Items, decisions, rules, and settings as one file.",
+    "Items, decisions, rules, and settings as one file.",
+    "案件・判断・決まり・設定を1つのファイルにします。",
+    "案件・判断・ルール・設定を1つのファイルにします。"
+  ],
+  ["Delete all data", "Delete all data", "データをすべて消す", "すべてのデータを削除"],
+  [
+    "Removes items, decisions, and learned rules from this computer.",
+    "Removes items, decisions, and learned rules from this computer.",
+    "このコンピュータから、案件・判断・学習した決まりを消します。",
+    "このコンピュータから、案件・判断・ルールを削除します。"
+  ],
+  ["Delete…", "Delete…", "消す…", "削除…"],
+  [
+    "A reason you give when hiding something becomes a rule.",
+    "A reason you give when hiding something becomes a rule.",
+    "非表示にするときに書いた理由が、決まりになります。",
+    "非表示にするときに書いた理由が、ルールになります。"
+  ],
+  [
+    "Change it twice for the same person, and it learns the rule.",
+    "Change it twice for the same person, and it learns the rule.",
+    "同じ相手で2回変えると、決まりとして覚えます。",
+    "同じ相手で2回変えると、次から自動でその優先度になります。"
+  ]
+];
+// 試作品のソース1つに、書き直した文を入れる
+export function withNewCopy(code: string): string {
+  return COPY_CHANGES.reduce(
+    (text, [enWas, en, jaWas, ja]) =>
+      text
+        .replace(`["${enWas}", "${jaWas}"`, () => `["${en}", "${ja}"`)
+        .replaceAll(`>${enWas}<`, () => `>${en}<`)
+        .replaceAll(`placeholder="${enWas}"`, () => `placeholder="${en}"`),
+    code
+  );
+}
+
 export type KnownSweepIssue = {
   sweep: "width" | "language" | "button";
   scope: string;

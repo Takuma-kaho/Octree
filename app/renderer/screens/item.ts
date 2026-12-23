@@ -24,7 +24,7 @@ import { bindSash, readWidth, writeWidth } from "../shell/sash";
 import { captureSegs, playSegs } from "../shell/seg";
 import { projMark } from "../shell/project-mark";
 import { isSendKey } from "../shell/prefs";
-import { PRI_NAME, PRI_ORDER, priBars, priMenu, projMenu } from "../shell/pri-menu";
+import { learnedLine, PRI_NAME, PRI_ORDER, priBars, priMenu, projMenu } from "../shell/pri-menu";
 import { createModelPicker, DEFAULT_EFFORT, engineName, engineOf, keepInside } from "../shell/agent-ui";
 import { attachTo } from "../shell/attach";
 import { draftBox, draftOf, setDraft } from "../shell/drafts";
@@ -1239,7 +1239,20 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       (out) => {
         if (!out) return;
         redrawDoc();
-        notify(x.title, `Priority: ${PRI_NAME[to]}${out.learned ? " · rule learned" : ""}`);
+        const undo_id = out.learned ? out.undo?.id : undefined;
+        if (undo_id === undefined) return void notify(x.title, `Priority: ${PRI_NAME[to]}`);
+        const undo = (): void =>
+          void once(`undo:${undo_id}`, () => store.call("undo", { undo_id })).then((back) => {
+            if (!back) return;
+            shown.close();
+            if (item()?.id === x.id) redrawDoc();
+          }, undoFailed(x.title));
+        const shown = notify(learnedLine(x, to), `Priority: ${PRI_NAME[to]}`, {
+          button: '<button type="button" data-undo><kbd>Z</kbd>Undo</button>',
+          line: true,
+          wrap: true,
+          undo
+        });
       },
       failed(x.title)
     );

@@ -10,7 +10,7 @@ import { sourceMark } from "../shell/sidebar-nav";
 import { prefs, timeLabel } from "../shell/prefs";
 import { captureSegs, playSegs } from "../shell/seg";
 import { projMark } from "../shell/project-mark";
-import { PRI, PRI_NAME, PRI_ORDER, priMenu } from "../shell/pri-menu";
+import { learnedLine, PRI, PRI_NAME, PRI_ORDER, priMenu } from "../shell/pri-menu";
 import { engineOf, haltBtn } from "../shell/agent-ui";
 import { esc, keysOf, must, near, need, oneOf, targetOf } from "../shell/dom";
 import { failed, undoFailed } from "../shell/failure";
@@ -366,7 +366,13 @@ export function initInbox({
   // ---------- 完了（E）・非表示（X）。案件を開かずに一覧のまま片づける ----------
   // どれも、押したときの案件（x）だけに効く。取り消しは、出した知らせが持つ
   // back：片づけたものを戻したら、元の行（番号）を選び直す
-  function toast(x: ItemSummary, status: string, undo_id: string | undefined, back?: number): void {
+  function toast(
+    x: ItemSummary,
+    status: string,
+    undo_id: string | undefined,
+    back?: number,
+    title = x.title
+  ): void {
     const undo = (): void => {
       const at = picks;
       void once(`undo:${undo_id}`, () => store.call("undo", { undo_id: undo_id ?? "" })).then((out) => {
@@ -384,11 +390,16 @@ export function initInbox({
       }, undoFailed(x.title));
     };
     const shown = notify(
-      x.title,
+      title,
       status,
       undo_id === undefined
         ? {}
-        : { button: '<button type="button" data-iundo><kbd>Z</kbd>Undo</button>', line: true, undo }
+        : {
+            wrap: title !== x.title,
+            button: '<button type="button" data-iundo><kbd>Z</kbd>Undo</button>',
+            line: true,
+            undo
+          }
     );
   }
   const waits = (x: ItemSummary | undefined): x is ItemSummary => x?.state === "needs_decision";
@@ -473,7 +484,13 @@ export function initInbox({
         if (mine) select(visible().findIndex((y) => y.id === x.id));
         renderList(false);
         if (mine) markSelected();
-        toast(x, `Priority: ${PRI_NAME[to]}${out.learned ? " · rule learned" : ""}`, out.undo?.id);
+        toast(
+          x,
+          `Priority: ${PRI_NAME[to]}`,
+          out.undo?.id,
+          undefined,
+          out.learned ? learnedLine(x, to) : x.title
+        );
       },
       (error: unknown) => {
         done();

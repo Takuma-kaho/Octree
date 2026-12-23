@@ -1209,8 +1209,17 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
 
   // ---------- Inbox › Rules ----------
   // 非表示の理由・優先度の変え方・決め方から増える。何回効いたかを出す。⋯ から文を直せる
-  const levelOf = (t: string): Priority =>
-    /Urgent|緊急/i.test(t) ? "urgent" : /High|高/i.test(t) ? "high" : /Low|低/i.test(t) ? "low" : "medium";
+  // 「高橋さんは「低」で届く」のように、名前にも同じ字が入る。かぎかっこの中を先に見る
+  const levelOf = (text: string): Priority => {
+    const t = /「(緊急|高|中|低)」/.exec(text)?.[1] ?? text;
+    return /Urgent|緊急/i.test(t)
+      ? "urgent"
+      : /High|高/i.test(t)
+        ? "high"
+        : /Low|低/i.test(t)
+          ? "low"
+          : "medium";
+  };
   function rules(anim: boolean): string {
     const K: [kind: Rule["kind"], name: string, desc: string][] = [
       ["hide", "Hide", "Kept out of To decide"],
