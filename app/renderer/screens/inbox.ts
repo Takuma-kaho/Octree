@@ -210,6 +210,8 @@ export function initInbox({
     );
   }
 
+  // 止める・続けるボタンが出る行（S が効くのも同じ）
+  const canHalt = (x: ItemSummary): boolean => tab === "progress" && x.work_state !== "queued";
   function endHtml(x: ItemSummary): string {
     if (tab === "decide") return bars(x.priority);
     if (tab !== "progress" || !x.work_state) return "";
@@ -250,8 +252,8 @@ export function initInbox({
                 <button type="button" class="ibx-hb" title="Mark done  E" aria-label="Mark done" data-act="done">${ICON.done}</button>
                 <button type="button" class="ibx-hb" title="Hide  X" aria-label="Hide" data-act="hide">${ICON.hide}</button>
               </span>`
-            : tab === "progress" && x.work_state !== "queued"
-              ? `<span class="ibx-hover">${haltBtn(x.work_state === "stopped", "ibx-hb", 'data-act="halt"')}</span>`
+            : canHalt(x)
+              ? `<span class="ibx-hover">${haltBtn(x.work_state === "stopped", "ibx-hb", 'data-act="halt"', "S")}</span>`
               : ""
         }
       </li>`;
@@ -589,6 +591,13 @@ export function initInbox({
       const x = store.item(selId);
       if (e.key === "e") settle(x);
       else openWhy(x);
+      return;
+    }
+    if (e.key.toLowerCase() === "s") {
+      const x = store.item(selId);
+      if (!x || !canHalt(x)) return;
+      e.preventDefault();
+      halt(x);
       return;
     }
     if (e.key === "j" || e.key === "ArrowDown") pick(Math.min(n - 1, sel + 1));

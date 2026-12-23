@@ -363,3 +363,67 @@ test("日本語の変換を確定する Enter では、どの欄からも送ら�
     expect(await called(app, op), op).toBe(0);
   for (const op of ["save_rule", "connect", "decide", "mark_done"]) expect(await called(app, op), op).toBe(0);
 });
+
+test("S で、選んでいる行と開いているスレッドの作業を止める・続ける", async ({ app, page }) => {
+  await enterInbox(page);
+  await shape(app, {});
+  const [stop, go] = [() => called(app, "stop_run"), () => called(app, "resume_run")];
+  // 判断待ちの行には、止めるボタンがない
+  await page.keyboard.press("j");
+  await page.keyboard.press("s");
+  await page.locator('.ibx-tab[data-tab="progress"]').click();
+  // まだどの行も選んでいない
+  await page.keyboard.press("s");
+  const ids = await page
+    .locator(".ibx-row")
+    .evaluateAll((rows) => rows.map((r) => r.getAttribute("data-id")));
+  const pick = async (id: string): Promise<void> => {
+    for (let i = 0; i < ids.length; i++) await page.keyboard.press("k");
+    for (let i = 0; i < ids.indexOf(id); i++) await page.keyboard.press("j");
+    await expect(row(page, id)).toHaveClass(/is-sel/);
+  };
+  // 順番待ちにも、ボタンがない
+  await pick("itm_P03");
+  await page.keyboard.press("s");
+  await page.waitForTimeout(100);
+  expect([await stop(), await go()]).toEqual([0, 0]);
+  await pick("itm_P01");
+  const halt = row(page, "itm_P01").locator('[data-act="halt"]');
+  await expect(halt).toHaveAttribute("title", "止める  S");
+  await page.keyboard.press("s");
+  await expect(row(page, "itm_P01").locator(".ibx-work")).toHaveClass(/is-stopped/);
+  await expect(halt).toHaveAttribute("title", "続ける  S");
+  await page.keyboard.press("s");
+  await expect(row(page, "itm_P01").locator(".ibx-work")).not.toHaveClass(/is-stopped/);
+  expect([await stop(), await go()]).toEqual([1, 1]);
+
+  // スレッド
+  await page.keyboard.press("Enter");
+  const button = page.locator("#newThreadView [data-nthalt]");
+  await expect(page.locator("[data-ntdock]")).toHaveAttribute("title", "返信  R");
+  await expect(button).toHaveAttribute("title", "止める  S");
+  await page.keyboard.press("s");
+  await expect(button).toHaveAttribute("title", "続ける  S");
+  expect(await stop()).toBe(2);
+  // メニューを開いているあいだと、書いているあいだは効かない
+  await page.locator('#newThreadView [data-ntmenu="pri"]').click();
+  await page.keyboard.press("s");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("r");
+  await page.keyboard.type("s");
+  await expect(page.locator("[data-ntin]")).toHaveValue("s");
+  expect(await go()).toBe(1);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("s");
+  await expect(button).toHaveAttribute("title", "止める  S");
+  expect(await go()).toBe(2);
+});
+
+test("相談の止めるボタンには、キーを出さない", async ({ page }) => {
+  await enterInbox(page);
+  await row(page, "itm_D01").click();
+  await page.keyboard.press("a");
+  await page.keyboard.type("どこが変わる？");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("[data-ak-halt]")).toHaveAttribute("title", "止める");
+});

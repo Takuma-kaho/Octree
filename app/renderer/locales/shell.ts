@@ -103,6 +103,7 @@ export const SHELL: readonly StringRow[] = [
   ["Move choice", "選択肢を移動", "切换选项", "切換選項", "선택지 이동", "Mover opción", "Mover opção", "Changer de choix", "Auswahl wechseln"],
   ["Reply", "返信", "回复", "回覆", "답장", "Responder", "Responder", "Répondre", "Antworten"],
   ["Ask", "相談", "咨询", "諮詢", "질문", "Preguntar", "Perguntar", "Demander", "Fragen"],
+  ["Stop / Continue", "止める・続ける", "停止 / 继续", "停止 / 繼續", "중지 / 계속", "Detener / Continuar", "Parar / Continuar", "Arrêter / Continuer", "Stoppen / Fortsetzen"],
   ["Talk (hold)", "話す（押したまま）", "说话（按住）", "說話（按住）", "말하기(길게 누르기)", "Hablar (mantener)", "Falar (segurar)", "Parler (maintenir)", "Sprechen (halten)"],
   ["Next / Back", "次 / 前", "下一个 / 上一个", "下一個 / 上一個", "다음 / 이전", "Siguiente / Anterior", "Próximo / Anterior", "Suivant / Précédent", "Weiter / Zurück"],
   ["Send", "送信", "发送", "傳送", "보내기", "Enviar", "Enviar", "Envoyer", "Senden"],

@@ -95,7 +95,7 @@
 |---|---|---|---|---|---|
 | 新しいスレッドを始める | `start_thread` | ○ | 作業 | ○（自動の作業） | N で開く、送るキーで送る |
 | スレッドに続きを頼む | `reply_thread` | ○ | 作業 | | R で開く |
-| 作業を止める・続ける | `stop_run`／`resume_run` | ○ | — | | —（■・▶） |
+| 作業を止める・続ける | `stop_run`／`resume_run` | ○ | — | | S（■・▶） |
 | 判断を頼む | `ask_decision` | | 提案 | | — |
 | 報告を出す | `post_update` | | 提案 | | — |
 | 頼んだ判断の結果を受け取る | `get_decision`／`wait_for_decision` | | 提案 | | — |
