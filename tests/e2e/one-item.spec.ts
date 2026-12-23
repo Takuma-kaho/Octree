@@ -380,3 +380,24 @@ test("スレッドの返信、新しいスレッドの箱で選んだもの、�
   await expect(page.locator("[data-ntin]")).toHaveValue("");
   await app.close();
 });
+
+test("選んだボタンの名前は、スレッドの中でも画面の言葉で出る。開いただけでは「最近」は動かない", async ({
+  page
+}) => {
+  await enterInbox(page);
+  const recent = page.locator("#sideRecent .side-name");
+  const before = await recent.allTextContents();
+  await row(page, "itm_D08").click();
+  await page.locator("#navBack").click();
+  await page.waitForTimeout(200);
+  await expect(recent).toHaveText(before);
+  const { items } = await call<{ items: { id: string; title: string }[] }>(page, "get_overview", {});
+  const invoice = items.find((x) => x.title === "先月分の請求書がまだ");
+  await row(page, invoice?.id ?? "").click();
+  await expect(title(page)).toHaveText("先月分の請求書がまだ");
+  // 1つ目は、はじめから選ばれている。1回押すと決まる
+  await page.locator(".itm-op.is-on").click();
+  await expect(recent.first()).toHaveText("先月分の請求書がまだ");
+  await recent.first().click();
+  await expect(page.locator(".nt-you p")).toHaveText("下書きを作る");
+});

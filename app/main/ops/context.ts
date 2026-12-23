@@ -1,6 +1,7 @@
 import type { OctreeEvent } from "@shared/events";
 import type { ErrorCode } from "@shared/codes";
 import type { Db } from "../db";
+import { run } from "../db";
 import { itemRow, summary } from "../db/items";
 import { recent } from "../db/world";
 import { reindex } from "../db/search";
@@ -32,6 +33,15 @@ export function required<T>(value: T | undefined | null): T {
 }
 export function getItem(db: Db, key: string) {
   return summary(required(itemRow(db, key)));
+}
+// サイドバーの「最近」の先頭へ。開いただけでは動かさない（並びが変わると、次に押す場所がずれる）
+export function touchRecent({ db, events }: Context, key: string) {
+  run(
+    db,
+    "UPDATE items SET opened_order=(SELECT coalesce(max(opened_order),0)+1 FROM items) WHERE id=?",
+    key
+  );
+  events.push({ type: "world.changed", lists: { recent: recent(db) } });
 }
 export function changed({ db, events }: Context, key: string, detail = false) {
   const item = getItem(db, key);

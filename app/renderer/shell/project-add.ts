@@ -11,7 +11,8 @@ import { failText } from "./failure";
 import { onKeys } from "./front";
 import { paint, repaint, whenTyped } from "./paint";
 import { agoLabel } from "./prefs";
-import { closes, dialogHtml, IC, nextColor, step, tell } from "./project-edit";
+import { closes, dialogHtml, IC, step, tell } from "./project-edit";
+import { NEW_LOOK } from "./project-mark";
 import { hold, press, wrote, type Hold } from "./send";
 import { onePress } from "./press";
 import { tries } from "./tries";
@@ -35,7 +36,6 @@ interface Made {
   from: string;
   path: string;
   name: string;
-  color: string;
   // 残すように頼んだ。答えが届かなくても、できているかもしれない
   asked?: boolean;
   // 残したあとで、待っているあいだに名前を直していた。続きは、できたものの名前を変える。
@@ -196,7 +196,7 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
       if (cur.made?.from !== from) {
         const got = await folder();
         if (!got) return;
-        cur.made = { ...got, from, color: nextColor() };
+        cur.made = { ...got, from };
       }
       const { made } = cur,
         name = page === "new" ? typed : made.name;
@@ -213,8 +213,7 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
         made.asked = true;
         const out = await press(KEY, { secret: true }).send("create_project", () => ({
           name,
-          color: made.color,
-          icon: "dot",
+          ...NEW_LOOK,
           folders: [made.path]
         }));
         id = out?.project.id;

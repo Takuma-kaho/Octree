@@ -20,11 +20,13 @@ import { initSending } from "./shell/sending";
 import { initKeys } from "./shell/keys";
 import { FIELD, initFront, onKeys } from "./shell/front";
 import { initPress } from "./shell/press";
+import { initTip } from "./shell/tip";
+import { NEW_LOOK } from "./shell/project-mark";
 import { initToast } from "./shell/toast";
 import { newTurn } from "./shell/turn";
 import { closeWhy } from "./shell/why";
 import { initProjectAdd } from "./shell/project-add";
-import { initProjectEditor, nextColor, type ProjectEditor } from "./shell/project-edit";
+import { initProjectEditor, type ProjectEditor } from "./shell/project-edit";
 import { initFolderPath } from "./shell/folder-path";
 import { initInbox, type Inbox, type InboxTitle, type TabKey } from "./screens/inbox";
 import { initItem, type ItemChrome, type ItemScreen } from "./screens/item";
@@ -77,6 +79,7 @@ store.call("list_hidden", {}).then(
 initPress();
 initFront();
 initToast();
+initTip();
 
 // 画面の言語：英語で組み立てた画面を、その場で設定の言語に訳す（shell/i18n.ts）
 startI18n(prefs().language, document.body);
@@ -331,9 +334,7 @@ async function addProjects(folders: string[]): Promise<void> {
   const used = new Set(store.data.projects.flatMap((p) => p.folders.map((f) => f.path)));
   for (const path of folders.filter((f) => !used.has(f))) {
     const name = path.split(/[/\\]/).filter(Boolean).pop() ?? path;
-    await store
-      .call("create_project", { name, color: nextColor(), icon: "dot", folders: [path] })
-      .catch(failed(name));
+    await store.call("create_project", { name, ...NEW_LOOK, folders: [path] }).catch(failed(name));
   }
 }
 

@@ -148,7 +148,16 @@ export interface NewThread {
 
 // スレッドに並ぶ1つ。裏の1通（Message）を、見せる形に直したもの
 type Entry =
-  | { k: "you"; text: string; at: number; auto: boolean; refs: Message["attachments"]; notes: DiffComment[] }
+  // chosen：書いた文ではなく、選んだボタンの名前。画面の言葉として訳す
+  | {
+      k: "you";
+      chosen?: boolean;
+      text: string;
+      at: number;
+      auto: boolean;
+      refs: Message["attachments"];
+      notes: DiffComment[];
+    }
   | { k: "head"; engine: Engine; model: string; at: number }
   | { k: "p" | "s"; text: string }
   | { k: "cmd"; text: string; res: string; out: string; bad: boolean }
@@ -248,7 +257,17 @@ function threadOf(d: ItemDetail): Entry[] {
           ]
         : [{ k: "you", text: decision.reply_text, at: decision.at, auto: false, refs: [], notes: [] }]
       : decision.chosen_label
-        ? [{ k: "you", text: decision.chosen_label, at: decision.at, auto: false, refs: [], notes: [] }]
+        ? [
+            {
+              k: "you",
+              chosen: true,
+              text: decision.chosen_label,
+              at: decision.at,
+              auto: false,
+              refs: [],
+              notes: []
+            }
+          ]
         : [];
   const later = after.filter((m) => m !== said);
   // 決めた結果の一行。続きを頼んだあとは、案件の一言が変わっているので出さない
@@ -550,7 +569,7 @@ export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThr
       return `<div class="nt-end is-done">${IC.check}<span>${esc(e.text)}</span><span class="t">${ago(e.at)}</span></div>`;
     if (e.k === "wait") return `<div class="nt-end is-wait">${IC.clock}<span>${esc(e.text)}</span></div>`;
     if (e.k === "you")
-      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">${e.auto ? "Automation · " : ""}${ago(e.at)}</span></div>${e.refs.length ? `<div class="ak-attrow">${e.refs.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("")}</div>` : ""}${e.text ? `<p translate="no">${esc(e.text)}</p>` : ""}${commentsHtml(e.notes)}</div>`;
+      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">${e.auto ? "Automation · " : ""}${ago(e.at)}</span></div>${e.refs.length ? `<div class="ak-attrow">${e.refs.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("")}</div>` : ""}${e.text ? `<p${e.chosen ? "" : ' translate="no"'}>${esc(e.text)}</p>` : ""}${commentsHtml(e.notes)}</div>`;
     if (e.k === "img") {
       const made = e.src !== null;
       const label = made ? "" : working(T()) ? drawingLabel() : "<span>Stopped</span>";
@@ -628,7 +647,7 @@ ${esc(e.out)}</pre></details>`;
       ? ""
       : dockOpen
         ? composerHtml("dock", anim)
-        : `<button type="button" class="nt-replypill${dockFresh ? " is-in" : ""}" data-ntdock title="Reply  R">Reply…</button>${haltHtml(t)}`;
+        : `<button type="button" class="nt-replypill${dockFresh ? " is-in" : ""}" data-ntdock data-tip="Reply|R">Reply…</button>${haltHtml(t)}`;
     const tag =
       st === "done"
         ? `<span class="nt-tag is-done">${IC.check}${esc(x.ai_line || "Done")}</span>`
@@ -978,7 +997,8 @@ ${esc(e.out)}</pre></details>`;
         }
         show(id);
         scrollEnd();
-        store.call("mark_read", { item_id: id }).catch(() => {}); // 既読にできなくても、読むのには困らない
+        // 既読にできなくても、読むのには困らない
+        if (store.item(id)?.unread) store.call("mark_read", { item_id: id }).catch(() => {});
       },
       (error: unknown) => {
         done();

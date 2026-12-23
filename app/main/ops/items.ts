@@ -2,7 +2,7 @@ import type { OpParsed, OpOutput } from "@shared/ops";
 import type { itemOps } from "@shared/ops/items";
 import { all, one, run, update, type Db } from "../db";
 import { artifact, detail, itemRow, summary } from "../db/items";
-import { notices, overview, projects, recent, rules } from "../db/world";
+import { notices, overview, projects, rules } from "../db/world";
 import { policies, setPolicy } from "../db/policies";
 import { search } from "../db/search";
 import { changeSettings } from "../db/settings";
@@ -142,12 +142,7 @@ export const handlers: Handlers = {
     return { item: changed(ctx, item_id) };
   },
   mark_read(ctx, { item_id }) {
-    run(
-      ctx.db,
-      "UPDATE items SET unread=0,opened_order=(SELECT coalesce(max(opened_order),0)+1 FROM items) WHERE id=?",
-      item_id
-    );
-    ctx.events.push({ type: "world.changed", lists: { recent: recent(ctx.db) } });
+    update(ctx.db, "items", item_id, { unread: false });
     return { item: changed(ctx, item_id) };
   },
   mark_unread(ctx, { item_id }) {

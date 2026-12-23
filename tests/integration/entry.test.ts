@@ -65,7 +65,7 @@ it("通知中の再読み込みはコミット済みの値を見る", () => {
   const backend = createBackend({ emit: () => readings.push(!backend.db.isTransaction) });
   try {
     backend.call("mark_read", { item_id });
-    expect(readings).toEqual([true, true]);
+    expect(readings).toEqual([true]);
   } finally {
     backend.close();
   }

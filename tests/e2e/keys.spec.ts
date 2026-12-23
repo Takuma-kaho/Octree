@@ -394,10 +394,10 @@ test("S で、選んでいる行と開いているスレッドの作業を止め
   expect([await stop(), await go()]).toEqual([0, 0]);
   await pick("itm_P01");
   const halt = row(page, "itm_P01").locator('[data-act="halt"]');
-  await expect(halt).toHaveAttribute("title", "止める  S");
+  await expect(halt).toHaveAttribute("data-tip", "Stop|S");
   await page.keyboard.press("s");
   await expect(row(page, "itm_P01").locator(".ibx-work")).toHaveClass(/is-stopped/);
-  await expect(halt).toHaveAttribute("title", "続ける  S");
+  await expect(halt).toHaveAttribute("data-tip", "Continue|S");
   await page.keyboard.press("s");
   await expect(row(page, "itm_P01").locator(".ibx-work")).not.toHaveClass(/is-stopped/);
   expect([await stop(), await go()]).toEqual([1, 1]);
@@ -405,10 +405,15 @@ test("S で、選んでいる行と開いているスレッドの作業を止め
   // スレッド
   await page.keyboard.press("Enter");
   const button = page.locator("#newThreadView [data-nthalt]");
-  await expect(page.locator("[data-ntdock]")).toHaveAttribute("title", "返信  R");
-  await expect(button).toHaveAttribute("title", "止める  S");
+  // 案内は、判断待ちの丸いボタンと同じ吹き出し
+  const tip = page.locator(".itm-tipf");
+  await page.locator("[data-ntdock]").hover();
+  await expect(tip).toHaveText("返信R");
+  await button.hover();
+  await expect(tip).toHaveText("止めるS");
+  await expect(button).toHaveAttribute("data-tip", "Stop|S");
   await page.keyboard.press("s");
-  await expect(button).toHaveAttribute("title", "続ける  S");
+  await expect(button).toHaveAttribute("data-tip", "Continue|S");
   expect(await stop()).toBe(2);
   // メニューを開いているあいだと、書いているあいだは効かない
   await page.locator('#newThreadView [data-ntmenu="pri"]').click();
@@ -420,7 +425,7 @@ test("S で、選んでいる行と開いているスレッドの作業を止め
   expect(await go()).toBe(1);
   await page.keyboard.press("Escape");
   await page.keyboard.press("s");
-  await expect(button).toHaveAttribute("title", "止める  S");
+  await expect(button).toHaveAttribute("data-tip", "Stop|S");
   expect(await go()).toBe(2);
 });
 

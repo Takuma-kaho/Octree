@@ -23,6 +23,7 @@ import { initAsk, type AskPanel } from "./ask";
 import { bindSash, readWidth, writeWidth } from "../shell/sash";
 import { captureSegs, playSegs } from "../shell/seg";
 import { projMark } from "../shell/project-mark";
+import { hideTip } from "../shell/tip";
 import { isSendKey } from "../shell/prefs";
 import { PRI_NAME, PRI_ORDER, priBars, priMenu, projMenu, tellLearned } from "../shell/pri-menu";
 import { createModelPicker, DEFAULT_EFFORT, engineName, engineOf, keepInside } from "../shell/agent-ui";
@@ -1004,36 +1005,6 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     zoomIdx = null;
     zoomEl.hidden = true;
   }
-
-  // ---------- ボタンの名前とキーの吹き出し ----------
-  const tipEl = document.createElement("div");
-  tipEl.className = "itm-tipf";
-  tipEl.hidden = true;
-  document.body.appendChild(tipEl);
-  let tipTimer = 0;
-  function hideTip(): void {
-    clearTimeout(tipTimer);
-    tipEl.hidden = true;
-  }
-  root.addEventListener("pointerover", (e) => {
-    const b = near(e, "[data-tip]");
-    if (!b || (e.relatedTarget instanceof Node && b.contains(e.relatedTarget))) return;
-    clearTimeout(tipTimer);
-    tipTimer = window.setTimeout(() => {
-      if (!b.isConnected) return;
-      const [label = "", key] = (b.dataset.tip ?? "").split("|");
-      tipEl.innerHTML = `${esc(label)}${key ? `<kbd>${esc(key)}</kbd>` : ""}`;
-      tipEl.hidden = false;
-      const r = b.getBoundingClientRect();
-      tipEl.style.left = `${Math.round(r.left + r.width / 2 - tipEl.offsetWidth / 2)}px`;
-      tipEl.style.top = `${Math.round(r.top - tipEl.offsetHeight - 8)}px`;
-    }, 350);
-  });
-  root.addEventListener("pointerout", (e) => {
-    const b = near(e, "[data-tip]");
-    if (b && !(e.relatedTarget instanceof Node && b.contains(e.relatedTarget))) hideTip();
-  });
-  root.addEventListener("pointerdown", hideTip);
 
   // ---------- 右のパネル：成果物 ----------
   const tabsHtml = (): string => {
