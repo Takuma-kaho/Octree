@@ -114,7 +114,8 @@ test("押せないボタンは、乗せても見た目が変わらない", async
   await page.locator("[data-st-newrule]").first().click();
   await same("[data-st-addrule]");
   await page.keyboard.press("Escape");
-  await page.locator('.st-toc [data-st-page="other"]').click();
+  await page.locator('.st-toc [data-st-page="providers"]').click();
+  await page.locator('[data-st-prov="outside"]').click();
   await page.locator('[data-st-sw="allow_other_apps"]').click();
   await same('[data-st-dlg="connect"]');
 });

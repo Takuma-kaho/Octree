@@ -196,15 +196,13 @@
 |---|---|
 | General | Language（表示の言語）、Notifications（知らせ、音、Dock の件数、知らせない時間、朝のまとめ）、Startup（ログインで開く、開いたときの画面）、Writing（送るキー）、Confirmations（終わる前に聞く） |
 | Appearance | Color scheme（System・Light・Dark を絵で選ぶ）、Interface（文字の大きさ、Inbox の行、時刻の出し方、動きを減らす、新しいスレッドの森） |
-| Providers | 左にエンジンの一覧（版、更新の印、サインアウト）、右に中身：Status、Usage（使った量のメーター）、Account（ぼかしたメール、Sign out）、Permissions（新しいスレッドの許可のはじめの値を、4つから選ぶ）、Models（隠す）、What it can use |
+| Providers | 左にエンジンの一覧（版、更新の印、サインアウト）、右に中身：Status、Usage（使った量のメーター）、Account（ぼかしたメール、Sign out）、Permissions（新しいスレッドの許可のはじめの値を、4つから選ぶ）、Models（隠す）、What it can use。一覧のいちばん下に「Use Octree from outside」：右に、全体のスイッチと、つないだアプリの一覧（名前、最後に使ったとき、上限の選ぶ箱、スイッチ、⋯：外す）。Connect で小窓（P12）。スイッチを切ると、そのアプリはすぐ何もできなくなる |
 | Threads | New threads（モデル、使い切ったときの代わり、任せ方、優先度）、While it works（作業の見せ方） |
 | Automations | 自分の自動の作業（頼むこと、いつと次の回、任せ方、スイッチ、⋯：直す・今すぐ動かす・最初のスレッドを開く・消す）、New automation、例から始める |
 | Automations › New automation、Edit automation | 作る・直すための専用のページ。上に入力の箱（＋・モデル・マイク。↑ は出さない）、その下に1項目1行で、くり返し、曜日か日にちか間隔、時刻、任せ方。右下に Cancel と Schedule（直すときは Save） |
 | Rules | Learning（学習する）と New rule（P13）、種類ごとの決まり（使った回数、スイッチ、⋯：直す・消す）。優先度の決まりは、行の先頭に優先度の棒 |
 | Projects | Sorting（振り分ける）、Projects（一覧と New project。行の ⋯ から、名前・色とアイコン・フォルダ・アーカイブ）、Archived（戻す） |
-| Apps | 左につないだアプリ（ぼかしたアカウント、スイッチ）、右に中身：Status、Inbox（持ってくるもの、範囲）、Agents（使えるか）、Sending（任せる範囲。自分から出すもの、任せた相手、ほかの全員）、Account。Add app で小窓（P10） |
-| MCP servers | 自分のサーバー（状態、⋯）、エンジンの設定で見つかったもの（Add） |
-| Other apps | 全体のスイッチ、つないだアプリの一覧（名前、最後に使ったとき、上限の選ぶ箱、スイッチ、⋯：外す）、Connect an app で小窓（P12）。スイッチを切ると、そのアプリはすぐ何もできなくなる |
+| Apps | つながる先は、全部ここ。左の一覧は、見出しで「Apps」（ぼかしたアカウント、スイッチ）と「MCP servers」（状態、スイッチ）に分け、いちばん下にいつも Add（P10）。右に中身。アプリ：Status、Inbox（持ってくるもの、範囲）、Agents（使えるか）、Sending（任せる範囲。自分から出すもの、任せた相手、ほかの全員）、Account。MCP サーバー：Status（つなぐ場所、サインイン、直す）、Agents（使えるか）、外す |
 | Data | Storage（使っている量、完了を残す期間、書き出し）、Danger zone（すべて消す。P15 で確かめ、消したら S06 から開き直す） |
 | About | 版と更新の確認、What’s new、オープンソースのライセンス |
 
@@ -295,17 +293,17 @@
 | P02 キーの一覧 | 今の画面のキーと、どこでも効くキー（N、⌘K、⌘,、?）。Esc か ? で閉じる。開いている間は、ほかのキーを止める |
 | P03 Sort and view | Sort（Priority・Newest・Oldest）、Group（None・Project・Source）、Show FYI、Reset |
 | P04 優先度 | 緊急・高・中・低（今のものに ✓）。下に「Change the same sender twice, and that becomes automatic」（学習がオンのとき） |
-| P05 その他 | Mark as unread、Change priority ›、Move to project ›、Open in（元のアプリ）、Hide。› は同じ場所でメニューが入れ替わる |
+| P05 その他 | Mark as unread、Change priority ›、Move to project ›、Open in（元のアプリ）、Hide。› は同じ場所でメニューが入れ替わる。作業中や、確認の答えを待っているあいだは、移す先を選べない（下に理由を1行） |
 | P06 非表示の理由 | 入力欄と Cancel・Hide |
 | P07 知らせ | 3章のとおり |
 | P08 モデルの選択 | 左に星（お気に入り）とエンジン、真ん中にモデル（検索、⌘1〜。行に乗せると番号の左に ☆ が出て、お気に入りに入れる・外す）、右に考える深さ。下に速さ（標準・高速）と許可（アイコン4つ。乗せると、下の名前と1行の説明がそれに変わり、離すと選んでいるものに戻る） |
 | P09 プロジェクト | 足す：どこから始めるかだけを選ぶ小窓（このMacのフォルダ、新しく作る、GitHubから、Git URL）。名前はフォルダの名前、色は8色を順番に、アイコンはなしで作る。変える：右クリックのメニューから、行の中の入力欄（名前）、行の横のポップアップ（色8・アイコン12）、小窓（フォルダ。いくつでも） |
-| P10 アプリ・MCP を足す | アプリの絵の一覧（つないだものは Connected）。アプリを選ぶと、つなぎ方に合わせて「ブラウザでログイン」「手元のログインを使う」か、鍵を入れる小窓（Gmail はメールアドレスとアプリパスワード、X は API キーとシークレット、Discord はボットのトークン。鍵は伏せる。作り方のリンクつき）を出す。つなげなければ、欄の下に赤い文で出す（E08）。X には「API は有料。使いたい人だけ」と書く。MCP は住所かコマンド |
+| P10 アプリ・MCP を足す | アプリの絵の一覧（つないだものは Connected）。アプリを選ぶと、つなぎ方に合わせて「ブラウザでログイン」「手元のログインを使う」か、鍵を入れる小窓（Gmail はメールアドレスとアプリパスワード、X は API キーとシークレット、Discord はボットのトークン。鍵は伏せる。作り方のリンクつき）を出す。つなげなければ、欄の下に赤い文で出す（E08）。X には「API は有料。使いたい人だけ」と書く。MCP は住所かコマンド。Claude Code や Codex の設定にもう入っている MCP サーバーがあれば、下に「Found on this Mac」として並べ、Add で足す |
 | P11 What’s new・ライセンス | 版で変わったこと、使っている部品とライセンス |
-| P12 アプリをつなぐ | アプリ（Claude Code・Cursor・Claude Desktop）、できること（上限の3つ。選んだものの説明を1行）、貼るもの（鍵は伏せ、コピーで中身が入る）。下に「Waiting for {x}…」。つながると閉じて、一覧のその行が光る |
+| P12 外のアプリをつなぐ | 1枚目：アプリの絵の一覧（Claude Code・Codex・OpenCode・Cursor・Claude Desktop。つないだものは Connected）。2枚目：貼るものとコピー。下に「Waiting for {x}…」。3枚目（ログインしに来たら）：「{x} wants to connect」と、できること（上限の3つに1行ずつの説明）、Don’t allow・Allow。許すと閉じて、一覧のその行が光る |
 | P13 決まりを書く・直す | 書く欄1つと Cancel・Add（直すときは Save）。どの種類（隠す・優先度・おすすめ）に入るかは、書いた文から決める |
 | P14 任せる範囲 | 見出し「Next replies to {相手}」と、3つの段階（Ask me first・Send after 30s・Send right away。1つに1行の説明）。今のものに ✓。すすめるものに橙の点と「Last 5 went out unchanged」。すすめがあるときは、閉じたボタンにも橙の点 |
-| P15 消す・外す前の確認 | 真ん中に1枚。題（1文）と、キャンセル・実行のボタンだけ。元に戻せないものは、題の下に赤い1行 |
+| P15 消す・外す・移す前の確認 | 真ん中に1枚。題（1文）と、キャンセル・実行のボタンだけ。元に戻せないものは、題の下に赤い1行。作業のあるスレッドを移すときは、変わることをオレンジの1行で書き、実行のボタンは赤くしない |
 
 ## 6. 窓が狭いとき
 

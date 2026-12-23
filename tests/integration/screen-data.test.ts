@@ -105,9 +105,7 @@ it("エンジンを調べると、調べた時刻が変わる。アプリの版�
   expect(call("check_engines", {}).engines[0]?.checked_at).toBe(now + 60000);
   const { version, latest } = call("check_app_update", {});
   expect(latest).toBe(version);
-  expect(call("connect_app", { kind: "cursor", level: "suggest" }).endpoint).toMatch(
-    /^http:\/\/127\.0\.0\.1:\d+\/mcp$/
-  );
+  expect(call("connect_app", { kind: "cursor" }).endpoint).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
 });
 
 it.each([1, 28, "last"] as const)("毎月 %s 日の自動の作業を作れて、同じ日にちが返る", (date) => {

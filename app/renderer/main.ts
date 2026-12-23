@@ -155,7 +155,7 @@ const inbox: Inbox = initInbox({
   onOpenThread: (id) => thread.openThread(id),
   onJump: (id) => navTo({ type: "item", id }),
   // 知らせの帯の「Reconnect」：設定の Apps を開いて、そのつながる先を選んでおく
-  onNoticeFix: (id) => settings.open({ page: "apps", app: id })
+  onNoticeFix: (id) => settings.open({ page: "apps", pick: id })
 });
 
 const thread: NewThread = initNewThread({
@@ -210,7 +210,7 @@ const projectAdd = initProjectAdd({
   onAdded: (id) => (settings.isOpen() ? settings.flash(`proj-${id}`) : nav.flash(id)),
   onLinkGitHub: () => {
     const app = store.data.connectors.find((c) => c.service === "github")?.id;
-    settings.open({ page: "apps", ...(app ? { app } : { add: true }) });
+    settings.open({ page: "apps", ...(app ? { pick: app } : { add: true }) });
   }
 });
 initFolderPath($("app"));
@@ -307,9 +307,17 @@ initSearch({
   scrim: $("search"),
   input: need<HTMLInputElement>(document, "#searchInput"),
   body: $("searchBody"),
-  settings: INDEX.map(([page, name, keys]) => [page, name, keys, NAME[page]]),
+  settings: INDEX.map(([page, name, keys, pick]) => [
+    pick ? `${page}:${pick}` : page,
+    name,
+    keys,
+    NAME[page]
+  ]),
   onOpen: ({ type, id }) => {
-    if (type === "settings") return settings.open({ page: oneOf(keysOf(NAME), id) });
+    if (type === "settings") {
+      const [page = "", pick] = id.split(":");
+      return settings.open({ page: oneOf(keysOf(NAME), page), pick });
+    }
     if (type === "project") nav.setCurrent("project", id);
     navTo({ type, id });
   }

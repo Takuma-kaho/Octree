@@ -73,7 +73,7 @@
 .st-tt { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; }
 .st-ds { margin-top: 2px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
 .st-row.is-off > .tx, .st-row.is-off > .lead { opacity: .5; }
-.st-row.is-flash { animation: st-flash 1.8s var(--ease) both; }
+.st-row.is-flash, .st-drow.is-flash { animation: st-flash 1.8s var(--ease) both; }
 .st-row.has-pop { position: relative; }
 .st-row .ak-pop { top: calc(100% + 4px); right: 0; bottom: auto; left: 0; z-index: 40; width: auto; height: 330px; --pop-dy: -6px; }
 .st-row .ak-pop.is-new { transform-origin: 90% 0; }
@@ -169,21 +169,30 @@
 .st-mi .st-ds { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .st-mi .st-ds.is-warn { color: color-mix(in srgb, var(--accent) 85%, var(--fg)); }
 .st-mi .st-sw { margin-top: 3px; }
-.st-md-add { display: flex; align-items: center; gap: 10px; padding: 12px 14px; color: var(--muted); font-size: 13.5px; text-align: left; transition: background-color .12s, color .12s; }
-.st-md-add:hover { background: var(--hover); color: var(--fg); }
+.st-md-h { flex: none; padding: 12px 14px 5px; color: var(--muted); font-size: 12.5px; }
+.st-mi + .st-md-h { padding-top: 14px; }
+/* 足すボタンは、一覧が長くてもいつも見える */
+.st-md-h ~ .st-md-add { position: sticky; bottom: 0; z-index: 1; border-radius: 0 0 0 11px; background: var(--st-panel); box-shadow: 0 -1px 0 var(--st-hair2); }
+.st-md-add { display: flex; flex: none; align-items: center; gap: 10px; padding: 12px 14px; color: var(--muted); font-size: 13.5px; text-align: left; transition: background-color .12s, color .12s; }
+.st-md-add:hover, .st-md-h ~ .st-md-add:hover { background: color-mix(in srgb, var(--fg) 5%, var(--st-panel)); color: var(--fg); }
 .st-md-detail { flex: 1; min-width: 0; padding: 16px 20px 20px; }
 .st-md-detail.is-in { animation: itm-up .2s var(--ease) both; }
+.st-md-foot { margin-top: auto; border-top: 1px solid var(--hair); }
+.st-md-foot .st-mi { border-bottom: 0; }
 .st-dh { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .st-dh b { font-size: 16.5px; font-weight: 600; letter-spacing: -.01em; }
 .st-dh .acct { color: var(--muted); font-size: 13px; }
 .st-dsec { margin-top: 16px; }
 .st-dsec > h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.st-dsec > h3 .grow { flex: 1; }
 .st-dsec > h3 small { color: var(--muted); font-weight: 400; }
 .st-drow { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 8px 0; border-top: 1px solid var(--st-hair2); }
 .st-dsec > h3 + .st-drow { border-top: 0; }
 .st-drow > .tx { flex: 1; min-width: 0; }
 .st-drow > .ctl { display: flex; flex: none; align-items: center; gap: 8px; }
 .st-drow .st-tt { font-size: 13.5px; }
+.st-drow > .st-mark { margin-right: -4px; }
+.st-drow.is-off > .st-mark, .st-drow.is-off > .tx { opacity: .55; }
 .st-drow.is-model { min-height: 44px; }
 .st-drow.is-model.is-off .st-tt { color: var(--muted); }
 
@@ -337,7 +346,12 @@
   .st-drow > .ctl { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; }
 }
 
-/* アプリをつなぐ小窓（Other apps） */
+/* 外のアプリをつなぐ小窓と、見つかった MCP サーバー */
+.st-levels { display: flex; flex-direction: column; gap: 2px; }
+.st-levels .ak-mi { font-weight: 400; }
+.st-levels .ak-mi.is-cur { background: var(--selected); }
+.st-found .st-drow:first-child { border-top: 0; }
+.st-dlg-b .st-tiles + .st-found, .st-dlg-b .st-tiles + h4 { margin-top: 16px; }
 .st-fl { display: flex; flex-direction: column; gap: 7px; font-size: 13.5px; font-weight: 500; }
 .st-fl > small { color: var(--muted); font-size: 12.5px; font-weight: 400; }
 .st-fl .ak-seg button { display: inline-flex; align-items: center; gap: 6px; }

@@ -10,6 +10,7 @@ import { messageFiles } from "./migrations/005-message-files";
 import { postImages } from "./migrations/006-post-images";
 import { threadDetails } from "./migrations/007-thread-details";
 import { folderIcon } from "./migrations/008-folder-icon";
+import { appLogin } from "./migrations/009-app-login";
 
 export type Db = DatabaseSync;
 export type Row = Record<string, SQLOutputValue>;
@@ -61,7 +62,17 @@ function copyBeforeMigration(db: Db, path: string, version: number) {
 
 export function openDatabase(
   path = ":memory:",
-  migrations = [initial, sending, receipts, work, messageFiles, postImages, threadDetails, folderIcon]
+  migrations = [
+    initial,
+    sending,
+    receipts,
+    work,
+    messageFiles,
+    postImages,
+    threadDetails,
+    folderIcon,
+    appLogin
+  ]
 ): Db {
   const existing = path !== ":memory:" && existsSync(path) && statSync(path).size > 0;
   const db = new DatabaseSync(path);

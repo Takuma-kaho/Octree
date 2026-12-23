@@ -241,8 +241,8 @@ export function paneCanvas(
 // ---------- やり取り ----------
 const paras = (m: Message): string[] => (m.body ?? "").split("\n\n").filter(Boolean);
 const artsOf = (d: ItemDetail, m: Message): Artifact[] => d.artifacts.filter((a) => a.message_id === m.id);
-// 本文に並べる1通（下書きは下の枠に出す）
-const shown = (m: Message): boolean => m.kind !== "draft";
+// 本文に並べる1通（下書きは下の枠に出す。プロジェクトを移した記録は、スレッドの画面だけに出す）
+const shown = (m: Message): boolean => m.kind !== "draft" && m.work?.kind !== "moved";
 export const earlier = (d: ItemDetail): Message[] =>
   d.messages.filter((m) => m.seq < d.current_from_seq && shown(m));
 export const current = (d: ItemDetail): Message[] =>

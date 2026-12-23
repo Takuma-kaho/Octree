@@ -220,19 +220,24 @@ test("名前に書いた HTML は、どこに出ても文字のまま", async ({
   await page.locator('[data-ntmenu="proj"]').click();
   await clean("新しいスレッド");
   await page.keyboard.press("Escape");
-  for (const at of ["providers", "rules", "projects", "apps", "mcp", "other"]) {
+  for (const at of ["providers", "rules", "projects", "apps"]) {
     await openSettings(page, at);
     await clean(`設定の ${at}`);
-    if (at === "mcp") {
-      // ID ではなく名前で探していた「⋯」も、名前に何が入っていても動く
-      await page.locator('[data-st-menu="mm-mcp_01"]').click();
-      await page.locator('[data-st-act="toggle"]').click();
-      await expect(page.locator('[data-st-row="mcp-mcp_01"]')).toHaveClass(/is-off/);
+    if (at === "providers") {
+      await page.locator('[data-st-prov="outside"]').click();
+      await expect(page.locator('[data-st-row="cl-cli_01"]')).toContainText("<img");
+      await clean("外から使う");
     }
     if (at === "apps") {
       await page.locator('.st-md-detail [data-st-menu^="snd-"]').click();
       await page.locator('[data-st-pick$="|direct"]').click();
       await expect(page.locator('.st-md-detail [data-st-menu^="snd-"]')).toContainText("すぐに送る");
+      // 名前に何が入っていても、MCP サーバーのスイッチが動く
+      await page.locator('[data-st-app="mcp_01"]').click();
+      await clean("MCP サーバー");
+      const on = page.locator('.st-md-detail [data-st-sw="mcp-mcp_01"]');
+      await on.click();
+      await expect(on).toHaveAttribute("aria-checked", "false");
     }
     await closeSettings(page);
   }

@@ -170,8 +170,6 @@ test("データの文字は、どの画面に出ても文字のまま", async ({
     "rules",
     "projects",
     "apps",
-    "mcp",
-    "other",
     "data",
     "about"
   ]) {

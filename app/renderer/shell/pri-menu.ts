@@ -70,16 +70,20 @@ export const priMenu = (
     ${prefs().learn ? '<div class="hr"></div><div class="pri-note">Change the same sender twice, and that becomes automatic</div>' : ""}
   </div>`;
 
+// hold：いま移せない理由（shell/move.ts）。メニューのいちばん下に出す
+export const holdNote = (hold: string): string =>
+  hold ? `<div class="hr"></div><div class="pri-note">${hold}</div>` : "";
 export const projMenu = (
   cur: string | null,
-  cls = ""
+  cls = "",
+  hold = ""
 ): string => `<div class="ak-menu pri-menu ${cls}" role="menu" aria-label="Move to project">
     <h5>Move to project</h5>
     ${store.data.projects
       .filter((p) => !p.archived)
       .map(
         ({ id, ...p }) =>
-          `<button type="button" class="ak-mi" role="menuitemradio" aria-checked="${cur === id}" data-setproj="${esc(id)}">${projMark(p)}<span class="tx" translate="no">${esc(p.name)}</span>${cur === id ? '<span class="chk">✓</span>' : ""}</button>`
+          `<button type="button" class="ak-mi" role="menuitemradio" aria-checked="${cur === id}" data-setproj="${esc(id)}"${hold && cur !== id ? " disabled" : ""}>${projMark(p)}<span class="tx" translate="no">${esc(p.name)}</span>${cur === id ? '<span class="chk">✓</span>' : ""}</button>`
       )
-      .join("")}
+      .join("")}${holdNote(hold)}
   </div>`;

@@ -24,7 +24,14 @@ export const MessageKind = z.enum([
   "command",
   "outcome"
 ]);
-export const WorkKind = z.enum(["read_files", "changed_files", "updated_packages", "made_image", "note"]);
+export const WorkKind = z.enum([
+  "read_files",
+  "changed_files",
+  "updated_packages",
+  "made_image",
+  "moved",
+  "note"
+]);
 // いま何をしているか
 export const DoingKind = z.enum(["reading", "changing", "running", "searching", "drawing", "note"]);
 // 差分のどちら側の行か
@@ -89,9 +96,9 @@ export const ConnectorState = z.enum(["connected", "paused", "expired", "disconn
 export const Feed = z.enum(["reply", "mentions", "mine", "invites", "assigned", "all", "off"]);
 export const ConnectMethod = z.enum(["cli_login", "browser_login", "app_password", "api_key"]);
 export const McpState = z.enum(["signed_in", "needs_sign_in", "local", "off"]);
-export const AppKind = z.enum(["claude_code", "cursor", "claude_desktop", "other"]);
+export const AppKind = z.enum(["claude_code", "codex", "opencode", "cursor", "claude_desktop", "other"]);
 export const AppLevel = z.enum(["view", "suggest", "work"]);
-export const AppState = z.enum(["waiting", "connected", "paused"]);
+export const AppState = z.enum(["waiting", "asking", "connected", "paused"]);
 
 // ---------- 10章 自動の作業 ----------
 export const Trigger = z.enum(["schedule", "similar"]);

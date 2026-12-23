@@ -14,7 +14,6 @@ export function inputHash(input: Record<string, unknown>) {
 }
 export function receipt(db: Db, key: string) {
   const prior = one(db, "SELECT * FROM op_receipts WHERE op_id=?", key);
-  if (prior?.op === "connect_app") fail("duplicate", "Remove the unused app and issue a new key.");
   if (prior?.result === null) fail("duplicate", "Check the previous result and use a new operation ID.");
   return prior;
 }
@@ -39,8 +38,7 @@ export function record(
       caller_id: "id" in caller ? caller.id : null,
       accepted_at: now,
       status: "succeeded",
-      // 接続鍵は初回の戻り値にだけ含める。再試行でも鍵を再発行しない。
-      result: name === "connect_app" ? null : result
+      result
     });
   const target =
     input.item_id ??

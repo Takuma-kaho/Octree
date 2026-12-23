@@ -57,8 +57,6 @@ const SETTINGS_PAGES = [
   "rules",
   "projects",
   "apps",
-  "mcp",
-  "other",
   "data",
   "about"
 ] as const;
@@ -594,9 +592,9 @@ export const THREADS_GROUP: ParityGroup = {
   ]
 };
 
-// 5. 設定（全12ページ＋新規自動作業＋全8ダイアログ）
+// 5. 設定（全10ページ＋新規自動作業＋全7ダイアログ）
 export const SETTINGS_GROUP: ParityGroup = {
-  name: "設定（全12ページ・新規自動作業・全ダイアログ）",
+  name: "設定（全10ページ・新規自動作業・全ダイアログ）",
   setup: async (page) => {
     await enterCleanInbox(page);
     await page.locator('[data-nav="settings"]').click();
@@ -638,7 +636,7 @@ export const SETTINGS_GROUP: ParityGroup = {
       id: "settings-dialog-add-mcp",
       run: async (page) => {
         await page.locator(".st-dlg-h [data-st-dlgclose]").click();
-        await page.locator('.st-toc [data-st-page="mcp"]').click();
+        await page.locator('[data-st-dlg="addApp"]').click();
         await page.locator('[data-st-dlg="addMcp"]').click();
         await page.locator(".st-dlg").waitFor({ state: "visible" });
       }
@@ -650,15 +648,6 @@ export const SETTINGS_GROUP: ParityGroup = {
         await page.locator('.st-toc [data-st-page="rules"]').click();
         await page.locator("[data-st-newrule]").click();
         await page.locator("[data-st-rulein]").waitFor({ state: "visible" });
-      }
-    },
-    {
-      id: "settings-dialog-connect",
-      run: async (page) => {
-        await page.locator(".st-dlg-h [data-st-dlgclose]").click();
-        await page.locator('.st-toc [data-st-page="other"]').click();
-        await page.locator('[data-st-dlg="connect"]').click();
-        await page.locator(".st-dlg").waitFor({ state: "visible" });
       }
     },
     {

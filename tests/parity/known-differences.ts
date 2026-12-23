@@ -11,7 +11,9 @@ export type KnownDifferenceId =
   | "keys-list-has-stop"
   | "project-parts-are-separate"
   | "project-menu-replaces-dialog"
-  | "thread-streams-what-it-is-doing";
+  | "thread-streams-what-it-is-doing"
+  | "connections-in-one-list"
+  | "add-dialog-shows-found";
 
 export type KnownDifference = {
   id: KnownDifferenceId;
@@ -121,6 +123,31 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     affectedScenes: ["thread-P01", "thread-sent-finished", "act-thread-reply"],
     allowedSelectors: [".nt-now", ".nt-think"],
     droppedMotions: ["nt-pulse@nt-pulse"]
+  },
+  {
+    id: "connections-in-one-list",
+    summary: "つながる先を Apps の1つにまとめ、外から使う設定は Providers の一覧の下に置く",
+    prototypeBehavior: "Apps・MCP servers・Other apps の3つのページに分かれている",
+    intendedAppBehavior:
+      "Apps の一覧に MCP サーバーも見出し付きで並べ、Add の小窓から足す。外から使う設定は Providers の「Use Octree from outside」",
+    affectedScenes: [
+      "settings-page-providers",
+      "settings-page-apps",
+      "settings-apps-second-account-sending",
+      "settings-dialog-app-key",
+      "settings-dialog-add-mcp"
+    ],
+    // 小窓の後ろにも、変わった一覧が透けて見える
+    allowedSelectors: [".st-md-foot", ".st-md-list:has([data-st-app])"]
+  },
+  {
+    id: "add-dialog-shows-found",
+    summary: "足す小窓に、エージェントの設定で見つかった MCP サーバーも並べる",
+    prototypeBehavior: "MCP servers のページに「Found in your agents」として並ぶ",
+    intendedAppBehavior: "アプリの絵の一覧の下に「Found on this Mac」。その分だけ小窓が伸びる",
+    affectedScenes: ["settings-dialog-add-app"],
+    // 伸びた小窓の影が、まわりにもかかる
+    allowedSelectors: [".st-main", ".st-dlg"]
   }
 ];
 
@@ -282,7 +309,10 @@ export function withNewCopy(code: string): string {
         .replaceAll(`placeholder="${enWas}"`, () => `placeholder="${en}"`),
     RULE_CHANGES.reduce(
       (text, [was, now]) => text.replace(`"${was}"`, () => `"${now}"`),
-      code.replace(/^( {2}\w+: \{ name: "[^"]+", color: "#\w{6}")/gm, '$1, icon: "folder"')
+      code
+        .replace(/^( {2}\w+: \{ name: "[^"]+", color: "#\w{6}")/gm, '$1, icon: "folder"')
+        // なくした2つのページ
+        .replace(', ["mcp", "MCP servers", IC.mcp], ["other", "Other apps", IC.inbox]', "")
     )
   );
 }

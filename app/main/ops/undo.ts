@@ -1,6 +1,7 @@
 import { services } from "./services";
 import type { ItemSummary } from "@shared/model/item";
 import { id as newId, insert, update, one, json, run, type Row } from "../db";
+import { holds } from "../db/items";
 import { setCount } from "../db/learning";
 import { reindex } from "../db/search";
 import { recent, rules } from "../db/world";
@@ -48,18 +49,25 @@ export function undo(ctx: Context, key: string, returning = false, failed = fals
   )
     fail("timeout", "The undo period has ended. Open the item to review it.");
   const prev = json(entry.previous) as Change;
-  // 判断と優先度は別の列を戻す。新しい同種の変更や同じ学習回数だけを守る。
+  // 移したあとに作業が始まっていたら、フォルダだけを戻せない
+  if (prev.item.project_id !== undefined && holds(db, itemId)) fail("timeout");
+  // 判断・優先度・プロジェクトは別の列を戻す。新しい同種の変更や同じ学習回数だけを守る。
   if (
     !returning &&
     one(
       db,
       `SELECT 1 FROM undo_changes WHERE undone_at IS NULL
        AND rowid>(SELECT rowid FROM undo_changes WHERE id=?)
-       AND ((item_id=? AND (json_type(previous,'$.item.priority') IS NOT NULL)=?)
+       AND ((item_id=? AND CASE WHEN json_type(previous,'$.item.priority') IS NOT NULL THEN 'priority'
+         WHEN json_type(previous,'$.item.project_id') IS NOT NULL THEN 'project' ELSE 'decision' END=?)
          OR json_extract(previous,'$.counter')=?)`,
       id,
       itemId,
-      Number(prev.item.priority !== undefined),
+      prev.item.priority !== undefined
+        ? "priority"
+        : prev.item.project_id !== undefined
+          ? "project"
+          : "decision",
       prev.counter ?? null
     )
   )

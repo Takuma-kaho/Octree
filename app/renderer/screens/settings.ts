@@ -3,7 +3,8 @@
 // - 左に目次：上に検索、見出しで分ける（Agents / Inbox / Connections）。選んでいるところへ下じきが滑る
 // - 右は「見出し → 枠 → 行」。行は左に名前と説明、右に選ぶ箱かスイッチ。変えた行だけ名前の横に ↺
 // - たくさん並ぶもの（Providers・Apps）は、左に一覧・右に中身。折りたたみは使わない
-// - つながる先は Connections（Apps・MCP servers・Other apps）。つないだものは、どのエンジンでも使える
+// - つながる先は Connections の Apps に1つにまとめる（MCP サーバーも同じ一覧）。つないだものは、どのエンジンでも使える
+// - 外のアプリから Octree を使う設定は、Providers の一覧のいちばん下
 // - メニュー・考え中・モデルのポップアップ・切り替えの下じきは shell/agent-ui.ts と seg.ts（右パネルと共通）
 // - 値はどれも裏が持つ。ここが持つのは、開いているページやメニューと、書きかけだけ
 import type { AppLevel, Mode, Priority, Service, Source } from "@shared/codes";
@@ -12,6 +13,7 @@ import type { ModelChoice } from "@shared/model/item";
 import type { SettingKey, Settings } from "@shared/model/settings";
 import type {
   Automation,
+  ClientApp,
   Connector,
   EngineInfo,
   FoundMcpServer,
@@ -45,7 +47,7 @@ import { confirm, type Question } from "../shell/confirm";
 import { front, onKeys } from "../shell/front";
 import { letGo } from "../shell/previews";
 import { isReading, press, wrote, type Box } from "../shell/send";
-import { showToast } from "../shell/toast";
+import { showToast, toast as screenToast } from "../shell/toast";
 import { tries } from "../shell/tries";
 import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
 import { agoLabel, isPrefKey, prefs, PREF_CHOICES, PREF_DEFAULTS } from "../shell/prefs";
@@ -161,8 +163,6 @@ export type SettingsPage =
   | "rules"
   | "projects"
   | "apps"
-  | "mcp"
-  | "other"
   | "data"
   | "about";
 const TOC: [heading: string | null, pages: [page: SettingsPage, name: string, icon: string][]][] = [
@@ -188,14 +188,7 @@ const TOC: [heading: string | null, pages: [page: SettingsPage, name: string, ic
       ["projects", "Projects", IC.folder]
     ]
   ],
-  [
-    "Connections",
-    [
-      ["apps", "Apps", IC.apps],
-      ["mcp", "MCP servers", IC.mcp],
-      ["other", "Other apps", IC.inbox]
-    ]
-  ],
+  ["Connections", [["apps", "Apps", IC.apps]]],
   [
     null,
     [
@@ -210,8 +203,11 @@ export const NAME = Object.fromEntries(TOC.flatMap((g) => g[1]).map(([id, n]) =>
   string
 >;
 
-// 設定の検索（ページ・行・言いかえ）
-export const INDEX: [page: SettingsPage, name: string, keywords: string][] = [
+// Providers の一覧のいちばん下（外のアプリから使う設定）と、Apps の一覧の MCP サーバー
+const OUTSIDE = "outside",
+  MCP = "mcp";
+// 設定の検索（ページ・行・言いかえ・そのページで選んでおくもの）
+export const INDEX: [page: SettingsPage, name: string, keywords: string, pick?: string][] = [
   ["general", "Notify me about", "notification alert 通知"],
   ["general", "Quiet hours", "night do not disturb 夜"],
   ["general", "Morning summary", "digest 朝 まとめ"],
@@ -237,10 +233,13 @@ export const INDEX: [page: SettingsPage, name: string, keywords: string][] = [
   ["rules", "New rule", "add write 決まり 書く"],
   ["projects", "Projects", "color icon folder rename archive 色 アイコン フォルダ 名前"],
   ["apps", "Apps", "gmail slack github x connect reconnect つながる"],
-  ["mcp", "MCP servers", "custom tools 自分"],
-  ["mcp", "Found in your agents", "import 取り込む"],
-  ["other", "Let other apps use Octree", "cursor outside mcp 外"],
-  ["other", "Connect an app", "cursor claude desktop key つなぐ 権限"],
+  ["apps", "MCP servers", "custom tools import 自分 取り込む", MCP],
+  [
+    "providers",
+    "Use Octree from outside",
+    "cursor claude code desktop codex opencode terminal mcp connect 外 ターミナル つなぐ 権限",
+    OUTSIDE
+  ],
   ["data", "Export", "backup 書き出し"],
   ["data", "Delete all data", "reset 消去"],
   ["about", "Check for updates", "version 更新"]
@@ -322,7 +321,7 @@ export interface SettingsOptions {
   onProjectMenu: (id: string, button: HTMLElement) => void;
 }
 export interface SettingsScreen {
-  open: (o?: { page?: SettingsPage | undefined; app?: string; add?: boolean }) => void;
+  open: (o?: { page?: SettingsPage | undefined; pick?: string | undefined; add?: boolean }) => void;
   connectApp: (src: Service) => void;
   close: () => void;
   isOpen: () => boolean;
@@ -331,7 +330,17 @@ export interface SettingsScreen {
   // 裏からできごとが届いたとき。変わったところだけを直す
   update: () => void;
 }
-const DIALOGS = ["addApp", "appKey", "addMcp", "rule", "connect", "news", "licenses"] as const;
+const DIALOGS = [
+  "addApp",
+  "appKey",
+  "addMcp",
+  "rule",
+  "connect",
+  "howto",
+  "allow",
+  "news",
+  "licenses"
+] as const;
 type Dialog = (typeof DIALOGS)[number];
 // MCP サーバーを足す・直す小窓の中身。edit：直しているもの
 interface McpForm {
@@ -428,10 +437,12 @@ export function initSettings({
   let form = freshForm();
   let appSel = store.data.connectors[0]?.id;
   let provSel = store.data.engines[0]?.id;
-  let client: HowtoKind = "claude_code";
-  let connLevel: AppLevel = "suggest"; // Connect an app で選んでいる「どこまでできるか」
-  // ほかのアプリに渡した鍵。同じ相手なら、写し直しても作り直さない。小窓を閉じたら忘れる
-  let made: { kind: HowtoKind; level: AppLevel; id: string; key: string; url: string } | null = null;
+  let client: HowtoKind = "claude_code"; // つなぎ方を見せているアプリ
+  // ログインしに来るのを待っているアプリ。同じ相手なら、写し直しても待ち直さない
+  let made: { kind: HowtoKind; id: string; url: string } | null = null;
+  // つなごうとしているアプリと、選んでいる「どこまでできるか」
+  let allow: { id: string; level: AppLevel } | null = null;
+  const asked = new Set<string>(); // つなごうとしていると、もう伝えたもの
   let newAuto: AutoDraft | null = null; // 作っている・直している自動の作業（書きかけ）。ここで作ったものは今すぐは動かない
   let updateState: "idle" | "busy" | "done" = "idle";
   let ruleForm: RuleForm | null = null; // 決まりを書く・直す小窓
@@ -440,7 +451,6 @@ export function initSettings({
   let closing = false;
   let closeAfter = false; // はじめての画面から、鍵の要らないアプリをつないでいる。つながったら設定も閉じる
   const known = new Set(store.data.rules.map((r) => r.id)); // 開いたときからある決まり。ほかは New の印を付ける
-  const found = new Map<string, FoundMcpServer>(); // 見つかったもの。足したあとも「Added」と見せておく
   let sizes: OpOutput<"get_storage"> | null = null;
   // いまの版と、いちばん新しい版（Check for updates で調べたもの）
   let version = NEWS.version,
@@ -811,7 +821,8 @@ export function initSettings({
   function providers(anim: boolean): string {
     const engines = store.data.engines;
     // エンジンが1つもなくても、見出しと「Add provider」は出す
-    const g = engineBy(provSel) ?? engines[0];
+    const outside = provSel === OUTSIDE;
+    const g = outside ? undefined : (engineBy(provSel) ?? engines[0]);
     const list =
       engines
         .map((e) => {
@@ -821,13 +832,20 @@ export function initSettings({
           const out = e.state === "signed_out";
           return `<div class="st-mi${on}" data-st-prov="${esc(e.id)}">${pav(e)}<div class="tx"><div class="nm">${engName(e)}<span class="st-mono">v${esc(e.version ?? "")}</span>${behind(e) ? `<span class="up" title="Update available">${IC.update}</span>` : ""}</div><div class="st-ds${out ? " is-warn" : ""}">${out ? "Signed out" : `Signed in · ${esc(e.plan ?? "")}`}</div></div>${sw("eng-" + e.id, e.enabled, `Use ${engName(e)}`)}</div>`;
         })
-        .join("") + `<button type="button" class="st-md-add" data-st-addprov>${IC.plus}Add provider</button>`;
-    const det = !g ? "" : g.state === "not_installed" ? missingHtml(g) : engineHtml(g, anim);
+        .join("") +
+      `<button type="button" class="st-md-add" data-st-addprov>${IC.plus}Add provider</button>${outsideItem()}`;
+    const det = outside
+      ? outsideHtml(anim)
+      : !g
+        ? ""
+        : g.state === "not_installed"
+          ? missingHtml(g)
+          : engineHtml(g, anim);
     const checked = Math.max(0, ...engines.map((e) => e.checked_at ?? 0));
-    const act = `${installed().some(behind) ? '<button type="button" class="st-tb" data-st-updall>Update all</button>' : ""}${busy === "checkall" ? `<span class="st-tb">${think("Checking")}</span>` : `<button type="button" class="st-tb" data-st-checkall>${IC.refresh}${g ? `Checked ${agoLabel(checked)}` : "Check again"}</button>`}`;
+    const act = `${installed().some(behind) ? '<button type="button" class="st-tb" data-st-updall>Update all</button>' : ""}${busy === "checkall" ? `<span class="st-tb">${think("Checking")}</span>` : `<button type="button" class="st-tb" data-st-checkall>${IC.refresh}${engines.length ? `Checked ${agoLabel(checked)}` : "Check again"}</button>`}`;
     return sec(
       "Providers",
-      `<div class="st-md${mdDetail ? " show-detail" : ""}"><div class="st-md-list">${list}</div><div class="st-md-detail${detailCls("prov:" + (g?.id ?? ""))}">${det}</div></div>`,
+      `<div class="st-md${mdDetail ? " show-detail" : ""}"><div class="st-md-list">${list}</div><div class="st-md-detail${detailCls("prov:" + (g?.id ?? provSel ?? ""))}">${det}</div></div>`,
       { card: false, act, fill: true }
     );
   }
@@ -1343,27 +1361,50 @@ export function initSettings({
   const roomFor = (src: Service): boolean =>
     store.data.connectors.filter((c) => c.service === src).length < (APPS[src].many ? 2 : 1);
   function apps(anim: boolean): string {
-    const all = store.data.connectors;
-    if (!connBy(appSel)) appSel = all[0]?.id;
+    const all = store.data.connectors,
+      servers = store.data.mcp_servers;
+    if (!connBy(appSel) && !mcpBy(appSel)) appSel = all[0]?.id ?? servers[0]?.id;
+    const add = `<button type="button" class="st-md-add" data-st-dlg="addApp">${IC.plus}Add</button>`;
+    const heading = (name: string, body: string): string =>
+      body && `<div class="st-md-h">${name}</div>${body}`;
+    const mine = servers
+      .map(
+        (m) =>
+          `<div class="st-mi${appSel === m.id ? " is-on" : ""}" data-st-app="${esc(m.id)}">${mcpMark(m)}<div class="tx"><div class="nm" translate="no">${esc(m.name)}</div><div class="st-ds${m.enabled && m.state === "needs_sign_in" ? " is-warn" : ""}">${mcpState(m)}</div></div>${m.enabled && m.state === "needs_sign_in" ? "" : sw("mcp-" + m.id, m.enabled, "Agents can use it")}</div>`
+      )
+      .join("");
     const list =
-      all
-        .map((c) => {
-          const name = esc(SOURCES[c.service].name),
-            feed = APPS[c.service].feeds.find((f) => f[0] === c.feed)?.[1] ?? "";
-          const ds =
-            c.state === "expired"
-              ? '<div class="st-ds is-warn">Reconnect needed</div>'
-              : !c.enabled
-                ? '<div class="st-ds">Paused</div>'
-                : `<div class="st-ds">${c.feed === "off" ? "Nothing comes in" : esc(feed)}</div>`;
-          return `<div class="st-mi${appSel === c.id ? " is-on" : ""}" data-st-app="${esc(c.id)}">${mark(c.service)}<div class="tx"><div class="nm">${name}</div><div class="st-ds">${mailText("app-" + c.id, c.account)}</div>${ds}</div>${c.state === "expired" ? "" : sw("on-" + c.id, c.enabled, `Bring in from ${SOURCES[c.service].name}`)}</div>`;
-        })
-        .join("") + `<button type="button" class="st-md-add" data-st-dlg="addApp">${IC.plus}Add app</button>`;
+      heading(
+        "Apps",
+        all
+          .map((c) => {
+            const name = esc(SOURCES[c.service].name),
+              feed = APPS[c.service].feeds.find((f) => f[0] === c.feed)?.[1] ?? "";
+            const ds =
+              c.state === "expired"
+                ? '<div class="st-ds is-warn">Reconnect needed</div>'
+                : !c.enabled
+                  ? '<div class="st-ds">Paused</div>'
+                  : `<div class="st-ds">${c.feed === "off" ? "Nothing comes in" : esc(feed)}</div>`;
+            return `<div class="st-mi${appSel === c.id ? " is-on" : ""}" data-st-app="${esc(c.id)}">${mark(c.service)}<div class="tx"><div class="nm">${name}</div><div class="st-ds">${mailText("app-" + c.id, c.account)}</div>${ds}</div>${c.state === "expired" ? "" : sw("on-" + c.id, c.enabled, `Bring in from ${SOURCES[c.service].name}`)}</div>`;
+          })
+          .join("")
+      ) +
+      heading("MCP servers", mine) +
+      add;
+    const page = (key: string, det: string): string =>
+      sec(
+        "Apps",
+        `<div class="st-md${mdDetail ? " show-detail" : ""}"><div class="st-md-list">${list}</div><div class="st-md-detail${detailCls("app:" + key)}">${det}</div></div>`,
+        { card: false, p: "Bring things into Inbox, and let agents use them.", fill: true }
+      );
+    const m = mcpBy(appSel);
+    if (m) return page(m.id, mcpDetail(m));
     const c = connBy(appSel);
     if (!c)
       return sec(
         "Apps",
-        `<div class="st-card">${row({ t: '<span style="color:var(--muted);font-weight:400">No apps yet</span>', c: `<button type="button" class="st-btn is-sm" data-st-dlg="addApp">${IC.plus}Add app</button>` })}</div>`,
+        `<div class="st-card">${row({ t: '<span style="color:var(--muted);font-weight:400">No apps yet</span>', c: `<button type="button" class="st-btn is-sm" data-st-dlg="addApp">${IC.plus}Add</button>` })}</div>`,
         { card: false }
       );
     const A = APPS[c.service],
@@ -1408,118 +1449,76 @@ export function initSettings({
         <div class="st-drow is-inline"><div class="tx"><div class="st-tt">${people.length ? "Everyone else" : "Everyone"}</div><div class="st-ds">Replies</div></div><div class="ctl"><span class="st-ds" style="margin:0">Ask me first</span></div></div>
       </div>
       <div class="st-dsec"><h3>Account</h3><div class="st-drow"><div class="tx"><div class="st-tt">${mail("app-" + c.id, c.account)}</div><div class="st-ds">Kept in your Mac’s Keychain</div></div><div class="ctl">${A.many && roomFor(c.service) ? `<button type="button" class="st-btn is-sm" data-st-another="${c.service}">${IC.plus}Another account</button>` : ""}<button type="button" class="st-btn is-sm is-ghost is-danger" data-st-off="${id}">Disconnect</button></div></div></div>`;
-    return sec(
-      "Apps",
-      `<div class="st-md${mdDetail ? " show-detail" : ""}"><div class="st-md-list">${list}</div><div class="st-md-detail${detailCls("app:" + c.id)}">${det}</div></div>`,
-      { card: false, p: "Bring things into Inbox, and let agents use them.", fill: true }
-    );
+    return page(c.id, det);
   }
 
-  // ---------- Connections › MCP servers ----------
-  function mcp(anim: boolean): string {
-    const st = (m: McpServer): string =>
+  // MCP サーバーの中身。アプリと同じ場所に出す
+  function mcpDetail(m: McpServer): string {
+    const id = esc(m.id),
+      waits = m.enabled && m.state === "needs_sign_in";
+    const act =
       busy === m.id
         ? think("Waiting for your browser")
-        : !m.enabled
-          ? '<span class="st-state is-off">Turned off</span>'
-          : m.state === "needs_sign_in"
-            ? `<span class="st-state is-warn">Needs sign-in</span><button type="button" class="st-btn is-sm is-pri" data-st-signin="${esc(m.id)}">Sign in</button>`
-            : m.local
-              ? '<span class="st-state">Runs on this Mac</span>'
-              : '<span class="st-state">Signed in</span>';
-    store.data.found_mcp_servers.forEach((f) => found.set(f.name, f));
-    const waiting = new Set(store.data.found_mcp_servers.map((f) => f.name));
-    return (
-      sec(
-        "MCP servers",
-        store.data.mcp_servers
-          .map((m) =>
-            row({
-              id: "mcp-" + m.id,
-              lead: `<span class="st-mark">${m.local ? IC.laptop : IC.mcp}</span>`,
-              t: esc(m.name),
-              d: `<span class="st-mono">${esc(m.address)}</span>`,
-              c: `${st(m)}${more("mm-" + m.id, [["edit", "Edit", IC.pen], ["toggle", m.enabled ? "Turn off" : "Turn on", IC.pause], "hr", ["remove", "Remove", IC.trash, true]], anim)}`,
-              cls: m.enabled ? "" : "is-off"
-            })
-          )
-          .join("") ||
-          row({ t: '<span style="color:var(--muted);font-weight:400">No MCP servers yet</span>' }),
-        {
-          p: `Every agent gets these: ${liveEngines().map(engName).join(", ")}. Their own settings stay as they are. Nothing comes into Inbox from them.`,
-          act: `<button type="button" class="st-btn is-sm" data-st-dlg="addMcp">${IC.plus}Add server</button>`
-        }
-      ) +
-      (found.size
-        ? sec(
-            "Found in your agents",
-            [...found.values()]
-              .map((f) =>
-                row({
-                  lead: `<span class="st-mark">${f.local ? IC.laptop : IC.mcp}</span>`,
-                  t: esc(f.name),
-                  d: `<span class="st-mono">${esc(f.address)}</span> · In ${f.found_in.map(engineName).join(", ")}`,
-                  c: waiting.has(f.name)
-                    ? `<button type="button" class="st-btn is-sm" data-st-import="${esc(f.name)}">Add</button>`
-                    : '<span class="st-state">Added</span>'
-                })
-              )
-              .join(""),
-            {
-              p: "Already set up in Claude Code or Codex. Adding copies it here without changing their files."
-            }
-          )
-        : "")
-    );
+        : `${waits ? `<button type="button" class="st-btn is-sm is-pri" data-st-signin="${id}">Sign in</button>` : ""}<button type="button" class="st-btn is-sm" data-st-editmcp="${id}">Edit</button>`;
+    return `${backBtn("Apps")}<div class="st-dh">${mcpMark(m)}<b translate="no">${esc(m.name)}</b><span class="grow"></span><span class="st-state${waits ? " is-warn" : m.enabled ? "" : " is-off"}">${mcpState(m)}</span></div>
+      <div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-tt">Address</div><div class="st-ds">${mcpWhere(m)}</div></div><div class="ctl">${act}</div></div></div>
+      <div class="st-dsec"><h3>Agents</h3><div class="st-drow"><div class="tx"><div class="st-tt">Agents can use it</div><div class="st-ds">Every agent gets it. Nothing comes into Inbox from it.</div>${usedBy()}</div><div class="ctl">${sw("mcp-" + m.id, m.enabled, "Agents can use it")}</div></div></div>
+      <div class="st-dsec"><h3>This server</h3><div class="st-drow"><div class="tx"><div class="st-ds">Without it here, no agent can use it.</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost is-danger" data-st-rmmcp="${id}">Remove</button></div></div></div>`;
   }
+  const mcpMark = (m: { local: boolean }): string =>
+    `<span class="st-mark">${m.local ? IC.laptop : IC.mcp}</span>`;
+  const mcpState = (m: McpServer): string =>
+    !m.enabled
+      ? "Turned off"
+      : m.state === "needs_sign_in"
+        ? "Needs sign-in"
+        : m.local
+          ? "Runs on this Mac"
+          : "Signed in";
+  const mcpWhere = (m: { local: boolean; address: string }): string =>
+    m.local ? "Runs on this Mac" : `<span class="st-mono">${esc(m.address)}</span>`;
 
-  // ---------- Connections › Other apps（外のエージェント） ----------
+  // ---------- Providers › Use Octree from outside ----------
+  // 中で動くエージェントには、作業ごとに自動で渡る。ここは、自分のターミナルやほかのアプリから使うときだけ
   // つないだアプリごとに、どこまでできるかを選ぶ。スイッチを切ると、そのアプリはすぐ何もできなくなる
   const LEVELS: [value: AppLevel, name: string, icon: string, desc: string][] = [
     ["view", "View only", IC.eye, "Read items and history"],
     ["suggest", "Can suggest", IC.inbox, "Add to To decide, write drafts"],
     ["work", "Can work", IC.play, "Start threads, tidy up items"]
   ];
-  function other(anim: boolean): string {
+  // まだログインしに来ていないものは出さない
+  const clients = (): ClientApp[] => store.data.client_apps.filter((c) => c.state !== "waiting");
+  const clientMark = (c: ClientApp): string => {
+    const l = APP_LOGO[c.kind];
+    return `<span class="st-mark">${l ? logo(l) : IC.apps}</span>`;
+  };
+  function outsideItem(): string {
+    const n = clients().filter((c) => c.state !== "asking").length,
+      asks = clients().some((c) => c.state === "asking");
+    const ds = asks
+      ? '<div class="st-ds is-warn">An app wants to connect</div>'
+      : `<div class="st-ds">${!v().allow_other_apps ? "Off" : n === 1 ? "1 app connected" : n ? `${n} apps connected` : "No apps yet"}</div>`;
+    return `<div class="st-md-foot"><div class="st-mi${provSel === OUTSIDE ? " is-on" : ""}" data-st-prov="${OUTSIDE}"><span class="st-mark">${IC.open}</span><div class="tx"><div class="nm">Use Octree from outside</div>${ds}</div></div></div>`;
+  }
+  function outsideHtml(anim: boolean): string {
     const allowed = v().allow_other_apps;
-    // 鍵を渡しただけで、まだつながっていないものは出さない
-    const clients = store.data.client_apps.filter((c) => c.state !== "waiting");
     // 1日前は「yesterday」と出す（設定のほかの場所より、ゆっくり変わるもの）
     const used = (at: number | null): string => {
       const label = at === null ? "just now" : agoLabel(at);
       return label === "1d ago" ? "yesterday" : label;
     };
-    return (
-      sec(
-        "",
-        row({
-          id: "outside",
-          lead: `<span class="st-mark">${IC.inbox}</span>`,
-          t: "Let other apps use Octree",
-          c: swv("allow_other_apps", "Let other apps use Octree")
-        })
-      ) +
-      sec(
-        "Connected",
-        clients
-          .map((c) => {
-            const on = c.state === "connected" && allowed,
-              l = APP_LOGO[c.kind];
-            return row({
-              id: "cl-" + c.id,
-              lead: `<span class="st-mark">${l ? logo(l) : IC.apps}</span>`,
-              t: esc(c.name),
-              d: on ? `Last used ${used(c.last_used_at)}` : "Paused",
-              c: `${dd("lv-" + c.id, LEVELS, c.level, anim, { sm: true, wide: true })}${sw("cl-" + c.id, on, `Let ${c.name} use Octree`)}${more("ox-" + c.id, [["remove", "Remove", IC.trash, true]], anim)}`,
-              cls: on ? "" : "is-off"
-            });
-          })
-          .join("") || row({ t: '<span style="color:var(--muted);font-weight:400">No apps yet</span>' }),
-        {
-          act: `<button type="button" class="st-btn is-sm" data-st-dlg="connect"${allowed ? "" : " disabled"}>${IC.plus}Connect an app</button>`
-        }
-      )
-    );
+    const rows = clients().map((c) => {
+      const asks = c.state === "asking",
+        on = c.state === "connected" && allowed;
+      const ds = asks ? "Wants to connect" : on ? `Last used ${used(c.last_used_at)}` : "Paused";
+      const ctl = asks
+        ? `<button type="button" class="st-btn is-sm is-pri" data-st-review="${esc(c.id)}"${allowed ? "" : " disabled"}>Review</button>`
+        : `${dd("lv-" + c.id, LEVELS, c.level, anim, { sm: true, wide: true, left: true })}${sw("cl-" + c.id, on, `Let ${c.name} use Octree`)}${more("ox-" + c.id, [["remove", "Remove", IC.trash, true]], anim)}`;
+      return `<div class="st-drow is-app${asks || on ? "" : " is-off"}${flash === "cl-" + c.id ? " is-flash" : ""}" data-st-row="cl-${esc(c.id)}">${clientMark(c)}<div class="tx"><div class="st-tt" translate="no">${esc(c.name)}</div><div class="st-ds">${ds}</div></div><div class="ctl">${ctl}</div></div>`;
+    });
+    return `${backBtn("Providers")}<div class="st-dh"><span class="st-mark">${IC.open}</span><b>Use Octree from outside</b><span class="grow"></span>${swv("allow_other_apps", "Use Octree from outside")}</div>
+      <p class="st-sec-p">Ask from Codex in your own Terminal, or from Cursor: “Add this to To decide.” Agents inside Octree can already do this.</p>
+      <div class="st-dsec"><h3>Connected<span class="grow"></span><button type="button" class="st-btn is-sm" data-st-dlg="connect"${allowed ? "" : " disabled"}>${IC.plus}Connect</button></h3>${rows.join("") || '<div class="st-drow"><div class="tx"><div class="st-ds">No apps yet</div></div></div>'}</div>`;
   }
 
   // ---------- Data・About ----------
@@ -1607,13 +1606,18 @@ export function initSettings({
     rules,
     projects,
     apps,
-    mcp,
-    other,
     data,
     about
   };
 
   // ---------- 小窓の中の小窓 ----------
+  // Claude Code や Codex の設定に、もう入っている MCP サーバー。足すと、どのエージェントも使える（元の設定は変えない）
+  function foundHtml(): string {
+    const L = store.data.found_mcp_servers;
+    return L.length
+      ? `<h4>Found on this Mac</h4><div class="st-found">${L.map((f) => `<div class="st-drow is-inline">${mcpMark(f)}<div class="tx"><div class="st-tt" translate="no">${esc(f.name)}</div><div class="st-ds">In ${f.found_in.map(engineName).join(", ")}</div></div><div class="ctl"><button type="button" class="st-btn is-sm" data-st-import="${esc(f.name)}">Add</button></div></div>`).join("")}</div>`
+      : "";
+  }
   function dlgHtml(same: boolean): string {
     const still = same ? " is-static" : "";
     if (dlg === "addApp") {
@@ -1632,9 +1636,9 @@ export function initSettings({
           return `<button type="button" class="st-tile" data-st-connect="${src}"${full || busy === "add-" + src ? " disabled" : ""}>${mark(src)}<span class="tx"><b>${esc(SOURCES[src].name)}</b><small>${sub}</small></span></button>`;
         })
         .join("");
-      return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="Add an app"><div class="st-dlg-h"><b>Add an app</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div>
+      return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="Add"><div class="st-dlg-h"><b>Add</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div>
         <div class="st-dlg-b"><h4>Brings things into Inbox, and agents can use it</h4><div class="st-tiles">${tiles}</div>
-        <h4>Something else?</h4><div class="st-tiles"><button type="button" class="st-tile" style="grid-column:1/-1" data-st-dlg="addMcp"><span class="st-mark">${IC.mcp}</span><span class="tx"><b>Custom MCP server</b><small>Agents only. A URL, or a command that runs on this Mac</small></span>${IC.fwd}</button></div></div></div></div>`;
+        <h4>Something else?</h4><div class="st-tiles"><button type="button" class="st-tile" style="grid-column:1/-1" data-st-dlg="addMcp"><span class="st-mark">${IC.mcp}</span><span class="tx"><b>Custom MCP server</b><small>Agents only. A URL, or a command that runs on this Mac</small></span>${IC.fwd}</button></div>${foundHtml()}</div></div></div>`;
     }
     const kf = keyFor,
       K = kf && KEY_FORMS[kf.src];
@@ -1668,20 +1672,32 @@ export function initSettings({
     if (dlg === "rule" && ruleForm) {
       return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="New rule"><div class="st-dlg-h"><b>${ruleForm.rule ? "Edit rule" : "New rule"}</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div><div class="st-form"><textarea class="st-inp st-ta" data-st-rulein rows="2" placeholder="例：広告のメールは出さない" aria-label="Rule">${esc(ruleForm.text)}</textarea></div><div class="st-dlg-f"><span class="grow"></span><button type="button" class="st-btn" data-st-dlgclose>Cancel</button><button type="button" class="st-btn is-pri" data-st-addrule${ruleForm.text.trim() ? "" : " disabled"}>${ruleForm.rule ? "Save" : "Add"}</button></div></div></div>`;
     }
+    const box = (title: string, body: string, foot = ""): string =>
+      `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="${title}"><div class="st-dlg-h"><b>${title}</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div>${body}${foot && `<div class="st-dlg-f">${foot}</div>`}</div></div>`;
     if (dlg === "connect") {
+      const tiles = APP_KINDS.map((k) => {
+        const { name, logo: l, sub } = HOWTO[k],
+          has = store.data.client_apps.some((c) => c.kind === k && c.state !== "waiting");
+        return `<button type="button" class="st-tile" data-st-client="${k}"${has ? " disabled" : ""}><span class="st-mark">${logo(l)}</span><span class="tx"><b>${name}</b><small>${has ? "Connected" : sub}</small></span></button>`;
+      }).join("");
+      return box("Connect to Octree", `<div class="st-dlg-b"><div class="st-tiles">${tiles}</div></div>`);
+    }
+    if (dlg === "howto") {
       const { name, where, code } = HOWTO[client];
-      const lv = must(
-        LEVELS.find((x) => x[0] === connLevel),
-        "level"
+      return box(
+        `Connect ${name}`,
+        `<div class="st-form"><div class="st-fl"><span>${where}</span><div class="st-code"><span class="st-mono">${esc(code.replace("{url}", made?.url ?? DEFAULT_ENDPOINT))}</span>${copyBtn("howto-" + client)}</div></div></div>`,
+        `<span class="grow">${think(`Waiting for ${name}`)}</span>`
       );
-      return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="Connect an app"><div class="st-dlg-h"><b>Connect an app</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div><div class="st-form">
-        <div class="st-fl"><div class="ak-seg" data-seg="client">${APP_KINDS.map((k) => {
-          const { name: n, logo: l } = HOWTO[k];
-          return `<button type="button" class="${client === k ? "is-on" : ""}" data-st-client="${k}">${logo(l)}${n}</button>`;
-        }).join("")}</div></div>
-        <div class="st-fl"><span>What it can do</span><div class="ak-seg" data-seg="level">${LEVELS.map(([k, n]) => `<button type="button" class="${connLevel === k ? "is-on" : ""}" data-st-level="${k}">${n}</button>`).join("")}</div><small>${lv[3]}</small></div>
-        <div class="st-fl"><span>${where}</span><div class="st-code"><span class="st-mono">${esc(code.replace("{url}", made?.url ?? DEFAULT_ENDPOINT).replace("{key}", "oct_••••••••"))}</span>${copyBtn("howto-" + client)}</div></div>
-      </div><div class="st-dlg-f"><span class="grow">${think(`Waiting for ${name}`)}</span></div></div></div>`;
+    }
+    const asks = allow && store.data.client_apps.find((c) => c.id === allow?.id && c.state === "asking");
+    if (dlg === "allow" && allow && asks) {
+      const { level } = allow;
+      return box(
+        `${esc(asks.name)} wants to connect`,
+        `<div class="st-form"><div class="st-fl"><span>What it can do</span><div class="st-levels" role="radiogroup" aria-label="What it can do">${LEVELS.map(([k, n, i, d]) => `<button type="button" class="ak-mi${level === k ? " is-cur" : ""}" role="radio" aria-checked="${level === k}" data-st-level="${k}">${i}<span class="tx">${n}<small>${d}</small></span>${level === k ? '<span class="chk">✓</span>' : ""}</button>`).join("")}</div></div></div>`,
+        `<small>You can change this later.</small><button type="button" class="st-btn is-sm" data-st-refuse>Don’t allow</button><button type="button" class="st-btn is-sm is-pri" data-st-allow>Allow</button>`
+      );
     }
     if (dlg === "news") {
       return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="What’s new"><div class="st-dlg-h"><b>What’s new</b><span class="st-ds" style="margin:0 0 0 8px">Version ${NEWS.version} · ${NEWS.date}</span><span class="grow"></span><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div>
@@ -1708,7 +1724,7 @@ export function initSettings({
       const L = INDEX.filter(([p, t, kw]) =>
         `${t} ${tr(t)} ${kw} ${NAME[p]} ${tr(NAME[p])}`.toLowerCase().includes(qq.toLowerCase())
       );
-      return `<div class="st-res">${L.length ? L.map(([p, t]) => `<button type="button" class="st-nv" data-st-page="${p}">${hit(tr(t), qq)}<small>${NAME[p]}</small></button>`).join("") : '<div class="none">No settings found</div>'}</div>`;
+      return `<div class="st-res">${L.length ? L.map(([p, t, , pick]) => `<button type="button" class="st-nv" data-st-page="${p}"${pick ? ` data-st-with="${pick}"` : ""}>${hit(tr(t), qq)}<small>${NAME[p]}</small></button>`).join("") : '<div class="none">No settings found</div>'}</div>`;
     }
     const warn = store.data.connectors.some((c) => c.state === "expired");
     return `<nav class="st-toc" data-seg="st-toc" data-axis="y" aria-label="Settings sections">${TOC.map(([h, items], gi) => `${h ? `<div class="st-toc-h">${h}</div>` : gi ? '<div class="st-toc-gap"></div>' : ""}${items.map(([id, n, i]) => `<button type="button" class="st-nv${page === id ? " is-on" : ""}" data-st-page="${id}" title="${n}"${page === id ? ' aria-current="page"' : ""}>${i}${n}${id === "apps" && warn ? '<span class="dot" title="Needs attention"></span>' : ""}</button>`).join("")}`).join("")}</nav>`;
@@ -1858,13 +1874,16 @@ export function initSettings({
       modal.focus({ preventScroll: true });
     entering = false;
   }
-  function goPage(p: SettingsPage): void {
+  // pick：左に一覧があるページで、選んでおくもの
+  function goPage(p: SettingsPage, pick?: string): void {
     page = p;
+    if (pick && p === "providers") provSel = pick;
+    if (pick && p === "apps") appSel = pick === MCP ? (store.data.mcp_servers[0]?.id ?? appSel) : pick;
     menu = null;
     entering = true;
     q = "";
     if (newAuto) closeAuto(true);
-    mdDetail = false;
+    mdDetail = pick === OUTSIDE || pick === MCP;
     if (navOpen) setNav(false);
     flash = null;
     if (p === "data")
@@ -2029,37 +2048,73 @@ export function initSettings({
   function copyIt(k: string): void {
     const kind = oneOf(APP_KINDS, k.replace(/^howto-/, ""));
     if (!kind) return copied1(k, store.data.engines.find((g) => "inst-" + g.id === k)?.install_command ?? "");
-    const level = connLevel;
-    const write = ({ url, key }: { url: string; key: string }): void =>
-      copied1(k, HOWTO[kind].code.replace("{url}", url).replace("{key}", key));
-    if (made?.kind === kind && made.level === level) return write(made);
-    // 鍵は、写すときに作る。上限や相手を選び直したら、前の鍵は使えなくする
+    const write = ({ url }: { url: string }): void => copied1(k, HOWTO[kind].code.replace("{url}", url));
+    const waits = (id: string | undefined): boolean =>
+      store.data.client_apps.some((c) => c.id === id && c.state === "waiting");
+    if (made?.kind === kind && waits(made.id)) return write(made);
+    // 写したときから10分のあいだ、このアプリがログインしに来るのを待つ。相手を選び直したら、前のものは待たない
     const old = made;
     ask(
       "app",
       HOWTO[kind].name,
       async () => {
-        const out = await store.call("connect_app", { kind, level });
-        if (old && store.data.client_apps.some((c) => c.id === old.id && c.state === "waiting"))
-          await store.call("remove_app", { app_id: old.id });
+        const out = await store.call("connect_app", { kind });
+        if (old && waits(old.id)) await store.call("remove_app", { app_id: old.id });
         return out;
       },
-      ({ app, key, endpoint: url }) => {
-        made = { kind, level, id: app.id, key, url };
+      ({ app, endpoint: url }) => {
+        made = { kind, id: app.id, url };
         write(made);
       }
     );
   }
-  // 渡した鍵で、アプリがつながった（I22）
-  function appArrived(): void {
-    const c = made && store.data.client_apps.find((x) => x.id === made?.id && x.state === "connected");
-    if (!c) return;
-    made = null;
-    toast(`<b>${esc(c.name)}</b><div class="tr">Connected</div>`);
-    if (dlg !== "connect") return;
-    dlg = null;
-    flash = "cl-" + c.id;
+  // 待っていたアプリが、ログインしに来た（I22）。つなぎ方を見ていれば、そのまま許すかを聞く
+  function appAsks(): void {
+    for (const c of store.data.client_apps) {
+      if (c.state !== "asking" || asked.has(c.id)) continue;
+      asked.add(c.id);
+      if (isOpen() && !closing && dlg === "howto" && made?.id === c.id) {
+        review(c.id);
+        continue;
+      }
+      const go = (): void => {
+        open({ page: "providers", pick: OUTSIDE });
+        review(c.id);
+      };
+      if (isOpen() && !closing) toast(`<b>${esc(c.name)}</b><div class="tr">Wants to connect</div>`);
+      else
+        screenToast(c.name, "Wants to connect", {
+          button: '<button type="button" data-sendopen><kbd>O</kbd>Open</button>',
+          open: go
+        });
+    }
+  }
+  function review(id: string): void {
+    allow = { id, level: "suggest" };
+    dlg = "allow";
+    menu = null;
     render();
+  }
+  function answerApp(yes: boolean): void {
+    const c = store.data.client_apps.find((x) => x.id === allow?.id),
+      level = allow?.level;
+    if (!c || !level) return;
+    ask(
+      `app:${c.id}`,
+      c.name,
+      () =>
+        yes
+          ? store.call("allow_app", { app_id: c.id, level }).then(() => true)
+          : store.call("remove_app", { app_id: c.id }).then(() => false),
+      (_, here) => {
+        if (allow?.id === c.id) allow = null;
+        if (here) dlg = null;
+        if (!yes) return;
+        if (here) flash = "cl-" + c.id;
+        const name = LEVELS.find(([k]) => k === level)?.[1] ?? "";
+        toast(`<b>${esc(c.name)} connected</b><div class="tr">${name}</div>`);
+      }
+    );
   }
 
   // アプリをつなぐ。鍵が要るもの（Gmail・X など）は、先に鍵の欄を出す
@@ -2221,12 +2276,26 @@ export function initSettings({
           if (!other) f.edit = server;
         } else if (here) {
           dlg = null;
-          page = "mcp";
-          flash = "mcp-" + server.id;
+          page = "apps";
+          appSel = server.id;
         }
         toast(
           `<b>${esc(server.name)} ${edit ? "saved" : "added"}</b><div class="tr">${server.state === "needs_sign_in" ? "Sign in to finish" : "Every agent can use it"}</div>`
         );
+      }
+    );
+  }
+  function importMcp({ name, address, local }: FoundMcpServer): void {
+    ask(
+      `mcp:${name}`,
+      name,
+      () => store.call("save_mcp", { id: null, name, address, local, enabled: true, secret: null }),
+      ({ server }, here) => {
+        if (here) {
+          dlg = null;
+          appSel = server.id;
+        }
+        toast(`<b>${esc(name)} added</b><div class="tr">Every agent can use it</div>`);
       }
     );
   }
@@ -2270,21 +2339,26 @@ export function initSettings({
         noteMcp();
         return render();
       }
-      // アプリをつなぐ（Other apps）
-      const cl = at("[data-st-client]");
+      // 外のアプリをつなぐ
+      const cl = at("[data-st-client]:not([disabled])");
       if (cl) {
         client = oneOf(APP_KINDS, cl.dataset.stClient) ?? client;
+        dlg = "howto";
         return render();
       }
       const lvb = at("[data-st-level]");
-      if (lvb) {
-        connLevel =
+      if (lvb && allow) {
+        allow.level =
           oneOf(
             LEVELS.map(([k]) => k),
             lvb.dataset.stLevel
-          ) ?? connLevel;
+          ) ?? allow.level;
         return render();
       }
+      if (at("[data-st-allow]")) return answerApp(true);
+      if (at("[data-st-refuse]")) return answerApp(false);
+      const f = store.data.found_mcp_servers.find((x) => x.name === at("[data-st-import]")?.dataset.stImport);
+      if (f) return importMcp(f);
       const cpy = at("[data-st-copy]");
       if (cpy) return copyIt(cpy.dataset.stCopy ?? "");
       const src = oneOf(keysOf(APPS), at("[data-st-connect]:not([disabled])")?.dataset.stConnect);
@@ -2356,9 +2430,10 @@ export function initSettings({
         return render();
       }
     }
-    const pg = oneOf(keysOf(PAGES), at("[data-st-page]")?.dataset.stPage);
+    const to = at("[data-st-page]")?.dataset,
+      pg = oneOf(keysOf(PAGES), to?.stPage);
     if (pg) {
-      goPage(pg);
+      goPage(pg, to?.stWith);
       return render();
     }
     if (at("[data-st-q]")) return;
@@ -2377,7 +2452,6 @@ export function initSettings({
         m.startsWith(head) ? m.slice(head.length) : undefined;
       const a = autoBy(of("ax")),
         app = store.data.client_apps.find((c) => c.id === of("ox-")),
-        s = mcpBy(of("mm-")),
         r = ruleBy(of("rm-"));
       if (a && act === "edit") return openAuto(a);
       if (a && act === "run")
@@ -2407,28 +2481,6 @@ export function initSettings({
         sure({ title: `Remove ${app.name}?`, act: "Remove", name: app.name }, dots, `app:${app.id}`, () =>
           store.call("remove_app", { app_id: app.id })
         );
-      if (s && act === "toggle")
-        ask(`mcp:${s.id}`, s.name, () =>
-          store.call("save_mcp", {
-            id: s.id,
-            name: s.name,
-            address: s.address,
-            local: s.local,
-            enabled: !s.enabled,
-            secret: null
-          })
-        );
-      if (s && act === "remove")
-        sure(
-          { title: `Remove ${s.name}?`, act: "Remove", forever: true, name: s.name },
-          dots,
-          `mcp:${s.id}`,
-          () => store.call("delete_mcp", { mcp_id: s.id })
-        );
-      if (s && act === "edit") {
-        newForm(s);
-        dlg = "addMcp";
-      }
       if (r && act === "edit") return openRule(r);
       if (r && act === "delete")
         sure(
@@ -2471,6 +2523,7 @@ export function initSettings({
         a = autoBy(of("auto")),
         r = ruleBy(of("rule")),
         c = store.data.client_apps.find((x) => x.id === of("cl-")),
+        server = mcpBy(of("mcp-")),
         key = oneOf(SWITCH_KEYS, k);
       if (g) saveEngine(g, { enabled: !g.enabled });
       if (gm)
@@ -2487,6 +2540,17 @@ export function initSettings({
       if (c)
         ask(`app:${c.id}`, c.name, () =>
           store.call("pause_app", { app_id: c.id, paused: c.state === "connected" })
+        );
+      if (server)
+        ask(`mcp:${server.id}`, server.name, () =>
+          store.call("save_mcp", {
+            id: server.id,
+            name: server.name,
+            address: server.address,
+            local: server.local,
+            enabled: !server.enabled,
+            secret: null
+          })
         );
       if (key) change({ [key]: !v()[key] });
       return;
@@ -2519,7 +2583,7 @@ export function initSettings({
     }
     const pv = at("[data-st-prov]");
     if (pv && !at(".st-sw")) {
-      provSel = engineBy(pv.dataset.stProv)?.id ?? provSel;
+      provSel = pv.dataset.stProv === OUTSIDE ? OUTSIDE : (engineBy(pv.dataset.stProv)?.id ?? provSel);
       mdDetail = true;
       return render();
     }
@@ -2646,24 +2710,22 @@ export function initSettings({
     }
     const sg = mcpBy(at("[data-st-signin]")?.dataset.stSignin);
     if (sg) return later(sg.id, sg.name, () => store.call("sign_in_mcp", { mcp_id: sg.id }));
-    const f = found.get(at("[data-st-import]")?.dataset.stImport ?? "");
-    if (f)
-      return ask(
-        `mcp:${f.name}`,
-        f.name,
-        () =>
-          store.call("save_mcp", {
-            id: null,
-            name: f.name,
-            address: f.address,
-            local: f.local,
-            enabled: true,
-            secret: null
-          }),
-        ({ server }, here) => {
-          if (here) flash = "mcp-" + server.id;
-        }
+    const em = mcpBy(at("[data-st-editmcp]")?.dataset.stEditmcp);
+    if (em) {
+      newForm(em);
+      dlg = "addMcp";
+      return render();
+    }
+    const rm = mcpBy(at("[data-st-rmmcp]")?.dataset.stRmmcp);
+    if (rm)
+      return sure(
+        { title: `Remove ${rm.name}?`, act: "Remove", forever: true, name: rm.name },
+        `[data-st-rmmcp="${CSS.escape(rm.id)}"]`,
+        `mcp:${rm.id}`,
+        () => store.call("delete_mcp", { mcp_id: rm.id })
       );
+    const rw = at("[data-st-review]:not([disabled])")?.dataset.stReview;
+    if (rw) return review(rw);
     const cp = at("[data-st-copy]");
     if (cp) return copyIt(cp.dataset.stCopy ?? "");
     const ua = store.project(at("[data-st-unarch]")?.dataset.stUnarch);
@@ -2886,14 +2948,13 @@ export function initSettings({
     }
   });
 
-  // page：開くページ。app：Apps で選んでおくつながる先（Inbox の知らせの帯から）。add：アプリを足す小窓も出す
-  const open: SettingsScreen["open"] = ({ page: p = page, app, add } = {}) => {
+  // page：開くページ。pick：そのページで選んでおくもの（Inbox の知らせの帯や、検索から）。add：アプリを足す小窓も出す
+  const open: SettingsScreen["open"] = ({ page: p = page, pick, add } = {}) => {
     if (closing) return;
     visit++;
     closeAfter = false;
     if (!isOpen()) lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (app) appSel = app;
-    goPage(p);
+    goPage(p, pick);
     if (add) dlg = "addApp";
     let frame = el;
     if (!isOpen() || !frame) {
@@ -2930,11 +2991,9 @@ export function initSettings({
       if (isOpen() && !closing) render();
     },
     update() {
-      if (!isOpen() || closing) return;
       whenTyped(() => {
-        if (!isOpen() || closing) return;
-        appArrived();
-        quiet();
+        appAsks();
+        if (isOpen() && !closing) quiet();
       });
     }
   };

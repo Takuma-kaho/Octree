@@ -1,4 +1,5 @@
 // 消す・外す前の確認（P15）。真ん中に1枚だけ出す。中身は題と2つのボタンだけで、説明は書かない
+// 消すのではないもの（スレッドを移すなど）は、オレンジの1行で何が変わるかを書き、ボタンを赤くしない
 // - はじめのフォーカスはキャンセル。続けて Enter を押しても、消えない
 // - 答えを待つあいだは、2回目もキャンセルも受けない。断られたら閉じずに、理由を右上に出す
 import { esc, near, need } from "./dom";
@@ -12,6 +13,9 @@ export interface Question {
   act: string;
   // 元に戻せない（赤い1行を足す）
   forever?: boolean;
+  // 消さない。何が変わるか（オレンジの1行）があれば note に
+  calm?: boolean;
+  note?: string;
   // 断られたときの知らせの題と、相手
   name: string;
   aim?: Aim;
@@ -19,6 +23,8 @@ export interface Question {
   work: () => Promise<boolean>;
   // 閉じたあとに戻るところ。なければ、押した元のボタン
   back?: () => HTMLElement | null;
+  // 閉じたあとに続けて出すもの
+  next?: () => void;
 }
 let closeNow: (() => void) | null = null;
 
@@ -27,7 +33,7 @@ export function confirm(q: Question): void {
   const from = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const el = document.createElement("div");
   el.className = "cf";
-  el.innerHTML = `<div class="cf-box" role="alertdialog" aria-modal="true" aria-label="${esc(q.title)}"><b>${esc(q.title)}</b>${q.forever ? "<p>This can’t be undone.</p>" : ""}<div class="cf-f"><button type="button" class="cf-btn" data-cf-no>Cancel</button><button type="button" class="cf-btn is-red" data-cf-ok>${q.act}</button></div></div><div class="toast-layer"></div>`;
+  el.innerHTML = `<div class="cf-box" role="alertdialog" aria-modal="true" aria-label="${esc(q.title)}"><b>${esc(q.title)}</b>${q.forever ? "<p>This can’t be undone.</p>" : q.note ? `<p class="is-note">${q.note}</p>` : ""}<div class="cf-f"><button type="button" class="cf-btn" data-cf-no>Cancel</button><button type="button" class="cf-btn ${q.calm ? "is-go" : "is-red"}" data-cf-ok>${q.act}</button></div></div><div class="toast-layer"></div>`;
   const no = need<HTMLButtonElement>(el, "[data-cf-no]"),
     ok = need<HTMLButtonElement>(el, "[data-cf-ok]"),
     said = need(el, ".toast-layer");
@@ -49,8 +55,10 @@ export function confirm(q: Question): void {
       said.innerHTML = `<div class="itm-toast"><b>${esc(q.name)}</b><div class="tr"><span>${esc(failText(error, q.aim))}</span></div></div>`;
     }
     no.disabled = ok.disabled = false;
-    if (done) close();
-    else no.focus();
+    if (done) {
+      close();
+      q.next?.();
+    } else no.focus();
   };
   el.addEventListener("click", (e) => {
     if (near(e, "[data-cf-ok]")) void run();

@@ -44,11 +44,11 @@ const metadata = z.object({
   option_id: z.string().optional()
 });
 function allowed(ctx: Context, send: Row) {
-  const { db, now } = ctx;
+  const { db } = ctx;
   if (send.decided_by === "user") return true;
   try {
     const meta = metadata.parse(json(send.payload));
-    const caller = identify(db, { actor: meta.actor, id: meta.caller_id }, now);
+    const caller = identify(db, { actor: meta.actor, id: meta.caller_id });
     if (!caller || send.decided_by !== "policy") return false;
     const demo = one(
       db,

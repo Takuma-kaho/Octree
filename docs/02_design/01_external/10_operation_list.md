@@ -120,7 +120,7 @@
 | エンジンを使うか、隠すモデル、許可のはじめの値を変える | `save_engine` | ○ | — |
 | エンジンを更新する・サインインする・サインアウトする | `update_engine`／`sign_in_engine`／`sign_out_engine` | ○ | — |
 | MCPサーバーを足す・直す・止める・サインインする・消す | `save_mcp`／`sign_in_mcp`／`delete_mcp` | ○ | — |
-| ほかのアプリをつなぐ（鍵を出す）・外す | `connect_app`／`remove_app` | ○ | — |
+| ほかのアプリがログインしに来るのを待つ・許す・外す | `connect_app`／`allow_app`／`remove_app` | ○ | — |
 | ほかのアプリの上限を変える・止める | `set_app_level`／`pause_app` | ○ | — |
 | 任せる範囲を変える（下書きの「送る」の左、設定の Apps） | `set_policy` | ○ | — |
 | 決まりを書く・止める・直す・消す | `save_rule`／`delete_rule` | ○ | — |

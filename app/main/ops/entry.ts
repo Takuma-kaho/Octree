@@ -124,7 +124,7 @@ export function createBackend(options: Options = {}) {
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(key)) fail("invalid_request");
       const check = () => {
         const now = clock();
-        const caller = identify(db, identity, now);
+        const caller = identify(db, identity);
         if (!caller) fail("not_allowed", "Reconnect the caller first.");
         const route = authorize(db, caller, name, input, review);
         if (route.result === "deny") fail(route.code, "Ask the user to review this operation.");

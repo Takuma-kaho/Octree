@@ -1,0 +1,95 @@
+import { called, closeSettings, enterInbox, expect, openSettings, shape, test } from "./app";
+
+// つながる先を1つの一覧に（画面レイアウト 4章の Apps・Providers、P10、P12）
+test("アプリと MCP サーバーが1つの一覧に並び、同じ Add から足せる", async ({ page, problems }) => {
+  await enterInbox(page);
+  await openSettings(page, "apps");
+  await expect(page.locator(".st-toc [data-st-page]")).toHaveCount(10);
+  await expect(page.locator(".st-md-h")).toHaveText(["アプリ", "MCP サーバー"]);
+  // 一覧が長くても、足すボタンは見えている
+  await expect(page.locator(".st-md-add")).toBeInViewport({ ratio: 1 });
+  await page.locator('[data-st-app="mcp_02"]').click();
+  const detail = page.locator(".st-md-detail");
+  await expect(detail.locator(".st-dh .st-state")).toHaveText("サインインが必要");
+  await detail.locator("[data-st-signin]").click();
+  await expect(detail.locator(".st-dh .st-state")).toHaveText("サインイン中");
+  // エージェントの設定にもう入っているものは、足すとそのまま選ばれる
+  await page.locator(".st-md-add").click();
+  await expect(page.locator(".st-found [data-st-import]")).toHaveCount(2);
+  await page.locator('[data-st-import="sentry"]').click();
+  await expect(page.locator(".st-dlg")).toHaveCount(0);
+  await expect(detail.locator(".st-dh b")).toHaveText("sentry");
+  await expect(page.locator(".st-md-list .st-mi.is-on")).toBeInViewport();
+  await page.locator(".st-md-add").click();
+  await expect(page.locator(".st-found [data-st-import]")).toHaveCount(1);
+  // 自分のサーバーを足す。直すのも、中身から
+  await page.locator('[data-st-dlg="addMcp"]').click();
+  await page.locator('[data-st-f="name"]').fill("mine");
+  await page.locator('[data-st-f="where"]').fill("https://mine.example.com/mcp");
+  await page.locator("[data-st-addmcp]").click();
+  await expect(detail.locator(".st-dh b")).toHaveText("mine");
+  await detail.locator("[data-st-editmcp]").click();
+  await expect(page.locator('[data-st-f="where"]')).toHaveValue("https://mine.example.com/mcp");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".st-dlg")).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test("検索から、MCP サーバーと、外から使う設定が開く", async ({ page }) => {
+  await enterInbox(page);
+  await openSettings(page, "general");
+  const q = page.locator("[data-st-q]");
+  await q.fill("MCP");
+  await page.locator('.st-res [data-st-with="mcp"]').click();
+  await expect(page.locator('[data-st-app="mcp_01"]')).toHaveClass(/is-on/);
+  await q.fill("cursor");
+  await page.keyboard.press("Enter");
+  await expect(page.locator('[data-st-prov="outside"]')).toHaveClass(/is-on/);
+  await closeSettings(page);
+  await page.keyboard.press("Meta+k");
+  await page.locator("#searchInput").fill("opencode");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".st-md-detail .st-dh b")).toHaveText("Octree の外から使う");
+});
+
+test("外のアプリは、写したあとログインしに来て、許してからつながる", async ({ app, page, problems }) => {
+  await enterInbox(page);
+  await shape(app, {});
+  await openSettings(page, "providers");
+  await page.locator('[data-st-prov="outside"]').click();
+  await page.locator('[data-st-dlg="connect"]').click();
+  await expect(page.locator("[data-st-client]")).toHaveCount(5);
+  // もうつながっているものは選べない
+  await expect(page.locator('[data-st-client="cursor"]')).toBeDisabled();
+  await page.locator('[data-st-client="codex"]').click();
+  await expect(page.locator(".st-dlg .st-code")).toContainText("codex mcp login octree");
+  // 写すまでは、待たない
+  expect(await called(app, "connect_app")).toBe(0);
+  await page.locator(".st-dlg [data-st-copy]").click();
+  await expect(page.locator(".st-dlg-h b")).toHaveText("Codex (Terminal) がつなごうとしています");
+  await expect(page.locator('[data-st-level="suggest"]')).toHaveAttribute("aria-checked", "true");
+  // 閉じただけでは、断ったことにならない。一覧から、もう一度開ける
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".st-dlg")).toHaveCount(0);
+  await page.locator("[data-st-review]").click();
+  await page.locator('[data-st-level="view"]').click();
+  await page.locator("[data-st-allow]").click();
+  await expect(page.locator(".st-dlg")).toHaveCount(0);
+  await expect(page.locator(".st-md-detail .st-drow.is-app")).toHaveCount(3);
+  await expect(page.locator(".st-md-detail .st-drow.is-app").first()).toContainText("見るだけ");
+  await expect(page.locator(".st-toast")).toContainText("見るだけ");
+  // 設定を閉じているあいだに来たら、知らせから開ける。断ると、残らない
+  await page.locator('[data-st-dlg="connect"]').click();
+  await page.locator('[data-st-client="opencode"]').click();
+  await page.locator(".st-dlg [data-st-copy]").click();
+  await page.keyboard.press("Escape");
+  await closeSettings(page);
+  await expect(page.locator("#toastLayer .itm-toast")).toContainText("つなごうとしています");
+  await page.keyboard.press("o");
+  await expect(page.locator(".st-dlg-h b")).toContainText("OpenCode");
+  await page.locator("[data-st-refuse]").click();
+  await expect(page.locator(".st-dlg")).toHaveCount(0);
+  await expect(page.locator(".st-md-detail .st-drow.is-app")).toHaveCount(3);
+  expect(await called(app, "allow_app")).toBe(1);
+  expect(problems).toEqual([]);
+});

@@ -72,7 +72,7 @@ export const Message = z.object({
   label: z.string().nullable(),
   // 大きく出す一文（問い）
   headline: z.string().nullable(),
-  // 本文。段落は空行で分ける
+  // 本文。段落は空行で分ける。プロジェクトを移した記録（work は moved）では、移した先のフォルダ。名前は label
   body: z.string().nullable(),
   to: z.string().nullable(),
   failed: z.boolean(),

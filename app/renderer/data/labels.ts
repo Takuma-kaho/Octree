@@ -136,33 +136,60 @@ export const KEY_FORMS: Record<
   }
 };
 
-// ほかのアプリのつなぎ方。{key} に鍵、{url} に受け付け口の住所が入る
-export const APP_KINDS = ["claude_code", "cursor", "claude_desktop"] as const satisfies AppKind[];
+// 外のアプリのつなぎ方。{url} に受け付け口の住所が入る。鍵は、許したときに裏がアプリへ直接渡す
+export const APP_KINDS = [
+  "claude_code",
+  "codex",
+  "opencode",
+  "cursor",
+  "claude_desktop"
+] as const satisfies AppKind[];
 export type HowtoKind = (typeof APP_KINDS)[number];
-export const HOWTO: Record<HowtoKind, { name: string; logo: LogoKey; where: string; code: string }> = {
+const TERMINAL = { sub: "Run once in Terminal", where: "Run this in Terminal" };
+const PASTE = "Paste into its settings";
+export const HOWTO: Record<
+  HowtoKind,
+  { name: string; logo: LogoKey; sub: string; where: string; code: string }
+> = {
   claude_code: {
     name: "Claude Code",
     logo: "claude_code",
-    where: "Run this in Terminal",
-    code: 'claude mcp add --transport http octree {url} --header "Authorization: Bearer {key}"'
+    ...TERMINAL,
+    code: "claude mcp add --transport http octree {url}\nclaude mcp login octree"
+  },
+  codex: {
+    name: "Codex",
+    logo: "codex",
+    ...TERMINAL,
+    code: "codex mcp add octree --url {url}\ncodex mcp login octree"
+  },
+  opencode: {
+    name: "OpenCode",
+    logo: "opencode",
+    ...TERMINAL,
+    code: "opencode mcp add octree --url {url}\nopencode mcp auth octree"
   },
   cursor: {
     name: "Cursor",
     logo: "cursor",
+    sub: PASTE,
     where: "Cursor Settings › MCP › Add, then paste",
-    code: '{\n  "mcpServers": {\n    "octree": {\n      "url": "{url}",\n      "headers": { "Authorization": "Bearer {key}" }\n    }\n  }\n}'
+    code: '{\n  "mcpServers": {\n    "octree": { "url": "{url}" }\n  }\n}'
   },
   claude_desktop: {
     name: "Claude Desktop",
     logo: "claude_code",
+    sub: PASTE,
     where: "Settings › Developer › Edit Config, then paste",
-    code: '{\n  "mcpServers": {\n    "octree": {\n      "command": "npx",\n      "args": ["mcp-remote", "{url}", "--header", "Authorization: Bearer {key}"]\n    }\n  }\n}'
+    code: '{\n  "mcpServers": {\n    "octree": {\n      "command": "npx",\n      "args": ["mcp-remote", "{url}"]\n    }\n  }\n}'
   }
 };
-// 鍵を作る前に見せておく住所。作ったあとは、裏が返した住所を使う
+// 待ちはじめる前に見せておく住所。待ちはじめたあとは、裏が返した住所を使う
 export const DEFAULT_ENDPOINT = "http://127.0.0.1:7425/mcp";
 export const APP_LOGO: Record<AppKind, LogoKey | null> = {
   claude_code: "claude_code",
+  codex: "codex",
+  opencode: "opencode",
   claude_desktop: "claude_code",
   cursor: "cursor",
   other: null

@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from "node:crypto";
 import type { Engine } from "@shared/codes";
 import type { EngineInfo } from "@shared/model/world";
 import { id, insert, one, run, update, type Db } from "../db";
@@ -61,8 +60,11 @@ export const providerOps: Operations<
     return save(ctx, e, { state: "signed_out" });
   }
 };
+// ターミナルから使うものは、Octree の中で動くエンジンと見分けられる名前にする
 const names = {
-  claude_code: "Claude Code",
+  claude_code: "Claude Code (Terminal)",
+  codex: "Codex (Terminal)",
+  opencode: "OpenCode (Terminal)",
   cursor: "Cursor",
   claude_desktop: "Claude Desktop",
   other: "Other"
@@ -80,31 +82,42 @@ function edit(ctx: Context, key: string, changes: Record<string, unknown>) {
 }
 // 受け付け口は段階5で開く。番号が使われていたら、開いた番号に変える（外部インターフェース設計 4章）
 const ENDPOINT = "http://127.0.0.1:7425/mcp";
-export const appOps: Operations<"connect_app" | "pause_app" | "remove_app" | "set_app_level"> = {
-  connect_app(ctx, { kind, level }) {
-    const appId = id("cli"),
-      key = "oct_" + randomBytes(32).toString("base64url"),
-      expires_at = ctx.now + 600000;
-    insert(ctx.db, "client_apps", {
-      id: appId,
-      kind,
-      level,
-      name: names[kind],
-      token_hash: createHash("sha256").update(key).digest("hex"),
-      key_expires_at: expires_at,
-      enabled: true,
-      sort: one(ctx.db, "SELECT coalesce(min(sort),0)-1 n FROM client_apps")!.n
-    });
-    return { app: required(clients(ctx).find((c) => c.id === appId)), key, expires_at, endpoint: ENDPOINT };
-  },
-  set_app_level(ctx, { app_id, level }) {
-    return { app: required(edit(ctx, app_id, { level })) };
-  },
-  pause_app(ctx, { app_id, paused }) {
-    return { app: required(edit(ctx, app_id, { enabled: !paused })) };
-  },
-  remove_app(ctx, { app_id }) {
-    edit(ctx, app_id, { enabled: false, token_hash: null, key_expires_at: null, deleted_at: ctx.now });
-    return {};
-  }
-};
+export const appOps: Operations<"connect_app" | "allow_app" | "pause_app" | "remove_app" | "set_app_level"> =
+  {
+    // 許すかを聞くのは、ここで待ちはじめたアプリだけ（セキュリティ設計 5-2）
+    connect_app(ctx, { kind }) {
+      const appId = id("cli"),
+        expires_at = ctx.now + 600000;
+      insert(ctx.db, "client_apps", {
+        id: appId,
+        kind,
+        level: "suggest",
+        name: names[kind],
+        key_expires_at: expires_at,
+        enabled: true,
+        sort: one(ctx.db, "SELECT coalesce(min(sort),0)-1 n FROM client_apps")!.n
+      });
+      return { app: required(clients(ctx).find((c) => c.id === appId)), expires_at, endpoint: ENDPOINT };
+    },
+    allow_app(ctx, { app_id, level }) {
+      const app = required(clientApps(ctx.db).find((c) => c.id === app_id));
+      if (app.state !== "asking") fail("not_found");
+      const until = one(ctx.db, "SELECT key_expires_at FROM client_apps WHERE id=?", app_id)?.key_expires_at;
+      if (Number(until) <= ctx.now) fail("timeout", "Connect the app again.");
+      return {
+        app: required(
+          edit(ctx, app_id, { level, connected_at: ctx.now, last_used_at: ctx.now, key_expires_at: null })
+        )
+      };
+    },
+    set_app_level(ctx, { app_id, level }) {
+      return { app: required(edit(ctx, app_id, { level })) };
+    },
+    pause_app(ctx, { app_id, paused }) {
+      return { app: required(edit(ctx, app_id, { enabled: !paused })) };
+    },
+    remove_app(ctx, { app_id }) {
+      edit(ctx, app_id, { enabled: false, token_hash: null, key_expires_at: null, deleted_at: ctx.now });
+      return {};
+    }
+  };

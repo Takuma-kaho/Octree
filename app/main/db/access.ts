@@ -6,7 +6,7 @@ import { all, one, json, type Db } from ".";
 import { getSettings } from "./settings";
 
 export type Identity = { actor: "user" | "system" } | { actor: "agent" | "other_app"; id: string };
-export function identify(db: Db, identity: Identity, now: number): Caller | null {
+export function identify(db: Db, identity: Identity): Caller | null {
   if (identity.actor === "agent") {
     const r = one(
       db,
@@ -25,9 +25,8 @@ export function identify(db: Db, identity: Identity, now: number): Caller | null
   if (identity.actor === "other_app") {
     const r = one(
       db,
-      "SELECT level FROM client_apps WHERE id=? AND enabled AND deleted_at IS NULL AND (key_expires_at IS NULL OR key_expires_at>?)",
-      identity.id,
-      now
+      "SELECT level FROM client_apps WHERE id=? AND enabled AND deleted_at IS NULL AND connected_at IS NOT NULL",
+      identity.id
     );
     return r && getSettings(db).allow_other_apps
       ? { actor: "other_app", id: identity.id, level: C.AppLevel.parse(r.level) }

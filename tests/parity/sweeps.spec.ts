@@ -534,7 +534,7 @@ async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
       }
     };
 
-    // Settings 全12ページと主要ドロップダウンメニュー
+    // Settings 全10ページと主要ドロップダウンメニュー
     for (const pg of [
       "general",
       "appearance",
@@ -544,8 +544,6 @@ async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
       "rules",
       "projects",
       "apps",
-      "mcp",
-      "other",
       "data",
       "about"
     ] as const) {
@@ -557,6 +555,12 @@ async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
           findings.push(...(await inspectOpenMenus(page, lang, `settings-general-${m}`)));
           await page.keyboard.press("Escape");
         }
+      } else if (pg === "providers") {
+        await page.locator('[data-st-prov="outside"]').click();
+        await checkScreenTexts("settings-outside");
+        await page.locator('[data-st-menu^="lv-"]').first().click();
+        findings.push(...(await inspectOpenMenus(page, lang, "settings-outside-level")));
+        await page.keyboard.press("Escape");
       } else if (pg === "appearance") {
         for (const m of ["text_size", "inbox_rows", "time_format", "reduce_motion"] as const) {
           await page.locator(`[data-st-menu="${m}"]`).click();
@@ -572,6 +576,11 @@ async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
       } else if (pg === "apps") {
         await page.locator('[data-st-menu="feed-con_01"]').click();
         findings.push(...(await inspectOpenMenus(page, lang, "settings-apps-feed")));
+        await page.keyboard.press("Escape");
+        await page.locator('[data-st-app="mcp_02"]').click();
+        await checkScreenTexts("settings-mcp");
+        await page.locator('[data-st-dlg="addApp"]').click();
+        await checkScreenTexts("settings-add");
         await page.keyboard.press("Escape");
       } else if (pg === "data") {
         await page.locator('[data-st-menu="keep_done"]').click();
@@ -973,7 +982,7 @@ test.describe("アプリ単体の見回り（幅・9言語・動かないボタ�
         }))
       );
 
-      // 6. Settings の全12ページと鍵入力ダイアログ
+      // 6. Settings の全10ページと鍵入力ダイアログ
       for (const pg of [
         "general",
         "appearance",
@@ -983,8 +992,6 @@ test.describe("アプリ単体の見回り（幅・9言語・動かないボタ�
         "rules",
         "projects",
         "apps",
-        "mcp",
-        "other",
         "data",
         "about"
       ] as const) {

@@ -188,7 +188,7 @@
 | `connector_scopes` | `connector_id`、`scope`、`selected`（bool） |
 | `agents` | `id`、`engine`、`version`、`latest_version`、`state`、`plan_label`、`hidden_models`（json）、`default_permission`（`ask`・`edits`・`auto`・`full`。はじめは `auto`）、`checked_at` |
 | `mcp_servers` | `id`、`name`、`url`、`command`（json）、`local`（bool）、`state`、`enabled`（bool）、`found_in`、`secret_ref` |
-| `client_apps` | `id`、`kind`（`claude_code`・`cursor`・`claude_desktop`・`other`）、`name`、`token_hash`、`level`（`view`・`suggest`・`work`）、`enabled`（bool）、`key_expires_at`（はじめて使われたら空にする）、`connected_at`、`last_used_at`、`deleted_at` |
+| `client_apps` | `id`、`kind`（`claude_code`・`codex`・`opencode`・`cursor`・`claude_desktop`・`other`）、`name`、`token_hash`（許したときに入れる）、`level`（`view`・`suggest`・`work`）、`enabled`（bool）、`key_expires_at`（待つ期限。許したら空にする）、`asked_at`（ログインしに来た日時）、`connected_at`、`last_used_at`、`deleted_at` |
 | `policies` | `id`、`op`（`send`・`reply`・`decide`）、`kind`（返信、投稿、マージなど。空ならすべて）、`connector_id`、`target`（json：相手、チャンネル、リポジトリ）、`project_id`、`level`（`human_first`・`grace`・`direct`）、`covers_untrusted`（bool：相手と種類を名指しで任せたもの）、`state`、`created_at` |
 
 ### 3-10. 自動の作業・決まり・記録・設定

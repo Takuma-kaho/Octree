@@ -109,7 +109,14 @@ export function clientApps(db: Db) {
   return all(db, "SELECT * FROM client_apps WHERE deleted_at IS NULL ORDER BY sort,rowid").map((c) =>
     ClientApp.parse({
       ...c,
-      state: !c.enabled ? "paused" : c.connected_at === null ? "waiting" : "connected"
+      state:
+        c.connected_at === null
+          ? c.asked_at === null
+            ? "waiting"
+            : "asking"
+          : c.enabled
+            ? "connected"
+            : "paused"
     })
   );
 }
