@@ -8,7 +8,6 @@ import type { Engine } from "@shared/codes";
 import type { OctreeEvent } from "@shared/events";
 import type { OpInput, OpName, OpOutput } from "@shared/ops";
 import { api } from "./api";
-import { tries } from "./shell/tries";
 
 // 描き直しのきっかけ。何が変わったか
 export type Change =
@@ -29,10 +28,13 @@ export interface Store {
   start(): Promise<void>;
   on(listener: (change: Change) => void): () => void;
   call<N extends OpName>(op: N, input: OpInput<N>): Promise<OpOutput<N>>;
-  // 人やエンジンへ送るもの。答えが届かずに同じ中身を送り直しても、2回は送られない。key：どの欄から送るか
-  send<N extends OpName>(op: N, input: OpInput<N>, key: string): Promise<OpOutput<N>>;
+  // 送る・作るもの。画面からは shell/send を通して呼ぶ（番号は、そこで決める）
+  // again：前にも同じ番号で送った（答えが届いていない）もの
+  send<N extends OpName>(op: N, input: OpInput<N>, op_id: string, again: boolean): Promise<OpOutput<N>>;
   detail(id: string): ItemDetail | undefined;
   load(id: string): Promise<ItemDetail>;
+  // いちばん新しい中身だと確かめられたものだけを返す。確かめられなければ失敗する（送る前に使う）
+  confirm(id: string): Promise<ItemDetail>;
   release(id: string): void;
   item(id: string | null | undefined): ItemSummary | undefined;
   // 一覧に出すもの。隠したものと、送るまで待っているもの（知らせで見せる）は入れない
@@ -80,6 +82,10 @@ export function createStore(port: Port): Store {
   const details = new Map<string, ItemDetail>();
   // いちばん新しい get_item の番号。古い答えは捨てる
   const asked = new Map<string, number>();
+  // そのうち、写しに入れたもの
+  const kept = new Map<string, number>();
+  // 中身が変わったと知らされた回数
+  const news = new Map<string, number>();
   // いま取りに行っているもの（いちばん新しいもの）
   const loading = new Map<string, Promise<ItemDetail>>();
   // 取りに行っているあいだに、1通や相談が届いた案件
@@ -125,6 +131,7 @@ export function createStore(port: Port): Store {
         touch(event.item.id);
         return setItem(event.item);
       case "item.detail_changed":
+        news.set(event.item_id, (news.get(event.item_id) ?? 0) + 1);
         // 開いているものだけ取り直す。ほかは、開くときに取りに行く
         if (details.has(event.item_id)) load(event.item_id).catch(() => {});
         else if (loading.has(event.item_id)) stale.add(event.item_id);
@@ -180,7 +187,9 @@ export function createStore(port: Port): Store {
       start = count;
       d = await port.call("get_item", { item_id: id });
       // あとから頼んだほうが新しい。こちらの答えは使わず、そちらを待つ
-      if (asked.get(id) !== mine) return loading.get(id) ?? details.get(id) ?? d;
+      // （そちらが失敗していたら、写しにあるのは、この答えより前のもの）
+      if (asked.get(id) !== mine)
+        return loading.get(id) ?? ((kept.get(id) ?? 0) > mine ? details.get(id) : undefined) ?? d;
     } while (stale.has(id));
     // 一覧の1行は、できごとで届いたもののほうが新しいことがある
     if ((changedAt.get(id) ?? 0) > start) d = { ...d, item: store.item(id) ?? d.item };
@@ -189,6 +198,7 @@ export function createStore(port: Port): Store {
     const newer = old?.ask.turns.filter((t) => (changedAt.get(`turn:${t.id}`) ?? 0) > start) ?? [];
     if (newer.length) d = { ...d, ask: { ...d.ask, turns: newer.reduce(put, d.ask.turns) } };
     details.set(id, d);
+    kept.set(id, mine);
     if (touched.has(id)) {
       // 答えより新しいできごとだったかもしれないので、届いた1通は残したまま、もう一度取りに行く
       const late = old?.messages.filter((m) => m.seq > (d.messages.at(-1)?.seq ?? 0)) ?? [];
@@ -197,6 +207,15 @@ export function createStore(port: Port): Store {
     }
     if (old) emit({ type: "detail", id });
     return details.get(id) ?? d;
+  }
+
+  // 取りに行っているあいだに変わったら、その答えは前のもの。変わらなくなるまで取り直す
+  async function confirm(id: string): Promise<ItemDetail> {
+    for (;;) {
+      const at = news.get(id);
+      const d = await load(id);
+      if (news.get(id) === at) return d;
+    }
   }
 
   // 操作の答えと、そのできごとは、どちらが先に届くか決まっていない。
@@ -240,15 +259,15 @@ export function createStore(port: Port): Store {
       accept(out as Answer, start, "item_id" in input ? String(input.item_id) : undefined);
       return out;
     },
-    async send(op, input, key) {
-      const { id: op_id, again } = tries.take(key, op, input);
+    async send(op, input, op_id, again) {
       let start = count;
       const out = await port.call(op, input, op_id);
-      tries.forget(key);
       let answer = out as Answer;
       const item_id = answer.item?.id ?? ("item_id" in input ? String(input.item_id) : undefined);
+      // 前に受けたときの答えかもしれない。そのあとに変わっているので、案件はいまのものを取り直す。
+      // 一覧に並ぶもの（決まりなど）は、変わるたびに全部が届くので、もう新しい
+      if (again && item_id === undefined) answer = {};
       if (again && item_id !== undefined) {
-        // 前に受けたときの答えかもしれない。そのあとに変わっているので、いまのものを取り直す
         start = count;
         const d = await (details.has(item_id) ? load(item_id) : port.call("get_item", { item_id })).catch(
           () => null
@@ -260,6 +279,7 @@ export function createStore(port: Port): Store {
     },
     detail: (id) => details.get(id),
     load,
+    confirm,
     release(id) {
       details.delete(id);
       loading.delete(id);

@@ -20,18 +20,20 @@ import {
   toAttachment,
   trayHtml as tray,
   viewHtml,
-  type FileRef
+  type FileRef,
+  type Ref
 } from "../shell/composer";
-import { allRead, attachTo, isReading } from "../shell/attach";
-import { draftOf, dropSent, setDraft } from "../shell/drafts";
+import { attachTo } from "../shell/attach";
+import { draftBox, draftOf, setDraft } from "../shell/drafts";
 import { failed } from "../shell/failure";
-import { onKeys } from "../shell/front";
-import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
+import { onKeys, whenCovered } from "../shell/front";
+import { fillField, keepFocus, paint, repaint, whenTyped } from "../shell/paint";
 import { mountScene } from "../shell/pixel-scene";
 import { isSendKey, minutesAgo, prefs, timeLabel } from "../shell/prefs";
 import { onePress } from "../shell/press";
-import { toast } from "../shell/toast";
-import { newTurn } from "../shell/turn";
+import { isReading, press, type Press } from "../shell/send";
+import { toast, toastShown } from "../shell/toast";
+import { here, newTurn } from "../shell/turn";
 import {
   REPEAT,
   DAYS,
@@ -280,10 +282,22 @@ export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThr
   };
   function keepChoices(): void {
     const { text, refs } = draftOf(NEW);
-    if (view === "new" && (text || refs.length))
+    if (view === "new" && (text || refs.length || isReading(NEW)))
       setDraft(NEW, { choices: { set: { ...set }, choice: picker.choice() } });
   }
   let rec = false;
+  let unwatch: (() => void) | null = null;
+  // 聞き取りは、検索などを重ねたら、その場でやめる
+  function setRec(on: boolean): void {
+    unwatch?.();
+    unwatch = null;
+    rec = on;
+    if (on)
+      unwatch = whenCovered(() => {
+        setRec(false);
+        quiet();
+      }, false);
+  }
   let menu: MenuKey | null = null;
   let shownMenu: MenuKey | null = null;
   let popin = false;
@@ -678,15 +692,20 @@ ${esc(e.out)}</pre></details>`;
   }
   // できごとが届いたとき。書いている返事、開いているたたみ、スクロールの位置は、そのまま残す
   function update(): void {
+    if (!sending) quiet();
+  }
+  function quiet(): void {
     whenTyped(() => {
-      if (!isOpen() || sending || (view === "thread" && !thread())) return;
+      if (!isOpen() || (view === "thread" && !thread())) return;
       const sc = root.querySelector<HTMLElement>(".nt-scroll");
       const near = !!sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 200;
       const prev = captureSegs(root);
       const before = root.querySelectorAll(".nt-p, .nt-step, .nt-cmd, .nt-you, .nt-who").length;
       keepFocus(root, () => repaint(root, view === "new" ? heroHtml(false) : threadHtml(false)));
       playSegs(root, prev);
-      const ta = root.querySelector<HTMLTextAreaElement>("[data-ntin]");
+      const ta = field();
+      fillField(ta, box().text);
+      syncSend();
       if (ta) fit(ta);
       if (view === "thread") chrome();
       syncThink();
@@ -723,48 +742,64 @@ ${esc(e.out)}</pre></details>`;
   }
 
   // ---------- 送る ----------
+  const field = (): HTMLTextAreaElement | null => root.querySelector<HTMLTextAreaElement>("[data-ntin]");
+  // この画面で、押したあとに変わったら「触った」と見なすもの（箱の下で選んだものも）
+  const look = (): unknown[] => [
+    isOpen(),
+    view,
+    cur,
+    menu,
+    rec,
+    dockOpen,
+    JSON.stringify([set, picker.choice()])
+  ];
   // 裏が受けてから、書いた文を消して画面を変える。断られたら、書いた文も選んだものもそのまま残る
   async function send(): Promise<void> {
     const key = boxKey(),
-      { text, refs } = box();
-    if (sending || (!text.trim() && !refs.length && !isReading(key))) return;
+      now = box();
+    if (sending || (!now.text.trim() && !now.refs.length && !isReading(key))) return;
+    // メニューと聞き取りは、押したときに閉じる。待ったあとに開いているものは、あとから開いたもの
+    if (menu || rec) {
+      menu = null;
+      setRec(false);
+      render(true);
+    }
     const choice = picker.choice(),
-      made = { ...set },
+      made = { ...set, repeat: set.repeat && trimRepeat(set.repeat) },
       t = view === "thread" ? T().item : null;
-    // 送っているあいだに、ほかの画面へ移っていたら、そのまま
-    const mine = newTurn();
+    // 前に頼んで、まだ出ていない画面があれば、送るほうが新しい
+    newTurn();
+    const target = draftBox(key, ({ text }) => {
+      if (key === boxKey()) fillField(field(), text);
+    });
+    const sent = press(target, { refs: now.refs, stay: here(look) });
+    const body = sent.text.trim(),
+      files = (refs: Ref[]) => refs.map(toAttachment);
     sending = true;
     try {
-      // 読んでいる途中のファイルも、一緒に送る。読めなければ、文も残して送らない
-      if (!(await allRead(key))) return;
-      const sent = { text, refs: box(key).refs };
-      if (!text.trim() && !sent.refs.length) return;
-      const body = text.trim(),
-        attachments = sent.refs.map(toAttachment);
       if (t) {
-        await store.send("reply_thread", { item_id: t.id, body, attachments, choice }, key);
-        dropSent(key, sent);
-        await replied(t.id);
+        const out = await sent.send("reply_thread", (refs) => ({
+          item_id: t.id,
+          body,
+          attachments: files(refs),
+          choice
+        }));
+        if (out) await replied(t.id, sent);
         return;
       }
-      const { item } = await store.send(
-        "start_thread",
-        {
-          text: body,
-          attachments,
-          project_id: made.proj === "auto" ? null : made.proj,
-          folder_id: made.proj === "auto" ? null : made.folder,
-          separate_copy: made.copy,
-          priority: made.pri === "agent_decides" ? null : made.pri,
-          mode: made.mode,
-          choice,
-          repeat: made.repeat && trimRepeat(made.repeat),
-          match_text: null
-        },
-        key
-      );
-      dropSent(key, sent);
-      await started(item, choice.engine, mine);
+      const out = await sent.send("start_thread", (refs) => ({
+        text: body,
+        attachments: files(refs),
+        project_id: made.proj === "auto" ? null : made.proj,
+        folder_id: made.proj === "auto" ? null : made.folder,
+        separate_copy: made.copy,
+        priority: made.pri === "agent_decides" ? null : made.pri,
+        mode: made.mode,
+        choice,
+        repeat: made.repeat,
+        match_text: null
+      }));
+      if (out) await started(out.item, choice.engine, sent);
     } catch (error) {
       failed(t?.title ?? "New thread", { engine: choice.engine })(error);
     } finally {
@@ -773,34 +808,43 @@ ${esc(e.out)}</pre></details>`;
     }
   }
   // ここから先は、裏がもう受けたあと。画面を新しくできなくても、送れなかったことにはしない
-  async function replied(id: string): Promise<void> {
+  async function replied(id: string, sent: Press): Promise<void> {
     if (cur !== id) return;
     // 取り直せなくても、送った1通はできごとで届く
     await store.load(id).catch(() => {});
-    if (cur !== id) return;
-    menu = null;
-    rec = false;
-    // 待っているあいだに書きはじめた続きがあれば、欄は開いたまま
-    dockOpen = !!box().text;
-    dockFresh = true;
-    render(dockOpen);
-    [...root.querySelectorAll(".nt-you")].at(-1)?.classList.add("is-new");
-    scrollEnd();
+    whenTyped(() => {
+      if (cur !== id) return;
+      // 待っているあいだに書きはじめた続きや、開いたメニューがあれば、欄はそのまま
+      const done = sent.untouched();
+      if (done) {
+        dockOpen = false;
+        dockFresh = true;
+        render();
+      } else quiet();
+      [...root.querySelectorAll(".nt-you")].at(-1)?.classList.add("is-new");
+      if (done) scrollEnd();
+    });
   }
-  async function started(item: ItemSummary, engine: Engine, mine: () => boolean): Promise<void> {
-    menu = null;
-    rec = false;
-    if (!mine()) return;
-    try {
-      await store.load(item.id);
-    } catch {
+  async function started(item: ItemSummary, engine: Engine, sent: Press): Promise<void> {
+    // 開かなかったときは、始まったことだけを伝える（取り消しなど、ほかの知らせは消さない）
+    const tell = (): void => {
+      if (!toastShown()) toast(item.title, `Started in ${engineName(engine)}`);
+    };
+    if (!sent.untouched()) return tell();
+    const loaded = await store.load(item.id).then(
+      () => true,
+      () => false
+    );
+    whenTyped(() => {
+      if (!sent.untouched()) {
+        if (cur !== item.id) store.release(item.id);
+        return tell();
+      }
+      if (loaded) return show(item.id);
       // 始まったスレッドは一覧にある。そこへ戻して、始まったことを伝える
-      if (!mine()) return;
       exit("thread", item.id);
       toast(item.title, `Started in ${engineName(engine)}`);
-      return;
-    }
-    if (mine()) show(item.id);
+    });
   }
 
   // 設定を変える。スレッドでは、すぐ裏に伝える
@@ -833,16 +877,25 @@ ${esc(e.out)}</pre></details>`;
   // ---------- つけるもの ----------
   async function addFiles(files: Iterable<File> | null | undefined, kind?: string): Promise<void> {
     // 読んでいるあいだに画面を移っても、つけた箱に入れる
-    const key = boxKey();
-    await attachTo(
+    const key = boxKey(),
+      stay = here(look);
+    const work = attachTo(
       key,
       files,
       (add) => {
         setDraft(key, { refs: [...draftOf(key).refs, ...add] });
-        whenTyped(() => isOpen() && key === boxKey() && render(true));
+        whenTyped(() => {
+          if (!isOpen() || key !== boxKey()) return;
+          if (stay()) render(true);
+          else quiet();
+        });
       },
       { imagesOnly: kind === "image" }
     );
+    // 読んでいるあいだに閉じても、箱の下で選んだものは残す。読めずに何も残らなければ、消す
+    keepChoices();
+    await work;
+    setDraft(key, {});
   }
 
   // ---------- 開く・閉じる ----------
@@ -857,7 +910,7 @@ ${esc(e.out)}</pre></details>`;
     if (kept?.choice) picker.restore(kept.choice);
     else picker.start(prefs().default_model);
     if (proj) Object.assign(set, { proj, folder: null });
-    rec = false;
+    setRec(false);
     menu = null;
     dockOpen = false;
     entering = true;
@@ -909,7 +962,7 @@ ${esc(e.out)}</pre></details>`;
     // 続けて頼むときのモデルは、そのスレッドを動かしているもの
     const choice = thread()?.run?.choice;
     if (choice) picker.restore(choice);
-    rec = false;
+    setRec(false);
     menu = null;
     dockOpen = false;
     entering = true;
@@ -920,7 +973,7 @@ ${esc(e.out)}</pre></details>`;
     const done = statusOf(id) === "done";
     newTurn();
     menu = null;
-    rec = false;
+    setRec(false);
     // 隠れた欄にカーソルが残っていると、すぐ次に押したキーがそこへ入る
     if (root.contains(document.activeElement)) blurActive();
     root.hidden = true;
@@ -1044,11 +1097,11 @@ ${esc(e.out)}</pre></details>`;
     if (t.closest("[data-ak-send]")) return void send();
     if (t.closest("[data-ak-mic]")) {
       if (!rec) {
-        rec = true;
+        setRec(true);
         menu = null;
         return render();
       }
-      rec = false;
+      setRec(false);
       const heard = view === "new" ? HEARD.hero : HEARD.reply;
       const { text } = box();
       setBox({ text: text ? `${text.trimEnd()} ${heard}` : heard });
@@ -1107,13 +1160,18 @@ ${esc(e.out)}</pre></details>`;
     if (!t || picker.input(t, root) || !t.matches("[data-ntin]")) return;
     setBox({ text: t.value });
     fit(t);
+    syncSend();
+  });
+  // 描き直さずに、送るの場所と例を、書いてある文に合わせる
+  function syncSend(): void {
+    if (!field()) return;
     const { text, refs } = box();
     const s = root.querySelector<HTMLButtonElement>("[data-ak-send], .ak-tool [data-nthalt]");
     const halt = view === "thread" && !text.trim() && !refs.length ? haltHtml(T(), "ak-send") : "";
     if (s && (halt || s.matches("[data-nthalt]"))) s.outerHTML = halt || sendHtml(true);
     else if (s) s.disabled = !text.trim() && !refs.length;
     root.querySelector(".nt-sugg")?.classList.toggle("is-hidden", !!text.trim());
-  });
+  }
 
   root.addEventListener("change", (e) => {
     const t = inputAt(e, "[data-ntfile]");
@@ -1185,7 +1243,7 @@ ${esc(e.out)}</pre></details>`;
     if (e.key === "Escape") {
       e.preventDefault();
       if (rec) {
-        rec = false;
+        setRec(false);
         render(true);
       } else if (dockOpen) {
         dockOpen = false;

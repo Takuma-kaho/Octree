@@ -2,7 +2,7 @@
 // 画面を移っても、アプリを閉じても残す。送ったら消す
 import type { Ref } from "./composer";
 import { letGo } from "./previews";
-import { tries } from "./tries";
+import { isReading, wrote, type Box, type Written } from "./send";
 
 export interface Draft {
   text: string;
@@ -25,12 +25,12 @@ try {
   const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");
   if (typeof saved === "object" && saved !== null)
     for (const [key, v] of Object.entries(saved) as [string, unknown][])
-      if (typeof v === "object" && v !== null && "text" in v && typeof v.text === "string" && "refs" in v)
-        all.set(key, {
-          text: v.text,
-          refs: Array.isArray(v.refs) ? v.refs.filter(isRef) : [],
-          ...("choices" in v && { choices: v.choices })
-        });
+      if (typeof v === "object" && v !== null && "text" in v && typeof v.text === "string" && "refs" in v) {
+        const refs = Array.isArray(v.refs) ? v.refs.filter(isRef) : [];
+        // 読んでいる途中で閉じたら、選んだものだけが残っている。続きから出すものはない
+        if (v.text || refs.length)
+          all.set(key, { text: v.text, refs, ...("choices" in v && { choices: v.choices }) });
+      }
 } catch {
   // 読めなければ、書きかけなしで始める
 }
@@ -60,24 +60,21 @@ export function setDraft(key: string, change: Partial<Draft>): void {
   const before = draftOf(key),
     next = { ...before, ...change };
   letGo(before.refs.filter((r) => !next.refs.includes(r)));
-  if (next.text || next.refs.length) all.set(key, next);
-  else {
-    all.delete(key);
-    // 空にしてから書いたものは、同じ文でも新しく送るもの
-    tries.forget(key);
-  }
+  // 読んでいる途中のファイルがあれば、まだ何も書いていなくても書きかけ
+  if (next.text || next.refs.length || isReading(key)) all.set(key, next);
+  else all.delete(key);
+  wrote(key, next);
   save();
 }
-export const dropDraft = (key: string): void => setDraft(key, { text: "", refs: [] });
-// 裏が受けたもの（sent）だけを消す。受けるのを待つあいだに書き足した文と、つけ足したものは残す
-const sameRef = (a: Ref, b: Ref): boolean => a === b || ("id" in a && "id" in b && a.id === b.id);
-export function dropSent(key: string, sent: Pick<Draft, "text" | "refs">): void {
-  const { text, refs } = draftOf(key);
-  setDraft(key, {
-    text: text.startsWith(sent.text) ? text.slice(sent.text.length).trimStart() : text,
-    refs: refs.filter((r) => !sent.refs.some((s) => sameRef(r, s)))
-  });
-}
+// 書きかけを、送る欄として扱う（shell/send）。show：画面に出ている欄を、残った文に合わせる
+export const draftBox = (key: string, show: (rest: Written) => void = () => {}): Box => ({
+  key,
+  read: () => draftOf(key),
+  write(rest) {
+    setDraft(key, rest);
+    show(rest);
+  }
+});
 // もう書く場所のないものを捨てる
 export function pruneDrafts(stays: (key: string) => boolean): void {
   for (const key of all.keys()) if (!stays(key)) all.delete(key);

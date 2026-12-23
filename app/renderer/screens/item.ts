@@ -17,7 +17,7 @@ import type { ItemDetail, ItemSummary, Pin } from "@shared/model/item";
 import type { Priority } from "@shared/codes";
 import type { OpOutput } from "@shared/ops";
 import { HEARD, SOURCES } from "../data/labels";
-import { once, store } from "../store";
+import { isRunning, once, store } from "../store";
 import { sourceMark } from "../shell/sidebar-nav";
 import { initAsk, type AskPanel } from "./ask";
 import { bindSash, readWidth, writeWidth } from "../shell/sash";
@@ -26,8 +26,8 @@ import { projMark } from "../shell/project-mark";
 import { isSendKey } from "../shell/prefs";
 import { PRI_NAME, PRI_ORDER, priBars, priMenu, projMenu } from "../shell/pri-menu";
 import { createModelPicker, DEFAULT_EFFORT, engineName, engineOf, keepInside } from "../shell/agent-ui";
-import { allRead, attachTo, isReading } from "../shell/attach";
-import { draftOf, dropSent, setDraft } from "../shell/drafts";
+import { attachTo } from "../shell/attach";
+import { draftBox, draftOf, setDraft } from "../shell/drafts";
 import { edits } from "../shell/edits";
 import {
   blurActive,
@@ -43,11 +43,13 @@ import {
   targetOf
 } from "../shell/dom";
 import { failed, undoFailed, type Aim } from "../shell/failure";
-import { FIELD, front, onKeys } from "../shell/front";
-import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
+import { FIELD, onKeys, whenCovered } from "../shell/front";
+import { fillField, keepFocus, paint, repaint, typed, whenTyped } from "../shell/paint";
 import { onePress } from "../shell/press";
+import { isReading, press, wrote, type Box, type Press } from "../shell/send";
 import { toast as notify } from "../shell/toast";
-import { newTurn } from "../shell/turn";
+import { tries } from "../shell/tries";
+import { here, newTurn } from "../shell/turn";
 import { askWhy, closeWhy } from "../shell/why";
 import {
   composerHtml as composer,
@@ -179,7 +181,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   // 裏に頼んでいるところの案件。答えが来るまで、同じ案件をもう一度は決めない
   let acting: string | null = null;
   // 録音中。話しはじめたときの案件のもの。click：ボタンで始めた（Space を押している間ではない）
-  let rec: { id: string; click: boolean; timer: number } | null = null;
+  let rec: { id: string; click: boolean; timer: number; unwatch: () => void } | null = null;
   // 右のパネル（成果物）
   let paneIdx: number | null = null;
   let paneArts: Of<OpenKind>[] = [];
@@ -238,7 +240,9 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   };
   const agentName = (x: ItemSummary): string => engineName(engineOf(x.source) ?? "claude_code");
   const replyTo = (x: ItemSummary): string => detail(x).draft?.to || x.sender || agentName(x);
-  const replyKey = (x: ItemSummary): string => `reply:${x.id}`;
+  const replyKey = (x: { id: string }): string => `reply:${x.id}`;
+  // 見えている欄（返信、下書き）は、いま出している案件のもの。次の案件を待っているあいだも変わらない
+  const shownItem = (): { id: string } | null => (renderedId === null ? null : { id: renderedId });
   const isOpen = (): boolean => !root.hidden;
   // いまの幅で、どう並べるか（fit で決める）
   let forceFull = false; // 本文と成果物が並ばないので、成果物を全画面にしている
@@ -378,7 +382,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
         .then(() => {
           if (item()?.id !== x.id) return;
           placePins();
-          if (askOpen) renderAsk();
+          askPanel.update();
         }, failed(x.title));
     }
   });
@@ -583,7 +587,8 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   // 直した文は裏に残す。だめなら、直した文は画面に残ったままなので、次に触ったときにもう一度送る
   async function saveDraft(id: string | null | undefined): Promise<void> {
     const body = id ? edits.get(id) : undefined;
-    if (!id || body === undefined) return;
+    // 決めたあとの下書きは、もう直せない。書いた文は窓に残し、取り消したら続きから出す
+    if (!id || body === undefined || !waits(store.item(id))) return;
     clearTimeout(draftTimer);
     await store.call("save_draft", { item_id: id, body });
     try {
@@ -696,22 +701,36 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     askPanel.leave();
     replyMenu = replyTray = replyRec = false;
   }
+  // 移るのをやめたのに、ほかの案件へも移っていない。いま出ている案件を、また使えるようにする
+  let moves = 0;
+  function stayAt(id: string | null, move: number): void {
+    if (move !== moves || !isOpen() || wanted === null) return;
+    wanted = id;
+    update();
+  }
   // 案件の中身を取りに行って、出す。待っているあいだにほかを頼まれたら、あとのほうだけを出す（late）
   async function show(id: string): Promise<"shown" | "late" | "failed"> {
     const before = renderedId,
-      mine = newTurn();
+      mine = newTurn(),
+      move = ++moves;
     if (id !== before) leave();
     wanted = id;
     try {
       await store.load(id);
+      // 前の案件の欄で変換している途中なら、確定した文を受け取ってから入れ替える
+      await typed();
     } catch (error) {
-      if (!mine()) return "late";
+      if (!mine()) {
+        stayAt(before, move);
+        return "late";
+      }
       wanted = before;
       update();
       failed(store.item(id)?.title ?? "")(error);
       return "failed";
     }
     if (!mine()) {
+      stayAt(before, move);
       if (wanted !== id && renderedId !== id) store.release(id);
       return "late";
     }
@@ -728,9 +747,12 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   // 成果物を変えたあと。できごとでも届くが、待たずに取り直して出す
   async function refetch(id: string): Promise<void> {
     await store.load(id).catch(() => {});
-    if (item()?.id !== id) return;
-    redrawDoc();
-    renderPane();
+    whenTyped(() => {
+      if (item()?.id !== id) return;
+      redrawDoc();
+      // 差分の行に書いている途中のコメントを、消さない
+      if (!paneEl.querySelector(".dif-cm")) renderPane();
+    });
   }
   // できごとが届いたとき。書いている途中の文、開いているメニュー、スクロールの位置は、そのまま残す
   function update(): void {
@@ -807,9 +829,19 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     root.querySelector<HTMLTextAreaElement>("[data-replyin]");
   const keepReply = (): void => {
     const v = replyInput()?.value,
-      x = item();
+      x = shownItem();
     if (v !== undefined && x) setDraft(replyKey(x), { text: v });
   };
+  // 返信の欄。文は書きかけ（shell/drafts）が持ち、画面に出ていれば、そこも合わせる
+  const replyBox = (x: ItemSummary): Box =>
+    draftBox(replyKey(x), ({ text }) => {
+      if (renderedId === x.id) fillField(replyInput(), text);
+    });
+  // 送ったあとに書き足している途中。欄を閉じると、次の1文字が画面のキーになる
+  const writingOn = (x: ItemSummary): boolean =>
+    mode === "reply" &&
+    replyInput() === document.activeElement &&
+    (!!replyText(x).trim() || draftOf(replyKey(x)).refs.length > 0);
   function replyHtml(x: ItemSummary): string {
     const agent = isAgent(x);
     const anim = (replyMenu && !replyMenuShown) || (replyTray && !replyTrayShown);
@@ -844,7 +876,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     if (target !== dockEl) paint(dockEl, "");
     else paneEl.querySelector(".pane-dock")?.replaceChildren();
     // よそで片づいた。選ぶものの代わりに、どうなったかを出す
-    if (!waits(x)) {
+    if (!waits(x) && !(quiet && writingOn(x))) {
       mode = "pill";
       draw(
         `<div class="itm-pill is-settled">${ICON.done}<span>${esc(x.ai_line ?? (x.state === "in_progress" ? "In progress" : "Done"))}</span></div>`
@@ -858,11 +890,11 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       else draw(replyHtml(x));
       playSegs(target, prev);
       replyPicker.afterRender(target);
-      if (quiet) return;
-      if (replyMenu) return;
+      if (replyMenu && !quiet) return;
       // すぐに移す。少しでも遅れると、続けて押した Esc が、欄ではなく画面を閉じる
       const t = replyInput();
       if (!t) return;
+      if (quiet) return fitInput(t);
       t.focus();
       t.setSelectionRange(t.value.length, t.value.length);
       requestAnimationFrame(() => fitInput(t));
@@ -1105,6 +1137,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   // stay：ピンを付けたときなど。タブで切り替えている幅でも、成果物の画面のまま残す（相談にはチップだけ足す）
   function openAsk({ stay = false }: { stay?: boolean } = {}): void {
     askOpen = true;
+    askOpened++;
     fit();
     if (tabbed && !stay) paneTab = "ask";
     layout();
@@ -1113,6 +1146,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     renderDock();
     if (!(tabbed && paneTab !== "ask")) askPanel.focus();
   }
+  let askOpened = 0;
   function closeAsk(): void {
     askOpen = false;
     // 隠れた欄にカーソルが残っていると、すぐ次に押したキーがそこへ入る
@@ -1227,9 +1261,10 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       }
       closeMenu();
       if (k === "unread") {
-        const done = onePress();
+        const done = onePress(),
+          stay = here(look);
         return void once(`item:${x.id}`, () => store.call("mark_unread", { item_id: x.id }))
-          .then((out) => out && item()?.id === x.id && exit(), failed(x.title))
+          .then((out) => out && item()?.id === x.id && stay() && exit(), failed(x.title))
           .finally(done);
       }
       if (k === "open") {
@@ -1263,13 +1298,18 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     const x = item();
     if (!x) return;
     // 読んでいるあいだにほかへ移っても、つけた欄に入れる
-    const key = replyKey(x);
+    const key = replyKey(x),
+      stay = here(look);
     await attachTo(
       key,
       files,
       (add) => {
         setDraft(key, { refs: [...draftOf(key).refs, ...add] });
-        whenTyped(() => item()?.id === x.id && mode === "reply" && renderDock());
+        whenTyped(() => {
+          if (item()?.id !== x.id || mode !== "reply") return;
+          renderDock(true);
+          if (stay()) replyInput()?.focus();
+        });
       },
       { imagesOnly: true }
     );
@@ -1303,13 +1343,19 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   // 下書きを書きかえた。少し待ってから残し、欄を離れたらすぐ残す
   root.addEventListener("input", (e) => {
     const t = near(e, "[data-draft]"),
-      x = item();
+      x = shownItem();
     if (t && x) editDraft(x.id, textIn(t));
   });
   root.addEventListener("focusout", (e) => {
-    const x = item();
+    const x = store.item(renderedId);
     if (x && near(e, "[data-draft]")) saveDraft(x.id).catch(failed(x.title));
   });
+  // 差分の1行。コメントの欄の名前にもする
+  const lineOf = (at: HTMLElement, aid: string): { key: string; path: string; line: number } => {
+    const line = Number(at.dataset.difcm),
+      path = at.dataset.difpath ?? "";
+    return { key: `diff:${aid}:${path}:${line}`, path, line };
+  };
   root.addEventListener("input", (e) => {
     // 写真を重ねてくらべるつまみ
     const t = fieldAt(e, "input, textarea");
@@ -1318,6 +1364,12 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       const box = must(t.closest<HTMLElement>(".pv-slide"), "photo slider");
       artState(box.dataset.aid ?? "").pos = Number(t.value);
       box.style.setProperty("--pos", `${t.value}%`);
+      return;
+    }
+    if (t.matches("[data-difin]")) {
+      const at = t.closest(".dif-cm")?.previousElementSibling?.querySelector<HTMLElement>("[data-difcm]"),
+        aid = t.closest<HTMLElement>("[data-aid]")?.dataset.aid;
+      if (at && aid) wrote(lineOf(at, aid).key, { text: t.value, refs: [] });
       return;
     }
     if (t.matches("[data-replyin]")) {
@@ -1371,41 +1423,67 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   // x：押したときに見ていた案件。終わるまでにほかへ移っても、効くのはこの案件だけ
   // work が null を返したら、決めるのをやめた（送る前に、下書きが変わっていた）
   // before：押したのが見えるように、少し待つ時間
+  // untouched：押したときのまま、何も触っていないか。触っていたら、次へは移らず、どうなったかだけを出す
   async function settle(
     x: ItemSummary | undefined,
     work: (x: ItemSummary) => Promise<Settled | null>,
     aim: Aim = {},
-    before = 0
+    before = 0,
+    untouched = here(look)
   ): Promise<void> {
-    if (!x || acting || !waits(store.item(x.id))) return;
+    if (!x || !canAct(x)) return;
     acting = x.id;
     const done = onePress();
     try {
       if (before) await new Promise((next) => setTimeout(next, before));
       await saveDraft(x.id).catch(() => {}); // 残せなくても、送る文は一緒に渡す
       const out = await work(x);
-      if (out) await moveOn(x, out);
+      if (out) {
+        await typed();
+        await moveOn(x, out, untouched);
+      }
     } catch (error) {
-      if (item()?.id === x.id) renderDock();
       failed(x.title, aim)(error);
     } finally {
       acting = null;
       done();
+      root
+        .querySelectorAll(".itm-dock .is-flash, .pane-dock .is-flash")
+        .forEach((el) => el.classList.remove("is-flash"));
       update();
     }
   }
-  async function moveOn(x: ItemSummary, out: Settled): Promise<void> {
+  const canAct = (x: ItemSummary): boolean => !acting && waits(store.item(x.id));
+  // この画面で、押したあとに変わったら「触った」と見なすもの
+  const look = (): unknown[] => {
+    const t = draftEl();
+    return [
+      wanted,
+      mode,
+      askOpen,
+      paneIdx,
+      paneTab,
+      full,
+      commenting,
+      zoomIdx,
+      wanted === null ? 0 : chosen[wanted],
+      t && textIn(t)
+    ];
+  };
+  async function moveOn(x: ItemSummary, out: Settled, untouched: () => boolean): Promise<void> {
     const ids = order(),
       at = ids.indexOf(x.id);
-    list = ids.filter((id) => id !== x.id);
     const tell = (): void => toast(x, out.item.ai_line ?? "", out.undo?.id, ids);
-    // 待っているあいだにほかの案件へ移ったか、閉じていたら、そのまま
-    if (wanted !== x.id || !isOpen()) return tell();
-    const next = list[Math.min(Math.max(at, 0), list.length - 1)];
+    // 待っているあいだにほかの案件へ移ったか、閉じたか、何かを始めていたら、そのまま
+    if (wanted !== x.id || !isOpen() || !untouched()) return tell();
+    list = ids.filter((id) => id !== x.id);
+    const next = list[Math.min(Math.max(at, 0), list.length - 1)],
+      opened = askOpened;
     const shown = next === undefined ? "failed" : await show(next);
     if (shown === "late") return tell();
     mode = "pill";
-    closeAsk();
+    // 次の案件を待つあいだに開いた相談は、残す
+    if (askOpened === opened) closeAsk();
     tell();
     if (shown === "shown") render(true);
     else exit();
@@ -1442,7 +1520,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   function decide(i: number): void {
     const x = item(),
       o = x && choices(x)[i];
-    if (!x || !o || acting || !waits(x)) return;
+    if (!x || !o || !canAct(x)) return;
     if (o.needsReply) {
       // 「自分で書く」などは、返答の欄を開く
       mode = "reply";
@@ -1453,20 +1531,17 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     const { request } = detail(x),
       option_id = o.id,
       item_id = x.id;
-    const ready = o.sends ? shownDraft(x) : null;
+    const ready = o.sends ? shownDraft(x) : null,
+      sent = press(`decide:${item_id}`);
     void settle(
       x,
       async () => {
         if (option_id === null) return store.call("mark_done", { item_id });
         if (request && request.answers.some((a) => a.option_id === option_id))
-          return store.send(
-            "answer_request",
-            { item_id, request_id: request.id, option_id },
-            `decide:${item_id}`
-          );
+          return sent.send("answer_request", () => ({ item_id, request_id: request.id, option_id }));
         const draft_body = ready && (await ready());
         if (ready && draft_body === null) return null;
-        return store.send("decide", { item_id, option_id, draft_body }, `decide:${item_id}`);
+        return sent.send("decide", () => ({ item_id, option_id, draft_body }));
       },
       { to: replyTo(x), engine: detail(x).run?.choice.engine },
       160
@@ -1478,13 +1553,14 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     const mine = edits.has(x.id),
       shown = draftOn(x);
     return async () => {
-      // 見ているあいだに下書きが変わっていたら、送らずに新しい文を見せる。自分で直した文は、そのまま送る
-      if (!mine && ((await store.load(x.id)).draft?.body ?? null) !== shown) {
-        if (item()?.id === x.id) {
+      // 見ているあいだに下書きが変わっていたら、送らずに新しい文を見せる。いちばん新しいと確かめられなければ、送らない。
+      // 自分で直した文は、そのまま送る
+      if (!mine && ((await store.confirm(x.id)).draft?.body ?? null) !== shown) {
+        whenTyped(() => {
+          if (item()?.id !== x.id) return;
           redrawDoc();
-          renderDock();
           flashDraft();
-        }
+        });
         return null;
       }
       const body = shown?.trim();
@@ -1497,35 +1573,37 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   // 1つ目の選択肢が「送る」とは限らないので、代わりにそれを選ぶことはしない
   function sendDraft(): void {
     const x = item();
-    if (!x || acting || !waits(x) || !detail(x).draft) return;
+    if (!x || !canAct(x) || !detail(x).draft) return;
     const at = choices(x).findIndex((o) => o.sends);
     if (at >= 0) return decide(at);
     const ready = shownDraft(x),
-      item_id = x.id;
+      item_id = x.id,
+      sent = press(`decide:${item_id}`);
     if (isAgent(x)) syncReplyPicker(x);
     const choice = isAgent(x) ? replyPicker.choice() : null;
     void settle(
       x,
       async () => {
         const body = await ready();
-        return body === null
-          ? null
-          : store.send("reply", { item_id, body, attachments: [], choice }, `decide:${item_id}`);
+        return body === null ? null : sent.send("reply", () => ({ item_id, body, attachments: [], choice }));
       },
       replyAim(),
       160
     );
   }
 
+  // 移っている途中の案件が出ても、ユーザーがほかを選んだことにはならない
+  const placeNow = (): unknown[] => [isOpen() && askOpen, isOpen() ? wanted : null];
   // 決めたあとの知らせ。Z と O は、この案件へ戻る（ids：戻ったときに前後に動く並び）
   function toast(x: ItemSummary, status: string, undo_id: string | undefined, ids: string[]): void {
     if (undo_id === undefined) return void notify(x.title, status);
     const undo = (): void => {
-      const mine = newTurn();
+      // 取り消せると分かるまで、動いている途中の移動はやめない。待つあいだにほかを選んだら、そちらを残す
+      const stay = here(placeNow);
       void once(`undo:${undo_id}`, () => store.call("undo", { undo_id })).then((out) => {
         if (!out) return;
         shown.close();
-        if (mine()) onReopen(x.id, ids);
+        whenTyped(() => stay() && onReopen(x.id, ids));
       }, undoFailed(x.title));
     };
     const shown = notify(x.title, status, {
@@ -1543,6 +1621,17 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       askWhy(x.id, "why", (reason) => void settle(x, () => store.call("hide", { item_id: x.id, reason })));
   }
 
+  const sendReply = (
+    x: ItemSummary,
+    sent: Press,
+    choice: ReturnType<typeof replyPicker.choice> | null
+  ): Promise<OpOutput<"reply"> | null> =>
+    sent.send("reply", (refs) => ({
+      item_id: x.id,
+      body: sent.text.trim(),
+      attachments: refs.map(toAttachment),
+      choice
+    }));
   // 返答をやめて、元の選択肢に戻る（書きかけは残す）
   function closeReply(): void {
     keepReply();
@@ -1573,13 +1662,14 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
         el.textContent = `0:${String(s).padStart(2, "0")}`;
       });
     }, 250);
-    rec = { id: x.id, click, timer };
+    rec = { id: x.id, click, timer, unwatch: whenCovered(() => stopVoice(false)) };
     renderDock();
   }
   // やめるだけ。何も送らない
   function cancelVoice(): void {
     if (!rec) return;
     clearInterval(rec.timer);
+    rec.unwatch();
     rec = null;
     mode = "pill";
   }
@@ -1590,12 +1680,9 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     cancelVoice();
     // 話しはじめた案件を、まだ見ているときだけ送る
     if (!send || x?.id !== id) return renderDock();
+    const sent = press(`voice:${id}`);
     // 文字にする仕組みができるまでは、いつも見本の文を送る
-    void settle(
-      x,
-      () => store.send("reply_by_voice", { item_id: id, body: HEARD.reply }, `voice:${id}`),
-      replyAim()
-    );
+    void settle(x, () => sent.send("reply_by_voice", () => ({ item_id: id, body: HEARD.reply })), replyAim());
   }
   // 録音を止めて、聞き取った文を返信の欄に入れる（書きかけがあれば、その後ろに足す）。直してから送る
   const eat = new Set<string>(); // Space と R を押したまま欄に移っても、離すまで文字を入れない
@@ -1610,6 +1697,14 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     renderDock();
     root.querySelector("[data-replyin]")?.classList.add("is-popin");
   }
+
+  // 答えの届かなかった決め方は、案件が判断待ちを離れたら終わり。戻ってきて同じことを選んでも、別のもの
+  store.on(() =>
+    tries.prune((key) => {
+      const [kind = "", id] = key.split(":");
+      return !["decide", "voice", "reply"].includes(kind) || waits(store.item(id));
+    })
+  );
 
   // ---------- 開く・閉じる ----------
   function open(id: string, ids: string[]): void {
@@ -1758,7 +1853,10 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
               level: lv
             })
             .then(() => store.load(x.id).catch(() => undefined))
-        ).then(() => renderSend(false), failed(x.title));
+        ).then(() => {
+          // 待っているあいだに開き直したメニューは、そのまま
+          if (item()?.id === x.id && !root.querySelector(".snd-menu")) renderSend(false);
+        }, failed(x.title));
       return renderSend(false);
     }
     if (sh) return renderSend(!root.querySelector<HTMLElement>(".snd-menu"));
@@ -1821,11 +1919,14 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       const da = t.closest<HTMLElement>("[data-difcm]");
       if (da) {
         const ln = must(da.closest(".dif-ln"), "diff line");
-        if (!ln.nextElementSibling?.matches(".dif-cm"))
+        if (!ln.nextElementSibling?.matches(".dif-cm")) {
+          // 開いたばかりの欄は空。前に送ったものとは別のコメントになる
+          wrote(lineOf(da, aid).key, { text: "", refs: [] });
           ln.insertAdjacentHTML(
             "afterend",
             `<div class="dif-cm"><span class="nt-me"></span><textarea rows="1" data-difin placeholder="Reply…"></textarea><button type="button" class="dif-send" data-difsend aria-label="Send"><svg viewBox="0 0 16 16"><path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7"/></svg></button></div>`
           );
+        }
         ln.classList.add("is-cm");
         ln.nextElementSibling?.querySelector("textarea")?.focus();
         return;
@@ -1834,17 +1935,25 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       if (dsd) {
         const box = dsd.closest(".dif-cm"),
           at = box?.previousElementSibling?.querySelector<HTMLElement>("[data-difcm]");
-        const body = box?.querySelector("textarea")?.value.trim();
-        if (!box || !body || !at || !x) return;
-        const line = Number(at.dataset.difcm),
-          path = at.dataset.difpath ?? "";
-        const at_line = `diff:${aid}:${path}:${line}`;
-        return void once(at_line, () =>
-          store.send("comment_on_diff", { artifact_id: aid, path, line, body }, at_line)
+        if (!box || !at || !x) return;
+        const { key, path, line } = lineOf(at, aid),
+          input = need<HTMLTextAreaElement>(box, "textarea"),
+          body = input.value.trim();
+        if (!body || isRunning(key)) return;
+        const sent = press({
+          key,
+          read: () => ({ text: input.value, refs: [] }),
+          write: ({ text }) => fillField(input, text)
+        });
+        return void once(key, () =>
+          sent.send("comment_on_diff", () => ({ artifact_id: aid, path, line, body }))
         ).then(
           (out) => {
             if (!out) return;
-            box.outerHTML = `<div class="dif-cmt"><span class="nt-me"></span><p>${esc(body)}</p></div>`;
+            const done = `<div class="dif-cmt"><span class="nt-me"></span><p>${esc(body)}</p></div>`;
+            // 待っているあいだに書き足した分は、次のコメントとして欄に残す
+            if (sent.untouched()) box.outerHTML = done;
+            else box.insertAdjacentHTML("beforebegin", done);
             notify(x.title, `Sent to ${agentName(x)}`);
           },
           failed(x.title, { engine: engineOf(x.source) })
@@ -1908,6 +2017,7 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       const r = el?.getBoundingClientRect();
       const inside = (v: number): number => Math.max(0, Math.min(1, v));
       if (!x) return;
+      const stay = here(look);
       return void store
         .call("add_pin", {
           artifact_id: a.id,
@@ -1924,8 +2034,12 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
           if (item()?.id !== x.id) return;
           const p = pins.find((q) => !known.has(q.id)) ?? pins.at(-1);
           if (p) askPanel.addRef({ kind: "pin", id: p.id, n: p.n, label: pinLabel(a, p.page) });
-          renderPane();
-          openAsk({ stay: true });
+          await typed();
+          // 待っているあいだにほかのことを始めていたら、ピンとチップを足すだけにする
+          if (item()?.id === x.id && stay()) {
+            renderPane();
+            openAsk({ stay: true });
+          } else update();
         })
         .catch(failed(x.title));
     }
@@ -1940,31 +2054,19 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
       keepReply();
       const x = item();
       if (!x) return;
-      const key = replyKey(x),
-        text = replyText(x),
-        body = text.trim();
-      if (!body && !replyRefs().length && !isReading(key)) return;
+      // もう片づいたものに書き足していた。どうなったかだけを伝えて、文は残す
+      if (!waits(x)) return void notify(x.title, x.ai_line ?? "Done");
+      if (!canAct(x) || (!replyText(x).trim() && !replyRefs().length && !isReading(replyKey(x)))) return;
       syncReplyPicker(x);
       const choice = isAgent(x) ? replyPicker.choice() : null;
+      // 欄のメニューと聞き取りは、押したときに閉じる。待ったあとに開いているものは、あとから開いたもの
+      if (replyMenu || replyTray || replyRec) {
+        replyMenu = replyTray = replyRec = false;
+        renderDock();
+      }
+      const sent = press(replyBox(x), { refs: replyRefs(), stay: here(look) });
       // 人への返事は送ったら Done。エンジンへの返事は、作業が続くので In progress（別のエンジンなら、新しいスレッド）
-      return void settle(
-        x,
-        async () => {
-          // 読んでいる途中のファイルも、一緒に送る。読めなければ、文も残して送らない
-          if (!(await allRead(key))) return null;
-          const refs = item()?.id === x.id ? replyRefs() : draftOf(key).refs;
-          if (!body && !refs.length) return null;
-          const out = await store.send(
-            "reply",
-            { item_id: x.id, body, attachments: refs.map(toAttachment), choice },
-            key
-          );
-          dropSent(key, { text, refs });
-          replyRec = replyTray = replyMenu = false;
-          return out;
-        },
-        replyAim()
-      );
+      return void settle(x, () => sendReply(x, sent, choice), replyAim(), 0, sent.untouched);
     }
     if (t.closest("[data-mic]")) return rec ? stopVoice(true) : startVoice(true);
     // 相談のマイクを押したら、本文側の録音はやめる（同時に2つは録らない）
@@ -2068,7 +2170,9 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
 
     if (e.key === " ") {
       e.preventDefault();
-      if (!e.repeat) startVoice();
+      // 離したことが届かないまま（ほかのアプリへ移ったなど）録音が残っていたら、送らずにやめる
+      if (!e.repeat && rec && !rec.click) stopVoice(false);
+      else if (!e.repeat) startVoice();
       return;
     }
     if (rec) {
@@ -2156,14 +2260,12 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   document.addEventListener("keyup", (e) => {
     eat.delete(e.key);
     if (e.key !== " ") return;
-    // 押しているあいだに、検索などを重ねていたら、やめるだけにする
-    const here = front() === "screen";
     if (rec && !rec.click) {
       e.preventDefault();
-      stopVoice(here);
+      stopVoice(true);
     } else if (askPanel.isHolding()) {
       e.preventDefault();
-      askPanel.stopRec(here);
+      askPanel.stopRec(true);
     }
   });
 

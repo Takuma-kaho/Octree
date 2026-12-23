@@ -25,26 +25,6 @@ const reopen = async () => {
 };
 
 describe("書きかけ", () => {
-  it("裏が受けたものだけを消し、待つあいだに書き足した文とつけ足したものは残す", async () => {
-    const { draftOf, setDraft, dropSent } = await reopen();
-    const pin = { kind: "pin", id: "pin_1", n: 1, label: "Photos" } as const;
-    const image = { kind: "image", name: "a.png", mime: "image/png", data: "AAAA" } as const;
-    setDraft("ask:a", { text: "ひとつめ", refs: [pin] });
-    // 番号を付け直すと別のものになるので、同じピンかどうかは id で見る
-    const sent = { text: "ひとつめ", refs: [{ ...pin }] };
-    setDraft("ask:a", { text: "ひとつめ ふたつめ", refs: [pin, image] });
-    dropSent("ask:a", sent);
-    expect(draftOf("ask:a")).toEqual({ text: "ふたつめ", refs: [image] });
-    // 消してから書き直した文も、そのまま残す
-    setDraft("ask:a", { text: "書き直し", refs: [] });
-    dropSent("ask:a", sent);
-    expect(draftOf("ask:a").text).toBe("書き直し");
-    // 書き足していなければ、何も残らない
-    setDraft("ask:a", { text: "ひとつめ", refs: [pin] });
-    dropSent("ask:a", sent);
-    expect(draftOf("ask:a")).toEqual({ text: "", refs: [] });
-  });
-
   it("箱で選んだものは、文と一緒に残り、文がなくなると消える", async () => {
     const { setDraft, flushDrafts } = await reopen();
     setDraft("new", { text: "速くして" });

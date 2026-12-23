@@ -35,15 +35,17 @@ import {
   type HowtoKind,
   type KeyedApp
 } from "../data/labels";
-import { once, store } from "../store";
+import { isRunning, once, store } from "../store";
 import { sourceMark } from "../shell/sidebar-nav";
 import { logo } from "../shell/brand";
 import { copyText, esc, fieldAt, inputAt, hits, keysOf, must, need, oneOf, targetOf } from "../shell/dom";
 import { failText } from "../shell/failure";
-import { allRead, attachTo } from "../shell/attach";
+import { attachTo } from "../shell/attach";
 import { onKeys } from "../shell/front";
 import { letGo } from "../shell/previews";
+import { isReading, press, wrote, type Box } from "../shell/send";
 import { showToast } from "../shell/toast";
+import { tries } from "../shell/tries";
 import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
 import { agoLabel, isPrefKey, prefs, PREF_CHOICES, PREF_DEFAULTS } from "../shell/prefs";
 import { APP_NAME, appMark } from "../shell/app-mark";
@@ -81,7 +83,13 @@ import {
 } from "../shell/agent-ui";
 import { priBars, priItems } from "../shell/pri-menu";
 import { SEND_LEVELS } from "../shell/sending";
-import { composerHtml as composer, fitInput, trayHtml as tray, type FileRef } from "../shell/composer";
+import {
+  composerHtml as composer,
+  fitInput,
+  trayHtml as tray,
+  type FileRef,
+  type Ref
+} from "../shell/composer";
 
 const IC = {
   ...BASE_IC,
@@ -334,6 +342,11 @@ interface McpForm {
   bad?: string | undefined;
 }
 const freshForm = (): McpForm => ({ name: "", how: "url", where: "", auth: "auto", secret: "" });
+// 書いている決まり。rule：直しているもの
+interface RuleForm {
+  rule: Rule | undefined;
+  text: string;
+}
 // 作っている・直している自動の作業
 interface AutoDraft {
   // 直しているもの。新しく作るときはない
@@ -410,7 +423,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
   let newAuto: AutoDraft | null = null; // 作っている・直している自動の作業（書きかけ）。ここで作ったものは今すぐは動かない
   let confirmDel = false;
   let updateState: "idle" | "busy" | "done" = "idle";
-  let ruleForm: { rule: Rule | undefined; text: string } | null = null; // 決まりを書く・直す小窓
+  let ruleForm: RuleForm | null = null; // 決まりを書く・直す小窓
   let autoKeep: AutoDraft | null = null; // 途中で閉じた、書きかけの自動の作業
   let lastFocus: HTMLElement | null = null;
   let closing = false;
@@ -461,7 +474,11 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
         after?.(out, here);
         if (!here) return quiet();
         // 中身の変わりは、できごとでもう描き直してある。目立たせる行や小窓があるときだけ、はじめから描く
-        if (isOpen()) render(!flash && !entering && shownDlg === dlg);
+        whenTyped(() => {
+          if (!isOpen()) return;
+          if (!flash && !entering && shownDlg === dlg) quiet();
+          else render();
+        });
       },
       (error: unknown) => sorry(title, error)
     );
@@ -473,6 +490,9 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     const from = now();
     return () => isOpen() && !closing && now().every((x, i) => x === from[i]);
   }
+  // いま書いている欄
+  const inField = (): Element | null =>
+    document.activeElement?.matches("input, textarea") ? document.activeElement : null;
   // 書いている途中の欄を触らずに描き直す
   const quiet = (): void =>
     whenTyped(() => {
@@ -971,7 +991,17 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       </div>`
     );
   }
-  const canSave = (a: AutoDraft): boolean => !!a.text.trim() || a.refs.length > 0 || a.kept.length > 0;
+  // 読んでいる途中のファイルがあれば、まだ何も書いていなくても書きかけ
+  const canSave = (a: AutoDraft): boolean =>
+    !!a.text.trim() || a.refs.length > 0 || a.kept.length > 0 || isReading(a.refs);
+  const autoKey = (a: AutoDraft): string => (a.old ? `auto:${a.old.id}` : "auto");
+  // 書く欄。残したあとをどうするかは saveAuto が決めるので、ここでは何も消さない
+  const autoBox = (a: AutoDraft): Box => ({
+    key: autoKey(a),
+    owner: a.refs,
+    read: () => ({ text: a.text, refs: a.refs }),
+    write: () => {}
+  });
   const autoBtns = (a: AutoDraft): string =>
     `<button type="button" class="st-btn" data-st-autocancel>Cancel</button><button type="button" class="st-btn is-pri" data-st-autosave${canSave(a) ? "" : " disabled"}>${a.old ? "Save" : "Schedule"}</button>`;
   // old があれば直す。なければ新しく作る（途中で閉じたものがあれば、その続き）
@@ -989,6 +1019,8 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
           mode: old.mode
         }
       : (autoKeep ?? { text: "", refs: [], kept: [], repeat: freshRepeat(), mode: v().default_mode });
+    // 何も書いていないところから始めるものは、前に作ったものとは別のもの
+    if (!canSave(newAuto)) wrote(autoKey(newAuto), { text: "", refs: [] });
     if (!old) autoKeep = null;
     menu = null;
     entering = true;
@@ -1000,45 +1032,92 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
   // 閉じる。keep：書きかけを残す（Esc・一覧に戻る・別のページを押したとき）。Cancel なら捨てる
   function closeAuto(keep: boolean): void {
     if (keep && newAuto && !newAuto.old && canSave(newAuto))
-      autoKeep = { ...newAuto, rec: false, choice: autoPicker.choice() };
-    else letGo(newAuto?.refs ?? []);
+      autoKeep = Object.assign(newAuto, { rec: false, choice: autoPicker.choice() });
+    else if (newAuto) {
+      letGo(newAuto.refs);
+      wrote(autoKey(newAuto), { text: "", refs: [] });
+    }
     newAuto = null;
     menu = null;
     entering = true;
   }
   function saveAuto(): void {
     const a = newAuto;
-    if (!a) return;
-    const { old, text, kept, mode } = a,
-      choice = autoPicker.choice();
+    if (!a || isRunning("auto")) return;
+    if (a.rec) {
+      a.rec = false;
+      render();
+    }
+    const { old, text, kept } = a,
+      sent = press(autoBox(a));
+    // 待っているあいだに変えたものを、混ぜない
+    const made = {
+      id: old?.id ?? null,
+      text: text.trim(),
+      keep_attachments: kept.map((f) => f.src),
+      repeat: trimRepeat(a.repeat),
+      match_text: a.repeat.kind === "similar" ? (old?.match_text ?? null) : null,
+      mode: a.mode,
+      choice: autoPicker.choice(),
+      project_id: old?.project_id ?? null,
+      enabled: old?.enabled ?? true
+    };
+    // 文とファイルのほかに、変えられるもの
+    const rest = (): string =>
+      JSON.stringify([
+        a.kept.map((f) => f.src),
+        trimRepeat(a.repeat),
+        a.mode,
+        newAuto === a ? autoPicker.choice() : a.choice
+      ]);
+    const before = rest();
+    let files: Ref[] = [];
     ask(
       "auto",
       "Automations",
-      async () => {
-        // 読んでいる途中の画像も、一緒に残す。読めなければ、書いたまま残す
-        if (!(await allRead(a.refs))) return undefined;
-        return store.call("save_automation", {
-          id: old?.id ?? null,
-          text: text.trim(),
-          attachments: a.refs,
-          keep_attachments: kept.map((f) => f.src),
-          repeat: trimRepeat(a.repeat),
-          match_text: a.repeat.kind === "similar" ? (old?.match_text ?? null) : null,
-          mode,
-          choice,
-          project_id: old?.project_id ?? null,
-          enabled: old?.enabled ?? true
-        });
-      },
+      () =>
+        sent.send("save_automation", (refs) => {
+          files = refs;
+          return { ...made, attachments: refs.filter((r) => "data" in r) };
+        }),
       (out, here) => {
         if (!out) return;
-        // 決めたあとで一覧に戻っていたら、残した書きかけも、もう要らない
-        if (autoKeep?.refs === a.refs) {
+        const same =
+          a.text === text &&
+          rest() === before &&
+          a.refs.length === files.length &&
+          a.refs.every((r, i) => r === files[i]) &&
+          !isReading(a.refs);
+        if (same) {
+          // 一覧に戻っていたら、残した書きかけも、もう要らない
+          if (autoKeep === a) {
+            letGo(a.refs);
+            autoKeep = null;
+          }
+          if (newAuto === a) closeAuto(false);
+          if (here) flash = "auto" + out.automation.id;
+          return;
+        }
+        // 待っているあいだに直していたら、閉じずに残す。続きの直しは、いま作ったものへの直し
+        // （全部消して書き直していたら、これから作る別のもの）
+        const all = out.automation.attachments,
+          left = [...kept, ...files].flatMap((f, i) => {
+            const now = all[i];
+            return now &&
+              (kept.some((k) => k === f) ? a.kept.some((k) => k === f) : a.refs.some((r) => r === f))
+              ? [now]
+              : [];
+          });
+        const gone = a.refs.filter((r) => files.includes(r));
+        letGo(gone);
+        a.refs.splice(0, a.refs.length, ...a.refs.filter((r) => !gone.includes(r)));
+        if (sent.rewritten && !old) return;
+        Object.assign(a, { old: out.automation, kept: left });
+        // 直しているものは、書きかけとしては残さない
+        if (autoKeep === a) {
           letGo(a.refs);
           autoKeep = null;
         }
-        if (newAuto === a) closeAuto(false);
-        if (here) flash = "auto" + out.automation.id;
       }
     );
   }
@@ -1771,6 +1850,8 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     busy = key;
     const still = place();
     render();
+    const opened = menu,
+      writing = inField();
     setTimeout(() => {
       let here = false;
       work()
@@ -1786,8 +1867,11 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
         )
         .finally(() => {
           if (busy === key) busy = null;
-          if (!here) quiet();
-          else if (isOpen()) render();
+          // 待っているあいだに開いたメニューと、書いている途中の欄は、そのまま
+          whenTyped(() => {
+            if (!here || menu !== opened || inField() !== writing) quiet();
+            else if (isOpen()) render();
+          });
         });
     }, ms);
   }
@@ -1841,19 +1925,28 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       lastFocus?.focus({ preventScroll: true });
     }, 170);
   }
+  const ruleKey = (f: RuleForm): string => (f.rule ? `rule:${f.rule.id}` : "rule");
   // 決まりを足す・直す。どの組に入るかは、書いた文から裏が決める
   function saveRule(): void {
     const f = ruleForm,
       text = f?.text.trim();
-    if (!f || !text) return;
+    if (!f || !text || isRunning("rule")) return;
+    const sent = press({ key: ruleKey(f), read: () => ({ text: f.text, refs: [] }), write: () => {} }),
+      made = { id: f.rule?.id ?? null, text, enabled: f.rule?.enabled ?? true };
     ask(
       "rule",
       "Rules",
-      () => store.call("save_rule", { id: f.rule?.id ?? null, text, enabled: f.rule?.enabled ?? true }),
-      ({ rule }, here) => {
-        if (!here) return;
-        ruleForm = dlg = null;
-        flash = "rule" + rule.id;
+      () => sent.send("save_rule", () => made),
+      (out, here) => {
+        // もう閉じていたら、そのまま
+        if (!out || ruleForm !== f) return;
+        if (f.text === sent.text) {
+          closeRule();
+          if (here) flash = "rule" + out.rule.id;
+        }
+        // 待っているあいだに書き足していたら、閉じずに残す。続きは、いま作ったものへの直し
+        // （全部消して書き直していたら、これから足す別のもの）
+        else if (!sent.rewritten || f.rule) f.rule = out.rule;
       }
     );
   }
@@ -1865,6 +1958,11 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     const t = root.querySelector<HTMLTextAreaElement>("[data-st-rulein]");
     t?.focus();
     t?.setSelectionRange(t.value.length, t.value.length);
+  }
+  // 小窓を閉じると、書いた文もなくなる。次に書くものは、同じ文でも別のもの
+  function closeRule(): void {
+    if (ruleForm) wrote(ruleKey(ruleForm), { text: "", refs: [] });
+    ruleForm = dlg = null;
   }
   function copied1(k: string, text: string): void {
     copyText(text);
@@ -1918,6 +2016,8 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       kf = keyFor,
       name = SOURCES[src].name;
     const names = isKeyed(src) ? CONNECT_FIELDS[src].map((f) => f.name) : [];
+    // 送るのは、押したときに書いてあった鍵
+    const fields = Object.fromEntries(names.map((n, i) => [n, keys[i] ?? ""]));
     later(
       "add-" + src,
       name,
@@ -1925,7 +2025,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
         store.call("connect", {
           service: src,
           method: CONNECT_METHOD[src],
-          fields: Object.fromEntries(names.map((n, i) => [n, keys[i] ?? ""]))
+          fields
         }),
       ({ connector }, here) => {
         if (here) {
@@ -2004,33 +2104,45 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       own = mine && APPS[mine.service].own;
     if (mine && own && level) setPolicy(mine.id, own.kind, null, level);
   }
+  // 空の小窓から足すものは、前に足したものとは別のもの
+  function newForm(): void {
+    form = freshForm();
+    tries.forget("mcp");
+  }
   function saveMcp(): void {
     const f = form,
       { edit } = f;
+    if (isRunning("mcp")) return;
+    const look = (): string => JSON.stringify([f.name, f.how, f.where, f.auth, f.secret]),
+      before = look(),
+      sent = press(edit ? `mcp:${edit.id}` : "mcp", { secret: true }),
+      made = {
+        id: edit?.id ?? null,
+        name: f.name.trim(),
+        address: f.where.trim(),
+        local: f.how === "cmd",
+        enabled: edit?.enabled ?? true,
+        secret: needsSecret() ? f.secret.trim() : null
+      };
     ask(
       "mcp",
-      f.name.trim(),
+      made.name,
       () =>
-        store
-          .call("save_mcp", {
-            id: edit?.id ?? null,
-            name: f.name.trim(),
-            address: f.where.trim(),
-            local: f.how === "cmd",
-            enabled: edit?.enabled ?? true,
-            secret: needsSecret() ? f.secret.trim() : null
-          })
+        sent
+          .send("save_mcp", () => made)
           .catch((error: unknown) => {
             // 小窓は開いたまま、理由を欄の下に出す
             if (form !== f || dlg !== "addMcp") throw error;
-            f.bad = failText(error, { at: f.name.trim() });
-            render();
+            f.bad = failText(error, { at: made.name });
+            quiet();
             return undefined;
           }),
       (out, here) => {
         if (!out) return;
         const { server } = out;
-        if (here) {
+        // 待っているあいだに直していたら、閉じずに残す。続きは、いま足したものへの直し
+        if (here && look() !== before) f.edit = server;
+        else if (here) {
           dlg = null;
           page = "mcp";
           flash = "mcp-" + server.id;
@@ -2060,14 +2172,13 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
           menu = null;
           return render();
         }
-        ruleForm = null;
-        dlg = null;
+        closeRule();
         return render();
       }
       const go = at("[data-st-dlg]");
       if (go) {
         dlg = oneOf(DIALOGS, go.dataset.stDlg) ?? null;
-        form = freshForm();
+        newForm();
         return render();
       }
       const hw = at("[data-st-how]");
@@ -2196,8 +2307,16 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
           () => toast(`<b>Ran it</b><div class="tr">${esc(a.text.slice(0, 18))}…</div>`),
           1500
         );
-      if (a && act === "del")
-        ask(`auto:${a.id}`, a.text, () => store.call("delete_automation", { automation_id: a.id }));
+      if (a && act === "del") {
+        // 消したあとで、同じ例からもう一度作れるように
+        const ex = AUTOMATION_EXAMPLES.find((x) => x.text === a.text);
+        ask(
+          `auto:${a.id}`,
+          a.text,
+          () => store.call("delete_automation", { automation_id: a.id }),
+          () => ex && tries.forget(`auto-example:${ex.id}`)
+        );
+      }
       if (a?.first_item_id && act === "open") {
         close();
         return onOpenThread(a.first_item_id);
@@ -2429,7 +2548,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     const dl = at("[data-st-dlg]");
     if (dl) {
       dlg = oneOf(DIALOGS, dl.dataset.stDlg) ?? null;
-      form = freshForm();
+      newForm();
       render();
       root.querySelector<HTMLElement>("[data-st-f]")?.focus();
       return;
@@ -2476,24 +2595,28 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     if (use) {
       const ex = AUTOMATION_EXAMPLES.find((x) => x.id === use.dataset.stUse);
       if (!ex) return;
+      if (isRunning("auto")) return;
       autoPicker.start(v().default_model);
+      const sent = press(`auto-example:${ex.id}`),
+        made = {
+          id: null,
+          text: ex.text,
+          attachments: [],
+          keep_attachments: [],
+          repeat: ex.repeat,
+          match_text: ex.match_text,
+          mode: v().default_mode,
+          choice: autoPicker.choice(),
+          project_id: null,
+          enabled: true
+        };
       return ask(
         "auto",
         "Automations",
-        () =>
-          store.call("save_automation", {
-            id: null,
-            text: ex.text,
-            attachments: [],
-            keep_attachments: [],
-            repeat: ex.repeat,
-            match_text: ex.match_text,
-            mode: v().default_mode,
-            choice: autoPicker.choice(),
-            project_id: null,
-            enabled: true
-          }),
-        ({ automation }, here) => {
+        () => sent.send("save_automation", () => made),
+        (out, here) => {
+          if (!out) return;
+          const { automation } = out;
           if (here) flash = "auto" + automation.id;
           if (here && el) el.scroll.scrollTop = 0;
           toast(`<b>Automation added</b><div class="tr">${esc(whenOf(ex))}</div>`);
@@ -2572,6 +2695,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     if (t.matches("[data-st-rulein]")) {
       if (!ruleForm) return;
       ruleForm.text = t.value;
+      wrote(ruleKey(ruleForm), { text: t.value, refs: [] });
       fitInput(t, 160);
       const b = root.querySelector<HTMLButtonElement>("[data-st-addrule]");
       if (b) b.disabled = !t.value.trim();
@@ -2580,6 +2704,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     if (t.matches("[data-st-autoin]")) {
       if (!newAuto) return;
       newAuto.text = t.value;
+      wrote(autoKey(newAuto), newAuto);
       fitInput(t, 300);
       const b = root.querySelector<HTMLButtonElement>("[data-st-autosave]");
       if (b) b.disabled = !canSave(newAuto);
@@ -2610,15 +2735,21 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
     if (!a) return;
     // 読んでいるあいだに一覧へ戻っても、残した書きかけ（autoKeep）は同じ並びを持っている
     const { refs } = a;
-    await attachTo(
+    const work = attachTo(
       refs,
       files,
       (add) => {
         refs.push(...add);
-        whenTyped(() => isOpen() && newAuto?.refs === refs && render());
+        if (newAuto?.refs === refs) quiet();
       },
       { imagesOnly: true }
     );
+    // 読みはじめたら書きかけ。もう Schedule を押せる
+    if (newAuto?.refs === refs) quiet();
+    await work;
+    // 読めずに何も残らなかったら、書きかけではない
+    if (autoKeep?.refs === refs && !canSave(autoKeep)) autoKeep = null;
+    if (newAuto?.refs === refs) quiet();
   }
   bindMotionCleanup(root);
 
@@ -2641,8 +2772,7 @@ export function initSettings({ root, onOpenThread, onEditProject }: SettingsOpti
       e.preventDefault();
       if (dlg && menu) menu = null;
       else if (dlg) {
-        ruleForm = null;
-        dlg = null;
+        closeRule();
       } else if (navOpen) {
         setNav(false);
         return;

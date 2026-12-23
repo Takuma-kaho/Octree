@@ -69,7 +69,7 @@ function node(live: Node, a: Node, b: Node): void {
     attributes(live, a, b);
     children(live, a, b);
     // 書きはじめた欄の文は、中の文字を直しても変わらない。覚えている文と、見えている文をそろえる
-    if (live instanceof HTMLTextAreaElement && live.value !== b.textContent) live.value = b.textContent;
+    if (live instanceof HTMLTextAreaElement) fillField(live, b.textContent);
   } else if (live instanceof Text && a instanceof Text && b instanceof Text) live.data = b.data;
   else live.parentNode?.replaceChild(document.importNode(b, true), live);
 }
@@ -109,27 +109,45 @@ export function keepFocus(root: HTMLElement, draw: () => void): void {
     next.setSelectionRange(range, end);
 }
 
+// 欄に出ている文を、覚えている文に合わせる。書きかえても、カーソルは後ろの文字の前に残す
+export function fillField(t: HTMLInputElement | HTMLTextAreaElement | null | undefined, text: string): void {
+  if (!t || t.value === text) return;
+  const after = t.value.length - (t.selectionEnd ?? t.value.length);
+  t.value = text;
+  const at = Math.max(0, text.length - after);
+  if (t === document.activeElement) t.setSelectionRange(at, at);
+}
+
 // 日本語の変換中は、入力欄を触らない。確定してから描き直す
-let composing = false;
+let composing: Element | null = null;
 const later = new Set<() => void>();
 export function whenTyped(draw: () => void): void {
-  if (composing) later.add(draw);
+  if (composing?.isConnected) later.add(draw);
   else draw();
 }
+// 変換が終わるまで待つ。終わっていれば、すぐに続ける
+export const typed = (): Promise<void> => new Promise((done) => whenTyped(done));
 if (typeof document !== "undefined") {
-  document.addEventListener("compositionstart", () => void (composing = true), true);
+  const ended = (): void => {
+    composing = null;
+    gone.disconnect();
+    // 確定した文を、画面が受け取ってから
+    setTimeout(() => {
+      if (composing) return;
+      const list = [...later];
+      later.clear();
+      list.forEach((draw) => draw());
+    });
+  };
+  // 変換中の欄がなくなると、終わりの知らせは届かない。待っている描き直しが、ずっと残らないように見張る
+  const gone = new MutationObserver(() => composing?.isConnected || ended());
   document.addEventListener(
-    "compositionend",
-    () => {
-      composing = false;
-      // 確定した文を、画面が受け取ってから
-      setTimeout(() => {
-        if (composing) return;
-        const list = [...later];
-        later.clear();
-        list.forEach((draw) => draw());
-      });
+    "compositionstart",
+    (e) => {
+      composing = e.target instanceof Element ? e.target : null;
+      gone.observe(document, { childList: true, subtree: true });
     },
     true
   );
+  document.addEventListener("compositionend", ended, true);
 }

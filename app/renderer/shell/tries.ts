@@ -1,13 +1,15 @@
-// 送ったのに、まだ答えの届いていないもの（画面詳細設計 1-2）
+// 送ったのに、まだ答えの届いていないもの（画面詳細設計 2-6）
 // 裏は受けたのに答えだけが届かないことがある。同じ文をもう一度送るときに同じ番号（op_id）を渡せば、
 // 裏は2回目を実行せず、はじめの答えを返す。窓を開き直しても続けられるように、窓に残す
 const KEY = "octree.tries.v1";
-interface Try {
+export interface Try {
   id: string;
   // 送る中身の目印。違う中身に同じ番号を使うと、裏が断る（黙って1つになることはない）
   mark: string;
 }
 const all = new Map<string, Try>();
+// 鍵の入った中身。目印だけでも総当たりで当てられるので、窓にも残さない
+const secret = new Set<string>();
 try {
   const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");
   if (typeof saved === "object" && saved !== null)
@@ -19,14 +21,16 @@ try {
 }
 function write(): void {
   try {
-    if (all.size) localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(all)));
+    const keep = [...all].filter(([key]) => !secret.has(key));
+    if (keep.length) localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(keep)));
     else localStorage.removeItem(KEY);
   } catch {
     // 残せなくても、この窓を開いているあいだは覚えている
   }
 }
 // 添付は大きいので、中身そのものは残さない
-function markOf(text: string): string {
+export function markOf(op: string, input: object): string {
+  const text = `${op}:${JSON.stringify(input)}`;
   let a = 0x811c9dc5,
     b = 0x1000193;
   for (let i = 0; i < text.length; i++) {
@@ -38,18 +42,20 @@ function markOf(text: string): string {
 }
 
 export const tries = {
-  // key：どの欄から送るか。again：前にも送った（答えが届いていない）ものか
-  take(key: string, op: string, input: object): { id: string; again: boolean } {
-    const mark = markOf(`${op}:${JSON.stringify(input)}`),
-      before = all.get(key);
-    if (before?.mark === mark) return { id: before.id, again: true };
-    const id = `ui_${crypto.randomUUID()}`;
-    all.set(key, { id, mark });
+  // key：どの欄から送ったか
+  last: (key: string): Try | undefined => all.get(key),
+  keep(key: string, sent: Try, hasSecret = false): void {
+    if (hasSecret) secret.add(key);
+    all.set(key, sent);
     write();
-    return { id, again: false };
   },
   // 答えが届いた、または、書いた文を消した。次に送るものは、同じ文でも別のもの
-  forget(key: string): void {
-    if (all.delete(key)) write();
+  // id を渡したら、その番号のときだけ（あとから送ったものの番号は消さない）
+  forget(key: string, id = all.get(key)?.id): void {
+    if (all.get(key)?.id === id && all.delete(key)) write();
+  },
+  // もう送り直すことのないものを捨てる
+  prune(stays: (key: string) => boolean): void {
+    for (const key of [...all.keys()]) if (!stays(key)) tries.forget(key);
   }
 };

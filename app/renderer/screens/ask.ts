@@ -10,7 +10,7 @@
 // - マイク：押すと赤くなって白い棒が振れる。もう一度押すと、聞き取った文が入力欄に入る（欄の形は変わらない）
 // 会話そのもの（問い、答え、止めたところ）は裏が持つ。ここが持つのは、どこまで見せたかと、書きかけだけ
 import type { AskTurn, ItemDetail, ItemSummary } from "@shared/model/item";
-import { once, store } from "../store";
+import { isRunning as isBusy, once, store } from "../store";
 import { captureSegs, playSegs } from "../shell/seg";
 import { HEARD } from "../data/labels";
 import {
@@ -29,13 +29,16 @@ import {
   streamIn,
   haltBtn
 } from "../shell/agent-ui";
-import { allRead, attachTo, isReading } from "../shell/attach";
-import { draftOf, dropSent, setDraft } from "../shell/drafts";
+import { attachTo } from "../shell/attach";
+import { draftBox, draftOf, setDraft } from "../shell/drafts";
 import { copyText, esc, fieldAt, hits, inputAt, near, need, targetOf } from "../shell/dom";
 import { failed } from "../shell/failure";
-import { frontOf, onKeys } from "../shell/front";
-import { keepFocus, paint, repaint, whenTyped } from "../shell/paint";
+import { frontOf, onKeys, whenCovered } from "../shell/front";
+import { fillField, keepFocus, paint, repaint, typed, whenTyped } from "../shell/paint";
 import { isSendKey } from "../shell/prefs";
+import { hold, isReading, press, type Box } from "../shell/send";
+import { tries } from "../shell/tries";
+import { here } from "../shell/turn";
 import {
   composerHtml as composer,
   toAttachment,
@@ -130,7 +133,7 @@ export function initAsk({
   let shownMenu: MenuKey = null;
   let opts: (PinRef | ArtRef)[] = [];
   const picker = createModelPicker(); // モデル・速さ・許可（新しいスレッドと同じ部品）
-  let rec: { hold: boolean } | null = null; // 聞き取り中：{ hold }（スペースを押している間だけなら hold）
+  let rec: { hold: boolean; unwatch: () => void } | null = null; // 聞き取り中：{ hold }（スペースを押している間だけなら hold）
   let popin = false; // 聞き取った文が入った直後だけ、入力欄をふわっとさせる
   let thinkTimer = 0;
 
@@ -139,6 +142,15 @@ export function initAsk({
   const refsOf = (x: ItemSummary): Ref[] => freshRefs(draftOf(key(x)).refs);
   const textOf = (x: ItemSummary): string => draftOf(key(x)).text;
   const openFor = (id: string): boolean => item()?.id === id && isShown();
+  // 見えている欄は、描いたときの案件のもの。次の案件を待っているあいだに書いた文も、そちらに残す
+  let drawnFor: ItemSummary | null = null;
+  const field = (): HTMLTextAreaElement | null => el.querySelector<HTMLTextAreaElement>("[data-askin]");
+  const boxOf = (x: ItemSummary): Box =>
+    draftBox(key(x), ({ text }) => {
+      if (drawnFor?.id === x.id) fillField(field(), text);
+    });
+  // この画面で、押したあとに変わったら「触った」と見なすもの
+  const look = (): unknown[] => [item()?.id, isShown(), menu, rec];
 
   // ---------- 見せ方を、届いたものに合わせる ----------
   function play(t: AskTurn): Play {
@@ -222,6 +234,7 @@ export function initAsk({
     return turns(x).at(-1)?.state === "stopped" ? haltBtn(true, "ak-send", "data-ak-halt") : "";
   }
   async function halt(x: ItemSummary): Promise<void> {
+    const stay = here(look);
     const run = running(x),
       last = turns(x).at(-1);
     if (run.length) {
@@ -233,11 +246,12 @@ export function initAsk({
       run.forEach((t) => halted(play(t)));
       await Promise.all(shown.map((s) => store.call("stop_ask", s)));
     } else if (last?.state === "stopped") await store.call("resume_ask", { turn_id: last.id });
-    if (item()?.id === x.id) {
+    whenTyped(() => {
+      if (item()?.id !== x.id) return;
       sync(x);
-      render();
-      focus();
-    }
+      render(!stay());
+      if (stay()) focus();
+    });
   }
   // 描き直さずに、送るの場所だけを合わせる（文字を打っているとき・絵を描き始めたときと描き終えたとき）
   function syncSend(x: ItemSummary): void {
@@ -317,7 +331,7 @@ export function initAsk({
     if (x && x.id !== lastId) {
       lastId = x.id;
       menu = null;
-      rec = null;
+      dropRec();
       if (!picker.model) picker.start(store.data.settings.default_model);
     }
   }
@@ -328,6 +342,7 @@ export function initAsk({
     if (!x) return;
     syncItem();
     sync(x);
+    drawnFor = x;
     const log = turns(x);
     const active = document.activeElement;
     const hadFocus = !!active && el.contains(active) && active.matches("[data-askin]");
@@ -335,18 +350,22 @@ export function initAsk({
     const box0 = el.querySelector<HTMLElement>(".ak-msgs");
     const atEnd = !box0 || box0.scrollHeight - box0.scrollTop - box0.clientHeight < 60;
     const top = box0?.scrollTop ?? 0;
-    (quiet ? repaint : paint)(
-      el,
-      `
+    const html = `
       <div class="ask-h">${headExtra()}<b>Ask</b><span class="grow"></span><button type="button" class="chrome-btn" data-ak-new aria-label="New conversation" title="New conversation">${IC.edit}</button><button type="button" class="chrome-btn" data-closeask aria-label="Close" title="Close  Esc">${IC.close}</button></div>
       <div class="ak-msgs">${log.length ? log.map((t, i) => turnHtml(x, t, i === log.length - 1)).join("") : emptyHtml(x)}</div>
-      ${composerHtml(x)}`
-    );
+      ${composerHtml(x)}`;
+    if (quiet)
+      keepFocus(el, () => {
+        repaint(el, html);
+        // 送ったあとなど、前に描いた文と同じでも、見えている文が違うことがある
+        fillField(field(), textOf(x));
+      });
+    else paint(el, html);
     playSegs(el, prev);
     hydrateGen(x);
     const box = need(el, ".ak-msgs");
     box.scrollTop = quiet && !atEnd ? top : box.scrollHeight;
-    const t = el.querySelector<HTMLElement>("[data-askin]");
+    const t = field();
     if (t) {
       fit(t);
       if (popin) {
@@ -382,7 +401,7 @@ export function initAsk({
 
   // すぐに移す。少しでも遅れると、続けて押した Esc が、欄ではなく画面を閉じる
   function focus(): void {
-    const t = el.querySelector<HTMLTextAreaElement>("[data-askin]");
+    const t = field();
     if (!t) return;
     t.focus();
     t.setSelectionRange(t.value.length, t.value.length);
@@ -471,47 +490,46 @@ export function initAsk({
   }
 
   // 断られたら、書いた文はそのまま残る
-  function send(text: string, again?: AskTurn): void {
+  // from：欄に書いた文か、例の問いか、やり直す答えか。待ったあとで、文をくらべて決めない
+  function send(from: "field" | { chip: string } | { again: AskTurn }): void {
     const x = item();
     if (!x) return;
     const box = key(x),
-      question = again ? again.question : text.trim();
-    if (!question && !refsOf(x).length && !again && !isReading(box)) return;
+      again = typeof from === "object" && "again" in from ? from.again : null,
+      isField = from === "field";
+    if (isBusy(box) || (isField && !textOf(x).trim() && !refsOf(x).length && !isReading(box))) return;
     const choice = picker.choice();
-    let refs: Ref[] = [];
-    void once(box, async () => {
-      if (!again) {
-        // 読んでいる途中のファイルも、一緒に送る。読めなければ、文も残して送らない
-        if (!(await allRead(box))) return undefined;
-        refs = item()?.id === x.id ? refsOf(x) : draftOf(box).refs;
-        if (!question && !refs.length) return undefined;
-      }
-      return store.send(
-        "ask",
-        {
-          item_id: x.id,
-          question,
-          attachments: refs.map(toAttachment),
-          choice,
-          replace_turn_id: again?.id ?? null
-        },
-        // やり直しと例の問いは、欄に書いた文とは別に送るもの
-        again ? `${box}:${again.id}` : text === textOf(x) ? box : `${box}:chip`
-      );
-    }).then(
+    // メニューと聞き取りは、押したときに閉じる。待ったあとに開いているものは、あとから開いたもの
+    if (menu || rec) {
+      menu = null;
+      dropRec();
+      render();
+    }
+    const stay = here(look);
+    const sent = isField
+      ? press(boxOf(x), { refs: refsOf(x), stay })
+      : press(again ? `${box}:${again.id}` : `${box}:chip`, { stay });
+    const question = isField ? sent.text.trim() : again ? again.question : "chip" in from ? from.chip : "";
+    void once(box, () =>
+      sent.send("ask", (refs) => ({
+        item_id: x.id,
+        question,
+        attachments: refs.map(toAttachment),
+        choice,
+        replace_turn_id: again?.id ?? null
+      }))
+    ).then(
       (out) => {
         if (!out) return;
-        // 待っているあいだに書きはじめた次の問いは、欄に残す
-        if (!again) dropSent(box, { text, refs });
-        menu = null;
-        rec = null;
         const p = plays.get(out.turn.id);
         if (again && p) p.shownAi = false;
-        if (!openFor(x.id)) return;
-        // できごとのほうが先に届いて、もう出ているときは、丸ごと描き直さない（出たときの動きが切れるため）
-        const drawn = !again && !!p?.shownMe;
-        render(drawn);
-        if (drawn) toEnd();
+        whenTyped(() => {
+          if (!openFor(x.id)) return;
+          // できごとのほうが先に届いて、もう出ているときは、丸ごと描き直さない（出たときの動きが切れるため）
+          const drawn = !again && !!p?.shownMe;
+          render(drawn || !sent.untouched());
+          if (drawn) toEnd();
+        });
       },
       failed(x.title, { engine: choice.engine })
     );
@@ -529,7 +547,8 @@ export function initAsk({
     const x = item();
     if (!x) return;
     // 読んでいるあいだにほかへ移っても、つけた欄に入れる
-    const box = key(x);
+    const box = key(x),
+      stay = here(look);
     await attachTo(
       box,
       files,
@@ -537,8 +556,8 @@ export function initAsk({
         setDraft(box, { refs: [...draftOf(box).refs, ...add] });
         whenTyped(() => {
           if (!openFor(x.id)) return;
-          render();
-          focus();
+          render(true);
+          if (stay()) focus();
         });
       },
       { imagesOnly: true }
@@ -553,21 +572,29 @@ export function initAsk({
   function useAsReply(turn_id: string): void {
     const x = item();
     if (!x) return;
+    const stay = here(look);
+    // 待っているあいだにほかの欄に書きはじめていたら、その文を上書きしない
     store.call("use_as_reply", { turn_id }).then(({ body, target }) => {
-      if (openFor(x.id)) onPromote(body, target === "draft");
+      if (openFor(x.id) && stay()) onPromote(body, target === "draft");
     }, failed(x.title));
   }
 
   // ---------- 聞き取り（入力欄の形は変えない） ----------
   function startRec({ hold = false }: { hold?: boolean } = {}): void {
     if (rec || !item()) return;
-    rec = { hold };
+    // 検索などを重ねたら、その場でやめる。押しているあいだだけの録音は、メニューでもやめる
+    rec = { hold, unwatch: whenCovered(() => stopRec(false, false), hold) };
     menu = null;
     render();
   }
-  function stopRec(insert = true): void {
-    if (!rec) return;
+  function dropRec(): void {
+    rec?.unwatch();
     rec = null;
+  }
+  // back：カーソルを欄に戻す（何かが手前に出てやめたときは、戻さない）
+  function stopRec(insert = true, back = true): void {
+    if (!rec) return;
+    dropRec();
     const x = item();
     if (insert && x) {
       const heard = ask(x)?.suggestions[0] || HEARD.reply,
@@ -575,8 +602,8 @@ export function initAsk({
       setDraft(key(x), { text: d ? `${d.trimEnd()} ${heard}` : heard });
       popin = true;
     }
-    render();
-    focus();
+    render(!back);
+    if (back) focus();
   }
 
   // ---------- 操作 ----------
@@ -585,20 +612,35 @@ export function initAsk({
     const x = item();
     if (!t || !x) return;
     if (t.closest("[data-ak-new]")) {
-      return void once(key(x), () => store.call("reset_ask", { item_id: x.id })).then(async (out) => {
-        if (!out) return;
-        setDraft(key(x), { text: "", refs: [] });
-        // 裏はもう消した。取り直せなくても、できごとで描き直される
-        await store.load(x.id).catch(() => {});
-        if (!openFor(x.id)) return;
-        render();
-        focus();
-      }, failed(x.title));
+      if (isBusy(key(x))) return;
+      const stay = here(look),
+        held = hold(boxOf(x));
+      return void once(key(x), () => store.call("reset_ask", { item_id: x.id }))
+        .then(async (out) => {
+          if (!out) return;
+          await typed();
+          // 消すのは、押したときに書いてあった分だけ
+          held.clear();
+          // 例の問いも、次に押したら新しい会話の問い
+          tries.forget(`${key(x)}:chip`);
+          // 裏はもう消した。取り直せなくても、できごとで描き直される
+          await store.load(x.id).catch(() => {});
+          whenTyped(() => {
+            if (!openFor(x.id)) return;
+            render(!stay());
+            if (stay()) focus();
+          });
+        })
+        .catch(failed(x.title))
+        .finally(held.end);
     }
     const ch = t.closest<HTMLElement>("[data-ak-chip]");
     // 訳した文字ではなく、もとの問いを送る
-    if (ch) return send(ask(x)?.suggestions[[...(ch.parentElement?.children ?? [])].indexOf(ch)] ?? "");
-    if (t.closest("[data-ak-send]")) return send(textOf(x));
+    if (ch) {
+      const chip = ask(x)?.suggestions[[...(ch.parentElement?.children ?? [])].indexOf(ch)];
+      return chip ? send({ chip }) : undefined;
+    }
+    if (t.closest("[data-ak-send]")) return send("field");
     if (t.closest("[data-ak-halt]")) return void once(`halt:${x.id}`, () => halt(x)).catch(failed(x.title));
     if (t.closest("[data-ak-mic]")) return rec ? stopRec(true) : startRec();
     if (t.closest("[data-ak-attach]")) {
@@ -644,11 +686,10 @@ export function initAsk({
       return;
     }
     const rt = t.closest<HTMLElement>("[data-ak-retry]");
-    if (rt)
-      return send(
-        "",
-        turns(x).find((y) => y.id === rt.dataset.akRetry)
-      );
+    if (rt) {
+      const again = turns(x).find((y) => y.id === rt.dataset.akRetry);
+      return again ? send({ again }) : undefined;
+    }
     const us = t.closest<HTMLElement>("[data-ak-use]");
     if (us) return useAsReply(us.dataset.akUse ?? "");
     if (menu && !t.closest(".ak-tray, .ak-pop")) {
@@ -673,9 +714,10 @@ export function initAsk({
   el.addEventListener("input", (e) => {
     const t = fieldAt(e, "input, textarea");
     const x = item();
-    if (!x || !t) return;
+    if (!t) return;
+    if (t.matches("[data-askin]") && drawnFor) setDraft(key(drawnFor), { text: t.value });
+    if (!x) return;
     if (t.matches("[data-askin]")) {
-      setDraft(key(x), { text: t.value });
       fit(t);
       syncSend(x);
       if (e instanceof InputEvent && e.inputType === "insertText" && e.data === "@") {
@@ -686,7 +728,7 @@ export function initAsk({
       if (menu === "tray")
         whenTyped(() => {
           menu = null;
-          keepFocus(el, () => render(true));
+          render(true);
         });
       return;
     }
@@ -747,7 +789,7 @@ export function initAsk({
       } else onClose();
     } else if (at === "screen" && isSendKey(e)) {
       e.preventDefault();
-      send(t.value);
+      send("field");
     }
   });
 
@@ -770,7 +812,7 @@ export function initAsk({
       return true;
     },
     leave() {
-      rec = null;
+      dropRec();
       menu = null;
     }
   };

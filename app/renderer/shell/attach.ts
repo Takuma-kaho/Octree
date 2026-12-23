@@ -1,17 +1,13 @@
 // 選んだ・貼りつけた・落としたファイルを読んで、入力欄につける
-// 読み終わる前に送ると、ファイルだけが抜ける。送る前に、その欄で読んでいるものを全部待つ（画面詳細設計 1-2）
+// 読み終わる前に送ると、ファイルだけが抜ける。どの欄で読んでいるかを shell/send に伝え、送る前に待ってもらう
 import type { FileRef } from "./composer";
 import { failed } from "./failure";
+import { readFor } from "./send";
 import { toast } from "./toast";
 
 const LIMIT = 10 * 1024 * 1024;
-// 欄（書きかけの名前か、作っている自動の作業）ごとの、読んでいるところ。全部読めたかを返す
-const reading = new Map<unknown, Set<Promise<boolean>>>();
 
-export const isReading = (owner: unknown): boolean => reading.has(owner);
-export const allRead = async (owner: unknown): Promise<boolean> =>
-  (await Promise.all([...(reading.get(owner) ?? [])])).every(Boolean);
-
+// owner：つける欄（書きかけの名前か、作っている自動の作業）。
 // add：読めたものを、欄に足す。読めなかったものは知らせて、ほかはそのまま足す
 export async function attachTo(
   owner: unknown,
@@ -34,13 +30,9 @@ export async function attachTo(
   ).then((refs) => {
     const got = refs.filter((r) => r !== null);
     if (got.length) add(got);
-    return got.length === refs.length;
+    return got.length === refs.length ? got : null;
   });
-  const mine = reading.get(owner) ?? new Set();
-  reading.set(owner, mine.add(work));
-  await work.catch(() => {});
-  mine.delete(work);
-  if (!mine.size) reading.delete(owner);
+  await readFor(owner, work);
 }
 // 画像として出せない形式（GIF など）は、ファイルとして付ける（ファイル仕様書）
 async function read(f: File): Promise<FileRef> {

@@ -6,8 +6,11 @@ import { once, store } from "../store";
 import { esc, inputAt, near, need, targetOf } from "./dom";
 import { failed } from "./failure";
 import { onKeys } from "./front";
+import { whenTyped } from "./paint";
+import { press } from "./send";
 import { PROJ_COLORS, PROJ_ICONS, projMark, safeColor } from "./project-mark";
 import { toast } from "./toast";
+import { tries } from "./tries";
 
 const ARCH =
   '<svg viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="3" rx="1"/><path d="M3.5 6v6.5h9V6M6.5 8.5h3"/></svg>';
@@ -139,6 +142,7 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
     }
   };
   function close(): void {
+    if (st) tries.forget(keyOf(st));
     st = null;
     ctx = null;
     anchor?.classList.remove("is-editing");
@@ -199,12 +203,22 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
   }
 
   // 新しいフォルダを先に作り、できた場所でプロジェクトを残す。途中でだめなら、小窓は開いたまま
+  // 残すのは、押したときのもの。待っているあいだに直していたら、小窓を閉じずに、続きの直しにする
+  const keyOf = (p: DraftProject): string => `project:${p.id ?? "new"}`;
   async function save(): Promise<void> {
     const cur = st;
     if (!cur?.name.trim()) return;
+    const sent = press(keyOf(cur)),
+      { id, color, icon } = cur,
+      name = cur.name.trim(),
+      folders = [...cur.folders];
+    const look = (): unknown[] => [cur.name, cur.color, cur.icon, cur.folders.length, ...cur.folders];
+    const before = look(),
+      changed = (): boolean => look().length !== before.length || look().some((x, i) => x !== before[i]);
+    const redraw = (): void => whenTyped(() => st === cur && render());
     const made: string[] = [];
     try {
-      for (const f of cur.folders) {
+      for (const f of folders) {
         if (!f.isNew) continue;
         const { path } = await store.call("create_folder", {
           name: f.path.split("/").pop() ?? "",
@@ -216,22 +230,24 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
         made.push(path);
       }
     } catch {
-      if (st === cur) render();
-      return void toast(cur.name.trim(), "Couldn’t create the folder");
+      redraw();
+      return void toast(name, "Couldn’t create the folder");
     }
     try {
-      await store.call("save_project", {
-        id: cur.id,
-        name: cur.name.trim(),
-        color: cur.color,
-        icon: cur.icon,
-        folders: cur.folders.map((f) => f.path)
-      });
+      const out = await sent.send("save_project", () => ({
+        id,
+        name,
+        color,
+        icon,
+        folders: folders.map((f) => f.path)
+      }));
+      if (st === cur && !changed()) close();
+      else if (out) cur.id = out.project.id;
+      redraw();
     } catch (error) {
-      if (st === cur) render();
-      return failed(cur.name.trim())(error);
+      redraw();
+      return failed(name)(error);
     }
-    if (st === cur) close();
     // 新しく作ったフォルダ（git の準備まで）。GitHub にも作るなら非公開で
     if (made[0]) toast(`Created ${made[0]}`, cur.gh ? "Also on GitHub · Private" : "Ready to use with Git");
   }
@@ -242,7 +258,7 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
     const picked = await once("folder", () => store.call("choose_folder", {})).catch(() => undefined);
     if (!cur || st !== cur || !picked?.path) return;
     if (!cur.folders.some((f) => f.path === picked.path)) cur.folders.push({ path: picked.path });
-    render();
+    whenTyped(() => st === cur && render());
   }
   // 同じ名前のフォルダを2つ作らないように、後ろに番号を付ける
   function newFolder(cur: DraftProject): string {
@@ -285,6 +301,7 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
     const t = inputAt(e, "[data-pe-name]");
     if (!t || !st) return;
     st.name = t.value;
+    if (!t.value) tries.forget(keyOf(st));
     const b = layer.querySelector<HTMLButtonElement>("[data-pe-save]");
     if (b) b.disabled = !st.name.trim();
   });

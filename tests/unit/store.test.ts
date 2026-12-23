@@ -295,35 +295,50 @@ describe("画面の写し（store）", () => {
     await flush();
   });
 
-  it("答えが届かなかったものは、同じ番号で送り直し、いまの中身を取り直す", async () => {
-    const { store, ready, answer, waiting, flush } = harness();
+  it("送り直したものは、同じ番号で渡し、はじめの答えではなく、いまの中身を写しに入れる", async () => {
+    const { store, ready, answer, waiting } = harness();
     await ready();
     const input = { item_id: "itm_P01", body: "続けて", attachments: [], choice: CHOICE };
-    const lose = async (work: Promise<unknown>): Promise<string | undefined> => {
-      const failed = expect(work).rejects.toThrow("lost");
-      const sent = waiting.shift();
-      sent?.fail(new Error("lost"));
-      await failed;
-      return sent?.op_id;
-    };
-    const first = await lose(store.send("reply_thread", input, "thread:itm_P01"));
-    expect(first).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
-    // 書きかえた文は、別のもの
-    const other = await lose(store.send("reply_thread", { ...input, body: "やめて" }, "thread:itm_P01"));
-    expect(other).not.toBe(first);
-    const again = store.send("reply_thread", { ...input, body: "やめて" }, "thread:itm_P01");
-    expect(waiting[0]?.op_id).toBe(other);
+    const again = store.send("reply_thread", input, "ui_1", true);
+    expect(waiting[0]?.op_id).toBe("ui_1");
     // はじめに受けたときの答え。そのあとに終わっている
     await answer({ item: change("itm_P01", { work_state: "working" }), message: source.P01.messages[0] });
     expect(waiting.map((w) => w.op)).toEqual(["get_item"]);
     await answer({ ...source.P01, item: change("itm_P01", { state: "done", work_state: null }) });
     await again;
     expect(store.item("itm_P01")?.state).toBe("done");
-    // 答えが届いたあとの同じ文は、新しく送る
-    void store.send("reply_thread", { ...input, body: "やめて" }, "thread:itm_P01");
-    expect(waiting[0]?.op_id).not.toBe(other);
-    waiting.shift()?.done({ item: change("itm_P01", {}) });
+    // 一覧に並ぶものは、もう届いている新しいほうを残す
+    const [rule] = store.data.rules;
+    if (!rule) throw Error("rule");
+    const saved = store.send("save_rule", { id: null, text: rule.text, enabled: true }, "ui_2", true);
+    await answer({ rule: { ...rule, text: "前の文" } });
+    await saved;
+    expect(store.data.rules[0]?.text).toBe(rule.text);
+  });
+
+  it("送る前に確かめるときは、取りに行くあいだに変わったら取り直し、取り直せなければ失敗する", async () => {
+    const { store, ready, answer, waiting, send, flush } = harness();
+    await ready();
+    const open = store.load("itm_D01");
+    await answer(source.D01);
+    await open;
+    const draft = (body: string): ItemDetail => ({ ...source.D01, rule_note: body }) as ItemDetail;
+    // 待つあいだに変わり、その取り直しだけが失敗した
+    const lost = store.confirm("itm_D01");
+    const result = expect(lost).rejects.toThrow("lost");
+    send({ type: "item.detail_changed", item_id: "itm_D01" });
+    waiting.splice(1, 1)[0]?.fail(new Error("lost"));
     await flush();
+    await answer(draft("前の中身"));
+    waiting.shift()?.fail(new Error("lost"));
+    await result;
+    // 変わらなくなった答えを返す
+    const ok = store.confirm("itm_D01");
+    send({ type: "item.detail_changed", item_id: "itm_D01" });
+    await answer(draft("前の中身"));
+    await answer(draft("いまの中身"));
+    if (waiting.length) await answer(draft("いまの中身"));
+    expect(await ok).toEqual(draft("いまの中身"));
   });
 
   it("同じ id の1通は、足さずに入れ替える", async () => {
