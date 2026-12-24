@@ -148,6 +148,7 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
         p.kind = "reply";
         p.outcome = "sent";
       }
+      if (kind === "comment" && op.name === "decide") p.body = op.input.draft_body?.trim() || draft?.body;
       if (kind === "merge") p.outcome = "merged";
       if (kind === "post") {
         p.outcome = "posted";
@@ -349,7 +350,12 @@ function send(
   if (services(db).hub && (!target || (p.external === "send_reply" && !target.to.length)))
     fail("invalid_request");
   insert(db, "outbound", {
-    destination: target,
+    destination: target
+      ? {
+          ...target,
+          through: one(db, "SELECT coalesce(max(seq),0) n FROM messages WHERE item_id=?", item.id)?.n
+        }
+      : null,
     id: key,
     item_id: item.id,
     decision_id: decisionId,

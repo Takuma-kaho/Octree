@@ -44,7 +44,9 @@ const payload = z.object({
 });
 export function liveSender(db: Db, outside: Outside): Sender {
   function deliver(key: string, method: "lookup" | "send") {
-    const send = required(one(db, "SELECT * FROM outbound WHERE idempotency_key=? AND state='sending'", key));
+    const send = required(
+      one(db, "SELECT * FROM outbound WHERE idempotency_key=? AND state IN ('waiting','sending')", key)
+    );
     const { service, auth } = account(db, String(send.connector_id));
     const data = payload.parse(json(send.payload));
     const action = data.option_id

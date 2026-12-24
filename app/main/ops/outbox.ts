@@ -130,8 +130,7 @@ function prepare(ctx: Context, owner: string) {
     .object({
       item_id: z.string().optional(),
       message_id: z.string().optional(),
-      outbound_id: z.string().optional(),
-      stopped: z.literal(1).optional()
+      outbound_id: z.string().optional()
     })
     .parse(json(effect.payload));
   if (effect.kind === "demo_arrival") {
@@ -191,8 +190,9 @@ function prepare(ctx: Context, owner: string) {
     complete(db, key, owner, "cancelled", now);
     return true;
   }
-  update(db, "outbound", String(send.id), { state: "sending" });
-  return { key, send, stopped: payload.stopped };
+  // 初回の照合中は、まだ渡していないので接続解除や停止で取り消せる。
+  if (!services(db).hub) update(db, "outbound", String(send.id), { state: "sending" });
+  return { key, send };
 }
 
 // 処理ロジック5-2。送信の前後でコミットを分け、期限切れの担当者には結果を書かせない。
@@ -228,7 +228,7 @@ export function processOne(ctx: Context, sender: Sender, clock: () => number) {
   const owns = () =>
     !timedOut &&
     db.isOpen &&
-    clock() < now + 30000 &&
+    clock() < now + 25000 &&
     !!one(
       db,
       `SELECT 1 FROM effect_outbox e,items i,connectors c WHERE e.id=? AND e.status='running' AND e.lease_owner=? AND i.id=? AND i.deleted_at IS NULL AND c.id=? AND c.secret_ref IS ?`,
@@ -273,9 +273,16 @@ export function processOne(ctx: Context, sender: Sender, clock: () => number) {
       }
       if (external && hub) {
         recordSent(db, send, external, now);
-        if (one(db, "SELECT 1 FROM items WHERE id=? AND unread", itemId))
+        const fresh = one(
+          db,
+          `SELECT seq FROM messages WHERE item_id=? AND author_kind='person' AND seq>json_extract(?, '$.through') ORDER BY seq LIMIT 1`,
+          itemId,
+          send.destination!
+        );
+        if (fresh)
           update(db, "items", itemId, {
             state: "needs_decision",
+            current_from_seq: fresh.seq,
             outcome: null,
             ai_line: null,
             prep: "none",
@@ -327,6 +334,7 @@ export function processOne(ctx: Context, sender: Sender, clock: () => number) {
       });
       return;
     }
+    if (hub) update(db, "outbound", String(send.id), { state: "sending" });
     const result = sender.send({
       idempotency_key: token,
       connector_id: String(send.connector_id),

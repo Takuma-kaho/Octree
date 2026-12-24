@@ -154,14 +154,14 @@ export function intake(ctx: Context, key: string, service: LiveService, x: Incom
     });
   run(
     db,
-    "UPDATE conversations SET url=?,subject=?,reply=?,archived=0,attempts=0,retry_at=0 WHERE item_id=?",
+    "UPDATE conversations SET url=?,subject=?,reply=?,attempts=0,retry_at=0 WHERE item_id=?",
     x.url,
     x.title,
     x.reply ? JSON.stringify(x.reply) : null,
     item
   );
   if (pending(db, item)) {
-    update(db, "items", item, { unread: true, arrived_at: last.at });
+    update(db, "items", item, base);
     changed(ctx, item, true);
     return;
   }
@@ -171,7 +171,11 @@ export function intake(ctx: Context, key: string, service: LiveService, x: Incom
   run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", item);
   run(db, "UPDATE conversations SET routine_body=NULL WHERE item_id=?", item);
   if (old?.state === "done") {
-    run(db, "DELETE FROM messages WHERE item_id=? AND kind='draft'", item);
+    run(
+      db,
+      "DELETE FROM messages WHERE item_id=? AND kind='draft' AND author_kind!='user' AND body=original_body",
+      item
+    );
     run(
       db,
       "UPDATE undo_changes SET undone_at=? WHERE item_id=? AND undone_at IS NULL AND until>? AND json_extract(previous,'$.item.state')='needs_decision'",
