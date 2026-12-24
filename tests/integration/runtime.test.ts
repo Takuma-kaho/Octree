@@ -200,6 +200,7 @@ it("頼む、流れる、確認、答える、停止、移動、再開、返信�
   expect(b.answers).toHaveLength(0);
   await b.tick(1);
   expect(b.answers).toEqual([[t.id, "p1", "allow_once"]]);
+  expect(t.detail().item.priority).toBe("medium");
   await b.tick(-1);
   expect(b.invoke("undo", { undo_id: result.undo!.id })).toMatchObject({
     ok: false,
@@ -851,4 +852,67 @@ it("ブラウザの確認には開く先だけを出す", async () => {
     tool: { ...tool, browser: { action: "open", host: "example.com" } }
   });
   expect(t.detail().proposal?.question).toBe("Open example.com?");
+});
+
+it("任せた報告だけ優先度を採用し、完了時も保つ", async () => {
+  const b = fixture();
+  for (const priority of [null, "low"] as const) {
+    const t = b.start({ priority });
+    await b.tick();
+    const agent = { actor: "agent", id: t.id } as const;
+    expect(b.invoke("post_update", { body: "報告", priority: "high" }, agent).ok).toBe(true);
+    expect(t.detail().item.priority).toBe(priority ?? "high");
+    expect(b.invoke("post_update", { body: "追記" }, agent).ok).toBe(true);
+    t.emit(done);
+    expect(t.detail().item.priority).toBe(priority ?? "medium");
+  }
+});
+it("本人が変更したら次の判断依頼でも上書きしない", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  const ask = (key: string) =>
+    b.invoke(
+      "ask_decision",
+      {
+        request_key: key,
+        question: "進める？",
+        priority: "urgent",
+        options: [
+          { label: "はい", next_state: "in_progress" },
+          { label: "いいえ", next_state: "done" }
+        ]
+      },
+      { actor: "agent", id: t.id }
+    );
+  expect(ask("a").ok).toBe(true);
+  expect(t.detail().item.priority).toBe("urgent");
+  b.call("set_priority", { ...t.key, priority: "low" });
+  expect(ask("b").ok).toBe(true);
+  expect(t.detail().item.priority).toBe("low");
+});
+
+it("完了から10分と会話の終了を待ち、返信時は最新の場所から作り直す", async () => {
+  const b = fixture(),
+    t = b.start({ mode: "background" });
+  const removed: string[] = [];
+  b.live.workspaces.removeCopy = (path, unused) => {
+    expect(unused?.()).toBe(true);
+    removed.push(path);
+    return Promise.resolve(true);
+  };
+  await b.tick();
+  t.emit(done);
+  await b.tick(599999);
+  expect(removed).toEqual([]);
+  await b.tick(1);
+  expect(b.closed).toContain(t.id);
+  await b.tick(60000);
+  expect(removed).toEqual(["/copy"]);
+  b.live.workspaces.createCopy = (folder) => Promise.resolve({ path: folder + "/fresh", branch: "tmp" });
+  b.call("reply_thread", { ...t.key, body: "続き", choice, attachments: [] });
+  await b.tick();
+  expect(b.opens.at(-1)?.cwd).toBe("~/Developer/kissa-minato/fresh");
+  const first = b.prompts.at(-1)?.[0];
+  expect(first?.type === "text" && first.text).toContain("recreated");
 });

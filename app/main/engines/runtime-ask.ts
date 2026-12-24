@@ -29,7 +29,8 @@ export function consultations(
   host: EngineHost,
   workspaces: Workspaces,
   write: (fn: (ctx: Context) => void) => void,
-  reason: (code: unknown) => string
+  reason: (code: unknown) => string,
+  waitForCopy: (path: unknown) => Promise<void> | undefined
 ) {
   const active = new Map<string, Answer>();
   const closing = new Map<string, Promise<void>>();
@@ -108,6 +109,11 @@ export function consultations(
         await closing.get(key);
         if (!valid(key, a)) return;
         const d = detail(db, required(itemRow(db, item)));
+        const waiting = waitForCopy(
+          one(db, "SELECT copy_path FROM runs WHERE id=?", d.run?.id ?? null)?.copy_path
+        );
+        if (waiting) await waiting;
+        if (!valid(key, a)) return;
         const row = required(
           one(
             db,
@@ -205,6 +211,7 @@ export function consultations(
   };
   return {
     ask,
+    busy: (): boolean => active.size + closing.size > 0,
     receive,
     stopAsk(key: string) {
       const answer =

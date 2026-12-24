@@ -122,7 +122,7 @@ export function permission(ctx: Context, s: Stream, e: PermissionEvent) {
     item_id: s.item,
     run_id: s.run,
     kind: e.kind,
-    detail: { text },
+    detail: { text, temporary_high: true },
     engine_options,
     state: "pending",
     created_at: now
@@ -141,7 +141,6 @@ export function permission(ctx: Context, s: Stream, e: PermissionEvent) {
   update(db, "items", s.item, {
     state: "needs_decision",
     work_state: null,
-    priority: getItem(db, s.item).priority === "urgent" ? "urgent" : "high",
     unread: true,
     prep: "proposed",
     reason: "decision_needed",
@@ -200,7 +199,8 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
   const item = getItem(db, s.item);
   const pending = one(db, "SELECT 1 FROM proposals WHERE item_id=? AND state='open'", s.item);
   const background = item.mode === "background" && !error;
-  const notify = !error && (item.mode === "act_and_notify" || (!pending && hasRunOutput(db, s.run, s.since)));
+  const reported = hasRunOutput(db, s.run, s.since);
+  const notify = !error && (item.mode === "act_and_notify" || (!pending && reported));
   const last = display(s.cwd, s.last).trim() || "Done";
   const issue = error && failure(ctx, s, error);
   const schedule = issue?.actions.find(({ recovery }) => recovery.kind === "schedule")?.recovery;
@@ -325,7 +325,7 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
     outcome: background ? "ran_in_background" : null,
     reason: error ? "review_needed" : notify || background ? "fyi" : "decision_needed",
     prep: !notify && !background ? "proposed" : "none",
-    priority: notify ? "low" : item.priority,
+    ...(notify && !reported && item.priority_source === "ai" ? { priority: "low" } : {}),
     state_changed_at: now
   });
   changed(ctx, s.item, true);
