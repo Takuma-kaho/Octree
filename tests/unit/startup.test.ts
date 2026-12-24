@@ -19,6 +19,7 @@ vi.mock("electron", () => ({
   },
   session: { defaultSession: { setPermissionRequestHandler: vi.fn() } },
   BrowserWindow: {},
+  safeStorage: {},
   dialog: { showErrorBox },
   ipcMain: { handle }
 }));
