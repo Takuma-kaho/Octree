@@ -13,6 +13,7 @@ import { keepFocus } from "../shell/paint";
 import { sourceMark } from "../shell/sidebar-nav";
 import { appMark } from "../shell/app-mark";
 import { mountScenery } from "../shell/scenery";
+import { lake } from "../shell/scenes/lake";
 import { prefs } from "../shell/prefs";
 
 const OK = ic('<path d="M3.5 8.5l3 3 6-7"/>'),
@@ -43,7 +44,7 @@ export function initWelcome({ root, onConnect, onDone }: WelcomeOptions): Welcom
   };
   const host = document.createElement("div");
   host.className = "wl-scene";
-  const scene = mountScenery(host, "elder"); // 練習の最後の「大きな木」の続き
+  const scene = mountScenery(host, lake);
   const ready = '<span class="wl-ok">' + OK + "Ready</span>";
   const before = new Set(store.data.connectors.map((c) => c.id));
   const linked = (src: Service): boolean =>

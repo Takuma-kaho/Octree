@@ -9,7 +9,9 @@ import { sourceMark } from "../shell/sidebar-nav";
 import { appMark, APP_NAME } from "../shell/app-mark";
 import { esc, ic, IC, av, haltBtn } from "../shell/agent-ui";
 import { priBars, priMenu, PRI_NAME, type PriChoice } from "../shell/pri-menu";
-import { mountScenery, type SceneryName } from "../shell/scenery";
+import { mountScenery } from "../shell/scenery";
+import { lake } from "../shell/scenes/lake";
+import type { Scene } from "../shell/scenes/paint";
 import { prefs } from "../shell/prefs";
 import { t as tr } from "../shell/i18n";
 import { triedLines } from "./tour-tried";
@@ -23,20 +25,20 @@ const ICON = {
   hide: '<svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z"/><circle cx="8" cy="8" r="1.8"/><path d="M3 13 13 3"/></svg>'
 };
 
-// ページごとの景色（shell/scenery.ts）。1本の木の一生が、ページと一緒に進む。続きのページは、同じ景色のまま変わる
+// ページごとの景色（shell/scenes/）。続きのページは、同じ景色のまま
 type PageKey = "open" | "decide" | "stop" | "hide" | "why" | "send" | "talk" | "pri" | "top" | "ask" | "end";
-const SCENE: Record<PageKey, SceneryName> = {
-  open: "seed",
-  decide: "sprout",
-  stop: "rain",
-  hide: "clear",
-  why: "clear",
-  send: "bloom",
-  talk: "song",
-  pri: "forest",
-  top: "forest",
-  ask: "winter",
-  end: "elder"
+const SCENE: Record<PageKey, Scene> = {
+  open: lake,
+  decide: lake,
+  stop: lake,
+  hide: lake,
+  why: lake,
+  send: lake,
+  talk: lake,
+  pri: lake,
+  top: lake,
+  ask: lake,
+  end: lake
 };
 // n：進み具合の何本目か（同じ番号は、同じ操作の続き）
 type Page = [key: PageKey, line: number, title: string, text: string];
@@ -135,7 +137,7 @@ export function initTour({ root, onDone }: { root: HTMLElement; onDone: () => vo
     busy = false;
   const host = document.createElement("div");
   host.className = "tr-scene";
-  const scenery = mountScenery(host);
+  const scenery = mountScenery(host, SCENE.open);
   const page = (): Page => PAGES[at] ?? PAGES[0];
   const key = (): PageKey => page()[0];
   const list = (order: number[], open: number): string =>
@@ -189,14 +191,9 @@ export function initTour({ root, onDone }: { root: HTMLElement; onDone: () => vo
     need(root, ".tr-prog").setAttribute("aria-label", `${n + 1} / ${STEPS}`);
     need(root, ".tr-back").style.visibility = at ? "visible" : "hidden";
     need(root, ".tr-skipall").style.visibility = k === "end" ? "hidden" : "visible";
-    scenery.set(SCENE[k], {
-      hold: st.halt === 1,
-      cover: k === "why",
-      loud: !!st.rec,
-      grow: k === "top",
-      sel: st.sel === 1,
-      bud: !!st.asked
-    });
+    scenery.set(SCENE[k]);
+    const after = PAGES[at + 1];
+    if (after) scenery.prepare(SCENE[after[0]]);
     const tx = need(root, ".tr-tx"),
       card = need(root, ".tr-card");
     if (enter) tx.innerHTML = `<h1>${words(title)}</h1><p>${words(text)}</p>`;
