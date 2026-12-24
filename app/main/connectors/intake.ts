@@ -124,7 +124,14 @@ export function intake(
     last = x.messages.at(-1);
   if (!last || (old && old.deleted_at !== null) || (!old && last.mine)) return;
   const item = old ? String(old.id) : id("itm");
-  const base = { sender_name: last.from.name, title: x.title, arrived_at: last.at, unread: true };
+  // 中止された予定は、相手のところに題が残っていないことがある
+  const keep = old && x.event?.cancelled && x.title !== old.title && !x.messages.some((m) => m.body);
+  const base = {
+    sender_name: keep ? old.sender_name : last.from.name,
+    title: keep ? old.title : x.title,
+    arrived_at: last.at,
+    unread: true
+  };
   if (!old) {
     insert(db, "items", {
       id: item,

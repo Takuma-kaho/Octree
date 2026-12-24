@@ -26,6 +26,7 @@ export interface Entry {
   hangoutLink?: string;
   htmlLink?: string;
   updated?: string;
+  sequence?: number;
   organizer?: Guest;
   attendees?: Guest[];
   start?: Time;
@@ -153,7 +154,8 @@ export function google(screen: Screen, clock: () => number, base?: string) {
       const scopes: Scope[] = rows.map((c) => ({
         id: c.id,
         name: c.summaryOverride || c.summary,
-        selected: ["owner", "writer"].includes(c.accessRole)
+        // 共有してもらったカレンダーには、その人への招待が並ぶ
+        selected: c.accessRole === "owner"
       }));
       return { account, scopes };
     }

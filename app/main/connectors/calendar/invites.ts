@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Fetched, FetchRequest, Scope } from "../types";
-import { day, hash, incoming, invited, pending, place, self, type Slot } from "./schedule";
+import type { Entry } from "./api";
+import { day, hash, incoming, invited, pending, place, self, slot, type Slot } from "./schedule";
 
 const digest = z.string().regex(/^[\w-]{43}$/);
 const span = z.object({ start: z.number(), end: z.number() });
@@ -67,8 +68,26 @@ function invitations(rows: Slot[], now: number) {
   }
   return result;
 }
-const needsAction = hash("needsAction");
-export function changes(request: FetchRequest, calendars: Scope[], rows: Slot[], now: number): Fetched {
+const needsAction = hash("needsAction"),
+  declined = hash("declined");
+// 前に見た、これからの予定のうち、もう一覧にないもの
+export function missing(cursor: string | null, calendars: Scope[], rows: Slot[], now: number) {
+  const here = invitations(rows, now),
+    selected = new Map(calendars.map((c) => [hash(c.id), c.id]));
+  return previous(cursor).flatMap(({ id, start, response, calendar }) => {
+    const home = selected.get(calendar);
+    return home && start > now && ![needsAction, declined].includes(response) && !here.has(id)
+      ? [{ id, calendar: home }]
+      : [];
+  });
+}
+export function changes(
+  request: FetchRequest,
+  calendars: Scope[],
+  rows: Slot[],
+  now: number,
+  found = new Map<string, Entry | null>()
+): Fetched {
   const old = new Map(previous(request.cursor).map((x) => [x.id, x]));
   const open = new Set(request.open);
   const next: Snapshot[] = [];
@@ -90,7 +109,8 @@ export function changes(request: FetchRequest, calendars: Scope[], rows: Slot[],
       !!prev && !advanced && (prev.start !== start || prev.end !== end || prev.all_day !== all_day);
     const changed = !!prev && !advanced && (moved || location !== prev.location);
     const waiting = response === needsAction;
-    const deliver = changed || (waiting && prev?.response !== needsAction);
+    // 本人が断ったものの変更は、知らせない
+    const deliver = (changed && response !== declined) || (waiting && prev?.response !== needsAction);
     if (deliver && items.length >= 50) {
       more = true;
       if (prev) next.push(prev);
@@ -139,15 +159,32 @@ export function changes(request: FetchRequest, calendars: Scope[], rows: Slot[],
       next.push(prev);
       continue;
     }
-    // 消えた予定の題や主催者は保存していないため、カレンダー名で知らせる。
-    const s = actual ?? {
+    const entry = found.get(id);
+    if (prev.response === declined || (entry && self(entry)?.responseStatus === "declined")) continue;
+    const later = entry && !prev.occurrence && invited(entry) ? slot(entry, calendar) : null;
+    if (later && later.start > now) {
+      // 読んでいる期間より先に移った。同じ時間なら、一覧にたまたま出なかっただけ
+      const { start, end, all_day } = later;
+      const moved = start !== prev.start || end !== prev.end;
+      next.push({
+        ...prev,
+        start,
+        end,
+        all_day,
+        before: moved ? { start: prev.start, end: prev.end } : prev.before
+      });
+      if (moved) items.push(incoming(later, id, rows, now, { start: prev.start, end: prev.end }));
+      continue;
+    }
+    // 題や主催者は保存していない。Google にも残っていなければ、カレンダーの名前で知らせる
+    const s = {
       calendar,
       start,
       end,
       all_day,
-      raw: { id, recurringEventId: prev.occurrence ? id : undefined }
+      raw: { ...entry, id, recurringEventId: prev.occurrence ? id : undefined }
     };
-    items.push(incoming(s, id, rows, now, null, true));
+    items.push(incoming(actual ?? s, id, rows, now, null, true));
   }
   for (const s of rows) {
     if (s.start <= now && open.has(s.raw.id) && !gone.includes(s.raw.id)) gone.push(s.raw.id);

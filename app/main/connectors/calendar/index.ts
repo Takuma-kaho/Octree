@@ -1,8 +1,8 @@
 import type { Screen } from "..";
 import { fail, Failure } from "../../ops/context";
 import type { Account, Connector, Incoming, Outgoing, Scope } from "../types";
-import { google, path, type Api } from "./api";
-import { changes } from "./invites";
+import { google, path, type Api, type Entry } from "./api";
+import { changes, missing } from "./invites";
 import {
   date,
   free,
@@ -35,7 +35,8 @@ async function target(api: Api, out: Outgoing) {
 async function find(api: Api, calendars: Scope[], id: string) {
   for (const c of calendars) {
     try {
-      return slot(await api.get(c.id, id), c);
+      const found = slot(await api.get(c.id, id), c);
+      if (found) return found;
     } catch (e) {
       if (!(e instanceof Failure && e.code === "not_found")) throw e;
     }
@@ -79,7 +80,17 @@ export function calendar(screen: Screen, base?: string, clock = Date.now): Conne
         now = clock();
       const calendars = (await api.calendars()).scopes.filter((c) => !r.scopes || r.scopes.includes(c.id));
       const rows = await schedule(api, calendars, midnight(now, -1), midnight(now, 91), "", true);
-      return changes(r, calendars, rows, now);
+      // 一覧から消えたものは、1つずつ見て確かめる。先の日に移っただけのこともある
+      const found = new Map<string, Entry | null>();
+      for (const { id, calendar } of missing(r.cursor, calendars, rows, now))
+        found.set(
+          id,
+          await api.get(calendar, id).catch((e: unknown) => {
+            if (e instanceof Failure && e.code === "not_found") return null;
+            throw e;
+          })
+        );
+      return changes(r, calendars, rows, now, found);
     },
     async send(a, out) {
       const api = apiFor(a);

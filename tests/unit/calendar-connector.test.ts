@@ -37,6 +37,7 @@ async function fixture() {
     scope: scopes,
     refresh: true,
     hits: 0,
+    shared: false,
     unauthorized: 0
   };
   const server = createServer((req, res) => {
@@ -96,7 +97,7 @@ async function fixture() {
           return send({}, 304);
         }
         res.setHeader("etag", tag);
-        return send({ items: url.pathname.includes("/other/") ? [] : state.rows });
+        return send({ items: url.pathname.includes("/other/") && !state.shared ? [] : state.rows });
       }
       const e = state.rows.find((x) => url.pathname.endsWith("/events/" + x.id));
       if (!e) return send({}, 404);
@@ -320,4 +321,65 @@ it("次の回に進んでも日時変更を知らせず、開始済みや本人�
   expect(await sync(["past"])).toMatchObject({ items: [], gone: ["past"] });
   s.now = at(11);
   expect(await sync()).toMatchObject({ items: [] });
+});
+
+const later = (hour: number, days: number) => ({
+  dateTime: new Date(2026, 0, 5 + days, hour).toISOString()
+});
+it("読む期間より先へ移ったら、中止ではなく変更として届ける", async () => {
+  const f = await fixture();
+  f.state.rows = [invite("far", 10, 6, "accepted")];
+  const first = await f.sync([], null);
+  Object.assign(f.state.rows[0]!, { start: later(10, 120), end: later(11, 120), sequence: 1 });
+  const moved = await f.sync([], first.cursor);
+  expect(moved.items).toMatchObject([
+    { title: "Secret title", event: { cancelled: false, before: { start: at(10, 6), end: at(11, 6) } } }
+  ]);
+  expect((await f.sync([], moved.cursor)).items).toEqual([]);
+});
+it("中止は、Google に残っている題で知らせる", async () => {
+  const f = await fixture();
+  f.state.rows = [invite("off", 10, 6, "accepted")];
+  const first = await f.sync([], null);
+  f.state.rows[0]!.status = "cancelled";
+  expect((await f.sync([], first.cursor)).items).toMatchObject([
+    { title: "Secret title", reply: null, event: { cancelled: true, start: at(10, 6) } }
+  ]);
+});
+it("元の時間に戻っても、新しい1通として届ける", async () => {
+  const f = await fixture();
+  f.state.rows = [invite("back", 10, 6)];
+  const first = await f.sync([], null);
+  Object.assign(f.state.rows[0]!, { start: time(14, 6), end: time(15, 6), sequence: 1 });
+  const second = await f.sync([], first.cursor);
+  Object.assign(f.state.rows[0]!, { start: time(10, 6), end: time(11, 6), sequence: 2 });
+  const third = await f.sync([], second.cursor);
+  const ids = [first, second, third].map((x) => x.items[0]!.messages[0]!.id);
+  expect(new Set(ids).size).toBe(3);
+});
+it("本人が断ったものは、変わっても消えても知らせない", async () => {
+  const f = await fixture();
+  f.state.rows = [invite("no", 10, 6, "declined"), invite("left", 12, 6, "accepted")];
+  const first = await f.sync([], null);
+  f.state.rows[0]!.location = "New place";
+  f.state.rows[1]!.status = "cancelled";
+  f.state.rows[1]!.attendees![0]!.responseStatus = "declined";
+  const second = await f.sync([], first.cursor);
+  expect(second.items).toEqual([]);
+  f.state.rows = [];
+  expect((await f.sync([], second.cursor)).items).toEqual([]);
+});
+it("同じ予定がほかのカレンダーにあっても、自分とは重ならない。読めない予定は飛ばす", async () => {
+  const f = await fixture();
+  f.state.shared = true;
+  f.state.rows = [invite("same", 10, 6), { ...invite("bad id!", 12, 6) }];
+  const { items } = await f.connector.fetch(f.a, {
+    feed: "invites",
+    scopes: null,
+    cursor: null,
+    open: [],
+    since: 0
+  });
+  expect(items.map((x) => x.id)).toEqual(["same"]);
+  expect(items[0]!.event!.day).toEqual([]);
 });

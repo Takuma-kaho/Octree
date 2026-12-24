@@ -31,7 +31,7 @@ export function date(query: string) {
   if (!Number.isFinite(day) || new Date(day).getDate() !== Number(query.slice(-2))) fail("invalid_request");
   return day;
 }
-export function slot(raw: Entry, calendar: Scope): Slot {
+export function slot(raw: Entry, calendar: Scope): Slot | null {
   const start = Date.parse(raw.start?.dateTime ?? raw.start?.date + "T00:00:00");
   const end = Date.parse(raw.end?.dateTime ?? raw.end?.date + "T00:00:00");
   if (
@@ -42,7 +42,7 @@ export function slot(raw: Entry, calendar: Scope): Slot {
     !Number.isFinite(end) ||
     end < start
   )
-    fail("not_connected");
+    return null;
   return { calendar, raw, start, end, all_day: !!raw.start?.date };
 }
 export async function schedule(
@@ -66,8 +66,9 @@ export async function schedule(
     );
     for (const e of entries) {
       if (e.status === "cancelled") continue;
+      // 読めない予定が1つあっても、ほかは出す
       const s = slot(e, calendar);
-      if (s.start < end && s.end > start) rows.push(s);
+      if (s && s.start < end && s.end > start) rows.push(s);
     }
   }
   return rows.sort((a, b) => a.start - b.start);
@@ -76,10 +77,14 @@ const intersects = (a: Span, b: Span) => a.start < b.end && a.end > b.start;
 const busy = (s: Slot) => self(s.raw)?.responseStatus !== "declined" && s.raw.transparency !== "transparent";
 export function day(s: Slot, rows: Slot[]) {
   const range = { start: midnight(s.start), end: midnight(s.start, 1) };
+  // 同じ予定は、いくつものカレンダーに入っていることがある
+  const seen = new Set([s.raw.id]);
   return rows
-    .filter(
-      (x) => busy(x) && intersects(range, x) && !(x.raw.id === s.raw.id && x.calendar.id === s.calendar.id)
-    )
+    .filter((x) => {
+      if (!busy(x) || !intersects(range, x) || seen.has(x.raw.id)) return false;
+      seen.add(x.raw.id);
+      return true;
+    })
     .slice(0, 20)
     .map((x) => ({
       title: title(x),
@@ -130,7 +135,8 @@ export function incoming(
       cancelled || !invited(e) ? null : { to: [from], cc: [], meta: { calendar: calendar.id, event: id } },
     messages: [
       {
-        id: id + ":" + hash([start, end, location, cancelled]),
+        // 元の時間に戻ったときも、新しい知らせとして届ける
+        id: id + ":" + hash([start, end, location, cancelled, e.sequence ?? 0]),
         from,
         mine: false,
         body,
