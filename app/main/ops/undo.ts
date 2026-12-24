@@ -95,6 +95,13 @@ export function undo(ctx: Context, key: string, returning = false, failed = fals
     entry.op_id!
   );
   if (send) {
+    // 初回の受領照合は送信待ちのまま行う。遅れて届く答えも無効にする。
+    run(
+      db,
+      "UPDATE effect_outbox SET status='cancelled',completed_at=? WHERE op_id=? AND kind='send_outbound' AND status='running'",
+      now,
+      entry.op_id!
+    );
     update(db, "outbound", String(send.id), { state: "cancelled" });
     if (returning && !failed)
       insert(db, "logs", {

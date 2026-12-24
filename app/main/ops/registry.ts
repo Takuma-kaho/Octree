@@ -52,7 +52,12 @@ export type DemoImmediateOp = Exclude<
 >;
 export type ImmediateOp = Exclude<
   DemoImmediateOp,
-  "check_engines" | import("../engines/types").ProviderAction
+  | "connect"
+  | "reconnect"
+  | "check_connector"
+  | "start_github_login"
+  | "check_engines"
+  | import("../engines/types").ProviderAction
 >;
 interface Core {
   db: Db;
@@ -65,6 +70,7 @@ interface Core {
     opId?: string
   ): OpReply | Promise<OpReply>;
   tick: () => void;
+  drain: () => Promise<void>;
   close: () => void | Promise<void>;
 }
 export function register(
@@ -103,6 +109,7 @@ export function register(
     version: options.version ?? "0.1.0"
   });
   live?.recover();
+  hub?.tick();
   let checkAt = 0;
   const tick = () => {
     core.tick();
@@ -150,7 +157,9 @@ export function register(
         storage.close();
       };
       if (live)
-        return Promise.allSettled([hub?.close()])
+        return core
+          .drain()
+          .then(() => hub?.close())
           .then(() => live.close())
           .finally(finish);
       finish();

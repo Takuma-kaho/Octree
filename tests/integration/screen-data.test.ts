@@ -65,7 +65,7 @@ it("待っている送信は、知らせに付いた undo_id で止められる"
   });
   call("decide", { item_id: "itm_D04", option_id: proposal?.options[0]?.id ?? "", draft_body: null });
   advance(4000);
-  advance(6000);
+  advance(12000);
   const waiting = events.find((e) => e.type === "send.waiting");
   if (!waiting) throw Error("次のメールが届いていない");
   expect(call("get_overview", {}).waiting_sends).toEqual([waiting.send]);

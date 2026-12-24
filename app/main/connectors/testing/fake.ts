@@ -85,3 +85,18 @@ export const incoming = (id: string, body: string, fields: Partial<Incoming> = {
   change: null,
   ...fields
 });
+
+export function fakeOutside() {
+  return {
+    connectors: {
+      gmail: fakeConnector().connector,
+      slack: fakeConnector().connector,
+      github: fakeConnector().connector
+    },
+    login: {
+      start: () => Promise.resolve({ state: "signed_in" as const, code: null, url: null }),
+      finished: () => Promise.resolve(),
+      stop() {}
+    }
+  };
+}

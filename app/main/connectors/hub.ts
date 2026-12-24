@@ -1,3 +1,15 @@
+import { liveSender } from "./sender";
+import type { Sender } from "../ops/outbox";
+import { CONNECT_FIELDS, CONNECT_METHOD, SEND_UNDO_MS } from "@shared/model/connect";
+import { Feed } from "@shared/codes";
+import { afterTransaction, all, id, one, run, transaction, update } from "../db";
+import { publish } from "../events";
+import { services } from "../ops/services";
+import { fail, Failure, required, type Context } from "../ops/context";
+import { reviewWaiting } from "../ops/outbox";
+import { account, delay, expire, notify, refreshScopes } from "./accounts";
+import { intake, needsSort, resolved } from "./intake";
+import { isLiveService, RateLimited, type Sorted, type LiveService } from "./types";
 // つながる先のまとめ役。取り込み・仕分け・送信・アーカイブを、順番に、二重にならないように進める
 import type { OpName } from "@shared/ops";
 import type { OctreeEvent } from "@shared/events";
@@ -15,8 +27,13 @@ export interface Prepared {
   login?: { state: "signed_in" | "waiting" | "unavailable"; code: string | null; url: string | null };
 }
 export interface Hub {
+  sender: Sender;
   // 待たなくてよい操作なら undefined
   prepare(name: OpName, input: Record<string, unknown>): Promise<Prepared> | undefined;
+  refresh(key: string): void;
+  detach(key: string): void;
+  reset(): void;
+  stopLogin(): void;
   tick(): void;
   close(): Promise<void>;
 }
@@ -27,10 +44,331 @@ export function createHub(options: {
   clock: () => number;
   emit?: (event: OctreeEvent) => void;
 }): Hub {
-  void options;
+  const { db, outside, clock, sorter, emit } = options;
+  const active = new Map<string, Promise<void>>(),
+    next = new Map<string, number>(),
+    versions = new Map<string, number>();
+  const archiving = new Set<string>();
+  let closed = false,
+    generation = 0;
+  function write(work: (ctx: Context) => void) {
+    const ctx: Context = {
+      db,
+      now: clock(),
+      events: [],
+      opId: id("op"),
+      caller: { actor: "system" },
+      route: { result: "allow" }
+    };
+    transaction(db, () => work(ctx));
+    publish(ctx.events, emit);
+  }
+  function current(key: string, version: number | undefined) {
+    return (
+      !closed &&
+      versions.get(key) === version &&
+      !!one(db, "SELECT 1 FROM connectors WHERE id=? AND enabled AND state='connected'", key)
+    );
+  }
+  function expired(ctx: Context, key: string) {
+    expire(ctx, key);
+    reviewWaiting(ctx);
+  }
+  async function sync(key: string) {
+    const version = versions.get(key);
+    const c = required(
+      one(
+        db,
+        "SELECT c.*,s.cursor,s.attempts,s.retry_at,s.wait_until FROM connectors c JOIN sync_state s ON s.connector_id=c.id WHERE c.id=?",
+        key
+      )
+    );
+    if (c.state === "expired") fail("auth_expired");
+    if (!current(key, version)) fail("not_connected");
+    if (Math.max(Number(c.retry_at), Number(c.wait_until)) > clock()) throw new RateLimited(null);
+    const valid = () => {
+      if (!current(key, version)) fail("not_connected");
+    };
+    try {
+      const { service, auth } = account(db, key),
+        connector = outside.connectors[service];
+      const scopes = await connector.scopes(auth);
+      valid();
+      write(() => refreshScopes(db, key, scopes));
+      const selected = all(
+        db,
+        "SELECT remote_id FROM connector_scopes WHERE connector_id=? AND selected",
+        key
+      ).map((r) => String(r.remote_id));
+      let cursor = typeof c.cursor === "string" ? c.cursor : null;
+      let wait = 0;
+      const feed = Feed.parse(c.feed);
+      while (feed !== "off") {
+        valid();
+        const open = all(
+          db,
+          "SELECT external_id FROM items WHERE connector_id=? AND state='needs_decision' AND deleted_at IS NULL AND external_id IS NOT NULL",
+          key
+        ).map((r) => String(r.external_id));
+        const page = await connector.fetch(auth, {
+          cursor,
+          feed,
+          scopes: selected.length === scopes.length ? null : selected,
+          since: clock() - 3 * 86400000,
+          open
+        });
+        valid();
+        wait = Math.max(wait, page.wait ?? 0);
+        const items = page.items.filter(
+          (x) => x.messages.length && (x.messages.at(-1)?.mine || feed === "all" || !x.automatic)
+        );
+        for (let i = 0; i < items.length; i += 10) {
+          valid();
+          const batch = items.slice(i, i + 10);
+          const requests = batch
+            .filter((x) => !x.automatic && c.agents_allowed && needsSort(db, key, service, x))
+            .map((incoming) => ({ key: incoming.id, service, incoming }));
+          const results = requests.length
+            ? await sorter.sort(requests).catch(() => new Map<string, Sorted>())
+            : new Map<string, Sorted>();
+          for (const x of batch) {
+            valid();
+            let result = results.get(x.id) ?? null;
+            if (!x.messages.at(-1)?.mine && (x.automatic || result?.need === "none")) {
+              if (feed !== "all") continue;
+              result = {
+                need: "fyi",
+                line: result?.line ?? null,
+                priority: result?.priority ?? "medium",
+                project_id: result?.project_id ?? null,
+                routine: false,
+                draft: null,
+                rule_ids: result?.rule_ids ?? []
+              };
+            }
+            write((ctx) => intake(ctx, key, service, x, result));
+          }
+        }
+        valid();
+        for (const remote of page.closed)
+          write((ctx) =>
+            resolved(
+              ctx,
+              key,
+              remote,
+              service === "gmail" && !page.items.some((x) => x.id === remote && x.messages.at(-1)?.mine)
+            )
+          );
+        if (page.more && page.cursor === cursor) fail("busy");
+        cursor = page.cursor;
+        write(() => run(db, "UPDATE sync_state SET cursor=? WHERE connector_id=?", cursor, key));
+        if (!page.more) break;
+      }
+      valid();
+      write((ctx) => {
+        run(
+          db,
+          "UPDATE sync_state SET state='idle',attempts=0,retry_at=NULL,last_error=NULL,wait_until=? WHERE connector_id=?",
+          ctx.now + wait,
+          key
+        );
+        update(db, "connectors", key, { checked_at: ctx.now });
+        notify(ctx);
+      });
+      next.set(key, clock() + Math.max(120000, wait));
+    } catch (error) {
+      valid();
+      const code = error instanceof Failure ? error.code : "not_connected";
+      write((ctx) => {
+        if (code === "auth_expired") expired(ctx, key);
+        else {
+          const retry =
+            (error instanceof RateLimited ? error.until : null) ?? ctx.now + delay(Number(c.attempts));
+          run(
+            db,
+            "UPDATE sync_state SET state='backoff',attempts=attempts+1,last_error=?,retry_at=? WHERE connector_id=?",
+            code,
+            retry,
+            key
+          );
+          next.set(key, retry);
+        }
+      });
+      fail(code);
+    }
+  }
+  function check(key: string) {
+    const pending = active.get(key);
+    if (pending) return pending;
+    const job = sync(key).finally(() => active.delete(key));
+    active.set(key, job);
+    return job;
+  }
+  function refresh(key: string) {
+    versions.set(key, (versions.get(key) ?? 0) + 1);
+    next.delete(key);
+    const start = () => {
+      if (!closed && current(key, versions.get(key))) void check(key).catch(() => {});
+    };
+    const pending = active.get(key);
+    if (pending) void pending.then(start, start);
+    else start();
+  }
+  async function archive(key: string, item: string, remote: string, value: boolean, attempts: number) {
+    const version = versions.get(key);
+    archiving.add(item);
+    try {
+      const { auth } = account(db, key);
+      if (!outside.connectors.gmail.archive) fail("not_connected");
+      await outside.connectors.gmail.archive(auth, remote, value);
+      if (current(key, version))
+        run(
+          db,
+          "UPDATE conversations SET archived=?,attempts=0,retry_at=0 WHERE item_id=? AND EXISTS(SELECT 1 FROM items WHERE id=? AND deleted_at IS NULL)",
+          Number(value),
+          item,
+          item
+        );
+    } catch (error) {
+      if (!current(key, version) || !one(db, "SELECT 1 FROM items WHERE id=? AND deleted_at IS NULL", item))
+        return;
+      if (error instanceof Failure && error.code === "auth_expired") write((ctx) => expired(ctx, key));
+      else
+        run(
+          db,
+          "UPDATE conversations SET attempts=attempts+1,retry_at=? WHERE item_id=?",
+          (error instanceof RateLimited ? error.until : null) ?? clock() + delay(attempts),
+          item
+        );
+    } finally {
+      archiving.delete(item);
+    }
+  }
+  function tick() {
+    if (closed) return;
+    const now = clock();
+    for (const row of all(
+      db,
+      "SELECT c.id FROM connectors c JOIN sync_state s ON s.connector_id=c.id WHERE c.enabled AND c.state='connected' AND coalesce(s.retry_at,0)<=? AND coalesce(s.wait_until,0)<=?",
+      now,
+      now
+    )) {
+      const key = String(row.id);
+      if ((next.get(key) ?? 0) <= now) void check(key).catch(() => {});
+    }
+    for (const row of all(
+      db,
+      `SELECT t.*,i.state FROM conversations t JOIN items i ON i.id=t.item_id JOIN connectors c ON c.id=t.connector_id
+    WHERE c.service='gmail' AND c.state='connected' AND c.enabled AND c.archive_since IS NOT NULL AND t.external_id IS NOT NULL AND t.retry_at<=? AND i.deleted_at IS NULL
+    AND ((i.state='done' AND i.state_changed_at>=c.archive_since AND i.state_changed_at<=? AND NOT t.archived) OR (i.state='needs_decision' AND t.archived))
+    AND NOT EXISTS(SELECT 1 FROM outbound WHERE item_id=i.id AND state IN ('waiting','sending'))`,
+      now,
+      now - SEND_UNDO_MS
+    )) {
+      if (!archiving.has(String(row.item_id)))
+        void archive(
+          String(row.connector_id),
+          String(row.item_id),
+          String(row.external_id),
+          row.state === "done",
+          Number(row.attempts)
+        );
+    }
+  }
+  async function connect(service: LiveService, method: string, input: Record<string, string>) {
+    const fields: Record<string, string> = {};
+    if (service === "github" && method === "browser_login") await outside.login.finished();
+    else if (method === "api_key" || method === "app_password") {
+      if (method !== CONNECT_METHOD[service] && !(service === "github" && method === "api_key"))
+        fail("invalid_request");
+      for (const { name } of CONNECT_FIELDS[service]) {
+        const value = input[name]?.trim();
+        if (!value) fail("invalid_request");
+        fields[name] = value;
+      }
+    } else if (method !== CONNECT_METHOD[service]) fail("invalid_request");
+    return outside.connectors[service].connect(fields);
+  }
+  async function prepare(name: OpName, input: Record<string, unknown>): Promise<Prepared> {
+    const before = generation,
+      key = String(input.connector_id),
+      version = versions.get(key);
+    const result: Prepared = {};
+    try {
+      if (name === "start_github_login") result.login = await outside.login.start();
+      if (name === "check_connector") await check(key);
+      if (name === "connect") {
+        const service = String(input.service);
+        if (!isLiveService(service)) fail("not_connected");
+        result.connected = await connect(
+          service,
+          String(input.method),
+          input.fields as Record<string, string>
+        );
+      }
+      if (name === "reconnect") {
+        const c = required(one(db, "SELECT * FROM connectors WHERE id=? AND state!='disconnected'", key));
+        const service = String(c.service);
+        if (!isLiveService(service)) fail("not_connected");
+        const fields = service === "github" ? {} : account(db, key).auth.credential;
+        result.connected = await outside.connectors[service].connect(fields);
+        if (result.connected.account !== c.account_label) fail("auth_expired");
+      }
+    } catch (e) {
+      const code = e instanceof Failure ? e.code : "not_connected";
+      if (name === "reconnect" && code === "auth_expired" && current(key, version))
+        write((ctx) => expired(ctx, key));
+      fail(code);
+    }
+    if (closed || before !== generation || versions.get(key) !== version) fail("not_connected");
+    return result;
+  }
+  function stopLogin() {
+    outside.login.stop();
+  }
+  function shutdown() {
+    stopLogin();
+    return Promise.allSettled(Object.values(outside.connectors).map((c) => c.close?.() ?? Promise.resolve()));
+  }
   return {
-    prepare: () => undefined,
-    tick: () => {},
-    close: () => options.sorter.close()
+    sender: liveSender(db, outside),
+    prepare: (name, input) =>
+      ["connect", "reconnect", "check_connector", "start_github_login"].includes(name)
+        ? prepare(name, input)
+        : undefined,
+    refresh,
+    tick,
+    stopLogin,
+    detach(key) {
+      let saved;
+      try {
+        saved = account(db, key);
+      } catch {
+        /* 鍵が読めなくても外す */
+      }
+      const old = saved;
+      afterTransaction(db, (ok) => {
+        if (!ok) return;
+        generation++;
+        versions.set(key, (versions.get(key) ?? 0) + 1);
+        if (old) void outside.connectors[old.service].close?.(old.auth).catch(() => {});
+      });
+    },
+    reset() {
+      for (const row of all(db, "SELECT secret_ref FROM connectors WHERE secret_ref IS NOT NULL"))
+        afterTransaction(db, (ok) => {
+          if (ok) services(db).secrets?.remove(String(row.secret_ref));
+        });
+      afterTransaction(db, (ok) => {
+        if (ok) {
+          generation++;
+          void shutdown();
+        }
+      });
+    },
+    async close() {
+      closed = true;
+      await Promise.allSettled([shutdown(), sorter.close()]);
+    }
   };
 }

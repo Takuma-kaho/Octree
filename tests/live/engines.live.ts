@@ -1,3 +1,4 @@
+import { fakeOutside } from "../../app/main/connectors/testing/fake";
 // 本物の Claude Code・Codex で通す（テスト計画書 3章「本物とつなぐ」）。契約の使用量を使うので、手で動かす：
 //   OCTREE_LIVE=claude_code,codex node scripts/vitest.mjs run --config vitest.live.config.ts
 // 使い捨てのフォルダと、安いモデルと、「今回だけ許可」だけを使う
@@ -25,7 +26,14 @@ it.each((process.env["OCTREE_LIVE"] ?? "").split(",").filter(Boolean) as Engine[
     execFileSync("git", ["init", "-q", folder]);
     const events: OctreeEvent[] = [];
     const open = () =>
-      openLive({ path: join(data, "app.db"), emit: (e) => events.push(e) }, data, undefined, 0);
+      openLive(
+        { path: join(data, "app.db"), emit: (e) => events.push(e) },
+        data,
+        undefined,
+        0,
+        undefined,
+        fakeOutside()
+      );
     let app = await open(),
       timer = setInterval(() => app.tick(), 100);
     const call = <N extends OpName>(name: N, input: OpInput<N>): OpOutput<N> => {
