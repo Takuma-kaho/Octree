@@ -1,0 +1,74 @@
+import { spawn } from "node:child_process";
+import { Failure } from "../ops/context";
+
+// 標準エラーには鍵や個人のパスが入ることがある。分類だけに使う。
+export function command(
+  program: "git" | "gh",
+  args: string[],
+  cwd?: string,
+  extra: NodeJS.ProcessEnv = {},
+  timeout = 30000
+) {
+  return new Promise<string>((resolve, reject) => {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      LC_ALL: "C",
+      GH_PROMPT_DISABLED: "1",
+      GIT_TERMINAL_PROMPT: "0",
+      GIT_ASKPASS: "false",
+      GCM_INTERACTIVE: "Never",
+      GIT_SSH_COMMAND: "ssh -o BatchMode=yes",
+      ...extra
+    };
+    for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]) delete env[key];
+    const child = spawn(program, args, { cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    function stop(error: Failure) {
+      if (child.pid) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {
+          child.kill("SIGKILL");
+        }
+      }
+      reject(error);
+    }
+    const timer = setTimeout(
+      () => stop(new Failure("timeout", "Check the connection and Git hooks, then try again.")),
+      timeout
+    );
+    let output = "",
+      message = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      output += chunk;
+      if (output.length > 16 * 1024 * 1024)
+        stop(new Failure("too_large", "Reduce the size of the result and try again."));
+    });
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      if (message.length < 8192) message += chunk;
+    });
+    child.once("error", () => {
+      clearTimeout(timer);
+      reject(
+        new Failure(
+          "not_connected",
+          program === "gh" ? "Install GitHub CLI and run gh auth login." : "Install Git and try again."
+        )
+      );
+    });
+    child.once("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) return resolve(output.trimEnd());
+      if (/not a git repository/i.test(message))
+        return reject(new Failure("not_found", "Choose a Git repository."));
+      if (/rate limit/i.test(message))
+        return reject(new Failure("rate_limited", "Wait for GitHub's rate limit to reset."));
+      if (program === "gh")
+        return reject(new Failure("not_connected", "Check your connection and run gh auth login."));
+      if (/authentication|permission denied|could not read Username/i.test(message))
+        return reject(new Failure("auth_expired", "Check your Git credentials and repository access."));
+      if (/repository .*not found|does not exist/i.test(message))
+        return reject(new Failure("not_found", "Check the repository address and your access."));
+      reject(new Failure("busy", "Check Git, network access and folder permissions, then try again."));
+    });
+  });
+}

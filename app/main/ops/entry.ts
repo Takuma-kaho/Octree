@@ -1,10 +1,13 @@
 import { refreshTimeZone } from "./automations";
 import { inputHash, receipt, record } from "../db/receipts";
 import type { OctreeEvent } from "@shared/events";
+import type { Repo } from "@shared/model/world";
 import type { Language } from "@shared/model/settings";
 import { OPS, isOpName, type OpReply, type OpName } from "@shared/ops";
 import { openDatabase, id, json, one, transaction, run } from "../db";
 import { identify, authorize, type Identity } from "../db/access";
+import { recoverFolders } from "../git/staging";
+import { reserveJob } from "./projects";
 import { seed } from "../demo/seed";
 import { publish } from "../events";
 import type { Review } from "../policy";
@@ -92,7 +95,8 @@ export function createBackend(options: Options = {}) {
   const sender = options.sender ?? fakeSender(db);
   try {
     const now = clock();
-    seed(db, now, options.language ?? "en");
+    seed(db, now, options.language ?? "en", options.mode ?? "demo");
+    recoverFolders(db, options.mode === "live");
     restartGrace(db, now);
     refreshTimeZone(db, now);
     return register({ db, call, tick, close: () => db.close() }, options);
@@ -122,7 +126,7 @@ export function createBackend(options: Options = {}) {
       }
       const key = opId ?? id("op");
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(key)) fail("invalid_request");
-      const check = () => {
+      const check = (token?: string) => {
         const now = clock();
         const caller = identify(db, identity);
         if (!caller) fail("not_allowed", "Reconnect the caller first.");
@@ -130,6 +134,10 @@ export function createBackend(options: Options = {}) {
         if (route.result === "deny") fail(route.code, "Ask the user to review this operation.");
         const actor = caller.actor,
           callerId = "id" in caller ? caller.id : null;
+        const job = one(db, "SELECT token FROM folder_jobs WHERE op_id=?", key);
+        if (job?.token !== token) fail("duplicate", "Wait for the previous operation to finish.");
+        if (name === "delete_all" && one(db, "SELECT 1 FROM folder_jobs"))
+          fail("busy", "Wait for folder operations to finish.");
         const prior = opId && receipt(db, key);
         if (prior) {
           if (
@@ -143,12 +151,15 @@ export function createBackend(options: Options = {}) {
         }
         return { caller, route, now };
       };
-      const execute = (selectedPath?: string): OpReply => {
+      const execute = (
+        prepared: { selectedPath?: string; repos?: Repo[] } = {},
+        job?: ReturnType<typeof reserveJob>
+      ): OpReply => {
         const value = transaction(db, () => {
-          const checked = check();
+          const checked = check(job?.token);
           if ("cached" in checked) return checked.cached;
           const { caller, route, now } = checked;
-          const ctx: Context = { db, now, events, opId: key, caller, route, review, selectedPath };
+          const ctx: Context = { db, now, events, opId: key, caller, route, review, ...prepared };
           const result = dispatch(ctx, name, input);
           if (caller.actor === "user" && ACTS.has(name)) {
             // 別のエンジンに頼んだら、続きは新しいスレッドで進む
@@ -157,11 +168,25 @@ export function createBackend(options: Options = {}) {
             if (typeof acted === "string") touchRecent(ctx, acted);
           }
           record(db, key, caller, route, name, input, result, now, !!opId);
+          job?.finish();
           return result;
         });
         publish(events, emit);
         return { ok: true, value };
       };
+      if (name === "create_folder" || name === "clone_repo" || name === "list_repos") {
+        const result = transaction(db, () => {
+          const checked = check();
+          if ("cached" in checked) return { cached: checked.cached };
+          return reserveJob(db, key, name, input, checked.now);
+        });
+        if ("cached" in result) return { ok: true, value: result.cached };
+        return result
+          .prepare()
+          .then((prepared) => execute(prepared, result))
+          .finally(() => result.cleanup())
+          .catch(operationError);
+      }
       if (name !== "choose_folder" && name !== "export_data") return execute();
       // 選択を待つ間も送信と取り消しを進める。選択後は権限と重複をもう一度確かめる。
       const checked = check();
@@ -172,7 +197,9 @@ export function createBackend(options: Options = {}) {
       const selected =
         name === "choose_folder" ? dialogs.chooseFolder() : dialogs.saveExport("export-" + day + ".zip");
       return Promise.resolve(selected)
-        .then((path): OpReply => (path === null ? { ok: true, value: { path: null } } : execute(path)))
+        .then((path): OpReply =>
+          path === null ? { ok: true, value: { path: null } } : execute({ selectedPath: path })
+        )
         .catch(operationError);
     } catch (error) {
       return operationError(error);

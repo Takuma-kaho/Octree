@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { folderName } from "@shared/model/folder-name";
+
 import type { Repo } from "@shared/model/world";
 import { afterTransaction, all, one, type Db } from "../db";
 import { resolveInside } from "../safe-path";
@@ -18,14 +18,14 @@ import { resolveInside } from "../safe-path";
 export interface Dialogs {
   chooseFolder(): string | null | Promise<string | null>;
   saveExport(name: string): string | null | Promise<string | null>;
-  createFolder(name: string): { path: string };
-  listRepos(now: number): Repo[];
-  cloneRepo(url: string, path: string): void;
+  createFolder(path: string): Promise<void>;
+  listRepos(now: number): Promise<Repo[]>;
+  cloneRepo(url: string, path: string): Promise<void>;
 }
 export const demoDialogs: Dialogs = {
   chooseFolder: () => null,
   saveExport: () => null,
-  createFolder: (name) => ({ path: "~/Developer/" + folderName(name) }),
+  createFolder: () => Promise.resolve(),
   listRepos(now) {
     const repo = (name: string, hours: number, privateRepo: boolean) => ({
       name,
@@ -33,10 +33,14 @@ export const demoDialogs: Dialogs = {
       private: privateRepo,
       updated_at: now - hours * 3600000
     });
-    return [repo("memo-app", 2, true), repo("minato-site", 24, true), repo("open-notes", 168, false)];
+    return Promise.resolve([
+      repo("memo-app", 2, true),
+      repo("minato-site", 24, true),
+      repo("open-notes", 168, false)
+    ]);
   },
   // 段階1では demo_folders に記録するだけで、通信もディスクへの書き込みもしない。
-  cloneRepo: () => {}
+  cloneRepo: () => Promise.resolve()
 };
 export function imageType(b: Buffer) {
   if (
