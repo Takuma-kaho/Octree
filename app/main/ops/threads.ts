@@ -19,13 +19,12 @@ import { available } from "./providers";
 import { services, type Operations } from "./services";
 import { notifyJobs, removeJob, saveJob } from "./automations";
 import { nextRun } from "./schedule";
+import { firstSentence } from "./sentence";
 
 // 題は、頼んだ文のはじめの一文。長ければ切る（全文は、すぐ下に出ている）
-function firstSentence(text: string) {
-  const line = text.trim().split(/\r?\n/, 1)[0]!,
-    first = /^.+?(?=[。！？]|[.!?](?:\s|$)|$)/u.exec(line)?.[0] ?? line,
-    chars = Array.from(first);
-  return chars.length > 40 ? chars.slice(0, 40).join("") + "…" : first || "New thread";
+function titleFrom(text: string) {
+  const chars = Array.from(firstSentence(text).replace(/[。！？.!?]+$/u, ""));
+  return chars.length > 40 ? chars.slice(0, 40).join("") + "…" : chars.join("") || "New thread";
 }
 function runValues(ctx: Context, choice: ModelChoice) {
   const { engine, ...config } = choice;
@@ -65,7 +64,7 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
   const files = job?.attachments ?? input.attachments;
   const first = files[0];
   const subject = text || (first && "name" in first ? (first.name.split(/[/\\]/).at(-1) ?? "") : "");
-  const title = live ? firstSentence(subject) : titleOf(subject);
+  const title = live ? titleFrom(subject) : titleOf(subject);
   const match =
     job && caller.actor === "system"
       ? one(db, "SELECT item_id FROM demo_matches WHERE id=? AND automation_id=?", ctx.opId, job.id)

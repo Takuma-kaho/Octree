@@ -5,6 +5,7 @@ import { all, id, insert, one, run, update, type Db } from "../db";
 import { setDoing } from "../demo/engine";
 import { getSettings } from "../db/settings";
 import { attachLoose, hasRunOutput } from "../ops/ai";
+import { firstSentence } from "../ops/sentence";
 import { services } from "../ops/services";
 import { changed, getItem, type Context } from "../ops/context";
 import type { EngineEvent } from "./types";
@@ -235,7 +236,7 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
     return;
   }
   if (pending) run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", s.item);
-  const first = last.match(/^[^。！？!?\n]*?(?:[。！？!?]|\.(?=\s|$)|\n|$)/u)?.[0]?.trim() || last;
+  const first = firstSentence(last) || last;
   const question = plain(first) || first;
   if (issue) {
     const message = s.write(ctx, {
