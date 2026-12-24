@@ -13,7 +13,9 @@ export type KnownDifferenceId =
   | "project-menu-replaces-dialog"
   | "thread-streams-what-it-is-doing"
   | "connections-in-one-list"
-  | "add-dialog-shows-found";
+  | "add-dialog-shows-found"
+  | "licenses-list-what-is-inside"
+  | "start-without-project";
 
 export type KnownDifference = {
   id: KnownDifferenceId;
@@ -28,6 +30,24 @@ export type KnownDifference = {
 };
 
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
+  {
+    id: "start-without-project",
+    summary: "新しいスレッドのプロジェクトのメニューに「プロジェクトなし」がある",
+    prototypeBehavior: "プロジェクトか「自動」しか選べない",
+    intendedAppBehavior: "「プロジェクトなし」を選ぶと、本プロダクトのフォルダの中で作業する",
+    affectedScenes: ["new-thread-menu-proj"],
+    // 1行伸びて、影も下に動く
+    allowedSelectors: [".nt-opts .ak-menu", ".nt-hero"]
+  },
+  {
+    id: "licenses-list-what-is-inside",
+    summary: "ライセンスの一覧に、アプリに入れた部品を出す",
+    prototypeBehavior: "組み立てる道具とロゴだけを出す",
+    intendedAppBehavior: "エンジンとつなぐ部品も出す",
+    affectedScenes: ["settings-dialog-licenses"],
+    // 箱が伸びて、箱の影も動く
+    allowedSelectors: [".st-dlg-scrim"]
+  },
   {
     id: "practice-summary-matches-choice",
     summary: "はじめての練習のまとめが、決めるページで選んだ選択肢に合う",

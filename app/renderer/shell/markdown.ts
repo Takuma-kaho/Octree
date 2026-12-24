@@ -39,6 +39,9 @@ function row(line: string, tag: "td" | "th") {
     "</tr>"
   );
 }
+// 記号も改行もない、ふつうの文だけの本文は、整えずにそのまま見せる
+export const rich = (text: string): boolean =>
+  /^\s*(?:[-+*]|\d+[.)]|#{1,6})\s|^```|\*\*|`|\]\(|\||[^\n]\n[^\n]/m.test(text);
 export function markdown(source: string) {
   const lines = source.replaceAll("\r\n", "\n").split("\n");
   const blocks: string[] = [];

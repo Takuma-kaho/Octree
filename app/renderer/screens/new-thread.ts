@@ -1,4 +1,4 @@
-import { markdown } from "../shell/markdown";
+import { markdown, rich } from "../shell/markdown";
 // S03 新しいスレッド
 // - New thread（上の帯のボタン・N）で、中身の面がまっさらになり、真ん中に依頼の箱が出る
 // - 箱は右パネル（Ask）と同じ入力欄。モデルは箱の中の右。箱の下に、左にプロジェクト、右に優先度と任せ方
@@ -594,7 +594,9 @@ export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThr
     if (e.k === "cmd")
       return `<details class="nt-cmd"><summary>${IC.term}<span class="tx">Ran</span><code>${esc(e.text)}</code><span class="res${e.bad ? " is-bad" : ""}">${esc(e.res)}</span>${IC.chev}</summary><pre class="nt-term" translate="no"><span class="pr">$</span> ${esc(e.text)}
 ${esc(e.out)}</pre></details>`;
-    return `<div class="nt-p md-report" translate="no">${markdown(e.text)}</div>`;
+    return rich(e.text)
+      ? `<div class="nt-p md-report" translate="no">${markdown(e.text)}</div>`
+      : `<p class="nt-p" translate="no">${esc(e.text)}</p>`;
   }
 
   // 作業の記録は流さない。エンジンの最新の一文だけを「いま」として出し、ほかの記録は1行にたたむ（押すと全部）。

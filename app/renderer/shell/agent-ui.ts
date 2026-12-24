@@ -58,7 +58,7 @@ export const EFFORT_NAME: Record<Effort, string> = {
 export const DEFAULT_EFFORT: Effort = "medium";
 // エンジンの中の名前（haiku など）を、画面の名前に。見本や、もうないモデルは、残っている名前のまま
 export const modelLabel = (engine: Engine, name: string): string =>
-  store.engine(engine)?.models.find((m) => m.name === name)?.label ?? name;
+  (store.data.live && store.engine(engine)?.models.find((m) => m.name === name)?.label) || name;
 type ModelInfo = EngineInfo["models"][number];
 type Row = [engine: Engine, model: ModelInfo];
 // お気に入りのモデル（どの入力欄でも同じ）。一覧の行に乗せると出る ☆ で入れる・外す。値は「エンジン|モデル」
