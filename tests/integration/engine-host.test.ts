@@ -1,0 +1,210 @@
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createEngineHost } from "../../app/main/engines/host";
+import type { EngineHost, EngineEvent, SessionStart } from "../../app/main/engines/types";
+
+const adapter = fileURLToPath(new URL("../../app/main/engines/testing/fake-agent.ts", import.meta.url));
+let host: EngineHost;
+let start: SessionStart;
+let events: EngineEvent[];
+beforeEach(() => {
+  host = createEngineHost({ adapter });
+  events = [];
+  host.listen((_, event) => events.push(event));
+  start = {
+    run_id: "run",
+    engine: "codex",
+    purpose: "work",
+    session_id: null,
+    cwd: mkdtempSync(join(tmpdir(), "host-")),
+    model: "large",
+    effort: "high",
+    speed: "fast",
+    permission: "edits",
+    mcp: [
+      { name: "octree", url: "http://localhost", headers: { Authorization: "Bearer test-secret" } },
+      { name: "local", command: ["test", "arg"] }
+    ],
+    instructions: "rule"
+  };
+});
+afterEach(async () => {
+  await host.dispose();
+  rmSync(start.cwd, { recursive: true, force: true });
+});
+function prompt(text: string) {
+  return host.prompt("run", [{ type: "text", text }]);
+}
+function until(type: EngineEvent["type"], count = 1) {
+  return vi.waitFor(() => expect(events.filter((e) => e.type === type)).toHaveLength(count), {
+    timeout: 12000,
+    interval: 25
+  });
+}
+function answer() {
+  const event = events.findLast((e) => e.type === "permission");
+  if (!event) throw Error("確認なし");
+  return host.answer("run", event.permission_id, "allow_session");
+}
+it("設定と途中経過を渡し、会話がなければ作り直す", async () => {
+  expect(await host.open(start)).toEqual({ session_id: "session", resumed: false });
+  await prompt("stream");
+  await until("ended");
+  expect(events).toMatchObject([
+    {
+      type: "text",
+      text: JSON.stringify({
+        model: "large",
+        reasoning_effort: "high",
+        "fast-mode": "fast",
+        mode: "read-only"
+      })
+    },
+    { type: "plan", steps: [{ text: "step", done: true }] },
+    { type: "tool", tool: { status: "running" } },
+    { type: "tool", tool: { command: { line: "echo ok", exit_code: 0, output: "ok" } } },
+    { type: "tool", tool: { diffs: [{ old_text: null, new_text: "new", path: "file" }] } },
+    { type: "ended", reason: "done" }
+  ]);
+  await host.close("run");
+  expect(await host.open({ ...start, session_id: "session" })).toEqual({
+    session_id: "session",
+    resumed: true
+  });
+  await host.close("run");
+  expect(await host.open({ ...start, session_id: "missing" })).toEqual({
+    session_id: "session",
+    resumed: false
+  });
+});
+it("作業内の許可は語の切れ目で比べ、恒久許可を返さない", async () => {
+  await host.open(start);
+  await prompt("git status");
+  await until("permission");
+  await answer();
+  await until("ended");
+  await prompt("git status --short");
+  await until("ended", 2);
+  expect(events.filter((e) => e.type === "text").map((e) => e.text)).toEqual(["once", "once"]);
+  for (const [i, line] of [
+    "git statusx",
+    "git status; ls",
+    "git status >f",
+    "git status $(ls)",
+    "git status | cat"
+  ].entries()) {
+    await prompt(line);
+    await until("permission", i + 2);
+    await answer();
+    await until("ended", i + 3);
+  }
+  await host.close("run");
+  await host.open(start);
+  await prompt("git status");
+  await until("permission", 7);
+});
+it("同名の題でもサーバーを区別し、相談ではすべて断る", async () => {
+  await host.open(start);
+  await prompt("mcp:octree");
+  await until("ended");
+  expect(events[0]).toMatchObject({ text: "once" });
+  await prompt("mcp:octree2");
+  await until("permission");
+  await answer();
+  await until("ended", 2);
+  await host.close("run");
+  await host.open({ ...start, purpose: "ask", permission: "full" });
+  await prompt("mcp:octree");
+  await until("ended", 3);
+  expect(events.at(-2)).toMatchObject({ text: "deny" });
+});
+it("取り下げを伝える", async () => {
+  await host.open(start);
+  await prompt("withdraw");
+  await until("permission_withdrawn");
+  await until("ended");
+});
+it.each(["wait", "hang"])("停止は一度だけ通知する %s", { timeout: 16000 }, async (action) => {
+  await host.open(start);
+  await prompt(action);
+  await until("text");
+  await host.cancel("run");
+  await until("ended");
+  await host.close("run");
+  expect(events.filter((e) => e.type === "ended")).toEqual([
+    { type: "ended", reason: "cancelled", error: null }
+  ]);
+});
+function pid() {
+  return Number(readFileSync(join(start.cwd, "pid"), "utf8"));
+}
+function gone(id: number) {
+  return vi.waitFor(() => expect(() => process.kill(id, 0)).toThrow(), { timeout: 7500 });
+}
+it.skipIf(process.platform === "win32")("部品が落ちてもコマンドを残さない", async () => {
+  await host.open(start);
+  await prompt("crash");
+  await until("ended");
+  await gone(pid());
+  expect(events).toEqual([{ type: "ended", reason: "failed", error: "agent_unavailable" }]);
+});
+it.skipIf(process.platform === "win32")("親が落ちてもコマンドを残さない", async () => {
+  const parent = spawn(process.execPath, [adapter, "parent"], {
+    cwd: start.cwd,
+    stdio: "ignore",
+    env: { ELECTRON_RUN_AS_NODE: "1", PATH: process.env.PATH }
+  });
+  try {
+    await vi.waitFor(() => expect(pid()).toBeGreaterThan(0), { timeout: 4000 });
+  } finally {
+    parent.kill("SIGKILL");
+  }
+  await gone(pid());
+});
+it("契約、使用量、選べるモデルと深さを返す", async () => {
+  expect(await host.probe("codex")).toMatchObject({
+    state: "available",
+    account: "a@example.test",
+    plan: "ChatGPT Plus",
+    usage: [{ window: "daily", percent: 45 }],
+    efforts: ["low", "high"],
+    models: [{ name: "small" }, { name: "large" }]
+  });
+  expect((await host.probe("opencode")).state).toBe("not_installed");
+});
+
+it("Claude Code の道具は正式名で区別し、変更の許可は作業内で共有する", async () => {
+  await host.open({ ...start, engine: "claude_code" });
+  await prompt("mcp__octree__ping");
+  await until("ended");
+  expect(events[0]).toMatchObject({ text: "once" });
+  await prompt("mcp__octree_extra__ping");
+  await until("permission");
+  await answer();
+  await until("ended", 2);
+  await prompt("mcp__octree_extra__ping");
+  await until("ended", 3);
+  await prompt("mcp__octree_extra__other");
+  await until("permission", 2);
+  await answer();
+  await until("ended", 4);
+  await prompt("edit:first");
+  await until("permission", 3);
+  await answer();
+  await until("ended", 5);
+  await prompt("edit:next");
+  await until("ended", 6);
+  expect(events.filter((e) => e.type === "text").map((e) => e.text)).toEqual(Array<string>(6).fill("once"));
+});
+it("部品が鍵を送り返しても外に出さない", async () => {
+  await host.open(start);
+  await prompt("echo-key");
+  await until("ended");
+  expect(JSON.stringify(events)).not.toContain("test-secret");
+  await host.close("run");
+  await expect(host.open({ ...start, instructions: "fail" })).rejects.toThrow(/^agent_unavailable$/);
+});

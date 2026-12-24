@@ -42,7 +42,7 @@
 
 | エンジン | 見つけ方 | 状態の調べ方 |
 |---|---|---|
-| Claude Code | `PATH` と、よく入る場所から `claude` を探す。`claude --version` | つなぐ部品の `initialize` が通れば使える。ログインしていなければ「サインアウト中」 |
+| Claude Code | `PATH` と、よく入る場所から `claude` を探す。`claude --version` | `initialize`、`auth/status` と空の会話でログインとモデルを調べる。使用量は `quota/status` で取れた分だけ表示する |
 | Codex | 同じく `codex`。`codex --version` | 同上 |
 | OpenCode など | 同じ方法で足せるようにしておく | 入っていなければ、入れ方のコマンドを出す |
 
@@ -53,7 +53,7 @@
 1. スレッドを始めるとき、つなぐ部品のプロセスを動かす（作業ごとに1つ。終わって10分使わなければ閉じる）
 2. `session/new` に、作業するフォルダ（別のコピーならその場所）、オンの MCP サーバー、本プロダクトの受け付け口（その作業だけの鍵を `Authorization` に入れる）を渡す。外部サービスの鍵は渡さない
 3. モデル、考える深さ、速さ、許可を渡す（エンジンが受け付ける形に直す。3-2-1）
-4. `session/prompt` で頼む文と付けたもの（画像はファイルにして場所を渡す）を送る
+4. `session/prompt` で頼む文と付けたもの（画像は画像データ、ファイルは場所を渡す）を送る
 5. `session/update` を受けて、1通・作業の記録・成果物に直し、画面にできごとを流す
 6. `session/request_permission` を受けたら、確認を作り、案件を判断待ちにする（処理ロジック詳細設計）
 
@@ -61,11 +61,13 @@
 
 | 許可 | Claude Code | Codex |
 |---|---|---|
-| 先に聞く | `default` | 確認 `on-request`、範囲 `read-only` |
-| 編集は任せる | `acceptEdits` | 確認 `on-request`、範囲 `workspace-write` |
-| 自動 | `auto` | 確認 `on-request`、範囲 `workspace-write`、自動の見直しあり |
-| すべて任せる | `bypassPermissions` | 確認 `never`、範囲 `danger-full-access` |
+| 先に聞く | `default` | `read-only` |
+| 編集は任せる | `acceptEdits` | `workspace-write` |
+| 自動 | `auto` | `agent` |
+| すべて任せる | `bypassPermissions` | `agent-full-access` |
 
+- 選べない許可は厳しい側に寄せる。相談ではいちばん厳しい設定にし、確認はすべて断る
+- 「この作業のあいだ許可」は接続中の作業ごとに覚え、エンジンには「今回だけ」と答える。作業内のファイル変更、同じサーバーの同じ道具、同じコマンドが対象。コマンドの書き出しが示されたときは語の切れ目まで比べ、複合コマンドは完全一致に限る
 - エンジンの名前と値は版で変わるので、つなぐ部品の中に閉じ込め、組み立てのときに本物で確かめる
 - これより細かい決まりは、エンジン自身の設定に任せる。本プロダクトは足さない
 

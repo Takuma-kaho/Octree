@@ -272,6 +272,12 @@ export const NEWS: { version: string; date: string; items: [title: string, text:
   ]
 };
 export const LICENSES: { name: string; license: string; note: string; url: string }[] = [
+  ...["claude-agent-acp", "codex-acp", "sdk"].map((name) => ({
+    name: `@agentclientprotocol/${name}`,
+    license: "Apache-2.0",
+    note: "Connects to local AI engines.",
+    url: `https://www.npmjs.com/package/@agentclientprotocol/${name}`
+  })),
   {
     name: "Vite",
     license: "MIT License",
