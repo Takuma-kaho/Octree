@@ -11,7 +11,7 @@ const hash = createHash("sha256").update(readFileSync(source)).update(process.ar
 if (existsSync(output) && existsSync(stamp) && readFileSync(stamp, "utf8") === hash) process.exit(0);
 if (spawnSync("xcrun", ["--find", "swiftc"], { stdio: "ignore" }).status !== 0) process.exit(0);
 mkdirSync("out/native", { recursive: true });
-const result = spawnSync("swiftc", [source, "-o", output], { stdio: "inherit" });
-if (result.error?.code === "ENOENT") process.exit(0);
-if (result.status !== 0) process.exit(1);
-writeFileSync(stamp, hash);
+const result = spawnSync("swiftc", [source, "-o", output], { stdio: ["ignore", "inherit", "pipe"] });
+// 古い Xcode では作れない。声が使えないだけなので、アプリは開く
+if (result.status === 0) writeFileSync(stamp, hash);
+else process.stderr.write("音声入力の部品を作れませんでした。声のほかは使えます。\n");
