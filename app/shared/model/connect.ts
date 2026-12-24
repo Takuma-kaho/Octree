@@ -58,8 +58,10 @@ export const SLACK_APP_URL =
     })
   );
 // 自分のアカウントだけで使う鍵を作るページ。審査は要らない
-export const GOOGLE_CLIENT_URL = "https://console.cloud.google.com/auth/overview/personal?clientType=desktop";
-export const GOOGLE_API_URL = "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com";
+export const GOOGLE_CLIENT_URL =
+  "https://console.cloud.google.com/auth/overview/personal?apis=ws&clientType=desktop&isAgent=true";
+export const GOOGLE_API_URL =
+  "https://console.cloud.google.com/flows/enableapi?apiid=calendar-json.googleapis.com";
 export const GITHUB_TOKEN_URL = "https://github.com/settings/tokens/new?scopes=repo&description=Octree";
 
 // 人に送るものを、元に戻せる時間（承認制御設計 5章）
