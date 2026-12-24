@@ -123,10 +123,12 @@ export async function inspect(agent: ClientContext, cwd: string, probe: EnginePr
     probe.state = "signed_out";
     return;
   }
-  const account = auth?.accounts?.find((a) => a.active) ?? auth?.accounts?.[0];
+  const session = await agent.request("session/new", { cwd, mcpServers: [] });
+  // Codex は、会話を1つ始めるまでアカウントを返さない
+  const known = auth?.accounts?.length ? auth : await agent.request("auth/status", {}).catch(() => null);
+  const account = known?.accounts?.find((a) => a.active) ?? known?.accounts?.[0];
   probe.account = account?.email ?? account?.name ?? account?.label ?? null;
   probe.plan = account?.label && !account.label.includes("@") ? account.label : null;
-  const session = await agent.request("session/new", { cwd, mcpServers: [] });
   const options = session.configOptions ?? [];
   // default は、ほかのどれかを指す別名
   probe.models = values(option(options, "model"))

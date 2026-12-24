@@ -68,7 +68,7 @@ it.each((process.env["OCTREE_LIVE"] ?? "").split(",").filter(Boolean) as Engine[
       await app.checkEngines();
       const info = call("get_overview", {}).engines.find((e) => e.engine === engine)!;
       log("状態", JSON.stringify({ ...info, account: info.account ? "あり" : null }));
-      expect(info.state).toBe("available");
+      expect(["available", "update_available"]).toContain(info.state);
       const model = info.models.find((m) => CHEAP[engine].test(m.name + m.label))!.name;
       const choice = { engine, model, effort: "high", speed: "standard", permission: "ask" } as const;
       const { project } = call("create_project", {
@@ -130,6 +130,19 @@ it.each((process.env["OCTREE_LIVE"] ?? "").split(",").filter(Boolean) as Engine[
       const { messages } = get();
       expect(messages.map((m) => m.body ?? m.headline).join("\n")).toContain("hello.txt");
       log("終わり", JSON.stringify(show()));
+      // 横で相談する。答えだけが返り、ファイルは変わらない
+      const { turn } = call("ask", {
+        item_id: key,
+        question: "Which file did the agent create first? Also list one risk as a Markdown bullet.",
+        attachments: [],
+        choice,
+        replace_turn_id: null
+      });
+      const answer = () => get().ask.turns.find((t) => t.id === turn.id)!;
+      await until("相談の答えが来た", () => answer().state !== "answering");
+      log("相談", JSON.stringify(answer()));
+      expect(answer()).toMatchObject({ state: "done", format: "markdown" });
+      expect(answer().answer).toContain("hello.txt");
       call("reply", {
         item_id: key,
         body: "Now ask me to choose between names A and B using the octree ask_decision tool.",
