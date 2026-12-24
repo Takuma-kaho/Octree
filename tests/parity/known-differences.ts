@@ -15,6 +15,7 @@ export type KnownDifferenceId =
   | "connections-in-one-list"
   | "add-dialog-shows-found"
   | "licenses-list-what-is-inside"
+  | "practice-glow"
   | "start-without-project";
 
 export type KnownDifference = {
@@ -31,12 +32,20 @@ export type KnownDifference = {
 
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
   {
+    id: "practice-glow",
+    summary: "練習の光をボタンの外まで描く",
+    prototypeBehavior: "横に開く部分の端で光が切れる",
+    intendedAppBehavior: "光の分だけ描画範囲を広げる",
+    affectedScenes: ["tour-04-hide", "tour-10-ask-idle"],
+    allowedSelectors: [".tr-pill:has(.itm-more .is-hit)"]
+  },
+  {
     id: "start-without-project",
-    summary: "新しいスレッドのプロジェクトのメニューに「プロジェクトなし」がある",
+    summary: "新しいスレッドのプロジェクトのメニューに「プロジェクトなし」と「新しいプロジェクト」がある",
     prototypeBehavior: "プロジェクトか「自動」しか選べない",
     intendedAppBehavior: "「プロジェクトなし」を選ぶと、本プロダクトのフォルダの中で作業する",
     affectedScenes: ["new-thread-menu-proj"],
-    // 1行伸びて、影も下に動く
+    // 行が増えて、影も下に動く
     allowedSelectors: [".nt-opts .ak-menu", ".nt-hero"]
   },
   {
@@ -298,7 +307,9 @@ export const COPY_CHANGES: readonly [enWas: string, en: string, jaWas: string, j
     "このコンピュータから、案件・判断・学習した決まりを消します。",
     "このコンピュータから、案件・判断・ルールを削除します。"
   ],
-  ["Delete…", "Delete…", "消す…", "削除…"],
+  ["Delete…", "Delete", "消す…", "削除"],
+  ["Export…", "Export", "書き出す…", "書き出し"],
+  ["Add folder…", "Add folder", "フォルダを追加…", "フォルダを追加"],
   [
     "A reason you give when hiding something becomes a rule.",
     "A reason you give when hiding something becomes a rule.",
@@ -331,6 +342,13 @@ export function withNewCopy(code: string): string {
       (text, [was, now]) => text.replace(`"${was}"`, () => `"${now}"`),
       code
         .replace(/^( {2}\w+: \{ name: "[^"]+", color: "#\w{6}")/gm, '$1, icon: "folder"')
+        // 印とボタンの文だけをそろえ、位置は見比べる
+        .replace(
+          'projMark = (p, cls = "dot")',
+          'projMark = (p = { icon: "folder", color: "var(--muted)" }, cls = "dot")'
+        )
+        .replace("data-st-export>${IC.out}Export…", "data-st-export>${IC.out}Export")
+        .replace("data-wl-folder>${PLUS}Add folder…", "data-wl-folder>${PLUS}Add folder")
         // なくした2つのページ
         .replace(', ["mcp", "MCP servers", IC.mcp], ["other", "Other apps", IC.inbox]', "")
     )

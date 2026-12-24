@@ -63,7 +63,11 @@ export interface ProjectAddOptions {
   // 設定の Apps へ
   onLinkGitHub: () => void;
 }
-export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions): { open: () => void } {
+export type PickProject = (done: (id?: string) => void) => void;
+export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions): {
+  open: () => void;
+  pick: PickProject;
+} {
   const layer = document.createElement("div");
   layer.className = "pe-layer";
   app.append(layer);
@@ -140,19 +144,24 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
     draw(true);
     if (page === "github") void loadRepos();
   }
+  let finish: ((id?: string) => void) | undefined;
   function open(): void {
     // 前に開いたときの番号は、もう使わない
     tries.forget(KEY);
     layer.replaceChildren();
     go("start");
   }
-  function close(): void {
+  function close(id?: string): void {
     if (!st) return;
     st.made?.held?.end();
     st = null;
     // 続けて押した2回目を、後ろの画面に届かせない
     onePress()();
     layer.replaceChildren();
+    const done = finish;
+    finish = undefined;
+    if (done) done(id);
+    else if (id) onAdded(id);
   }
 
   // ---------- 足す ----------
@@ -226,8 +235,7 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
       if (other || cur.name.trim() === typed) cur.made = null;
       else if (id) made.id = id;
       if (!here() || other || cur.made) return;
-      close();
-      if (id) onAdded(id);
+      close(id);
     } catch (error) {
       const refusedFor = error instanceof OpError && error.code === "invalid_request" ? error.op : null;
       const text =
@@ -308,5 +316,11 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
     else return;
     e.preventDefault();
   });
-  return { open };
+  return {
+    open,
+    pick(done) {
+      finish = done;
+      open();
+    }
+  };
 }

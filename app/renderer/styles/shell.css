@@ -313,8 +313,8 @@
 .pe-ctx { min-width: 200px; }
 .pe-ctx .ak-mi { min-height: 34px; }
 .pe-ctx .ak-mi:focus-visible { outline: 0; background: var(--hover); }
-.pe-ctx .ak-mi:disabled, [data-setproj]:disabled, [data-ntset]:disabled { opacity: .5; cursor: default; }
-.pe-ctx .ak-mi:disabled:hover, [data-setproj]:disabled:hover, [data-ntset]:disabled:hover { background: none; }
+.pe-ctx .ak-mi:disabled, [data-new-project]:disabled, [data-setproj]:disabled, [data-ntset]:disabled { opacity: .5; cursor: default; }
+.pe-ctx .ak-mi:disabled:hover, [data-new-project]:disabled:hover, [data-setproj]:disabled:hover, [data-ntset]:disabled:hover { background: none; }
 
 /* 名前：行の名前の上に、同じ文字の大きさで重ねる */
 .pe-name { position: absolute; height: 24px; padding: 0 6px; border: 1px solid var(--focus); border-radius: 6px; outline: 0; background: var(--card); color: var(--fg); }

@@ -47,6 +47,8 @@
 .tr-stack .itm-op.is-on { background: color-mix(in srgb, var(--fg) 5%, transparent); }
 .tr-pill .itm-go { pointer-events: none; }
 .tr-pill.is-open .itm-more { max-width: 220px; opacity: 1; }
+/* 横に開く幅はそのまま、光の分だけ外まで描く */
+.tr-pill .itm-more { overflow: clip; overflow-clip-margin: 6px; }
 /* 押してほしいところ */
 .tour .is-hit { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent); animation: tr-hit 1.8s ease-in-out infinite; }
 @keyframes tr-hit { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 10%, transparent); } }

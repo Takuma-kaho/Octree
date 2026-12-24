@@ -14,7 +14,7 @@ import { DOING, HEARD, SUGGESTIONS, THINK_STATES } from "../data/labels";
 import { once, store } from "../store";
 import { sourceMark } from "../shell/sidebar-nav";
 import { captureSegs, playSegs } from "../shell/seg";
-import { PRI_NAME, PRI_ORDER, priBars, holdNote, tellLearned } from "../shell/pri-menu";
+import { PRI_NAME, PRI_ORDER, priBars, newProjectRow, tellLearned } from "../shell/pri-menu";
 import { readBoxChoices, type BoxSettings } from "../shell/box-choices";
 import {
   commentsHtml,
@@ -72,6 +72,7 @@ import {
 } from "../shell/agent-ui";
 import { blurActive, esc, fieldAt, hits, inputAt, must, near, need, oneOf, targetOf } from "../shell/dom";
 import { moveHold, moveTo } from "../shell/move";
+import type { PickProject } from "../shell/project-add";
 import { projMark } from "../shell/project-mark";
 import { madeImage } from "./item-view";
 
@@ -131,6 +132,7 @@ const PRI = PRI_ORDER.map((k): [Priority, string] => [k, PRI_NAME[k]]);
 // onOpenSettings(page)：設定を開く（任せ方のメニューの「Automations ↗」と、スレッドの 🔁 のタグ）
 export type ThreadView = "new" | "thread";
 export interface NewThreadOptions {
+  pickProject: PickProject;
   root: HTMLElement;
   onChrome: (o: { view: ThreadView; title: string; done: boolean }) => void;
   onExit: (from: ThreadView, id: string | null, tab: "done" | "progress") => void;
@@ -295,7 +297,13 @@ const BUTTON_MENUS: ButtonMenu[] = ["proj", "pri", "mode", "folder"];
 type RepeatPage = "freq" | "time" | "date" | "every";
 const REPEAT_PAGES: RepeatPage[] = ["freq", "time", "date", "every"];
 
-export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThreadOptions): NewThread {
+export function initNewThread({
+  pickProject,
+  root,
+  onChrome,
+  onExit,
+  onOpenSettings
+}: NewThreadOptions): NewThread {
   const picker = createModelPicker();
   let view: ThreadView = "new";
   let cur: string | null = null; // 見ているスレッドの id
@@ -429,7 +437,7 @@ export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThr
         )
         .join(
           ""
-        )}${view === "new" ? `<div class="hr"></div><button type="button" class="ak-mi" data-ntset="proj|auto">${IC.spark}<span class="tx">Auto<small>Sort it from what you write</small></span>${check(o.proj === "auto")}</button>` : ""}<button type="button" class="ak-mi" data-ntset="proj|none"${hold && o.proj !== "none" ? " disabled" : ""}>${projMark(undefined)}<span class="tx">No project</span>${check(o.proj === "none")}</button>${holdNote(hold)}</div>`;
+        )}${view === "new" ? `<div class="hr"></div><button type="button" class="ak-mi" data-ntset="proj|auto">${IC.spark}<span class="tx">Auto<small>Sort it from what you write</small></span>${check(o.proj === "auto")}</button>` : ""}<button type="button" class="ak-mi" data-ntset="proj|none"${hold && o.proj !== "none" ? " disabled" : ""}>${projMark(undefined)}<span class="tx">No project</span>${check(o.proj === "none")}</button>${newProjectRow(hold)}</div>`;
     }
     if (kind === "pri") {
       // 送る前だけ「Agent decides」（送ると、書いた文から決まった優先度になる）
@@ -1152,6 +1160,23 @@ ${esc(e.out)}</pre></details>`;
       menu = menu === to ? null : to;
       repStep = false;
       return render();
+    }
+    if (t.closest("[data-new-project]")) {
+      menu = null;
+      render();
+      const target = cur;
+      return pickProject((id) => {
+        if (!isOpen() || cur !== target || (view === "thread" && !thread())) return;
+        if (view === "thread") {
+          (field() ?? root.querySelector<HTMLElement>('[data-ntmenu="proj"]'))?.focus({
+            preventScroll: true
+          });
+          if (id) moveTo(T(), id);
+          return;
+        }
+        if (id) setOpt("proj", id);
+        render(true);
+      });
     }
     const st = t.closest<HTMLElement>("[data-ntset]");
     if (st) {
