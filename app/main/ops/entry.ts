@@ -1,5 +1,5 @@
 import { createStatus } from "../engines/status";
-import { engines } from "../db/world";
+import { clientApps, engines } from "../db/world";
 import { refreshTimeZone } from "./automations";
 import { inputHash, receipt, record } from "../db/receipts";
 import type { OctreeEvent } from "@shared/events";
@@ -264,6 +264,17 @@ export function createBackend(options: Options = {}) {
     }
   }
   function tick() {
+    const now = clock();
+    if (
+      services(db).live &&
+      run(
+        db,
+        "UPDATE client_apps SET deleted_at=?,enabled=0,key_expires_at=NULL WHERE deleted_at IS NULL AND connected_at IS NULL AND key_expires_at<=?",
+        now,
+        now
+      ).changes
+    )
+      publish([{ type: "world.changed", lists: { client_apps: clientApps(db) } }], emit);
     if (status && clock() >= nextReleaseCheck) {
       nextReleaseCheck = clock() + 86400000;
       void status.check().catch(() => {});

@@ -6,7 +6,7 @@ import { all, one, update, type Db } from "../db";
 import { readAttachment, imageType } from "../files/storage";
 import { services } from "../ops/services";
 import { search } from "../db/search";
-import { authorize, identify, itemTrust } from "../db/access";
+import { type Identity, authorize, identify, itemTrust } from "../db/access";
 
 export const MAX_BYTES = 5 * 1024 * 1024;
 const messages: Partial<Record<ErrorCode, string>> = {
@@ -51,11 +51,12 @@ export function present(
   name: OpName,
   value: unknown,
   offset: number,
-  input: Record<string, unknown>
+  input: Record<string, unknown>,
+  identity: Identity = { actor: "agent", id: runId }
 ) {
   function source(key: string) {
     const trust = itemTrust(db, key);
-    if (trust === "external_untrusted") update(db, "runs", runId, { trust });
+    if (identity.actor === "agent" && trust === "external_untrusted") update(db, "runs", runId, { trust });
     return trust;
   }
   function summary(item: ItemSummary, detail?: ItemDetail) {
@@ -114,7 +115,7 @@ export function present(
     // 操作の入口が先頭20件で切るため、続きは同じ検索結果を案件ごとの認可に通す。
     let hits = items;
     if (items.length === 20) {
-      const caller = identify(db, { actor: "agent", id: runId });
+      const caller = identify(db, identity);
       if (!caller) return { items: [], next_cursor: null };
       hits = search(db, OPS.search.input.parse(input).query).items.filter(
         ({ item }) => authorize(db, caller, "get_item", { item_id: item.id }).result === "allow"

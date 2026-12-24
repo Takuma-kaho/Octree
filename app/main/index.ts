@@ -95,6 +95,7 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
         clock: startClock(process.env["OCTREE_START_TIME"], app.isPackaged),
         version: app.getVersion(),
         dialogs: {
+          focus: () => open(null),
           openNotificationSettings,
           openExternal: (url) => {
             void shell.openExternal(url).catch(() => {});

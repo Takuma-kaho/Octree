@@ -13,6 +13,7 @@ export type Operations<N extends OpName> = {
 export interface Services {
   engine: EnginePort;
   storage: Storage;
+  endpoint?: string;
   live: boolean;
   // 本物のつながる先。見本と、つながる先を渡さないテストでは null
   hub: Hub | null;
