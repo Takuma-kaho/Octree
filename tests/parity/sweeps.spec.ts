@@ -550,6 +550,9 @@ async function runLanguageSweep(page: Page): Promise<SweepFinding[]> {
       await page.locator(`.st-toc [data-st-page="${pg}"]`).click();
       await checkScreenTexts(`settings-${pg}`);
       if (pg === "general") {
+        // 通知の中身は、オンのときだけ出る
+        const on = page.locator('[data-st-sw="notify"]');
+        if ((await on.getAttribute("aria-checked")) === "false") await on.click();
         for (const m of ["notify", "open_to", "send_key"] as const) {
           await page.locator(`[data-st-menu="${m}"]`).click();
           findings.push(...(await inspectOpenMenus(page, lang, `settings-general-${m}`)));

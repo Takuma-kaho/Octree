@@ -73,6 +73,8 @@ export const priMenu = (
 // hold：いま移せない理由（shell/move.ts）。メニューのいちばん下に出す
 export const holdNote = (hold: string): string =>
   hold ? `<div class="hr"></div><div class="pri-note">${hold}</div>` : "";
+export const newProjectRow = (hold: string): string =>
+  `<div class="hr"></div><button type="button" class="ak-mi" role="menuitem" data-new-project${hold ? " disabled" : ""}><svg class="ak-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg><span class="tx">New project</span></button>${holdNote(hold)}`;
 export const projMenu = (
   cur: string | null,
   cls = "",
@@ -87,5 +89,5 @@ export const projMenu = (
       )
       .join(
         ""
-      )}<button type="button" class="ak-mi" role="menuitemradio" aria-checked="${cur === null}" data-setproj="none"${hold && cur !== null ? " disabled" : ""}>${projMark(undefined)}<span class="tx">No project</span>${cur === null ? '<span class="chk">✓</span>' : ""}</button>${holdNote(hold)}
+      )}<button type="button" class="ak-mi" role="menuitemradio" aria-checked="${cur === null}" data-setproj="none"${hold && cur !== null ? " disabled" : ""}>${projMark(undefined)}<span class="tx">No project</span>${cur === null ? '<span class="chk">✓</span>' : ""}</button>${newProjectRow(hold)}
   </div>`;

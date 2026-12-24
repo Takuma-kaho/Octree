@@ -83,8 +83,13 @@ const keys = (motions: Motion[]): Set<string> => new Set(motions.map((m) => m.ke
 const isHover = (key: string): boolean => /^→[a-z-]*color@/.test(key);
 
 // 試作品にあって、アプリにないもの・途中で切れたもの・余計に出たもの
-// dropped：わざとやめた動き（known-differences.ts）
-export function compareMotion(proto: Motion[], app: Motion[], dropped: readonly string[] = []): string[] {
+// dropped・added：わざとやめた動きと、足した動き（known-differences.ts）
+export function compareMotion(
+  proto: Motion[],
+  app: Motion[],
+  dropped: readonly string[] = [],
+  added: readonly string[] = []
+): string[] {
   const has = keys(app),
     wanted = keys(proto.filter((m) => !m.unseen && !isHover(m.key))),
     known = keys(proto),
@@ -96,7 +101,7 @@ export function compareMotion(proto: Motion[], app: Motion[], dropped: readonly 
       .map((k) => `途中で切れた：${k}`),
     // 移り変わり（→）は、マウスの置き場所や裏からの返事の速さで増えることがあるので、数えない
     ...[...keys(entrances(app).filter((m) => !m.unseen))]
-      .filter((k) => !known.has(k))
+      .filter((k) => !known.has(k) && !added.some((a) => k.startsWith(a)))
       .map((k) => `試作品にない動き：${k}`)
   ];
 }

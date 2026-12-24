@@ -1,7 +1,7 @@
 import type { OpParsed, OpOutput } from "@shared/ops";
 import type { itemOps } from "@shared/ops/items";
 import { all, one, run, update, type Db } from "../db";
-import { artifact, detail, itemRow, summary } from "../db/items";
+import { artifact, detail, itemColumns, itemRow, summary } from "../db/items";
 import { notices, overview, projects, rules } from "../db/world";
 import { policies, setPolicy } from "../db/policies";
 import { search } from "../db/search";
@@ -11,8 +11,15 @@ import { decide, priority, saveReplyDraft } from "./decisions";
 import { reviewWaiting } from "./outbox";
 import { move } from "./move";
 import { undo, unhide } from "./undo";
+import { services } from "./services";
 
-type Supported = keyof typeof itemOps | "list_rules" | "list_projects" | "set_setting" | "set_policy";
+type Supported =
+  | "open_notification_settings"
+  | keyof typeof itemOps
+  | "list_rules"
+  | "list_projects"
+  | "set_setting"
+  | "set_policy";
 type Handlers = { [N in Supported]: (ctx: Context, input: OpParsed<N>) => OpOutput<N> };
 function project(db: Db, key: string) {
   return required(one(db, "SELECT id FROM projects WHERE id=?", key));
@@ -23,6 +30,10 @@ function settings(ctx: Context, input: OpParsed<"set_setting">) {
   return { settings };
 }
 export const handlers: Handlers = {
+  open_notification_settings({ db }) {
+    services(db).dialogs.openNotificationSettings?.();
+    return {};
+  },
   get_overview: ({ db, now }) => overview(db, now),
   list_projects: ({ db }) => ({ projects: projects(db) }),
   list_rules: ({ db }) => ({ rules: rules(db) }),
@@ -32,7 +43,7 @@ export const handlers: Handlers = {
     const offset = Number(cursor ?? 0);
     const page = all(
       db,
-      `SELECT * FROM items WHERE deleted_at IS NULL AND (? OR connector_id IS NULL OR connector_id IN (SELECT id FROM connectors WHERE enabled AND agents_allowed AND state='connected')) AND (? IS NULL OR state=?) AND (? IS NULL OR project_id=?) ORDER BY arrived_at DESC,rowid LIMIT 21 OFFSET ?`,
+      `SELECT ${itemColumns} FROM items WHERE deleted_at IS NULL AND (? OR connector_id IS NULL OR connector_id IN (SELECT id FROM connectors WHERE enabled AND agents_allowed AND state='connected')) AND (? IS NULL OR state=?) AND (? IS NULL OR project_id=?) ORDER BY arrived_at DESC,rowid LIMIT 21 OFFSET ?`,
       Number(caller.actor === "user"),
       state,
       state,

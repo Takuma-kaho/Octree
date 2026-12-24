@@ -472,3 +472,63 @@ test("色を続けて変えて、答えを待つあいだに開き直しても�
   await expect.poll(async () => (await one(page, "prj_01"))?.name).toBe("メモ");
   await expect(color("#D4A72C")).toHaveClass("is-on");
 });
+
+test("プロジェクトを作る間も下書きと添付を保ち、やめても入力に戻る", async ({ page, app }) => {
+  await enterInbox(page);
+  await choose(app, "/Users/demo/Documents/new-work");
+  await page.keyboard.press("n");
+  const tag = page.locator('[data-ntmenu="proj"]'),
+    input = page.locator("[data-ntin]");
+  await input.fill("書きかけ");
+  await page
+    .locator("[data-ntfile]")
+    .setInputFiles({ name: "memo.txt", mimeType: "text/plain", buffer: Buffer.from("memo") });
+  await expect(page.locator("#newThreadView")).toContainText("memo.txt");
+  await tag.click();
+  await page.locator('[data-ntset="proj|none"]').click();
+  await expect(tag.locator(".is-ic svg")).toBeVisible();
+  await tag.click();
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.locator("[data-new-project]")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(input).toBeFocused();
+  await expect(tag).toContainText("プロジェクトなし");
+  await tag.click();
+  await page.locator("[data-new-project]").click();
+  await from(page, "folder");
+  await expect(tag).toContainText("new-work");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("書きかけ");
+  await expect(page.locator("#newThreadView")).toContainText("memo.txt");
+});
+
+test("案件から作ったプロジェクトにそのまま移す", async ({ page, app }) => {
+  await enterInbox(page);
+  await choose(app, "/Users/demo/Documents/new-work");
+  await row(page, "itm_D04").click();
+  await page.locator("#itemMore").click();
+  await page.locator('[data-mm="proj"]').click();
+  await page.locator("[data-new-project]").click();
+  await from(page, "folder");
+  await expect(page.locator(".itm-meta")).toContainText("new-work");
+});
+
+test("スレッドから作ったプロジェクトには確認してから移す", async ({ page, app }) => {
+  await enterInbox(page);
+  await choose(app, "/Users/demo/Documents/new-work");
+  await page.locator('[data-tab="progress"]').click();
+  await row(page, "itm_P01").click();
+  const tag = page.locator('.nt-tags [data-ntmenu="proj"]');
+  await page.keyboard.press("s");
+  await expect(page.locator(".nt-tag.is-stopped")).toBeVisible();
+  await tag.click();
+  await page.locator("[data-new-project]").click();
+  await from(page, "folder");
+  await expect(page.locator(".cf-box b")).toHaveText("「new-work」に移しますか？");
+  await expect(tag).toContainText("メモアプリ");
+  await expect(page.locator("[data-cf-no]")).toBeFocused();
+  await page.locator("[data-cf-ok]").click();
+  await expect(tag).toContainText("new-work");
+});

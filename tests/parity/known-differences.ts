@@ -1,6 +1,8 @@
 // 試作品との既知の差分（アプリ側で意図して直す障害と、試作品にも共通する見回り課題）
 
 export type KnownDifferenceId =
+  | "resume-after-limit"
+  | "notification-switch"
   | "practice-summary-matches-choice"
   | "sending-level-per-account"
   | "grace-revert-returns-to-decide"
@@ -15,6 +17,9 @@ export type KnownDifferenceId =
   | "connections-in-one-list"
   | "add-dialog-shows-found"
   | "licenses-list-what-is-inside"
+  | "practice-landscapes"
+  | "setup-asks-notifications"
+  | "practice-glow"
   | "start-without-project";
 
 export type KnownDifference = {
@@ -27,16 +32,81 @@ export type KnownDifference = {
   allowedSelectors: readonly string[];
   // やめた動き。動きの見比べで、アプリになくてよいもの
   droppedMotions?: readonly string[];
+  // 足した動き。名前の始まりで指す（`名前@` なら、その動きを付けたもの全部）
+  addedMotions?: readonly string[];
 };
 
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
   {
+    id: "practice-landscapes",
+    summary: "はじめての練習と準備の画面の景色を、細かいドットの風景に替える",
+    prototypeBehavior: "1本の木の一生を、大小の四角で描く",
+    intendedAppBehavior: "ページごとに違う風景を1枚ずつ出す（UIデザイン規範 2-5）",
+    affectedScenes: [
+      "tour-01-open",
+      "tour-02-decide-choice1",
+      "tour-02-decide-choice2",
+      "tour-03-stop-working",
+      "tour-03-stop-stopped",
+      "tour-03-stop-resumed",
+      "tour-04-hide",
+      "tour-05-why",
+      "tour-06-send",
+      "tour-07-talk-idle",
+      "tour-07-talk-said",
+      "tour-08-pri-closed",
+      "tour-08-pri-menu",
+      "tour-09-top",
+      "tour-10-ask-idle",
+      "tour-10-ask-answered",
+      "tour-11-end-choice1",
+      "tour-end-choice2",
+      "welcome"
+    ],
+    allowedSelectors: [".tr-scene", ".wl-scene"],
+    // カードは1枚のまま、大きさと中身だけが変わる
+    droppedMotions: ["tr-in@tr-card"],
+    addedMotions: ["tr-size@tr-card", "tr-in@"]
+  },
+  {
+    id: "setup-asks-notifications",
+    summary: "準備の画面で、通知をオンにできる",
+    prototypeBehavior: "エンジン・アプリ・フォルダだけ",
+    intendedAppBehavior: "いちばん下に通知の行を足す。カードが伸びて、中の位置も動く",
+    affectedScenes: ["welcome"],
+    allowedSelectors: [".wl-in"]
+  },
+  {
+    id: "practice-glow",
+    summary: "練習の光をボタンの外まで描く",
+    prototypeBehavior: "横に開く部分の端で光が切れる",
+    intendedAppBehavior: "光の分だけ描画範囲を広げる",
+    affectedScenes: ["tour-04-hide", "tour-10-ask-idle"],
+    allowedSelectors: [".tr-pill:has(.itm-more .is-hit)"]
+  },
+  {
+    id: "resume-after-limit",
+    summary: "使用量の回復後に続ける設定を追加",
+    prototypeBehavior: "作業の表示方法だけを選ぶ",
+    intendedAppBehavior: "再開の設定と、予約時刻・取り消しを出す",
+    affectedScenes: ["settings-page-threads"],
+    allowedSelectors: [".st-doc .st-sec:nth-child(2)"]
+  },
+  {
+    id: "notification-switch",
+    summary: "通知全体を切り替える",
+    prototypeBehavior: "通知するものからオフを選ぶ",
+    intendedAppBehavior: "通知のスイッチがオンのときだけ詳細を出す",
+    affectedScenes: ["settings-page-general"],
+    allowedSelectors: [".st-doc .st-sec:nth-child(n+2)"]
+  },
+  {
     id: "start-without-project",
-    summary: "新しいスレッドのプロジェクトのメニューに「プロジェクトなし」がある",
+    summary: "新しいスレッドのプロジェクトのメニューに「プロジェクトなし」と「新しいプロジェクト」がある",
     prototypeBehavior: "プロジェクトか「自動」しか選べない",
     intendedAppBehavior: "「プロジェクトなし」を選ぶと、本プロダクトのフォルダの中で作業する",
     affectedScenes: ["new-thread-menu-proj"],
-    // 1行伸びて、影も下に動く
+    // 行が増えて、影も下に動く
     allowedSelectors: [".nt-opts .ak-menu", ".nt-hero"]
   },
   {
@@ -298,7 +368,9 @@ export const COPY_CHANGES: readonly [enWas: string, en: string, jaWas: string, j
     "このコンピュータから、案件・判断・学習した決まりを消します。",
     "このコンピュータから、案件・判断・ルールを削除します。"
   ],
-  ["Delete…", "Delete…", "消す…", "削除…"],
+  ["Delete…", "Delete", "消す…", "削除"],
+  ["Export…", "Export", "書き出す…", "書き出し"],
+  ["Add folder…", "Add folder", "フォルダを追加…", "フォルダを追加"],
   [
     "A reason you give when hiding something becomes a rule.",
     "A reason you give when hiding something becomes a rule.",
@@ -331,6 +403,13 @@ export function withNewCopy(code: string): string {
       (text, [was, now]) => text.replace(`"${was}"`, () => `"${now}"`),
       code
         .replace(/^( {2}\w+: \{ name: "[^"]+", color: "#\w{6}")/gm, '$1, icon: "folder"')
+        // 印とボタンの文だけをそろえ、位置は見比べる
+        .replace(
+          'projMark = (p, cls = "dot")',
+          'projMark = (p = { icon: "folder", color: "var(--muted)" }, cls = "dot")'
+        )
+        .replace("data-st-export>${IC.out}Export…", "data-st-export>${IC.out}Export")
+        .replace("data-wl-folder>${PLUS}Add folder…", "data-wl-folder>${PLUS}Add folder")
         // なくした2つのページ
         .replace(', ["mcp", "MCP servers", IC.mcp], ["other", "Other apps", IC.inbox]', "")
     )

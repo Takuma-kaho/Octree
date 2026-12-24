@@ -99,6 +99,8 @@ button.nt-tag:hover, .nt-tag.is-on { background: var(--hover); border-color: var
 .nt-think .t-think-sizer, .nt-think .t-think-text, .nt-think .t-think-text::before { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nt-think .t-think-text { min-width: 0; max-width: 100%; }
 /* 作業中にできた画像。できるまでも、よくある横長の形で場所を取っておく */
+.nt-shot { display: block; width: min(380px, 100%); max-height: 260px; margin: 4px 0 14px; border: 1px solid var(--hair); border-radius: 10px; object-fit: cover; object-position: top; }
+.nt-shot:not([src]) { display: none; }
 .nt-img { max-width: 480px; margin-top: 14px; aspect-ratio: 16 / 9; }
 .nt-img .img { padding: 0; }
 .nt-img .ph { height: auto; }

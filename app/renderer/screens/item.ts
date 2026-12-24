@@ -23,6 +23,7 @@ import { initAsk, type AskPanel } from "./ask";
 import { bindSash, readWidth, writeWidth } from "../shell/sash";
 import { captureSegs, playSegs } from "../shell/seg";
 import { moveHold, moveTo } from "../shell/move";
+import type { PickProject } from "../shell/project-add";
 import { projMark } from "../shell/project-mark";
 import { hideTip } from "../shell/tip";
 import { isSendKey } from "../shell/prefs";
@@ -157,6 +158,7 @@ export type ItemChrome =
       waits: boolean;
     };
 export interface ItemOptions {
+  pickProject: PickProject;
   root: HTMLElement;
   moreBtn: HTMLElement;
   // was：まだ判断待ちなら、いまの案件と並び
@@ -175,7 +177,14 @@ export interface ItemScreen {
   // 裏からできごとが届いたとき。変わったところだけを直す
   update: () => void;
 }
-export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOptions): ItemScreen {
+export function initItem({
+  pickProject,
+  root,
+  moreBtn,
+  onExit,
+  onReopen,
+  onChrome
+}: ItemOptions): ItemScreen {
   // 前後に動く並び（開いたときの一覧の順）
   let list: string[] = [];
   // 出したい案件と、もう出している案件。中身を取りに行っているあいだは、ちがう
@@ -1297,6 +1306,14 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
     const sp = near(e, "[data-setpri]");
     const to = oneOf(PRI_ORDER, sp?.dataset.setpri);
     if (to) return setPri(to);
+    if (near(e, "[data-new-project]")) {
+      closeMenu();
+      return pickProject((id) => {
+        if (item()?.id !== x.id) return;
+        moreBtn.focus({ preventScroll: true });
+        if (id) setProj(id);
+      });
+    }
     const pj = near(e, "[data-setproj]");
     if (pj?.dataset.setproj) return setProj(pj.dataset.setproj);
   }

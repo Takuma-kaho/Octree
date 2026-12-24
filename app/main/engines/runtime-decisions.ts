@@ -1,3 +1,4 @@
+import { stopUntil } from "./resume";
 import { failure, type Problem } from "./runtime-failure";
 import type { RequestAnswer } from "@shared/codes";
 import { all, id, insert, one, run, update, type Db } from "../db";
@@ -60,6 +61,12 @@ function plain(text: string) {
 }
 // エンジンが渡すのは、コマンドや道具の名前だけのことがある。人やAIが書いた文と同じ場所に出るので、ここで問いの形にする
 function wording(e: PermissionEvent, ja: boolean, title: string, command: string | null, paths: string[]) {
+  const browser = e.tool?.browser;
+  if (browser) {
+    if (browser.action === "open" && browser.host)
+      return ja ? `${browser.host} を開いていい？` : `Open ${browser.host}?`;
+    return ja ? "ブラウザを操作していい？" : "Use the browser?";
+  }
   const flat = (text: string) => unwrap(text.trim()).replace(/\s+/g, " ").trim();
   if (command && flat(title) === flat(command)) {
     const [first = "", ...rest] = command.trim().split("\n");
@@ -89,7 +96,7 @@ export function permission(ctx: Context, s: Stream, e: PermissionEvent) {
     detail = e.detail && display(s.cwd, e.detail);
   const command = e.tool?.command ? display(s.cwd, e.tool.command.line) : null;
   const paths = (e.tool?.paths ?? []).map((path) => display(s.cwd, path));
-  const text = command || title;
+  const text = e.tool?.browser?.host ?? (command || title);
   const question = wording(e, services(db).language === "ja", title, command, paths);
   const rec = recommendation(db, e, text);
   const key = id("req"),
@@ -195,7 +202,25 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
   const background = item.mode === "background" && !error;
   const notify = !error && (item.mode === "act_and_notify" || (!pending && hasRunOutput(db, s.run, s.since)));
   const last = display(s.cwd, s.last).trim() || "Done";
-  update(db, "runs", s.run, { state: error ? "failed" : "succeeded", ended_at: now, doing: null });
+  const issue = error && failure(ctx, s, error);
+  const schedule = issue?.actions.find(({ recovery }) => recovery.kind === "schedule")?.recovery;
+  if (
+    schedule?.kind === "schedule" &&
+    getSettings(db).auto_resume &&
+    // 続けてすぐにまた止まったら、くり返さずに本人に聞く
+    now - Number(one(db, "SELECT timer_resumed_at FROM runs WHERE id=?", s.run)?.timer_resumed_at) >= 600000
+  ) {
+    if (pending) run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", s.item);
+    stopUntil(ctx, s.item, s.run, schedule.at);
+    changed(ctx, s.item, true);
+    return;
+  }
+  update(db, "runs", s.run, {
+    timer_resumed_at: null,
+    state: error ? "failed" : "succeeded",
+    ended_at: now,
+    doing: null
+  });
   if (pending && !background && !notify && !error) {
     update(db, "items", s.item, { state: "needs_decision", work_state: null });
     // 頼んだあとの「どちらにしますか」のような一言は、問いの下に重ねず、作業の記録に入れる
@@ -212,7 +237,6 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
   if (pending) run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", s.item);
   const first = last.match(/^[^。！？!?\n]*?(?:[。！？!?]|\.(?=\s|$)|\n|$)/u)?.[0]?.trim() || last;
   const question = plain(first) || first;
-  const issue = error && failure(ctx, s, error);
   if (issue) {
     const message = s.write(ctx, {
       kind: "question",

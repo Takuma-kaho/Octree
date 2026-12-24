@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type {
   ClientContext,
   NewSessionRequest,
@@ -92,12 +95,25 @@ async function configure(
   }
   throw Error("not_allowed");
 }
-export async function prepare(agent: ClientContext, start: SessionStart) {
+function chromeConnected() {
+  return (
+    process.platform === "darwin" &&
+    existsSync(
+      join(
+        homedir(),
+        "Library/Application Support/Google/Chrome/NativeMessagingHosts/com.anthropic.claude_code_browser_extension.json"
+      )
+    )
+  );
+}
+export async function prepare(agent: ClientContext, start: SessionStart, connected = chromeConnected) {
   const init = await initialize(agent);
   const capabilities = init.agentCapabilities?.sessionCapabilities;
   const params: NewSessionRequest = { cwd: start.cwd, mcpServers: start.mcp.map(server) };
   if (start.purpose === "ask" && start.engine === "claude_code")
     params._meta = { claudeCode: { options: { tools: ["Read", "Glob", "Grep"], strictMcpConfig: true } } };
+  if (start.purpose === "work" && start.engine === "claude_code" && connected())
+    params._meta = { claudeCode: { options: { extraArgs: { chrome: null } } } };
   if (start.instructions && capabilities?.systemPrompt)
     params.systemPrompt = { mode: "append", content: [{ type: "text", text: start.instructions }] };
   let response: ResumeSessionResponse | undefined;

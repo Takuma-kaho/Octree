@@ -20,6 +20,7 @@ export type WorldLists = Pick<
 
 // 裏から画面へのできごと（内部設計書 3-2）。データベースへの書き込みが終わったあとに流す
 export type OctreeEvent =
+  | { type: "notification.blocked"; blocked: boolean }
   // 朝のまとめなら判断待ちの一覧を開く
   | { type: "notification.open"; item_id: string | null }
   // 案件が増えた・変わった。取り消して戻したときは知らせない

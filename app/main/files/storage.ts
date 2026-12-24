@@ -16,6 +16,7 @@ import { afterTransaction, all, one, type Db } from "../db";
 import { resolveInside } from "../safe-path";
 
 export interface Dialogs {
+  openNotificationSettings?(): void;
   chooseFolder(): string | null | Promise<string | null>;
   saveExport(name: string): string | null | Promise<string | null>;
   createFolder(path: string): Promise<void>;

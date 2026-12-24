@@ -24,6 +24,7 @@ export interface Port {
   listen(listener: (event: OctreeEvent) => void): () => void;
 }
 export interface Store {
+  readonly notificationBlocked: boolean;
   readonly data: Overview;
   start(): Promise<void>;
   on(listener: (change: Change) => void): () => void;
@@ -75,6 +76,7 @@ type Answer = Partial<
 >;
 
 export function createStore(port: Port): Store {
+  let notificationBlocked = false;
   let data: Overview | null = null;
   // 全部を受け取る前に届いたできごと
   const early: OctreeEvent[] = [];
@@ -162,6 +164,9 @@ export function createStore(port: Port): Store {
           emit({ type: "send_failed", id: item.id, to: item.sender ?? item.title });
         return;
       }
+      case "notification.blocked":
+        notificationBlocked = event.blocked;
+        return emit({ type: "world" });
       case "settings.changed":
         touch("settings");
         return setSettings(event.settings);
@@ -251,6 +256,9 @@ export function createStore(port: Port): Store {
   }
 
   const store: Store = {
+    get notificationBlocked() {
+      return notificationBlocked;
+    },
     get data() {
       return now();
     },

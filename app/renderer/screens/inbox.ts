@@ -7,7 +7,7 @@ import type { OpInput, OpOutput } from "@shared/ops";
 import { APPS, SOURCES } from "../data/labels";
 import { once, store } from "../store";
 import { sourceMark } from "../shell/sidebar-nav";
-import { prefs, timeLabel } from "../shell/prefs";
+import { prefs, resumeTime, timeLabel } from "../shell/prefs";
 import { captureSegs, playSegs } from "../shell/seg";
 import { projMark } from "../shell/project-mark";
 import { learnedLine, PRI, PRI_NAME, PRI_ORDER, priMenu } from "../shell/pri-menu";
@@ -291,7 +291,7 @@ export function initInbox({
     if (tab === "decide") return bars(x.priority);
     if (tab !== "progress" || !x.work_state) return "";
     const cls = x.work_state === "queued" ? " is-queued" : x.work_state === "stopped" ? " is-stopped" : "";
-    return `<span class="ibx-work${cls}">${WORK_NAME[x.work_state]}</span>`;
+    return `<span class="ibx-work${cls}">${x.resume_at ? "Continues " + esc(resumeTime(x.resume_at)) : WORK_NAME[x.work_state]}</span>`;
   }
   function renderList(anim = true, draw: Draw = paint): void {
     const V = visible();
@@ -318,7 +318,7 @@ export function initInbox({
             ? groupHead(x, counts.get(groupKey(x)) ?? 0, i)
             : "";
         const unread = tab === "decide" && x.unread;
-        const line = hiddenOn ? whyHidden(x.id) : x.ai_line;
+        const line = hiddenOn ? whyHidden(x.id) : x.resume_at && x.ai_line === "Stopped" ? null : x.ai_line;
         return `${head}<li class="ibx-row${i === sel ? " is-sel" : ""}${priFor === x.id ? " is-menu" : ""}${isFyi(x) && tab === "decide" ? " is-low" : ""}${unread ? " is-unread" : ""}" data-key="${esc(x.id)}" data-i="${i}" data-id="${esc(x.id)}" style="--i:${i}">
         ${unread ? '<i class="ibx-unread" aria-label="Unread"></i>' : ""}
         <span class="ibx-mark">${sourceMark(x.source)}</span>

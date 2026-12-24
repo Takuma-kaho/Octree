@@ -8,8 +8,11 @@ import { sendingChoice } from "./policies";
 export function summary(r: Row) {
   return ItemSummary.parse({ ...r, sender: r.sender_name, unread: !!r.unread });
 }
+// 一覧と変更のお知らせには、いまの作業の予約だけを載せる。
+export const itemColumns = `items.*, CASE WHEN work_state='stopped' THEN
+  (SELECT resume_at FROM runs WHERE item_id=items.id ORDER BY rowid DESC LIMIT 1) END AS resume_at`;
 export function itemRow(db: Db, key: string) {
-  return one(db, "SELECT * FROM items WHERE id=? AND deleted_at IS NULL", key);
+  return one(db, `SELECT ${itemColumns} FROM items WHERE id=? AND deleted_at IS NULL`, key);
 }
 export function messages(db: Db, key: string) {
   return all(db, "SELECT * FROM messages WHERE item_id=? ORDER BY seq", key).map(messageFromRow);

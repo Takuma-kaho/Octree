@@ -29,6 +29,7 @@ export const WorkKind = z.enum([
   "changed_files",
   "updated_packages",
   "made_image",
+  "used_browser",
   "moved",
   "note"
 ]);

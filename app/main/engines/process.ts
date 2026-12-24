@@ -13,6 +13,7 @@ const execute = promisify(execFile);
 const windows = process.platform === "win32";
 export interface HostOptions {
   // 試験では実機を探さず、指定したプログラムだけを動かす
+  chromeConnected?: () => boolean;
   adapter?: string;
   cli?: string;
 }

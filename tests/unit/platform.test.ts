@@ -12,8 +12,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBackend } from "../../app/main/ops/entry";
 import { itemRow, summary } from "../../app/main/db/items";
-import { getSettings } from "../../app/main/db/settings";
-import { notifications, type Desktop } from "../../app/main/platform/notifications";
+import { changeSettings, getSettings } from "../../app/main/db/settings";
+import { denied, notifications, type Desktop } from "../../app/main/platform/notifications";
 import { moveSample, ModeMismatch } from "../../app/main/platform/sample";
 import { quitAfterClose } from "../../app/main/platform/quit";
 import type { Settings } from "@shared/model/settings";
@@ -27,12 +27,14 @@ function setup() {
   const backend = createBackend({ language: "ja" });
   clean.push(() => backend.close());
   const { db } = backend;
+  changeSettings(db, { notify: "all" }, 1);
   const time = new Date(2026, 11, 24, 9);
   const close = vi.fn();
   const desktop = {
+    ask: vi.fn(),
     focused: vi.fn(() => false),
     show: vi.fn<Desktop["show"]>(() => close),
-    badge: vi.fn(),
+    badge: vi.fn<Desktop["badge"]>(),
     login: vi.fn()
   };
   const { emit, tick } = notifications(db, desktop, () => time.getTime());
@@ -44,6 +46,29 @@ function setup() {
   }
   return { db, desktop, close, item, emit, tick, set, time };
 }
+
+it("通知をオンに戻すときだけ許可を求め、件数を戻す", () => {
+  const { desktop, set } = setup();
+  const count = desktop.badge.mock.calls[0]?.[0];
+  set({ notify: "off" });
+  expect(desktop.badge).toHaveBeenLastCalledWith(0);
+  expect(desktop.ask).not.toHaveBeenCalled();
+  set({ notify: "all" });
+  set({ notify: "urgent" });
+  expect(desktop.ask).toHaveBeenCalledOnce();
+  expect(desktop.badge).toHaveBeenLastCalledWith(count);
+});
+it("通知の許可を断られたときだけ区別する", () => {
+  expect(denied("Error Domain=UNErrorDomain Code=1")).toBe(true);
+  expect(denied("notificationsNotAllowed")).toBe(true);
+  expect(denied("UNErrorDomain Code=10")).toBe(false);
+  expect(denied("OtherDomain Code=1")).toBe(false);
+  const openNotificationSettings = vi.fn();
+  const b = createBackend({ dialogs: { openNotificationSettings } });
+  clean.push(() => b.close());
+  b.call("open_notification_settings", {});
+  expect(openNotificationSettings).toHaveBeenCalledOnce();
+});
 
 it("起動・既読・取り消しでは知らせず、問いが変われば入れ替える", () => {
   const { db, desktop, close, item, emit, set } = setup();

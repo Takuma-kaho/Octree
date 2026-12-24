@@ -7,7 +7,7 @@ import type { OctreeEvent } from "@shared/events";
 import type { EngineEvent, SessionStart, PromptPart, ToolCall } from "../../app/main/engines/types";
 import type { LiveOptions } from "../../app/main/engines/runtime";
 import type { PermissionEvent } from "../../app/main/engines/runtime-decisions";
-import { unwrap } from "../../app/main/engines/events";
+import { TurnEvents, unwrap } from "../../app/main/engines/events";
 import { createBackend } from "../../app/main/ops/entry";
 import type { ImmediateOp } from "../../app/main/ops/registry";
 import { one, run } from "../../app/main/db";
@@ -675,4 +675,180 @@ it("引き受け後の失敗なら同じ依頼を二重に送らない", async (
   expect(b.prompts.at(-1)).toEqual([
     { type: "text", text: "Continue the interrupted task from where you stopped." }
   ]);
+});
+
+it("使用量が戻るまで判断待ちにせず、予約から続けてまた失敗したら本人に戻す", async () => {
+  const b = fixture(),
+    t = b.start();
+  b.call("set_setting", { changes: { auto_resume: true } });
+  await b.tick();
+  const reset = 1800000001000;
+  t.emit({ type: "ended", reason: "failed", error: "rate_limited", resets_at: reset });
+  expect(t.detail()).toMatchObject({
+    item: { state: "in_progress", work_state: "stopped", resume_at: reset },
+    proposal: null
+  });
+  expect(b.call("get_overview", {}).items.find((i) => i.id === t.item.id)?.resume_at).toBe(reset);
+  expect(
+    b.events.some(
+      (e) => e.type === "item.changed" && e.item.id === t.item.id && e.item.state === "needs_decision"
+    )
+  ).toBe(false);
+  await b.tick(999);
+  expect(b.prompts).toHaveLength(1);
+  await b.tick(1);
+  expect(b.prompts).toHaveLength(2);
+  expect(t.detail().item).toMatchObject({ work_state: "working", resume_at: null });
+  // しばらく進んでからなら、また予約する
+  await b.tick(600000);
+  const next = reset + 700000;
+  t.emit({ type: "ended", reason: "failed", error: "usage_exhausted", resets_at: next });
+  expect(t.detail().item).toMatchObject({ work_state: "stopped", resume_at: next });
+  await b.tick(100000);
+  await b.tick(); // 10分空いたので、会話を開き直してから続きを渡す
+  expect(b.prompts).toHaveLength(3);
+  t.emit({ type: "ended", reason: "failed", error: "usage_exhausted", resets_at: next + 1000 });
+  expect(t.detail().item).toMatchObject({ state: "needs_decision", resume_at: null });
+  await b.tick(1001);
+  expect(b.prompts).toHaveLength(3);
+});
+it.each([null, 1799999999000, 1800000000000])(
+  "回復時刻が未来でなければ判断待ちに戻す（%s）",
+  async (resets_at) => {
+    const b = fixture(),
+      t = b.start();
+    b.call("set_setting", { changes: { auto_resume: true } });
+    await b.tick();
+    t.emit({ type: "ended", reason: "failed", error: "usage_exhausted", resets_at });
+    expect(t.detail().item).toMatchObject({ state: "needs_decision", resume_at: null });
+  }
+);
+it("予約の取り消しは停止を保ち、手動再開は予約を消す", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  const reset = 1800000001000;
+  t.emit({ type: "ended", reason: "failed", error: "usage_exhausted", resets_at: reset });
+  const schedule = (resume_at: number | null) => b.call("resume_run", { ...t.key, resume_at }).item;
+  expect(schedule(reset).resume_at).toBe(reset);
+  expect(schedule(null)).toMatchObject({ resume_at: null, work_state: "stopped" });
+  await b.tick(1000);
+  expect(b.prompts).toHaveLength(1);
+  schedule(reset + 2000);
+  expect(b.call("resume_run", t.key).item).toMatchObject({ resume_at: null, work_state: "working" });
+  await b.tick(2000);
+  expect(b.prompts).toHaveLength(2);
+});
+it("ブラウザは操作ごとに1回数え、入力と画像の履歴を残さず最後の画面だけを保存する", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "octree-browser-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const b = fixture(join(dir, "app.db")),
+    t = b.start(),
+    turn = new TurnEvents();
+  await b.tick();
+  const send = (u: Parameters<TurnEvents["update"]>[0]) => {
+    const event = turn.update(u);
+    if (event) t.emit(event);
+  };
+  send({
+    sessionUpdate: "tool_call",
+    toolCallId: "mcp_startup.browser",
+    title: "startup",
+    name: "mcp__browser__startup",
+    status: "failed"
+  });
+  send({
+    sessionUpdate: "tool_call",
+    toolCallId: "open",
+    title: "private",
+    name: "mcp__claude-in-chrome__navigate",
+    rawInput: { url: "https://user:private@example.com/private?q=private" }
+  });
+  const data = Buffer.from([255, 216, 255, 1, 2, 3, 4]).toString("base64");
+  send({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "open",
+    status: "completed",
+    content: [{ type: "content", content: { type: "image", mimeType: "image/jpeg", data } }]
+  });
+  await b.tick(250);
+  const first = t.detail().messages.at(-1)!;
+  expect(first).toMatchObject({
+    trust: "external_untrusted",
+    work: { kind: "used_browser", count: 1, steps: ["Opened example.com"] }
+  });
+  expect(t.detail().run?.doing).toMatchObject({ browser_id: first.id, text: "Opening example.com" });
+  const file = (src: string) => join(dir, "files", src.slice(5));
+  expect(existsSync(file(first.image!.src!))).toBe(true);
+  send({
+    sessionUpdate: "tool_call",
+    toolCallId: "type",
+    kind: "other",
+    title: "private",
+    _meta: { claudeCode: { toolName: "mcp__claude-in-chrome__computer" } },
+    rawInput: { action: "type", text: "private" }
+  });
+  send({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "type",
+    status: "completed",
+    rawOutput: [{ type: "image", source: { type: "base64", data: "invalid" } }]
+  });
+  await b.tick(250);
+  expect(t.detail().messages.at(-1)?.image).toEqual(first.image);
+  send({
+    sessionUpdate: "tool_call",
+    toolCallId: "look",
+    title: "private",
+    kind: "execute",
+    rawInput: { server: "playwright", tool: "browser_snapshot", arguments: {} }
+  });
+  send({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "look",
+    status: "completed",
+    rawOutput: { result: { content: [{ type: "image", mimeType: "image/jpeg", data }] } }
+  });
+  await b.tick(250);
+  const last = t.detail().messages.at(-1)!;
+  expect(last).toMatchObject({
+    id: first.id,
+    work: { count: 3, steps: ["Opened example.com", "Typed", "Viewed the screen"] }
+  });
+  expect(existsSync(file(first.image!.src!))).toBe(false);
+  expect(existsSync(file(last.image!.src!))).toBe(true);
+  t.emit({ type: "tool", tool });
+  t.emit({
+    type: "tool",
+    tool: {
+      ...tool,
+      id: "batch",
+      browser: { action: "use", host: null },
+      screenshot: data + "A".repeat(7_000_000)
+    }
+  });
+  t.emit(done);
+  expect(t.detail().messages.findLast((m) => m.work?.kind === "used_browser")).toMatchObject({
+    work: { kind: "used_browser", count: 1 },
+    image: null
+  });
+  expect(
+    one(
+      b.db,
+      "SELECT 1 FROM run_events WHERE run_id=? AND (payload LIKE '%private%' OR payload LIKE '%screenshot%')",
+      t.id
+    )
+  ).toBeUndefined();
+});
+it("ブラウザの確認には開く先だけを出す", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  t.emit({
+    ...permission,
+    kind: "tool",
+    detail: null,
+    tool: { ...tool, browser: { action: "open", host: "example.com" } }
+  });
+  expect(t.detail().proposal?.question).toBe("Open example.com?");
 });

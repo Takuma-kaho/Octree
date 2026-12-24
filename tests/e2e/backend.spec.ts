@@ -383,10 +383,12 @@ test("裏のできごとは、開いているメニュー、書いている文�
   // 設定の選ぶ箱も、開いたまま
   await page.keyboard.press("Escape");
   await openSettings(page, "general");
+  await page.locator('[data-st-sw="notify"]').click();
   await page.locator('[data-st-menu="notify"]').click();
   await call(page, "set_setting", { changes: { sound: false } });
   await expect(page.locator('[data-st-sw="sound"]')).toHaveAttribute("aria-checked", "false");
-  await expect(page.locator('[data-st-pick="notify|off"]')).toBeVisible();
+  await expect(page.locator('[data-st-pick="notify|urgent"]')).toBeVisible();
+  await expect(page.locator('[data-st-pick="notify|off"]')).toHaveCount(0);
 });
 
 test("相談の答えを途中で止めると、見えていたところまでが残り、続きから出る", async ({ page, dataDir }) => {

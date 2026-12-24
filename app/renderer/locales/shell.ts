@@ -142,7 +142,6 @@ export const SHELL: readonly StringRow[] = [
   ["{n} passed", "{n} 件成功", "{n} 个通过", "{n} 個通過", "{n}개 통과", "{n} correctas", "{n} aprovados", "{n} réussis", "{n} bestanden"],
   ["New thread with a summary", "要約を渡して新しいスレッドで", "带摘要开启新线程", "帶摘要開啟新對話串", "요약을 넘겨 새 스레드로", "Hilo nuevo con un resumen", "Nova thread com um resumo", "Nouveau fil avec un résumé", "Neuer Thread mit Zusammenfassung"],
   ["Started in {x}", "{x} で始めました", "已在 {x} 中开始", "已在 {x} 中開始", "{x}에서 시작함", "Iniciado en {x}", "Iniciado no {x}", "Lancé dans {x}", "In {x} gestartet"],
-  ["Choose…", "選ぶ…", "选择…", "選擇…", "선택…", "Elegir…", "Escolher…", "Choisir…", "Wählen …"],
   ["Archive", "アーカイブ", "归档", "封存", "보관", "Archivar", "Arquivar", "Archiver", "Archivieren"],
   ["New thread here", "ここで新しいスレッド", "在此新建会话", "在此新增對話", "여기서 새 스레드", "Nuevo hilo aquí", "Nova conversa aqui", "Nouveau fil ici", "Neuer Thread hier"],
   ["Mark all as read", "すべて既読にする", "全部标为已读", "全部標為已讀", "모두 읽음으로 표시", "Marcar todo como leído", "Marcar tudo como lido", "Tout marquer comme lu", "Alle als gelesen markieren"],

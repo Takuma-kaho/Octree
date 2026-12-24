@@ -14,9 +14,10 @@ import { DOING, HEARD, SUGGESTIONS, THINK_STATES } from "../data/labels";
 import { once, store } from "../store";
 import { sourceMark } from "../shell/sidebar-nav";
 import { captureSegs, playSegs } from "../shell/seg";
-import { PRI_NAME, PRI_ORDER, priBars, holdNote, tellLearned } from "../shell/pri-menu";
+import { PRI_NAME, PRI_ORDER, priBars, newProjectRow, tellLearned } from "../shell/pri-menu";
 import { readBoxChoices, type BoxSettings } from "../shell/box-choices";
 import {
+  imageUrl,
   commentsHtml,
   composerHtml as composer,
   toAttachments,
@@ -30,7 +31,9 @@ import { failed } from "../shell/failure";
 import { onKeys, whenCovered } from "../shell/front";
 import { fillField, keepFocus, paint, repaint, whenTyped } from "../shell/paint";
 import { mountScene } from "../shell/pixel-scene";
-import { isSendKey, minutesAgo, prefs, timeLabel } from "../shell/prefs";
+import { COLS } from "../locales/strings";
+import { CANCEL_RESUME } from "../locales/thread";
+import { isSendKey, minutesAgo, prefs, resumeTime, timeLabel } from "../shell/prefs";
 import { onePress } from "../shell/press";
 import { isReading, press, type Press } from "../shell/send";
 import { toast, toastShown } from "../shell/toast";
@@ -72,6 +75,7 @@ import {
 } from "../shell/agent-ui";
 import { blurActive, esc, fieldAt, hits, inputAt, must, near, need, oneOf, targetOf } from "../shell/dom";
 import { moveHold, moveTo } from "../shell/move";
+import type { PickProject } from "../shell/project-add";
 import { projMark } from "../shell/project-mark";
 import { madeImage } from "./item-view";
 
@@ -131,6 +135,7 @@ const PRI = PRI_ORDER.map((k): [Priority, string] => [k, PRI_NAME[k]]);
 // onOpenSettings(page)：設定を開く（任せ方のメニューの「Automations ↗」と、スレッドの 🔁 のタグ）
 export type ThreadView = "new" | "thread";
 export interface NewThreadOptions {
+  pickProject: PickProject;
   root: HTMLElement;
   onChrome: (o: { view: ThreadView; title: string; done: boolean }) => void;
   onExit: (from: ThreadView, id: string | null, tab: "done" | "progress") => void;
@@ -165,6 +170,7 @@ type Entry =
   | { k: "p" | "s"; text: string }
   | { k: "cmd"; text: string; res: string; out: string; bad: boolean }
   // 作業中に作った画像。src が null のあいだは、描いている途中
+  | { k: "browser"; id: string; text: string; steps: string[]; src: string | null }
   | { k: "img"; id: string; name: string; src: string | null }
   // 相手からのメッセージと、あなたが送った返事
   | { k: "from"; who: string; src: Source; text: string; at: number }
@@ -206,6 +212,8 @@ function entries(messages: Message[], x: ItemSummary): Entry[] {
           out: m.command.output,
           bad: !!m.command.exit_code
         });
+      else if (m.work?.kind === "used_browser")
+        out.push({ k: "browser", id: m.id, text, steps: m.work.steps ?? [], src: m.image?.src ?? null });
       else if (m.image) out.push({ k: "img", id: m.id, ...m.image });
       else if (m.failed) out.push({ k: "s", text });
       else if (text) out.push({ k: m.kind === "work_log" ? "s" : "p", text });
@@ -295,7 +303,13 @@ const BUTTON_MENUS: ButtonMenu[] = ["proj", "pri", "mode", "folder"];
 type RepeatPage = "freq" | "time" | "date" | "every";
 const REPEAT_PAGES: RepeatPage[] = ["freq", "time", "date", "every"];
 
-export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThreadOptions): NewThread {
+export function initNewThread({
+  pickProject,
+  root,
+  onChrome,
+  onExit,
+  onOpenSettings
+}: NewThreadOptions): NewThread {
   const picker = createModelPicker();
   let view: ThreadView = "new";
   let cur: string | null = null; // 見ているスレッドの id
@@ -429,7 +443,7 @@ export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThr
         )
         .join(
           ""
-        )}${view === "new" ? `<div class="hr"></div><button type="button" class="ak-mi" data-ntset="proj|auto">${IC.spark}<span class="tx">Auto<small>Sort it from what you write</small></span>${check(o.proj === "auto")}</button>` : ""}<button type="button" class="ak-mi" data-ntset="proj|none"${hold && o.proj !== "none" ? " disabled" : ""}>${projMark(undefined)}<span class="tx">No project</span>${check(o.proj === "none")}</button>${holdNote(hold)}</div>`;
+        )}${view === "new" ? `<div class="hr"></div><button type="button" class="ak-mi" data-ntset="proj|auto">${IC.spark}<span class="tx">Auto<small>Sort it from what you write</small></span>${check(o.proj === "auto")}</button>` : ""}<button type="button" class="ak-mi" data-ntset="proj|none"${hold && o.proj !== "none" ? " disabled" : ""}>${projMark(undefined)}<span class="tx">No project</span>${check(o.proj === "none")}</button>${newProjectRow(hold)}</div>`;
     }
     if (kind === "pri") {
       // 送る前だけ「Agent decides」（送ると、書いた文から決まった優先度になる）
@@ -582,6 +596,13 @@ export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThr
       return `<div class="nt-end">${projMark(store.data.projects.find((p) => p.name === e.name))}<span>Moved to ${esc(e.name)}</span><code>${esc(e.path)}</code><span>Works here from your next message</span></div>`;
     if (e.k === "you")
       return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">${e.auto ? "Automation · " : ""}${ago(e.at)}</span></div>${e.refs.length ? `<div class="ak-attrow">${e.refs.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("")}</div>` : ""}${e.text ? `<p${e.chosen ? "" : ' translate="no"'}>${esc(e.text)}</p>` : ""}${commentsHtml(e.notes)}</div>`;
+    if (e.k === "browser") {
+      const url = imageUrl(e.src);
+      const shot = url ? `<img class="nt-shot" data-key="${esc(e.id)}" data-shot="${esc(url)}" alt="">` : "";
+      if (working(T()) && T().run?.doing?.browser_id === e.id) return shot;
+      const steps = e.steps.map((text) => entryHtml({ k: "s", text })).join("");
+      return `<details class="nt-steps" data-key="${esc(e.id)}"><summary><span class="ln">${esc(e.text)}</span>${IC.chev}</summary><div class="nt-steps-in">${steps}${shot}</div></details>`;
+    }
     if (e.k === "img") {
       const made = e.src !== null;
       const label = made ? "" : working(T()) ? drawingLabel() : "<span>Stopped</span>";
@@ -617,9 +638,13 @@ ${esc(e.out)}</pre></details>`;
       }
       seg = null;
       parts.push({ entry: e });
-      if (e.k === "img") parts.push((seg = { head: null, list: [] }));
+      if (e.k === "img" || e.k === "browser") parts.push((seg = { head: null, list: [] }));
     }
     const html = parts.map((x) => ("head" in x ? segHtml(x) : entryHtml(x.entry))).join("");
+    if (st === "stopped" && d.item.resume_at) {
+      const cancel = CANCEL_RESUME[COLS.indexOf(prefs().language)]!;
+      return `${html}<div class="nt-end is-wait">${IC.clock}<span>Continues at ${esc(resumeTime(d.item.resume_at))}</span><button type="button" class="st-btn is-sm is-ghost" data-nt-cancel-resume translate="no">${esc(cancel)}</button></div>`;
+    }
     return working(d) ? `${html}<div class="nt-think"></div>` : html;
   }
   function segHtml(seg: Segment): string {
@@ -698,6 +723,40 @@ ${esc(e.out)}</pre></details>`;
       }
     });
   }
+  // 同じ記録の前の画面は、次を読み終わるまで残す。遅れて届いた古い画面には戻さない。
+  function drawThread(draw: () => void) {
+    const shots = () => [...root.querySelectorAll<HTMLImageElement>("img[data-shot]")];
+    const previous = new Map(shots().map((img) => [img.dataset.key, img]));
+    draw();
+    for (const slot of shots()) {
+      const url = slot.dataset.shot!;
+      const img = previous.get(slot.dataset.key) ?? slot;
+      if (slot !== img) {
+        img.dataset.shot = url;
+        slot.replaceWith(img);
+      }
+      if (img.src === url || img.dataset.loading === url) continue;
+      img.dataset.loading = url;
+      const next = new Image();
+      next.src = url;
+      void next
+        .decode()
+        .then(() => {
+          if (!img.isConnected || img.dataset.shot !== url) return;
+          const sc = img.closest(".nt-scroll");
+          const near = sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 200;
+          next.className = img.className;
+          next.alt = "";
+          next.dataset.key = img.dataset.key;
+          next.dataset.shot = url;
+          img.replaceWith(next);
+          if (near && !next.closest("details")) scrollEnd();
+        })
+        .catch(() => {
+          if (img.dataset.loading === url) delete img.dataset.loading;
+        });
+    }
+  }
   function render(focus = false): void {
     const ta0 = root.querySelector<HTMLTextAreaElement>("[data-ntin]");
     const caret = ta0 && document.activeElement === ta0 ? ta0.selectionStart : null;
@@ -707,7 +766,7 @@ ${esc(e.out)}</pre></details>`;
     const prev = captureSegs(root);
     if (view === "thread" && !thread()) return;
     keepChoices();
-    paint(root, view === "new" ? heroHtml(anim) : threadHtml(anim));
+    drawThread(() => paint(root, view === "new" ? heroHtml(anim) : threadHtml(anim)));
     playSegs(root, prev);
     picker.afterRender(root);
     centerCurrent(root.querySelector<HTMLElement>("[data-ntlist].is-scroll"));
@@ -750,7 +809,9 @@ ${esc(e.out)}</pre></details>`;
       const near = !!sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 200;
       const prev = captureSegs(root);
       const before = root.querySelectorAll(LINES).length;
-      keepFocus(root, () => repaint(root, view === "new" ? heroHtml(false) : threadHtml(false)));
+      keepFocus(root, () =>
+        drawThread(() => repaint(root, view === "new" ? heroHtml(false) : threadHtml(false)))
+      );
       playSegs(root, prev);
       const ta = field();
       fillField(ta, box().text);
@@ -1153,6 +1214,23 @@ ${esc(e.out)}</pre></details>`;
       repStep = false;
       return render();
     }
+    if (t.closest("[data-new-project]")) {
+      menu = null;
+      render();
+      const target = cur;
+      return pickProject((id) => {
+        if (!isOpen() || cur !== target || (view === "thread" && !thread())) return;
+        if (view === "thread") {
+          (field() ?? root.querySelector<HTMLElement>('[data-ntmenu="proj"]'))?.focus({
+            preventScroll: true
+          });
+          if (id) moveTo(T(), id);
+          return;
+        }
+        if (id) setOpt("proj", id);
+        render(true);
+      });
+    }
     const st = t.closest<HTMLElement>("[data-ntset]");
     if (st) {
       const [k = "", v = ""] = (st.dataset.ntset ?? "").split("|");
@@ -1198,6 +1276,13 @@ ${esc(e.out)}</pre></details>`;
     if (ur) {
       setBox({ refs: box().refs.filter((_, i) => i !== Number(ur.dataset.ntunref)) });
       return render(true);
+    }
+    if (t.closest("[data-nt-cancel-resume]")) {
+      const x = T().item;
+      void once(`run:${x.id}`, () => store.call("resume_run", { item_id: x.id, resume_at: null })).catch(
+        failed(x.title)
+      );
+      return;
     }
     if (t.closest("[data-nthalt]")) return halt();
     if (t.closest("[data-ntdock]")) {

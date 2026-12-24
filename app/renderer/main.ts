@@ -169,6 +169,7 @@ const inbox: Inbox = initInbox({
 
 const thread: NewThread = initNewThread({
   root: $("newThreadView"),
+  pickProject: (done) => projectAdd.pick(done),
   onChrome: setThreadChrome,
   onOpenSettings: (page) => settings.open({ page }),
   onExit: (from, id, tab) => {
@@ -195,6 +196,7 @@ function openNewThread({ proj }: { proj?: string } = {}): void {
 const item: ItemScreen = initItem({
   root: $("item"),
   moreBtn: $("itemMore"),
+  pickProject: (done) => projectAdd.pick(done),
   onChrome: setItemChrome,
   onExit: (was) => {
     $("inbox").hidden = false;

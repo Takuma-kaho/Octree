@@ -1,4 +1,4 @@
-// はじめて開いたとき：この1枚だけ。上から、見つかったエンジン・つなぐアプリ・作業するフォルダ
+// はじめて開いたとき：この1枚だけ。上から、見つかったエンジン・つなぐアプリ・作業するフォルダ・通知
 // - 練習（tour.ts）のあとに出る。どれも飛ばせる。あとから設定で変えられる
 // - 文での説明は置かない。状態（Ready・Sign in・Connected）だけを見せる
 import type { Service } from "@shared/codes";
@@ -13,6 +13,7 @@ import { keepFocus } from "../shell/paint";
 import { sourceMark } from "../shell/sidebar-nav";
 import { appMark } from "../shell/app-mark";
 import { mountScenery } from "../shell/scenery";
+import { lake } from "../shell/scenes/lake";
 import { prefs } from "../shell/prefs";
 
 const OK = ic('<path d="M3.5 8.5l3 3 6-7"/>'),
@@ -43,7 +44,7 @@ export function initWelcome({ root, onConnect, onDone }: WelcomeOptions): Welcom
   };
   const host = document.createElement("div");
   host.className = "wl-scene";
-  const scene = mountScenery(host, "elder"); // 練習の最後の「大きな木」の続き
+  const scene = mountScenery(host, lake);
   const ready = '<span class="wl-ok">' + OK + "Ready</span>";
   const before = new Set(store.data.connectors.map((c) => c.id));
   const linked = (src: Service): boolean =>
@@ -69,7 +70,8 @@ export function initWelcome({ root, onConnect, onDone }: WelcomeOptions): Welcom
     const html = `<div class="wl-list"><div class="wl-mark">${appMark(44)}</div>
       <h2>Agents</h2><div class="wl-card">${eng}</div>
       <h2>Apps</h2><div class="wl-apps">${apps}</div>
-      <h2>Folders</h2><div class="wl-card">${st.folders.map((f, i) => `<div class="wl-row">${FOLDER}${folderHtml(f)}<span class="grow"></span><button type="button" class="st-ib" data-wl-rm="${i}" aria-label="Remove">${ic('<path d="M5 5l6 6M11 5l-6 6"/>')}</button></div>`).join("")}<button type="button" class="wl-row is-add" data-wl-folder>${PLUS}Add folder…</button></div></div>
+      <h2>Folders</h2><div class="wl-card">${st.folders.map((f, i) => `<div class="wl-row">${FOLDER}${folderHtml(f)}<span class="grow"></span><button type="button" class="st-ib" data-wl-rm="${i}" aria-label="Remove">${ic('<path d="M5 5l6 6M11 5l-6 6"/>')}</button></div>`).join("")}<button type="button" class="wl-row is-add" data-wl-folder>${PLUS}Add folder</button></div>
+      <h2>Notifications</h2><div class="wl-card"><div class="wl-row"><span>When something lands in To decide.</span><span class="grow"></span>${prefs().notify === "off" ? '<button type="button" class="st-btn is-sm" data-wl-notify>Turn on</button>' : `<span class="wl-ok">${OK}On</span>`}</div></div></div>
       <button type="button" class="wl-go" data-wl-go>Open Inbox <kbd>↵</kbd></button>`;
     // フォーカスが消えると、次の Enter が Inbox へ進んでしまう
     keepFocus(root, () => {
@@ -98,6 +100,11 @@ export function initWelcome({ root, onConnect, onDone }: WelcomeOptions): Welcom
         store.data.live ? 0 : 1300
       );
     }
+    // オンにすると、裏が Mac の許可を聞く
+    if (at("[data-wl-notify]"))
+      return void store
+        .call("set_setting", { changes: { notify: "all" } })
+        .then(() => render(), failed("Notifications"));
     const a = at("[data-wl-app]");
     const app = oneOf(APPS, a?.dataset.wlApp);
     if (app) return onConnect(app);

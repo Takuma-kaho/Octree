@@ -15,7 +15,7 @@ import {
 import { all, one, json, type Db } from ".";
 import { getSettings } from "./settings";
 import { policies } from "./policies";
-import { summary } from "./items";
+import { itemColumns, summary } from "./items";
 
 export function projects(db: Db) {
   return all(db, "SELECT * FROM projects ORDER BY sort").map((p) =>
@@ -126,9 +126,10 @@ export function overview(db: Db, now: number) {
     now,
     live: one(db, "SELECT mode FROM database_mode")?.mode === "live",
     settings: getSettings(db),
-    items: all(db, "SELECT * FROM items WHERE deleted_at IS NULL AND state!='hidden' ORDER BY rowid").map(
-      summary
-    ),
+    items: all(
+      db,
+      `SELECT ${itemColumns} FROM items WHERE deleted_at IS NULL AND state!='hidden' ORDER BY rowid`
+    ).map(summary),
     projects: projects(db),
     recent: recent(db),
     connectors: connectors(db),
