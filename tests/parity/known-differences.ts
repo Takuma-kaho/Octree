@@ -32,6 +32,8 @@ export type KnownDifference = {
   allowedSelectors: readonly string[];
   // やめた動き。動きの見比べで、アプリになくてよいもの
   droppedMotions?: readonly string[];
+  // 足した動き。名前の始まりで指す（`名前@` なら、その動きを付けたもの全部）
+  addedMotions?: readonly string[];
 };
 
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
@@ -61,7 +63,10 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
       "tour-end-choice2",
       "welcome"
     ],
-    allowedSelectors: [".tr-scene", ".wl-scene"]
+    allowedSelectors: [".tr-scene", ".wl-scene"],
+    // カードは1枚のまま、大きさと中身だけが変わる
+    droppedMotions: ["tr-in@tr-card"],
+    addedMotions: ["tr-size@tr-card", "tr-in@"]
   },
   {
     id: "setup-asks-notifications",

@@ -92,8 +92,10 @@ test.describe("試作品とアプリの動きの一致", () => {
           await test.step(scene.id, async () => {
             const proto = await motionsOf(pair.proto.page, scene.run);
             const app = await motionsOf(pair.app.page, scene.run);
-            const dropped = knownDifferencesForScene(scene.id).flatMap((k) => k.droppedMotions ?? []);
-            expect.soft(compareMotion(proto, app, dropped), scene.id).toEqual([]);
+            const known = knownDifferencesForScene(scene.id),
+              dropped = known.flatMap((k) => k.droppedMotions ?? []),
+              added = known.flatMap((k) => k.addedMotions ?? []);
+            expect.soft(compareMotion(proto, app, dropped, added), scene.id).toEqual([]);
           });
         }
       } finally {
