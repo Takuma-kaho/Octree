@@ -46,7 +46,7 @@ import { copyText, esc, fieldAt, inputAt, hits, keysOf, must, need, oneOf, targe
 import { failText } from "../shell/failure";
 import { attachTo } from "../shell/attach";
 import { confirm, type Question } from "../shell/confirm";
-import { front, onKeys } from "../shell/front";
+import { FIELD, front, onKeys } from "../shell/front";
 import { letGo } from "../shell/previews";
 import { isReading, press, wrote, type Box } from "../shell/send";
 import { showToast, toast as screenToast } from "../shell/toast";
@@ -1770,13 +1770,19 @@ export function initSettings({
       `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="${title}"><div class="st-dlg-h"><b>${title}</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div>${body}${foot && `<div class="st-dlg-f">${foot}</div>`}</div></div>`;
     if (dlg === "connect") {
       const tiles = APP_KINDS.map((k) => {
-        const { name, logo: l, sub } = HOWTO[k],
+        const { name, sub } = HOWTO[k],
           has = store.data.client_apps.some((c) => c.kind === k && c.state !== "waiting");
-        return `<button type="button" class="st-tile" data-st-client="${k}"${has ? " disabled" : ""}><span class="st-mark">${logo(l)}</span><span class="tx"><b>${name}</b><small>${has ? "Connected" : sub}</small></span></button>`;
+        return `<button type="button" class="st-tile" data-st-client="${k}"${has ? " disabled" : ""}><span class="st-mark">${logo(APP_LOGO[k])}</span><span class="tx"><b>${name}</b><small>${has ? "Connected" : sub}</small></span></button>`;
       }).join("");
       return box("Connect to Octree", `<div class="st-dlg-b"><div class="st-tiles">${tiles}</div></div>`);
     }
     if (dlg === "howto") {
+      if (client === "cursor")
+        return box(
+          "Connect Cursor",
+          `<div class="st-cursor">${logo("cursor")}<button type="button" class="st-btn is-pri" data-st-cursor>Open Cursor</button></div>`,
+          `<span class="grow">${think("Waiting for Cursor")}</span><button type="button" class="st-btn is-sm" data-st-dlgclose>Cancel</button>`
+        );
       const { name, where, code } = HOWTO[client];
       return box(
         `Connect ${name}`,
@@ -2100,6 +2106,7 @@ export function initSettings({
   function close(): void {
     if (!isOpen() || closing) return;
     resetLogin();
+    returnAfterReview = false;
     closing = true;
     menu = null;
     root.classList.add("is-closing");
@@ -2152,7 +2159,7 @@ export function initSettings({
   }
   // 小窓を閉じると、書いた文もなくなる。次に書くものは、同じ文でも別のもの
   function closeRule(): void {
-    const only = keyFor?.only || github?.only;
+    const only = keyFor?.only || github?.only || returnAfterReview;
     resetLogin();
     if (only) close();
     if (ruleForm) wrote(ruleKey(ruleForm), { text: "", refs: [] });
@@ -2170,45 +2177,57 @@ export function initSettings({
   function copyIt(k: string): void {
     const kind = oneOf(APP_KINDS, k.replace(/^howto-/, ""));
     if (!kind) return copied1(k, store.data.engines.find((g) => "inst-" + g.id === k)?.install_command ?? "");
-    const write = ({ url }: { url: string }): void => copied1(k, HOWTO[kind].code.replace("{url}", url));
+    if (kind === "cursor") return;
+    connectClient(kind, ({ url }) => copied1(k, HOWTO[kind].code.replace("{url}", url)));
+  }
+  function connectClient(
+    kind: HowtoKind,
+    use: (app: NonNullable<typeof made>) => void | Promise<void>
+  ): void {
     const waits = (id: string | undefined): boolean =>
       store.data.client_apps.some((c) => c.id === id && c.state === "waiting");
-    if (made?.kind === kind && waits(made.id)) return write(made);
-    // 写したときから10分のあいだ、このアプリがログインしに来るのを待つ。相手を選び直したら、前のものは待たない
+
+    // ボタンを押したときから10分のあいだ、このアプリがログインしに来るのを待つ。相手を選び直したら、前のものは待たない
     const old = made;
-    ask(
-      "app",
-      HOWTO[kind].name,
-      async () => {
-        const out = await store.call("connect_app", { kind });
-        if (old && waits(old.id)) await store.call("remove_app", { app_id: old.id });
-        return out;
-      },
-      ({ app, endpoint: url }) => {
-        made = { kind, id: app.id, url };
-        write(made);
-      }
-    );
+    ask("app", HOWTO[kind].name, async () => {
+      if (old?.kind === kind && waits(old.id)) return use(old);
+      const out = await store.call("connect_app", { kind });
+      if (old && waits(old.id)) await store.call("remove_app", { app_id: old.id });
+      made = { kind, id: out.app.id, url: out.endpoint };
+      await use(made);
+    });
   }
-  // 待っていたアプリが、ログインしに来た（I22）。つなぎ方を見ていれば、そのまま許すかを聞く
+  // 設定を閉じていたときだけ、許可のあと元の画面に戻す
+  let returnAfterReview = false;
   function appAsks(): void {
-    for (const c of store.data.client_apps) {
+    for (const c of clients()) {
       if (c.state !== "asking" || asked.has(c.id)) continue;
       asked.add(c.id);
-      if (isOpen() && !closing && dlg === "howto" && made?.id === c.id) {
-        review(c.id);
-        continue;
-      }
       const go = (): void => {
-        open({ page: "providers", pick: OUTSIDE });
+        if (!clients().some((x) => x.id === c.id && x.state === "asking")) return;
+        if (!isOpen()) {
+          open({ page: "providers", pick: OUTSIDE });
+          returnAfterReview = true;
+        }
         review(c.id);
       };
-      if (isOpen() && !closing) toast(`<b>${esc(c.name)}</b><div class="tr">Wants to connect</div>`);
-      else
-        screenToast(c.name, "Wants to connect", {
-          button: '<button type="button" data-sendopen><kbd>O</kbd>Open</button>',
-          open: go
-        });
+      const at = front();
+      if (
+        !document.activeElement?.matches(FIELD) &&
+        (at === "screen" ||
+          (at === "settings" && !closing && !menu && (!dlg || dlg === "howto" || dlg === "connect")))
+      ) {
+        go();
+        continue;
+      }
+      const notice = screenToast(c.name, "Wants to connect", {
+        over: true,
+        button: '<button type="button" data-sendopen><kbd>O</kbd>Open</button>',
+        open: () => {
+          notice.close();
+          go();
+        }
+      });
     }
   }
   function review(id: string): void {
@@ -2230,7 +2249,10 @@ export function initSettings({
           : store.call("remove_app", { app_id: c.id }).then(() => false),
       (_, here) => {
         if (allow?.id === c.id) allow = null;
-        if (here) dlg = null;
+        if (here) {
+          dlg = null;
+          if (returnAfterReview) close();
+        }
         if (!yes) return;
         if (here) flash = "cl-" + c.id;
         const name = LEVELS.find(([k]) => k === level)?.[1] ?? "";
@@ -2573,6 +2595,10 @@ export function initSettings({
         dlg = "howto";
         return render();
       }
+      if (at("[data-st-cursor]"))
+        return connectClient("cursor", async ({ id }) => {
+          await store.call("open_app_setup", { app_id: id });
+        });
       const lvb = at("[data-st-level]");
       if (lvb && allow) {
         allow.level =
