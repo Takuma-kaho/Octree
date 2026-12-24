@@ -27,13 +27,14 @@ export interface Options {
   smtp?: (options: SMTPTransportOptions) => Smtp;
 }
 const timeout = 20000;
-export async function timed<T>(job: Promise<T>): Promise<T> {
+// bytes は、添付の大きいメールで打ち切らないための目安（遅い網で毎秒100KB）
+export async function timed<T>(job: Promise<T>, bytes = 0): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([
       job,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Failure("timeout", "Try again later.")), timeout);
+        timer = setTimeout(() => reject(new Failure("timeout", "Try again later.")), timeout + bytes / 100);
       })
     ]);
   } finally {
@@ -181,8 +182,9 @@ class Session {
 }
 export function sessions(options: Options) {
   const pool = new Map<string, Session>();
-  function session({ account }: Account) {
-    const key = account.toLowerCase();
+  // 取り込みに時間がかかっても、送るほうを待たせない
+  function session({ account }: Account, use: "read" | "send") {
+    const key = account.toLowerCase() + " " + use;
     let item = pool.get(key);
     if (!item) {
       item = new Session(options, () => pool.delete(key));
@@ -191,17 +193,17 @@ export function sessions(options: Options) {
     return item;
   }
   return {
-    imap: <T>(a: Account, work: (client: Client) => Promise<T>) => {
-      const item = session(a);
+    imap: <T>(a: Account, work: (client: Client) => Promise<T>, use: "read" | "send" = "read") => {
+      const item = session(a, use);
       return item.run(() => item.imap(a, work));
     },
     send: (a: Account, out: Outgoing) => {
-      const item = session(a);
+      const item = session(a, "send");
       return item.run(() => item.send(a, out));
     },
     async close(a?: Account) {
       for (const [key, item] of pool) {
-        if (a && key !== a.account.toLowerCase()) continue;
+        if (a && key.split(" ")[0] !== a.account.toLowerCase()) continue;
         await item.run(() => Promise.resolve(item.disconnect()), true);
       }
     }

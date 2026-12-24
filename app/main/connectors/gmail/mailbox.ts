@@ -13,6 +13,7 @@ const metadata = {
   labels: true,
   flags: true,
   internalDate: true,
+  size: true,
   envelope: true
 };
 type Row = FetchMessageObject & { path: string };
@@ -112,10 +113,18 @@ export async function mailbox(client: Client, email: string) {
           const row = byUid.get(n);
           if (row) categories.add(thread(row));
         }
-        // imapflow の source は BODY.PEEK[] で取得する
-        for (const row of await timed(client.fetchAll(ids, { source: true, uid: true }, uid))) {
-          const item = byUid.get(row.uid);
-          if (item) item.source = row.source;
+        // imapflow の source は BODY.PEEK[] で取得する。大きなものは分けて受け取る
+        for (let part = ids.splice(0); part.length;) {
+          let bytes = 0;
+          const size = (n: number) => byUid.get(n)?.size ?? 0;
+          const count = part.findIndex((n, i) => i > 0 && (bytes += size(n)) + size(part[0]!) > 4_000_000);
+          const now = part.slice(0, count < 0 ? part.length : count);
+          part = part.slice(now.length);
+          const total = now.reduce((sum, n) => sum + size(n), 0);
+          for (const row of await timed(client.fetchAll(now, { source: true, uid: true }, uid), total)) {
+            const item = byUid.get(row.uid);
+            if (item) item.source = row.source;
+          }
         }
       }
     }
