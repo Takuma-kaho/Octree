@@ -185,14 +185,14 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 
 | コード | 値 | 画面（英語） | 日本語 |
 |---|---|---|---|
-| きっかけ | `schedule` / `similar` | （時刻で出す）/ When something like it comes in | 決まった時刻 / 似たものが来たとき |
-| くり返し | `daily` / `weekdays` / `weekly` / `monthly` / `hourly` / `similar` | Every day / Weekdays / Every week / Every month / Every few hours / When something like it comes in | 毎日 / 平日 / 毎週 / 毎月 / 数時間おき / 似たものが来たとき |
+| きっかけ | `schedule` / `similar` | （時刻で出す）/ When mail or a notification arrives | 決まった時刻 / メールや通知が届いたとき |
+| くり返し | `daily` / `weekdays` / `weekly` / `monthly` / `hourly` / `similar` | Every day / Weekdays / Every week / Every month / Every few hours / When mail or a notification arrives | 毎日 / 平日 / 毎週 / 毎月 / 数時間おき / メールや通知が届いたとき |
 | 曜日（毎週のとき。いくつでも） | `mon` 〜 `sun` | Mon 〜 Sun | 月 〜 日 |
 | 日にち（毎月のとき） | `1` 〜 `28` / `last` | Day 1 〜 Day 28 / Last day | 1日 〜 28日 / 末日 |
 | 間隔（数時間おきのとき） | `1` / `2` / `3` / `6` / `12` | Every hour / Every {n} hours | 1時間おき / {n}時間おき |
 | 状態 | `on` / `off` | （スイッチ） | 動かす / 止める |
 
-- 時刻は 0:00〜23:30 の30分刻みで選ぶ（数時間おきと、似たものが来たときは時刻なし）。知らせない時間と朝のまとめも同じ
+- 時刻は 0:00〜23:30 の30分刻みで選ぶ（数時間おきと、メールや通知が届いたときは時刻なし）。知らせない時間と朝のまとめも同じ
 - 毎週の曜日は、最後の1つは外せない。7日すべてなら「毎日」、月〜金なら「平日」と出す
 - 動くと、新しいスレッドとして始まる。任せ方は自動の作業ごとに選ぶ
 - 新しいスレッドで「くり返す」を選んで送ると、すぐ1回目が動き、自動の作業に入る

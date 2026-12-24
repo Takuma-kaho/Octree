@@ -67,6 +67,7 @@ import {
   pickByNumber,
   sendHtml,
   haltBtn,
+  keepInside,
   bindMotionCleanup,
   drawingLabel,
   genHtml,
@@ -77,7 +78,7 @@ import { blurActive, esc, fieldAt, hits, inputAt, must, near, need, oneOf, targe
 import { moveHold, moveTo } from "../shell/move";
 import type { PickProject } from "../shell/project-add";
 import { projMark } from "../shell/project-mark";
-import { madeImage } from "./item-view";
+import { madeImage, triggerHtml } from "./item-view";
 
 const IC = {
   ...BASE_IC,
@@ -160,6 +161,7 @@ type Entry =
   | {
       k: "you";
       chosen?: boolean;
+      trigger?: ItemDetail["trigger"];
       text: string;
       at: number;
       auto: boolean;
@@ -295,7 +297,15 @@ function threadOf(d: ItemDetail): Entry[] {
       : later.length
         ? []
         : [{ k: "s", text: x.ai_line ?? "Working" }];
-  return [...question, ...answer, ...result, ...entries(later, x), ...waits];
+  const original = d.trigger && asked.find((m) => m.author_kind === "user");
+  return [
+    ...(original ? entries([original], x) : []),
+    ...question,
+    ...answer,
+    ...result,
+    ...entries(later, x),
+    ...waits
+  ];
 }
 
 // スレッドに並ぶもの。増えたら、下へ送る
@@ -501,7 +511,7 @@ export function initNewThread({
         r.every
       );
     const row = (label: string, page: RepeatPage, value: string): string =>
-      `<button type="button" class="nt-rep-row is-btn" data-ntreppage="${page}"><span>${label}</span><b>${esc(value)}</b><i class="nt-rep-go">${IC.chev}</i></button>`;
+      `<button type="button" class="nt-rep-row is-btn" data-ntreppage="${page}"><span>${label}</span><b data-full>${esc(value)}</b><i class="nt-rep-go">${IC.chev}</i></button>`;
     const days = daysOf(r);
     return `<div class="${cls} nt-rep-menu" role="menu"><h5 class="nt-mh">${back}Keep doing this</h5>
       ${row("Repeat", "freq", REPEAT.find((x) => x[0] === r.kind)?.[1] ?? "")}
@@ -517,7 +527,7 @@ export function initNewThread({
   // 箱の下の 🔁 の印（押すと頻度を選び直す。× で外す）
   const repChip = (): string =>
     set.repeat
-      ? `<span class="nt-repchip"><button type="button" data-ntrepedit aria-label="${esc(repeatLabel(set.repeat))}">${IC.repeat}${esc(repeatShort(set.repeat))}</button><button type="button" class="x" data-ntrepx aria-label="Don’t repeat">${IC.x}</button></span>`
+      ? `<span class="nt-repchip${set.repeat.kind === "similar" ? " is-arrival" : ""}"><button type="button" data-ntrepedit aria-label="${esc(repeatLabel(set.repeat))}">${IC.repeat}<span data-full>${esc(repeatShort(set.repeat))}</span></button><button type="button" class="x" data-ntrepx aria-label="Don’t repeat">${IC.x}</button></span>`
       : "";
   // 設定のボタン（箱の下では文字だけ、スレッドでは丸いタグ）
   function setBtns(
@@ -585,7 +595,7 @@ export function initNewThread({
     if (e.k === "moved")
       return `<div class="nt-end">${projMark(store.data.projects.find((p) => p.name === e.name))}<span>Moved to ${esc(e.name)}</span><code>${esc(e.path)}</code><span>Works here from your next message</span></div>`;
     if (e.k === "you")
-      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">${e.auto ? "Automation · " : ""}${ago(e.at)}</span></div>${e.refs.length ? `<div class="ak-attrow">${e.refs.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("")}</div>` : ""}${e.text ? `<p${e.chosen ? "" : ' translate="no"'}>${esc(e.text)}</p>` : ""}${commentsHtml(e.notes)}</div>`;
+      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">${e.auto ? "Automation · " : ""}${ago(e.at)}</span></div>${e.refs.length ? `<div class="ak-attrow">${e.refs.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("")}</div>` : ""}${e.text ? `<p${e.chosen ? "" : ' translate="no"'}>${esc(e.text)}</p>` : ""}${commentsHtml(e.notes)}${triggerHtml(e.trigger ?? null)}</div>`;
     if (e.k === "browser") {
       const url = imageUrl(e.src);
       const shot = url ? `<img class="nt-shot" data-key="${esc(e.id)}" data-shot="${esc(url)}" alt="">` : "";
@@ -614,6 +624,8 @@ ${esc(e.out)}</pre></details>`;
   // 作業中は、いちばん下に「いま何をしているか」を出す（中身は showNow が入れる）
   function logHtml(d: ItemDetail, st: ThreadStatus): string {
     const items = threadOf(d).filter((e) => st !== "done" || e.k !== "done");
+    const first = items.find((e) => e.k === "you");
+    if (first) first.trigger = d.trigger;
     const parts: (Segment | { entry: Entry })[] = [];
     let seg: Segment | null = null;
     for (const e of items) {
@@ -679,7 +691,7 @@ ${esc(e.out)}</pre></details>`;
         : `<button type="button" class="nt-replypill${dockFresh ? " is-in" : ""}" data-ntdock data-tip="Reply|R">Reply…</button>${haltHtml(t)}`;
     const tag =
       st === "done"
-        ? `<span class="nt-tag is-done">${IC.check}${esc(x.ai_line || "Done")}</span>`
+        ? `<span class="nt-tag is-done">${IC.check}${esc(x.state === "hidden" ? "Hidden" : x.ai_line || "Done")}</span>`
         : st === "queued"
           ? `<span class="nt-tag is-queued">${IC.clock}Queued</span>`
           : st === "stopped"
@@ -687,7 +699,7 @@ ${esc(e.out)}</pre></details>`;
             : '<span class="nt-tag is-status">In progress</span>';
     return `<div class="nt-scroll"><div class="nt-doc${entering ? " is-entering" : ""}">
         <h1 class="nt-title" translate="no">${esc(x.title)}</h1>
-        <div class="nt-tags">${tag}${b.pri}${b.proj}${person ? "" : b.mode}${auto ? `<button type="button" class="nt-tag is-repeat" data-ntautolink>${IC.repeat}${esc(repeatShort(auto.repeat))}</button>` : ""}</div>
+        <div class="nt-tags">${tag}${b.pri}${b.proj}${person ? "" : b.mode}${auto && auto.repeat.kind !== "similar" ? `<button type="button" class="nt-tag is-repeat" data-ntautolink>${IC.repeat}${esc(repeatShort(auto.repeat))}</button>` : ""}</div>
         <div class="nt-log">${logHtml(t, st)}</div>
       </div></div>
       <div class="nt-dock">${dock}</div>`;
@@ -699,6 +711,7 @@ ${esc(e.out)}</pre></details>`;
     const top = root.getBoundingClientRect().top + 8;
     // 下に入らなければ、空いているほうに開く。それでも入らなければ、中をスクロール
     root.querySelectorAll<HTMLElement>(".ak-menu").forEach((m) => {
+      if (m.matches(".nt-rep-menu")) keepInside(m, root);
       const r = m.getBoundingClientRect();
       if (r.bottom <= bottom) return;
       const k = r.height / m.offsetHeight || 1;
@@ -1041,8 +1054,8 @@ ${esc(e.out)}</pre></details>`;
   }
   type ThreadStatus = "done" | "queued" | "stopped" | "progress";
   function statusOf(id: string | null): ThreadStatus {
-    const x = store.item(id);
-    return x?.state === "done"
+    const x = store.item(id) ?? (id ? store.detail(id)?.item : undefined);
+    return x?.state === "done" || x?.state === "hidden"
       ? "done"
       : x?.work_state === "queued"
         ? "queued"

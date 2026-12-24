@@ -40,3 +40,52 @@ test("Cursor の依頼を絞り込み、モデルなしで返信を開き、選�
   await expect(page.locator(".sr-mark .src-cursor")).toBeVisible();
   expect(problems).toEqual([]);
 });
+
+test("自動の作業の先頭から、非表示と完了のメールをキーで開ける", async ({ page, dataDir, problems }) => {
+  await enterInbox(page);
+  edit(
+    dataDir,
+    `
+    UPDATE items SET parent_item_id='itm_D04',automation_id='aut_01' WHERE id IN ('itm_P01','itm_D06');
+    UPDATE items SET state='hidden',unread=0 WHERE id='itm_D04';
+    UPDATE messages SET label='Automation' WHERE id='msg_P01_1';
+    UPDATE messages SET seq=2 WHERE id='msg_D06_1';
+    INSERT INTO messages (id,item_id,seq,author_kind,failed,kind,body,trust,at,label)
+    SELECT 'msg_first','itm_D06',1,'user',0,'message',body,'user',at,'Automation' FROM messages WHERE id='msg_P01_1';
+    UPDATE items SET current_from_seq=2 WHERE id='itm_D06';
+  `
+  );
+  await page.reload();
+  await page.locator('[data-tab="progress"]').click();
+  await page.locator('.ibx-row[data-id="itm_P01"]').click();
+  const link = page.getByRole("button", { name: /佐藤 美咲 · トップの写真/ });
+  await expect(link).toBeVisible();
+  await expect(page.locator("[data-ntautolink]")).toHaveCount(0);
+  await link.press("Enter");
+  await expect(page.locator(".nt-title")).toHaveText("トップの写真を差し替えたい");
+  await page.locator("#navBack").click();
+  edit(dataDir, "UPDATE items SET state='done' WHERE id='itm_D04'");
+  await page.locator('[data-tab="decide"]').click();
+  await page.locator('.ibx-row[data-id="itm_D06"]').click();
+  await expect(link).toBeVisible();
+  await link.press("Space");
+  await expect(page.locator(".nt-title")).toHaveText("トップの写真を差し替えたい");
+  expect(problems).toEqual([]);
+});
+
+test("メールや通知を選ぶと時刻を聞かず、狭い画面でもくり返しを外せる", async ({ page, app }) => {
+  await enterInbox(page);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(700, 680));
+  await page.locator("#newThreadTop").click();
+  await page.locator('[data-ntmenu="mode"]').click();
+  await page.locator("[data-ntrep]").click();
+  await page.locator('[data-ntreppage="freq"]').click();
+  const choice = page.locator('[data-ntrepf="similar"]');
+  await expect(choice).toHaveText("メールや通知が届いたとき");
+  await choice.click();
+  await expect(page.locator('[data-ntreppage="time"]')).toHaveCount(0);
+  await page.locator("[data-ntrepset]").click();
+  await expect(page.locator("[data-ntrepx]")).toBeInViewport();
+  await page.locator("[data-ntrepx]").click();
+  await expect(page.locator(".nt-repchip")).toHaveCount(0);
+});

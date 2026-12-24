@@ -1,3 +1,4 @@
+import { SOURCES } from "../data/labels";
 import { markdown, rich } from "../shell/markdown";
 // S02 案件の本文の部品：成果物のカードと、右のパネルの中身、やり取りの1通
 // 中身は裏から届いたもの（ItemDetail）。ここは、それを試作品の見た目に並べるだけで、何も持たない
@@ -282,6 +283,15 @@ function bodyHtml(m: Message, ps: string[]): string {
   if (ps.join("").length < 140) return h;
   return `<div class="itm-bodywrap"><div class="itm-body is-clamp" data-clamp>${h}</div><button type="button" class="itm-bodymore" data-clampbtn aria-label="Show all"><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></button></div>`;
 }
+export function triggerHtml(trigger: ItemDetail["trigger"]): string {
+  if (!trigger) return "";
+  const { source, sender, title, at, item_id } = trigger;
+  const who = sender || SOURCES[source].name;
+  return `<button type="button" class="itm-trigger" data-trigger="${esc(item_id)}" aria-label="${esc(who + " · " + title)}">${sourceMark(source)}<b translate="no" data-full>${esc(who)}</b><span class="tx" translate="no" data-full>${esc(title)}</span><span>${timeLabel(at)}</span></button>`;
+}
+function triggerFor(m: Message, d: ItemDetail): string {
+  return d.trigger && m === d.messages.find((x) => x.author_kind === "user") ? triggerHtml(d.trigger) : "";
+}
 // 前のやり取り：1回を1行に。最初に頼んだことと、最後の1回だけ見せて、あいだは「⋯」にたたむ。行を押すと、その回だけ全文
 export function histHtml(d: ItemDetail): string {
   const list = earlier(d);
@@ -301,7 +311,7 @@ export function histHtml(d: ItemDetail): string {
       m
     )
       .map((a) => artifact(a))
-      .join("")}</div></div>`;
+      .join("")}</div>${triggerFor(m, d)}</div>`;
   });
   if (mid)
     rows.splice(
@@ -320,7 +330,7 @@ export function turnHtml(m: Message, d: ItemDetail, ctx: ArtContext): string {
     .map((a) => artifact(a, ctx))
     .join("");
   if (m.author_kind === "user")
-    return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:#7a7a7a">中</span><b>You</b><span class="t">${t}</span></div>${ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${commentsHtml(m.comments)}</div>`;
+    return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:#7a7a7a">中</span><b>You</b><span class="t">${t}</span></div>${ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${commentsHtml(m.comments)}${triggerFor(m, d)}</div>`;
   if (!x.app && m.author_kind === "person")
     return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:${safeColor(m.author_color)}">${esc(initial(m))}</span><b translate="no">${esc(m.author_name ?? "")}</b><span class="sub">${esc(m.author_address ?? "")}</span><span class="t">${itemSource(x).mark} ${t}</span></div>${ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${arts}</div>`;
   // 答えを待って止まっているのは、許可を聞いているときだけ
