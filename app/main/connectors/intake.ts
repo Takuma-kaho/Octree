@@ -1,10 +1,8 @@
-import { Priority } from "@shared/codes";
-import { all, id, insert, one, run, update, type Db } from "../db";
+import { id, insert, one, run, update, type Db } from "../db";
 import { sourceName } from "../db/search";
-import { rules } from "../db/world";
 import { attachIncoming } from "../ops/attachments";
 import { changed, getItem, type Context } from "../ops/context";
-import { applySorted } from "../ops/sorting";
+import { applySorted, matchRules } from "../ops/sorting";
 import type { Incoming, IncomingMessage, LiveService, Sorted } from "./types";
 
 function color(name: string) {
@@ -49,23 +47,6 @@ function fresh(db: Db, item: string, m: IncomingMessage) {
 function pending(db: Db, item: string) {
   return one(db, "SELECT 1 FROM outbound WHERE item_id=? AND state IN ('waiting','sending')", item);
 }
-function matching(db: Db, key: string, service: LiveService, x: Incoming) {
-  return all(
-    db,
-    `SELECT id,kind,json_extract(effect,'$.priority') priority FROM rules
- WHERE state='active' AND kind IN ('hide','priority') AND json_extract(condition,'$.sender')=?
- AND coalesce(json_extract(condition,'$.source'),?)=?
- AND coalesce(json_extract(condition,'$.connector_id'),?)=?
- AND coalesce(json_extract(condition,'$.scope'),?) IS ? ORDER BY created_at DESC`,
-    x.messages.at(-1)?.from.name ?? null,
-    service,
-    service,
-    key,
-    key,
-    x.scope,
-    x.scope
-  );
-}
 export function needsSort(db: Db, key: string, service: LiveService, x: Incoming) {
   const old = existing(db, key, x);
   if (
@@ -76,7 +57,7 @@ export function needsSort(db: Db, key: string, service: LiveService, x: Incoming
       !x.messages.some((m) => fresh(db, String(old.id), m)))
   )
     return false;
-  return !x.messages.at(-1)?.mine && !matching(db, key, service, x).some((r) => r.kind === "hide");
+  return !x.messages.at(-1)?.mine && !matchRules(db, x, key, service).hide;
 }
 
 export function resolved(ctx: Context, key: string, remote: string, archived: boolean) {
@@ -170,9 +151,7 @@ export function intake(ctx: Context, key: string, service: LiveService, x: Incom
     changed(ctx, item, true);
     return;
   }
-  const matches = matching(db, key, service, x);
-  const hidden = old?.state === "hidden" || matches.some((r) => r.kind === "hide");
-  const priority = Priority.safeParse(matches.find((r) => r.kind === "priority")?.priority);
+  const hidden = old?.state === "hidden";
   run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", item);
   run(db, "UPDATE conversations SET routine_body=NULL WHERE item_id=?", item);
   if (old?.state === "done") {
@@ -198,19 +177,8 @@ export function intake(ctx: Context, key: string, service: LiveService, x: Incom
     ai_line: null,
     prep: draft ? "drafted" : "none",
     state_changed_at: now,
-    ...(old?.state === "done" ? { current_from_seq: added[0]!.seq } : {}),
-    ...(priority.success && old?.priority_source !== "user"
-      ? { priority: priority.data, priority_source: "learned" }
-      : {})
+    ...(old?.state === "done" ? { current_from_seq: added[0]!.seq } : {})
   });
-  for (const rule of matches) run(db, "UPDATE rules SET hits=hits+1,last_hit_at=? WHERE id=?", now, rule.id!);
-  if (matches.length) ctx.events.push({ type: "world.changed", lists: { rules: rules(db) } });
-  if (!hidden)
-    applySorted(
-      ctx,
-      item,
-      x,
-      sorted ? { ...sorted, rule_ids: sorted.rule_ids.filter((k) => !matches.some((r) => r.id === k)) } : null
-    );
+  if (!hidden) applySorted(ctx, item, x, sorted);
   changed(ctx, item, true);
 }

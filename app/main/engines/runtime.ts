@@ -379,7 +379,7 @@ export function createRuntime(
             cwd,
             session_id: typeof saved.session_id === "string" ? saved.session_id : null,
             purpose: "work",
-            instructions,
+            instructions: instructions(db),
             mcp: [{ name: "octree", url: gateway.url, headers: { Authorization: "Bearer " + token } }, ...mcp]
           });
           if (!valid()) {
@@ -442,7 +442,7 @@ export function createRuntime(
     write((ctx) => {
       for (const row of all(
         db,
-        "SELECT id,item_id FROM runs WHERE state IN ('working','queued','waiting_user')"
+        "SELECT id,item_id FROM runs WHERE routine_target IS NULL AND state IN ('working','queued','waiting_user')"
       )) {
         stopSends(ctx, String(row.id), String(row.item_id));
         pause(ctx, String(row.id));

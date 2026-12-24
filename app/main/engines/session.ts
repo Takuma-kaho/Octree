@@ -111,7 +111,14 @@ export async function prepare(agent: ClientContext, start: SessionStart, connect
   const capabilities = init.agentCapabilities?.sessionCapabilities;
   const params: NewSessionRequest = { cwd: start.cwd, mcpServers: start.mcp.map(server) };
   if (start.purpose === "ask" && start.engine === "claude_code")
-    params._meta = { claudeCode: { options: { tools: ["Read", "Glob", "Grep"], strictMcpConfig: true } } };
+    params._meta = {
+      claudeCode: {
+        options: {
+          tools: start.run_id.startsWith("sort_") ? [] : ["Read", "Glob", "Grep"],
+          strictMcpConfig: true
+        }
+      }
+    };
   if (start.purpose === "work" && start.engine === "claude_code" && connected())
     params._meta = { claudeCode: { options: { extraArgs: { chrome: null } } } };
   if (start.instructions && capabilities?.systemPrompt)

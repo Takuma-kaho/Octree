@@ -160,12 +160,15 @@ export class RateLimited extends Failure {
 
 // 仕分け（engines/sorter）。取り込んだ会話を、エンジンに読ませて分ける
 export interface SortRequest {
+  connector_id?: string;
   // 呼ぶ側が決めた目印。答えを結び付けるため
   key: string;
   service: LiveService;
   incoming: Incoming;
 }
 export interface Sorted {
+  engine?: import("@shared/codes").Engine;
+  model?: string;
   // none は、本人が見なくてよいもの
   need: "reply" | "decision" | "review" | "fyi" | "none";
   // 一覧に出す一言

@@ -103,6 +103,8 @@ export function present(
       })
     };
   }
+  if (name === "search_connector" || name === "read_connector")
+    return separate("external_untrusted", OPS[name].output.parse(value));
   if (name === "list_items") {
     const { items, next_cursor } = OPS.list_items.output.parse(value);
     return { items: items.map((i) => summary(i)), next_cursor };

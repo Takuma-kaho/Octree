@@ -148,7 +148,13 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
         p.kind = "reply";
         p.outcome = "sent";
       }
-      if (kind === "comment" && op.name === "decide") p.body = op.input.draft_body?.trim() || draft?.body;
+      // 承認は、書きかけのコメントを付けずに、承認だけを送る
+      if (
+        kind === "comment" &&
+        op.name === "decide" &&
+        !one(db, "SELECT action FROM options WHERE id=?", option.id)?.action
+      )
+        p.body = op.input.draft_body?.trim() || draft?.body;
       if (kind === "merge") p.outcome = "merged";
       if (kind === "post") {
         p.outcome = "posted";

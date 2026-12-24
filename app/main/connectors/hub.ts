@@ -9,6 +9,8 @@ import { fail, Failure, required, type Context } from "../ops/context";
 import { reviewWaiting } from "../ops/outbox";
 import { account, delay, expire, notify, refreshScopes } from "./accounts";
 import { intake, needsSort, resolved } from "./intake";
+import { lookup } from "./lookup";
+import { matchRules } from "../ops/sorting";
 import { isLiveService, RateLimited, type Sorted, type LiveService } from "./types";
 // つながる先のまとめ役。取り込み・仕分け・送信・アーカイブを、順番に、二重にならないように進める
 import type { OpName } from "@shared/ops";
@@ -129,7 +131,7 @@ export function createHub(options: {
           const batch = items.slice(i, i + 10);
           const requests = batch
             .filter((x) => !x.automatic && c.agents_allowed && needsSort(db, key, service, x))
-            .map((incoming) => ({ key: incoming.id, service, incoming }));
+            .map((incoming) => ({ key: incoming.id, connector_id: key, service, incoming }));
           const results = requests.length
             ? await sorter.sort(requests).catch(() => new Map<string, Sorted>())
             : new Map<string, Sorted>();
@@ -144,7 +146,9 @@ export function createHub(options: {
               x.id
             );
             if (listed && result?.need === "none") result = { ...result, need: "reply" };
-            if (!x.messages.at(-1)?.mine && !listed && (x.automatic || result?.need === "none")) {
+            // 決まりで隠すものは、隠したものの一覧に残す
+            const ruled = matchRules(db, x, key, service, result).hide;
+            if (!x.messages.at(-1)?.mine && !listed && !ruled && (x.automatic || result?.need === "none")) {
               if (feed !== "all") continue;
               result = {
                 need: "fyi",
@@ -347,7 +351,7 @@ export function createHub(options: {
     prepare: (name, input) =>
       ["connect", "reconnect", "check_connector", "start_github_login"].includes(name)
         ? prepare(name, input)
-        : undefined,
+        : lookup(db, outside.connectors, (id) => account(db, id).auth, name, input),
     refresh,
     tick,
     stopLogin,

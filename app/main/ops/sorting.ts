@@ -1,8 +1,234 @@
-// 仕分けの答えを案件に書く。取り込み（connectors/intake）が、案件と1通を書いたあとに、同じ書き込みの中で呼ぶ
+import { Priority, type Engine } from "@shared/codes";
+import { OPS } from "@shared/ops";
 import type { Incoming, Sorted } from "../connectors/types";
-import type { Context } from "./context";
+import { all, id, insert, one, run, update, type Db } from "../db";
+import { authorize } from "../db/access";
+import { saveDraft } from "../db/items";
+import { record } from "../db/receipts";
+import { automaticProject } from "../db/search";
+import { getSettings } from "../db/settings";
+import { projects, rules } from "../db/world";
+import { routineReview, routineTarget } from "../policy/routine";
+import { changed, getItem, type Context } from "./context";
+import { decide } from "./decisions";
 
-// sorted が null なら、仕分けなし（エンジンが使えない、読ませない）
+// 理由や別の条件もあるものは、同じ人というだけで当てない。
+export function matchRules(
+  db: Db,
+  incoming: Incoming,
+  connector?: string,
+  service?: string,
+  sorted?: Sorted | null
+) {
+  const sender = incoming.messages.at(-1)?.from;
+  const ids = new Set(sorted?.rule_ids);
+  const rows = all(
+    db,
+    `SELECT id,kind,source,json_extract(effect,'$.priority') priority,
+   json_extract(condition,'$.sender') sender,
+   json_remove(condition,'$.sender','$.connector_id','$.source','$.service','$.scope')='{}' simple
+   FROM rules WHERE state='active'
+   AND (json_extract(condition,'$.source') IS NULL OR json_extract(condition,'$.source')=?)
+   AND (json_extract(condition,'$.service') IS NULL OR json_extract(condition,'$.service')=?)
+   AND (json_extract(condition,'$.connector_id') IS NULL OR json_extract(condition,'$.connector_id')=?)
+   AND (json_extract(condition,'$.scope') IS NULL OR json_extract(condition,'$.scope')=?)
+   ORDER BY created_at DESC,rowid DESC`,
+    service ?? null,
+    service ?? null,
+    connector ?? null,
+    incoming.scope
+  ).filter((r) => {
+    if (r.sender && r.sender !== sender?.name && r.sender !== sender?.address) return false;
+    if (r.sender && r.simple && r.source !== "written") return true;
+    return r.source !== "priority_change" && ids.has(String(r.id));
+  });
+  const direct = Priority.safeParse(rows.find((r) => r.kind === "priority" && r.priority)?.priority).data;
+  const written = rows.some((r) => r.source === "written" && r.kind === "recommendation");
+  const hide = rows.some((r) => r.kind === "hide") || (written && sorted?.need === "none");
+  const byPriority =
+    rows.some((r) => r.kind === "priority") || (written && !hide && sorted?.priority !== "medium");
+  return {
+    hide,
+    priority: direct ?? (byPriority ? sorted?.priority : null) ?? null,
+    rule_ids: rows.map((r) => String(r.id))
+  };
+}
+
+export function prepareReply(
+  ctx: Context,
+  item_id: string,
+  body: string | null,
+  engine: Engine | null,
+  label: string,
+  canReply = true,
+  review = false
+) {
+  const { db, now } = ctx,
+    item = getItem(db, item_id);
+  const drafted = !!body && canReply && saveDraft(db, item, body, now, { actor: "system" });
+  if (drafted)
+    run(
+      db,
+      `UPDATE messages SET engine=?,trust='external_untrusted',send_label=?,"to"=?,at=? WHERE item_id=? AND kind='draft'`,
+      engine,
+      label,
+      item.sender ?? "",
+      now,
+      item_id
+    );
+  else
+    run(
+      db,
+      `DELETE FROM messages WHERE item_id=? AND kind='draft' AND author_kind='agent' AND original_body=body`,
+      item_id
+    );
+  const hasDraft = !!one(db, "SELECT 1 FROM messages WHERE item_id=? AND kind='draft'", item_id);
+  run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", item_id);
+  const proposal_id = id("prp");
+  insert(db, "proposals", { id: proposal_id, item_id, question: item.title, state: "open", created_at: now });
+  let seq = 0;
+  function option(label: string, next_kind: string, result_text: string, action: string | null = null) {
+    insert(db, "options", {
+      id: id("opt"),
+      proposal_id,
+      seq: ++seq,
+      label,
+      next_kind,
+      result_text,
+      action,
+      next_state: result_text ? "done" : "needs_decision",
+      recommended: seq === 1 && !action,
+      connector_id: item.connector_id
+    });
+  }
+  if (!canReply) option("Mark done", "other", "Marked done");
+  else {
+    if (hasDraft) option(label, "send_reply", "Sent to " + item.sender);
+    if (review) option("Approve", "comment", "Approved", "approve");
+    option("Write it myself", "other", "");
+  }
+  update(db, "items", item_id, { prep: hasDraft ? "drafted" : review && canReply ? "proposed" : "none" });
+  return drafted;
+}
+
+function delegate(ctx: Context, item_id: string, body: string, engine: Engine, model: string) {
+  const { db, now } = ctx;
+  const target = routineTarget(db, item_id);
+  const agent = one(db, "SELECT id FROM agents WHERE engine=?", engine);
+  if (!agent || !target) return;
+  const key = id("run");
+  run(db, "UPDATE conversations SET routine_body=? WHERE item_id=?", body, item_id);
+  const caller = { actor: "agent", id: key, permission: "ask", trust: "external_untrusted" } as const;
+  insert(db, "runs", {
+    id: key,
+    item_id,
+    agent_id: agent.id,
+    started_by: "automation",
+    model,
+    effort: "low",
+    speed: "standard",
+    permission: caller.permission,
+    trust: caller.trust,
+    state: "working",
+    started_at: now,
+    routine_target: target
+  });
+  const input = OPS.reply.input.parse({ item_id, body, attachments: [], choice: null });
+  const route = authorize(db, caller, "reply", input, routineReview(db, item_id, key));
+  if (route.result !== "grace" && route.result !== "direct") {
+    run(db, "DELETE FROM runs WHERE id=?", key);
+    run(db, "UPDATE conversations SET routine_body=NULL WHERE item_id=?", item_id);
+    return;
+  }
+  const opId = id("op");
+  const result = decide({ ...ctx, caller, route, opId }, { name: "reply", input });
+  record(db, opId, caller, route, "reply", input, OPS.reply.output.parse(result), now, false);
+  return true;
+}
+
 export function applySorted(ctx: Context, item_id: string, incoming: Incoming, sorted: Sorted | null): void {
-  void [ctx, item_id, incoming, sorted];
+  const { db, now } = ctx,
+    item = getItem(db, item_id);
+  const { hide, priority, rule_ids } = matchRules(
+    db,
+    incoming,
+    item.connector_id ?? undefined,
+    item.source,
+    sorted
+  );
+  for (const key of rule_ids) run(db, "UPDATE rules SET hits=hits+1,last_hit_at=? WHERE id=?", now, key);
+  if (rule_ids.length) ctx.events.push({ type: "world.changed", lists: { rules: rules(db) } });
+  const settings = getSettings(db);
+  const review = item.source === "github" && incoming.kind === "review";
+  const reason = sorted
+    ? (
+        {
+          reply: "reply_needed",
+          decision: "decision_needed",
+          review: "review_needed",
+          fyi: "fyi",
+          none: "maybe"
+        } as const
+      )[sorted.need]
+    : incoming.automatic
+      ? "fyi"
+      : incoming.kind === "review"
+        ? "review_needed"
+        : incoming.kind === "ci" || !incoming.reply
+          ? "decision_needed"
+          : "reply_needed";
+  let project_id = item.project_id;
+  if (!project_id && settings.auto_sort) {
+    const active = projects(db).filter((p) => !p.archived);
+    project_id =
+      active.find((p) => p.id === sorted?.project_id)?.id ??
+      automaticProject(
+        db,
+        active,
+        incoming.title + " " + (incoming.messages.at(-1)?.body ?? "").slice(0, 4000)
+      )?.id ??
+      null;
+  }
+  update(db, "items", item_id, {
+    ai_line: sorted?.line ?? null,
+    reason,
+    project_id,
+    ...(item.priority_source === "ai" && (priority || sorted)
+      ? { priority: priority ?? sorted?.priority, priority_source: priority ? "learned" : "ai" }
+      : {})
+  });
+  run(db, "UPDATE conversations SET routine_body=NULL WHERE item_id=?", item_id);
+  const engine = sorted?.engine ?? settings.default_model.engine;
+  const channel = incoming.reply?.to[0]?.name;
+  const label =
+    item.source === "gmail"
+      ? "Send email"
+      : item.source === "slack" && channel?.startsWith("#")
+        ? "Reply in " + channel
+        : "Send reply";
+  const body = sorted?.draft?.trim() || null;
+  const drafted = prepareReply(ctx, item_id, body, engine, label, !!incoming.reply, review);
+  if (hide && item.state !== "hidden") {
+    update(db, "items", item_id, { state: "hidden", state_changed_at: now, unread: false });
+    insert(db, "decisions", {
+      id: id("dec"),
+      item_id,
+      kind: "hide",
+      decided_by: "policy",
+      at: now,
+      commit_at: now
+    });
+  } else if (
+    item.state === "needs_decision" &&
+    drafted &&
+    body &&
+    sorted?.routine &&
+    sorted.need === "reply" &&
+    !review &&
+    !incoming.automatic &&
+    incoming.messages.at(-1)?.mine === false &&
+    delegate(ctx, item_id, body, engine, sorted.model ?? settings.default_model.model)
+  )
+    return;
+  changed(ctx, item_id, true);
 }
