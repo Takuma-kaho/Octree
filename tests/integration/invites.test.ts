@@ -193,8 +193,7 @@ it("時間の変更で戻り、中止は返事を求めない", async () => {
 it("その日の予定が動いたら、並べ直さずに中身だけ変える", async () => {
   const f = await fixture();
   const d = (await f.deliver(invite("a")))!;
-  const { free: _free, ...next } = event(busy);
-  f.calendar.move("a", next);
+  f.calendar.move("a", event(busy));
   await f.deliver();
   const after = await f.call("get_item", { item_id: d.item.id });
   expect(after.event!.day).toHaveLength(1);
@@ -219,7 +218,7 @@ it("同じアカウントのカレンダーがあれば、招待のメールは�
     fields: { email: "me@example.com", app_password: "x" }
   });
   await f.call("check_connector", { connector_id: connector.id });
-  await f.call("save_connector", { connector_id: connector.id, feed: "all" } as OpInput<"save_connector">);
+  await f.call("save_connector", { connector_id: connector.id, feed: "all" });
   await f.tick(20);
   f.gmail.deliver(incoming("mail", "招待", { calendar: true }), incoming("other", "ふつうのメール"));
   await f.call("check_connector", { connector_id: connector.id });
