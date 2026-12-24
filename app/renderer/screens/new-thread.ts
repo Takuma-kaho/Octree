@@ -54,6 +54,7 @@ import {
   type RepeatDraft
 } from "../shell/repeat";
 import {
+  modelLabel,
   ic,
   IC as BASE_IC,
   av,
@@ -587,7 +588,7 @@ export function initNewThread({ root, onChrome, onExit, onOpenSettings }: NewThr
       return `<div class="ak-gen nt-img${made ? " is-revealed" : working(T()) ? "" : " is-stopped"}" data-key="${esc(e.id)}">${genHtml(e.src === null ? "" : madeImage({ name: e.name, src: e.src }), label)}</div>`;
     }
     if (e.k === "head")
-      return `<div class="nt-who is-agent">${av(e.engine)}<b>${engineName(e.engine)}</b><span class="t">${esc(e.model)} · ${ago(e.at)}</span></div>`;
+      return `<div class="nt-who is-agent">${av(e.engine)}<b>${engineName(e.engine)}</b><span class="t">${esc(modelLabel(e.engine, e.model))} · ${ago(e.at)}</span></div>`;
     if (e.k === "s") return `<div class="nt-step">${esc(e.text)}</div>`;
     // 実行したコマンド：1行で出し、押すと出力（読むだけ）
     if (e.k === "cmd")

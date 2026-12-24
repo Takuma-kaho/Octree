@@ -5,6 +5,18 @@ import type { EngineEvent, ToolCall } from "./types";
 export function fields(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 }
+// Codex は、シェルで包んだ形（/bin/zsh -lc '…'）で渡してくる。見せるのも、同じ範囲かを比べるのも、中身のほう
+export function unwrap(line: string) {
+  let rest = /^\/bin\/(?:ba|z)?sh -l?c ([\s\S]+)$/.exec(line)?.[1],
+    inner = "";
+  while (rest) {
+    const part = /^(?:'([^']*)'|"((?:[^"\\$`]|\\[\s\S])*)"|([\w./:=@%+,-]+))/.exec(rest);
+    if (!part) return line;
+    inner += part[1] ?? part[2]?.replace(/\\(["\\$`])/g, "$1") ?? part[3] ?? "";
+    rest = rest.slice(part[0].length);
+  }
+  return inner || line;
+}
 export function toolSnapshot(update: ToolCallUpdate, previous?: ToolCall): ToolCall {
   const input = fields(update.rawInput);
   const output = fields(update.rawOutput);
@@ -18,9 +30,7 @@ export function toolSnapshot(update: ToolCallUpdate, previous?: ToolCall): ToolC
   for (const location of update.locations ?? []) paths.add(location.path);
   for (const diff of diffs) paths.add(diff.path);
   if (typeof input.file_path === "string") paths.add(input.file_path);
-  // Codex は、シェルで包んだ形で渡してくる。見せるのも、同じ範囲かを比べるのも、中身のほう
-  const given = typeof input.command === "string" ? input.command : previous?.command?.line;
-  const line = /^\/bin\/(?:ba|z)?sh -l?c '([^']*)'$/.exec(given ?? "")?.[1] ?? given;
+  const line = typeof input.command === "string" ? unwrap(input.command) : previous?.command?.line;
   const exit = output.exit_code ?? output.exitCode ?? fields(update._meta?.terminal_exit).exit_code;
   // 動いているあいだの content は、出力ではなく道具の説明のことがある
   const text =

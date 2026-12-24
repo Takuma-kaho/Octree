@@ -242,8 +242,8 @@ export function paneCanvas(
 // ---------- やり取り ----------
 const paras = (m: Message): string[] => (m.body ?? "").split("\n\n").filter(Boolean);
 const artsOf = (d: ItemDetail, m: Message): Artifact[] => d.artifacts.filter((a) => a.message_id === m.id);
-// 本文に並べる1通（下書きは下の枠に出す。プロジェクトを移した記録は、スレッドの画面だけに出す）
-const shown = (m: Message): boolean => m.kind !== "draft" && m.work?.kind !== "moved";
+// 本文に並べる1通（下書きは下の枠に出す。作業の記録とコマンドは、スレッドの画面だけに出す）
+const shown = (m: Message): boolean => !["draft", "work_log", "command"].includes(m.kind);
 export const earlier = (d: ItemDetail): Message[] =>
   d.messages.filter((m) => m.seq < d.current_from_seq && shown(m));
 export const current = (d: ItemDetail): Message[] =>
@@ -261,6 +261,9 @@ const agentMark = (m: Message, x: ItemSummary): string =>
 function report(ps: string[]) {
   return ps.length ? `<div class="itm-p md-report" translate="no">${markdown(ps.join("\n\n"))}</div>` : "";
 }
+// 問いの本文は、箇条書きや強調があるときだけ整えて見せる
+const rich = (ps: string[]): boolean =>
+  /^\s*(?:[-+*]|\d+[.)]|#{1,6})\s|^```|\*\*|`|\]\(/m.test(ps.join("\n\n"));
 function bodyHtml(ps: string[], isReport: boolean, translate: boolean): string {
   const h = isReport
     ? report(ps)
@@ -311,5 +314,5 @@ export function turnHtml(m: Message, d: ItemDetail, ctx: ArtContext): string {
     return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:${safeColor(m.author_color)}">${esc(initial(m))}</span><b translate="no">${esc(m.author_name ?? "")}</b><span class="sub">${esc(m.author_address ?? "")}</span><span class="t">${sourceMark(x.source)} ${t}</span></div>${ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${arts}</div>`;
   // 答えを待って止まっているのは、許可を聞いているときだけ
   const paused = d.request && d.request.kind !== "question" && m === current(d).at(-1);
-  return `<div class="itm-turn${m.failed ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${agentMark(m, x)}</span><b>${esc(engineName(m.engine ?? engineOf(x.source) ?? "claude_code"))}</b>${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}<span class="t">${t}</span></div>${m.headline ? `<p class="itm-q"${m.failed ? "" : ' translate="no"'}>${esc(m.headline)}</p>` : ""}${bodyHtml(ps, m.kind === "report", m.failed)}${arts}${paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}</div>`;
+  return `<div class="itm-turn${m.failed ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${agentMark(m, x)}</span><b>${esc(engineName(m.engine ?? engineOf(x.source) ?? "claude_code"))}</b>${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}<span class="t">${t}</span></div>${m.headline ? `<p class="itm-q"${m.failed ? "" : ' translate="no"'}>${esc(m.headline)}</p>` : ""}${bodyHtml(ps, m.kind === "report" || (m.kind === "question" && rich(ps)), m.failed)}${arts}${paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}</div>`;
 }

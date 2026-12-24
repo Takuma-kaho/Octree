@@ -160,6 +160,7 @@ function publish(ctx: Context, work: Owner, input: Ask | OpParsed<"post_update">
     update(db, "items", item_id, {
       state: "needs_decision",
       work_state: null,
+      current_from_seq: message.seq,
       reason: ask ? "decision_needed" : "fyi",
       prep: ask ? "proposed" : "none",
       ai_line: ask ? input.question : input.body.slice(0, 240),

@@ -38,7 +38,8 @@ import type { Settings } from "@shared/model/settings";
 import { api } from "./api";
 import { store } from "./store";
 import { applyLook, prefs } from "./shell/prefs";
-import { flushDrafts, pruneDrafts } from "./shell/drafts";
+import { draftOf, flushDrafts, pruneDrafts, setDraft } from "./shell/drafts";
+import { whenTyped } from "./shell/paint";
 import { failed } from "./shell/failure";
 import { startI18n, setLang } from "./shell/i18n";
 import { projMark } from "./shell/project-mark";
@@ -405,6 +406,20 @@ function onSettings(before: Settings): void {
   }
   if (changed("text_size", "reduce_motion", "scenery")) thread.refresh();
 }
+// 見ているスレッドが判断待ちになったら、そのまま案件の画面にする（決めるところは、案件の画面だけにある）
+function showDecision(): void {
+  whenTyped(() => {
+    const id = threadOpen() && thread.view() === "thread" ? thread.current() : null;
+    if (!id || store.item(id)?.state !== "needs_decision") return;
+    // 書きかけの返信は、案件の返信の欄に移す
+    const { text, refs } = draftOf(`thread:${id}`);
+    if (text || refs.length) {
+      setDraft(`reply:${id}`, { text, refs });
+      setDraft(`thread:${id}`, { text: "", refs: [] });
+    }
+    navTo({ type: "item", id });
+  });
+}
 let wiped = false;
 store.on((change) => {
   if (change.type === "deleted") {
@@ -422,6 +437,7 @@ store.on((change) => {
   if (change.type === "detail") {
     item.update();
     thread.update();
+    showDecision();
     return;
   }
   if (change.type === "settings") onSettings(change.before);
@@ -429,6 +445,7 @@ store.on((change) => {
   inbox.update();
   item.update();
   thread.update();
+  showDecision();
   settings.update();
   welcome.refresh();
   sending.update();

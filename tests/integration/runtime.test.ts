@@ -6,6 +6,8 @@ import type { OpInput, OpOutput } from "@shared/ops";
 import type { OctreeEvent } from "@shared/events";
 import type { EngineEvent, SessionStart, PromptPart, ToolCall } from "../../app/main/engines/types";
 import type { LiveOptions } from "../../app/main/engines/runtime";
+import type { PermissionEvent } from "../../app/main/engines/runtime-decisions";
+import { unwrap } from "../../app/main/engines/events";
 import { createBackend } from "../../app/main/ops/entry";
 import type { ImmediateOp } from "../../app/main/ops/registry";
 import { one, run } from "../../app/main/db";
@@ -31,7 +33,7 @@ const input: OpInput<"start_thread"> = {
   attachments: []
 };
 const done = { type: "ended", reason: "done", error: null } as const;
-const permission: EngineEvent = {
+const permission: PermissionEvent = {
   type: "permission",
   permission_id: "p1",
   kind: "command",
@@ -241,7 +243,11 @@ it.each(["ask_first", "act_and_notify", "background"] as const)(
     expect(t.detail().messages).toHaveLength(1);
     t.emit(done);
     const d = t.detail();
-    expect(d.messages[1]?.body).toBe("First。Next");
+    // 判断待ちにするときは、最後の文がそのまま問いになり、そこから下だけが「いま決めること」
+    if (mode === "ask_first") {
+      expect(d.messages[1]).toMatchObject({ kind: "question", headline: "First。", body: "Next" });
+      expect(d.current_from_seq).toBe(d.messages[1]?.seq);
+    } else expect(d.messages[1]?.body).toBe("First。Next");
     expect(d.item.state).toBe(mode === "background" ? "done" : "needs_decision");
     if (mode === "act_and_notify") expect(d.item).toMatchObject({ reason: "fyi", priority: "low" });
     if (mode === "background") expect(d.item.outcome).toBe("ran_in_background");
@@ -250,6 +256,49 @@ it.each(["ask_first", "act_and_notify", "background"] as const)(
     expect(b.closed).toContain(t.id);
   }
 );
+it("許可の題は何をするかの問いにし、最後の文の題から記号を外す", async () => {
+  const b = fixture();
+  const line = 'mkdir a &&\n  echo "it\'s" > a/b';
+  const wrapped = `/bin/zsh -lc "${line.replaceAll('"', '\\"')}"`;
+  expect(unwrap(wrapped)).toBe(line);
+  expect(unwrap("/bin/bash -lc pwd")).toBe("pwd");
+  expect(unwrap('/bin/zsh -lc "echo $HOME"')).toBe('/bin/zsh -lc "echo $HOME"');
+  const command = { line, output: "", exit_code: null };
+  const ask = async (fields: Partial<PermissionEvent>) => {
+    const t = b.start();
+    await b.tick();
+    t.emit({ ...permission, ...fields });
+    return t.detail();
+  };
+  const run = await ask({
+    title: wrapped.replace(/\s+/g, " "),
+    detail: line,
+    tool: { ...tool, kind: "execute", command }
+  });
+  expect(run.item.ai_line).toBe("Run mkdir a && …?");
+  expect(run.messages.at(-1)?.body).toBeNull();
+  const file = { kind: "file_change", title: "Edit a", detail: "/copy/a", tool } as const;
+  const edit = await ask(file);
+  expect(edit.item.ai_line).toBe("Change a?");
+  expect(edit.messages.at(-1)?.body).toBeNull();
+  const many = await ask({ ...file, tool: { ...tool, paths: ["/copy/a", "/copy/b"] } });
+  expect(many.item.ai_line).toBe("Change a and 1 more?");
+  expect((await ask({ kind: "tool", title: "Search the web", detail: null })).item.ai_line).toBe(
+    "Allow Search the web?"
+  );
+  const t = b.start();
+  await b.tick();
+  t.emit({
+    type: "tool",
+    tool: { ...tool, id: "x", kind: "execute", title: "Terminal", status: "running", paths: [] }
+  });
+  t.emit({ type: "text", message_id: "1", text: "Use **A** in [a.md](</copy/a.md>)?\n\n- one\n- two" });
+  t.emit(done);
+  const d = t.detail();
+  expect(d.messages.some((m) => m.body === "Terminal")).toBe(false);
+  expect(d.item.ai_line).toBe("Use A in a.md?");
+  expect(d.messages.at(-1)).toMatchObject({ headline: "Use A in a.md?", body: "- one\n- two" });
+});
 it("失敗した依頼に続く別の依頼と外部送信を止めない", async () => {
   const b = fixture(),
     bad = b.start({ text: "throw", project_id: "prj_01" }),

@@ -7,6 +7,7 @@ import { hasRunOutput } from "../ops/ai";
 import { services } from "../ops/services";
 import { changed, getItem, type Context } from "../ops/context";
 import type { EngineEvent } from "./types";
+import { unwrap } from "./events";
 import { display, type Stream } from "./runtime-stream";
 
 export type PermissionEvent = Extract<EngineEvent, { type: "permission" }>;
@@ -49,20 +50,47 @@ function proposal(ctx: Context, item_id: string, question: string) {
   insert(ctx.db, "proposals", { id: key, item_id, question, created_at: ctx.now, state: "open" });
   return key;
 }
+// 題は1行の文なので、Markdown の記号を外す
+function plain(text: string) {
+  return text
+    .replace(/^\s*(?:#{1,6}|[-*+])\s+/, "")
+    .replace(/\[([^[\]]+)\]\([^()]*\)/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1");
+}
+// エンジンが渡すのは、コマンドや道具の名前だけのことがある。人やAIが書いた文と同じ場所に出るので、ここで問いの形にする
+function wording(e: PermissionEvent, ja: boolean, title: string, command: string | null, paths: string[]) {
+  const flat = (text: string) => unwrap(text.trim()).replace(/\s+/g, " ").trim();
+  if (command && flat(title) === flat(command)) {
+    const [first = "", ...rest] = command.trim().split("\n");
+    const line = rest.length ? `${first} …` : first;
+    return ja ? `${line} を実行していい？` : `Run ${line}?`;
+  }
+  // 説明のあるコマンドは、その説明が問いになる
+  if (e.kind === "command" || e.kind === "question" || /[?？]$/.test(title)) return title;
+  const path = e.kind === "file_change" && paths[0];
+  if (!path) return ja ? `${title} を許可していい？` : `Allow ${title}?`;
+  const more = paths.length - 1;
+  if (ja) return `${path}${more ? ` ほか${more}件` : ""} を変更していい？`;
+  return `Change ${path}${more ? ` and ${more} more` : ""}?`;
+}
+// 案件の画面では、ここから下が「いま決めること」。前のものは「前のやり取り」にたたむ
+function focus({ db }: Context, item: string, message: string) {
+  run(
+    db,
+    "UPDATE items SET current_from_seq=(SELECT seq FROM messages WHERE id=?) WHERE id=?",
+    message,
+    item
+  );
+}
 export function permission(ctx: Context, s: Stream, e: PermissionEvent) {
   const { db, now } = ctx;
   const title = display(s.cwd, e.title),
     detail = e.detail && display(s.cwd, e.detail);
-  const command = e.tool?.command && display(s.cwd, e.tool.command.line);
+  const command = e.tool?.command ? display(s.cwd, e.tool.command.line) : null;
+  const paths = (e.tool?.paths ?? []).map((path) => display(s.cwd, path));
   const text = command || title;
-  // 説明のないコマンドは、コマンドそのものを問いにする。人やAIが書いた文と同じ場所に出るので、ここで言葉を合わせる
-  const line = command?.split("\n")[0] ?? "";
-  const question =
-    command && title === command
-      ? services(db).language === "ja"
-        ? `${line} を実行していい？`
-        : `Run ${line}?`
-      : title;
+  const question = wording(e, services(db).language === "ja", title, command, paths);
   const rec = recommendation(db, e, text);
   const key = id("req"),
     proposal_id = proposal(ctx, s.item, question);
@@ -96,9 +124,10 @@ export function permission(ctx: Context, s: Stream, e: PermissionEvent) {
     kind: "question",
     label: e.kind === "command" ? "wants to run a command" : null,
     headline: question,
-    // コマンドは、下に成果物として出す
-    body: detail === command ? null : detail
+    // コマンドは、下に成果物として出す。題にもう書いたことは、くり返さない
+    body: detail === command || detail === title || detail === paths[0] ? null : detail
   });
+  focus(ctx, s.item, message);
   if (command) s.save(ctx, { kind: "command", line: command }, message);
   setDoing(ctx, s.run, s.item, null);
   update(db, "runs", s.run, { state: "waiting_user", doing: null });
@@ -169,11 +198,20 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
   update(db, "runs", s.run, { state: error ? "failed" : "succeeded", ended_at: now, doing: null });
   if (pending && !background && !notify && !error) {
     update(db, "items", s.item, { state: "needs_decision", work_state: null });
+    // 頼んだあとの「どちらにしますか」のような一言は、問いの下に重ねず、作業の記録に入れる
+    run(
+      db,
+      `UPDATE messages SET kind='work_log' WHERE item_id=? AND kind='report' AND author_kind='agent'
+        AND seq>(SELECT current_from_seq FROM items WHERE id=?)`,
+      s.item,
+      s.item
+    );
     changed(ctx, s.item, true);
     return;
   }
   if (pending) run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", s.item);
-  const question = last.match(/^[^。！？!?\n]*?(?:[。！？!?]|\.(?=\s|$)|\n|$)/u)?.[0]?.trim() || last;
+  const first = last.match(/^[^。！？!?\n]*?(?:[。！？!?]|\.(?=\s|$)|\n|$)/u)?.[0]?.trim() || last;
+  const question = plain(first) || first;
   const issue = error && failure(ctx, s, error);
   if (issue) {
     const message = s.write(ctx, {
@@ -183,6 +221,7 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
       headline: issue.title,
       body: null
     });
+    focus(ctx, s.item, message);
     s.save(ctx, { kind: "error", line: issue.line, note: "" }, message);
     const proposal_id = proposal(ctx, s.item, issue.title);
     issue.actions.forEach(({ label, recovery }, i) =>
@@ -211,6 +250,8 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
   } else if (background) {
     s.write(ctx, { kind: "outcome", body: "Ran in background" });
   } else if (!notify) {
+    // 文の中で聞かれているときは、うっかり Enter で完了にしない
+    const asked = /[?？]/.test(last);
     const proposal_id = proposal(ctx, s.item, question);
     insert(db, "options", {
       id: id("opt"),
@@ -220,7 +261,7 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
       result_text: "Marked done",
       next_kind: "other",
       next_state: "done",
-      recommended: true
+      recommended: !asked
     });
     insert(db, "options", {
       id: id("opt"),
@@ -230,9 +271,27 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
       result_text: "",
       next_kind: "other",
       next_state: "needs_decision",
-      recommended: false
+      recommended: asked
     });
-    s.write(ctx, { kind: "question", headline: question, body: null });
+    // 最後の文を、そのまま問いにする（はじめの一文が題、残りが本文）
+    const rest = last.slice(first.length).trim();
+    focus(
+      ctx,
+      s.item,
+      s.write(
+        ctx,
+        { kind: "question", headline: question, body: rest || null },
+        s.last ? s.report : undefined
+      )
+    );
+  }
+  if (notify) {
+    const report = one(
+      db,
+      "SELECT id FROM messages WHERE item_id=? AND kind='report' AND author_kind='agent' ORDER BY seq DESC LIMIT 1",
+      s.item
+    );
+    if (report) focus(ctx, s.item, String(report.id));
   }
   update(db, "items", s.item, {
     state: background ? "done" : "needs_decision",

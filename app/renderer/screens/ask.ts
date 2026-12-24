@@ -14,6 +14,7 @@ import { isRunning as isBusy, once, store } from "../store";
 import { captureSegs, playSegs } from "../shell/seg";
 import { HEARD } from "../data/labels";
 import {
+  modelLabel,
   ic,
   IC as BASE_IC,
   av,
@@ -289,7 +290,7 @@ export function initAsk({
         viewHtml(a, a.kind === "pin" || a.kind === "artifact" ? refLabel(a.kind, a.src ?? "") : undefined)
       )
       .join("");
-    const head = `<div class="ak-who">${av(t.engine)}<b>${esc(t.model)}</b></div>`;
+    const head = `<div class="ak-who">${av(t.engine)}<b>${esc(modelLabel(t.engine, t.model))}</b></div>`;
     const body = t.answer
       ? `<div class="ak-md"${t.format === "markdown" ? ' translate="no"' : ""}>${answerHtml(t)}</div>`
       : "";

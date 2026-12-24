@@ -53,7 +53,8 @@ function fileChange(path: string, before: string[], after: string[]): FileChange
 }
 export class Stream {
   private textId?: string;
-  private report?: string;
+  // いまの文の1通
+  report?: string;
   private group?: { id: string; kind: ToolCall["kind"]; paths: Set<string> };
   private tools = new Map<string, string>();
   private dirty = new Map<string, Fields>();
@@ -143,8 +144,10 @@ export class Stream {
         other: "note"
       } as const
     )[t.kind];
-    this.doing =
-      t.status === "running" ? { kind, text: show(t.command?.line ?? t.paths[0] ?? t.title) } : null;
+    // 中身が決まる前の仮の名前（Terminal など）は出さない
+    const unnamed = ["execute", "read", "edit"].includes(t.kind);
+    const target = t.command?.line ?? t.paths[0] ?? (unnamed ? null : t.title);
+    this.doing = t.status === "running" ? { kind, text: target && show(target) } : null;
     const known = this.tools.get(t.id);
     if (t.command) {
       if (!known) this.group = undefined;
@@ -179,6 +182,7 @@ export class Stream {
       }
     } else {
       if (!known) this.group = undefined;
+      if (t.kind === "execute" && t.status === "running") return;
       const key = known ?? id("msg");
       this.tools.set(t.id, key);
       this.dirty.set(key, { kind: "work_log", body: show(t.title), work: { kind: "note", count: null } });

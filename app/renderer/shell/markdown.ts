@@ -5,7 +5,7 @@ function inline(line: string) {
   let out = "",
     at = 0;
   for (const m of line.matchAll(
-    /`([^`]+)`|\*\*([^*]+)\*\*|\[([^[\]]{1,500})\]\((https?:\/\/[^\s()<>"]+)\)/gi
+    /`([^`]+)`|\*\*([^*]+)\*\*|\[([^[\]]{1,500})\]\((?:(https?:\/\/[^\s()<>"]+)|<?(?!\s*[a-z][a-z\d+.-]*:)[^()<>]+>?)\)/gi
   )) {
     out += esc(line.slice(at, m.index));
     if (m[1]) out += "<code>" + esc(m[1]) + "</code>";
@@ -17,7 +17,9 @@ function inline(line: string) {
         '">' +
         esc(m[3]!) +
         "</a>";
-    } else out += esc(m[0]);
+    } else if (m[3] && !m[4])
+      out += "<code>" + esc(m[3]) + "</code>"; // ファイルへのリンクは、名前だけ見せる
+    else out += esc(m[0]);
     at = m.index + m[0].length;
   }
   return out + esc(line.slice(at));
