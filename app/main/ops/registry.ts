@@ -41,13 +41,16 @@ export interface RuntimeOptions {
   version?: string;
   mode?: "live" | "demo";
   developerDir?: string;
-  checkEngines?: () => void;
   dialogs?: Partial<Dialogs>;
   schedule?: (tick: () => void) => () => void;
 }
-export type ImmediateOp = Exclude<
+export type DemoImmediateOp = Exclude<
   OpName,
   "export_data" | "choose_folder" | "create_folder" | "list_repos" | "clone_repo"
+>;
+export type ImmediateOp = Exclude<
+  DemoImmediateOp,
+  "check_engines" | import("../engines/types").ProviderAction
 >;
 interface Core {
   db: Db;
@@ -78,9 +81,9 @@ export function register(
   install(core.db, {
     live: !!live || options.mode === "live",
     storage,
+    secrets: options.live?.secrets,
     language: options.language ?? "en",
     engine: live ?? options.engine ?? demoEngine(core.db, options.random, clock()),
-    checkEngines: options.checkEngines,
     developerDir: options.developerDir ?? "~/Developer",
     dialogs: { ...demoDialogs, ...(options.mode === "live" ? liveDialogs : {}), ...options.dialogs },
     version: options.version ?? "0.1.0"

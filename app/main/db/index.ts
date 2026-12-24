@@ -1,3 +1,4 @@
+import { consultation } from "./migrations/011-consultation";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -73,7 +74,8 @@ export function openDatabase(
     threadDetails,
     folderIcon,
     appLogin,
-    folders
+    folders,
+    consultation
   ]
 ): Db {
   const existing = path !== ":memory:" && existsSync(path) && statSync(path).size > 0;

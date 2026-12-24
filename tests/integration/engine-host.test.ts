@@ -205,6 +205,32 @@ it("部品が鍵を送り返しても外に出さない", async () => {
   await prompt("echo-key");
   await until("ended");
   expect(JSON.stringify(events)).not.toContain("test-secret");
+  expect(
+    events
+      .filter((e) => e.type === "text")
+      .map((e) => e.text)
+      .join("")
+  ).toBe("[redacted]");
   await host.close("run");
   await expect(host.open({ ...start, instructions: "fail" })).rejects.toThrow(/^agent_unavailable$/);
+});
+
+it.each(["claude_code", "codex"] as const)("上限が戻る時刻を受け取る %s", async (engine) => {
+  await host.open({ ...start, engine });
+  await prompt(engine === "claude_code" ? "claude-quota" : "quota");
+  await until("ended");
+  expect(events.at(-1)).toMatchObject({
+    reason: "failed",
+    error: "usage_exhausted",
+    resets_at: 1893456000000
+  });
+});
+it("部品の通知と同じ文を本文に引用しても残す", async () => {
+  await host.open({ ...start, engine: "claude_code" });
+  await prompt("notice");
+  await until("ended");
+  expect(events).toMatchObject([
+    { type: "text", text: "> **Could not start Remote Control:** quoted by user" },
+    { type: "ended" }
+  ]);
 });

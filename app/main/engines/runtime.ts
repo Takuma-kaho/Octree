@@ -1,3 +1,4 @@
+import { consultations } from "./runtime-ask";
 import { isAbsolute, basename } from "node:path";
 import type { OctreeEvent } from "@shared/events";
 import type { EnginePort } from "../demo/engine";
@@ -18,8 +19,8 @@ import { currentRun } from "../db/items";
 import { complete, enqueue } from "../db/effects";
 import { getSettings } from "../db/settings";
 import { publish } from "../events";
-import { changed, fail, Failure, required, type Context } from "../ops/context";
-import { stopSends } from "../ops/threads";
+import { changed, Failure, required, type Context } from "../ops/context";
+import { resume as resumeRun, stopSends } from "../ops/threads";
 import { available } from "../ops/providers";
 import type { EngineEvent, EngineHost, Gateway, Workspaces } from "./types";
 import { Stream } from "./runtime-stream";
@@ -27,6 +28,7 @@ import { finish, pause, permission, withdraw, type PermissionEvent } from "./run
 import { instructions, parts, permitted, servers, taskSchema, type Task } from "./runtime-prompt";
 
 export interface LiveOptions {
+  secrets?: import("./mcp-config").Secrets;
   host: EngineHost;
   gateway: Gateway;
   workspaces: Workspaces;
@@ -42,6 +44,7 @@ const unavailable = "Check the engine and sign in, then reply to try again.";
 const missing = "Check the project folder, then reply to try again.";
 const failed = "The engine stopped. Reply to try again.";
 function reason(code: unknown, fallback = failed) {
+  if (code === "folder") return missing;
   if (code === "auth_expired" || code === "agent_unavailable" || code === "not_connected") return unavailable;
   if (code === "timeout") return "The engine timed out. Reply to try again.";
   if (code === "rate_limited" || code === "usage_exhausted")
@@ -108,8 +111,9 @@ export function createRuntime(
     const e = t.permissions.shift();
     if (e) t.waiting = { key: permission(ctx, t.stream, e), token: e.permission_id };
   }
+  const asks = consultations(db, host, workspaces, write, reason);
   function receive(key: string, e: EngineEvent) {
-    if (closed) return;
+    if (closed || asks.receive(key, e)) return;
     const row = one(db, "SELECT state FROM runs WHERE id=?", key);
     if (!row) return;
     const t = turns.get(key);
@@ -280,7 +284,7 @@ export function createRuntime(
         await host.answer(key, token, p.answer);
         if (valid() && turns.get(key) === current) write((ctx) => nextPermission(ctx, current));
       } else {
-        const provider = available(db, choice.engine);
+        const provider = available(db, choice.engine, true, clock());
         if (!permitted(db, p, choice)) throw Error();
         if (JSON.stringify(choice) !== JSON.stringify(session.choice)) {
           const { engine, ...settings } = choice;
@@ -346,7 +350,7 @@ export function createRuntime(
           sessions.set(key, { config, idle: clock() });
           update(db, "runs", key, { session_id: opened.session_id });
         }
-        available(db, choice.engine);
+        available(db, choice.engine, true, clock());
         if (!permitted(db, p, choice)) throw Error();
         error = failed;
         const input = parts(db, p);
@@ -358,9 +362,21 @@ export function createRuntime(
       if (valid()) write((ctx) => result(ctx, "succeeded"));
     } catch (cause) {
       if (!valid()) return;
-      if (cause instanceof Failure) error = reason(cause.code, error);
+      const code = cause instanceof Failure ? cause.code : cause instanceof Error ? cause.message : null;
+      error = reason(code, error);
       write((ctx) => {
         result(ctx, "failed");
+        if (code === "usage_exhausted") {
+          const limits = available(db, choice.engine, false).usage.filter(
+            (u) => u.percent >= 100 && u.resets_at && u.resets_at > ctx.now
+          );
+          record(ctx, key, "ended", {
+            type: "ended",
+            reason: "failed",
+            error: code,
+            resets_at: Math.max(0, ...limits.map((u) => u.resets_at ?? 0)) || null
+          });
+        }
         const t = turns.get(key);
         if (t) flush(ctx, t, true);
         if (t?.waiting) withdraw(ctx, t.stream, t.waiting.key);
@@ -370,9 +386,11 @@ export function createRuntime(
     }
   }
   function stream(ctx: Context) {
+    asks.stream(ctx);
     for (const t of turns.values()) if (t.records.length && ctx.now - t.flushed >= 250) flush(ctx, t);
   }
   function recover() {
+    run(db, "UPDATE ask_turns SET state='stopped' WHERE state='answering' AND format='markdown'");
     write((ctx) => {
       for (const row of all(
         db,
@@ -421,14 +439,26 @@ export function createRuntime(
         if (ok) void stop(key);
       });
     },
-    ask() {
-      fail("agent_unavailable");
-    },
+    ask: asks.ask,
+    stopAsk: (key) => asks.stopAsk(key),
     stream,
     recover,
     tick() {
       if (closed) return;
-      write(stream);
+      write((ctx) => {
+        stream(ctx);
+        for (const r of all(
+          db,
+          `SELECT r.id,r.item_id FROM runs r JOIN items i ON i.id=r.item_id
+          WHERE r.resume_at<=? AND r.state='stopped' AND i.deleted_at IS NULL AND i.state='in_progress'`,
+          ctx.now
+        )) {
+          const item = String(r.item_id);
+          if (currentRun(db, item)?.id !== r.id) continue;
+          resumeRun(ctx, item, String(r.id));
+          changed(ctx, item, true);
+        }
+      });
       for (const [key, session] of sessions) {
         if (!one(db, "SELECT 1 FROM runs WHERE id=?", key)) void stop(key);
         else if (!turns.has(key) && !jobs.has(key) && clock() - session.idle >= 600000) void stop(key, false);
@@ -444,6 +474,7 @@ export function createRuntime(
     async close() {
       closed = true;
       unlisten();
+      await asks.close();
       write((ctx) => {
         for (const t of turns.values()) flush(ctx, t, true);
       });

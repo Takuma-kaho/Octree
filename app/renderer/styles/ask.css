@@ -79,3 +79,14 @@
 @media (prefers-reduced-motion: reduce) {
   .itm-ask *, .itm-ask *::before { animation: none !important; transition: none !important; }
 }
+
+.md-report { overflow-wrap: anywhere; }
+.md-report > * { margin: 0; }
+.md-report > * + * { margin-top: 5px; }
+.md-report h4 { font-size: inherit; font-weight: 600; }
+.md-report :is(ul, ol) { padding-left: 1.3em; }
+.md-report pre { white-space: pre; overflow-x: auto; padding: 8px; background: var(--selected); border-radius: 6px; }
+.md-report :is(code, pre) { font-family: var(--mono); font-size: .9em; }
+.md-report a { color: inherit; text-decoration: underline; }
+.md-report table { border-collapse: collapse; }
+.md-report :is(td, th) { padding: 4px 8px; border: 1px solid var(--hair); text-align: left; }

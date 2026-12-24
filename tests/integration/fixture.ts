@@ -1,6 +1,6 @@
 import { afterEach } from "vitest";
 import type { OctreeEvent } from "@shared/events";
-import type { ImmediateOp } from "../../app/main/ops/registry";
+import type { DemoImmediateOp as ImmediateOp } from "../../app/main/ops/registry";
 import type { OpInput, OpOutput } from "@shared/ops";
 import { createBackend } from "../../app/main/ops/entry";
 export function fixture() {

@@ -1,3 +1,4 @@
+import { scheduleResume } from "../engines/resume";
 import type { threadOps } from "@shared/ops/threads";
 import type { OpParsed } from "@shared/ops";
 import type { ModelChoice } from "@shared/model/item";
@@ -139,7 +140,7 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
   services(db).engine.start({ runId, choice, message, now, context: ctx });
   return { item: changed(ctx, key, true), automation };
 }
-function resume(ctx: Context, key: string, runId: string) {
+export function resume(ctx: Context, key: string, runId: string) {
   const { db, now } = ctx;
   update(db, "runs", runId, { state: "working", stopped_at: null, waiting_for: null });
   update(db, "items", key, { state: "in_progress", work_state: "working", state_changed_at: now });
@@ -223,7 +224,10 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
     const { db, now } = ctx;
     const item = getItem(db, item_id),
       session = required(currentRun(db, item_id));
-    if (session.state === "stopped") return { item };
+    if (session.state === "stopped") {
+      update(db, "runs", session.id, { resume_at: null });
+      return { item };
+    }
     if (!["working", "queued", "waiting_user"].includes(session.state)) fail("not_found");
     // 処理ロジック3-3。送信担当が拾えない状態にしてからエンジンを止める。
     update(db, "runs", session.id, { state: "stopped", stopped_at: now });
@@ -246,9 +250,10 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
     if (session.doing) ctx.events.push({ type: "run.doing", item_id, doing: null });
     return { item: changed(ctx, item_id, true) };
   },
-  resume_run(ctx, { item_id }) {
+  resume_run(ctx, { item_id, resume_at }) {
     const item = getItem(ctx.db, item_id),
       session = required(currentRun(ctx.db, item_id));
+    if (resume_at !== undefined) return scheduleResume(ctx, item_id, resume_at);
     if (session.state !== "stopped") return { item };
     if (!services(ctx.db).live) available(ctx.db, session.choice.engine, false);
     resume(ctx, item_id, session.id);

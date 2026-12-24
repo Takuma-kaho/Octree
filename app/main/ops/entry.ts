@@ -1,3 +1,5 @@
+import { createStatus } from "../engines/status";
+import { engines } from "../db/world";
 import { refreshTimeZone } from "./automations";
 import { inputHash, receipt, record } from "../db/receipts";
 import type { OctreeEvent } from "@shared/events";
@@ -12,7 +14,7 @@ import { seed } from "../demo/seed";
 import { publish } from "../events";
 import type { Review } from "../policy";
 import { services } from "./services";
-import { handlers, register, type RuntimeOptions, type ImmediateOp } from "./registry";
+import { handlers, register, type RuntimeOptions, type ImmediateOp, type DemoImmediateOp } from "./registry";
 import { changed, fail, Failure, getItem, touchRecent, type Context } from "./context";
 import { fakeSender, processOne, restartGrace, type Sender } from "./outbox";
 import { saveReplyDraft } from "./decisions";
@@ -90,11 +92,16 @@ function dispatch(ctx: Context, name: OpName, input: Record<string, unknown>): u
 }
 
 type Backend<T> = Omit<ReturnType<typeof register>, "close"> & { close(): T };
+type DemoBackend = {
+  call(this: void, name: DemoImmediateOp, raw: unknown, identity?: Identity, opId?: string): OpReply;
+} & Backend<void>;
 export function createBackend(options: Options & Required<Pick<Options, "live">>): Backend<Promise<void>>;
-export function createBackend(options?: Options & { live?: undefined }): Backend<void>;
+export function createBackend(options?: Options & { live?: undefined }): DemoBackend;
 export function createBackend(options: Options = {}) {
   const { clock = Date.now, review, emit } = options;
   const db = openDatabase(options.path);
+  const status = options.live && createStatus(db, options.live.host, clock, emit);
+  let nextReleaseCheck = clock() + 86400000;
   const sender = options.sender ?? fakeSender(db);
   try {
     const now = clock();
@@ -177,6 +184,30 @@ export function createBackend(options: Options = {}) {
         publish(events, emit);
         return { ok: true, value };
       };
+      if (
+        status &&
+        (name === "check_engines" ||
+          name === "sign_in_engine" ||
+          name === "sign_out_engine" ||
+          name === "update_engine")
+      ) {
+        const checked = check();
+        if ("cached" in checked) return { ok: true, value: checked.cached };
+        const provider = engines(db).find((e) => e.id === input.engine_id);
+        if (name !== "check_engines" && !provider?.version) fail("not_found");
+        const job = name === "check_engines" ? status.check() : status.operate(provider!.engine, name);
+        return job
+          .then(() => execute())
+          .catch((error: unknown) => {
+            const code = error instanceof Error ? error.message : "";
+            return operationError(
+              new Failure(
+                code === "timeout" || code === "busy" ? code : "agent_unavailable",
+                "Check the engine and sign in, then reply to try again."
+              )
+            );
+          });
+      }
       if (name === "create_folder" || name === "clone_repo" || name === "list_repos") {
         const result = transaction(db, () => {
           const checked = check();
@@ -209,6 +240,10 @@ export function createBackend(options: Options = {}) {
     }
   }
   function tick() {
+    if (status && clock() >= nextReleaseCheck) {
+      nextReleaseCheck = clock() + 86400000;
+      void status.check().catch(() => {});
+    }
     for (let i = 0; i < 50; i++) {
       const events: OctreeEvent[] = [];
       if (

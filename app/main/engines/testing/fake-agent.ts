@@ -29,6 +29,7 @@ type Packet = {
   id: number;
   method: string;
   params: {
+    clientCapabilities?: { session?: { notices?: object } };
     systemPrompt?: { content: { text: string }[] };
     mcpServers?: { headers?: { value: string }[] }[];
     sessionId: string;
@@ -60,6 +61,7 @@ const configOptions = Object.entries({
   options: values.map((value) => ({ name: value, value }))
 }));
 const selected: Record<string, string> = {};
+let notices = false;
 let key = "";
 let active = 0;
 let action = "";
@@ -98,6 +100,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       startChild();
       break;
     case "initialize":
+      notices = !!params.clientCapabilities?.session?.notices;
       reply(id, {
         protocolVersion: 1,
         agentCapabilities: { sessionCapabilities: { resume: {}, systemPrompt: {} } }
@@ -107,6 +110,17 @@ for await (const line of createInterface({ input: process.stdin })) {
       reply(id, { state: "authenticated", accounts: [{ label: "ChatGPT Plus", email: "a@example.test" }] });
       break;
     case "quota/status":
+      if (action === "quota") {
+        reply(id, {
+          pools: [
+            {
+              poolId: "main",
+              meters: [{ meterId: "5h", usedPercent: 100, resetsAt: "2030-01-01T00:00:00Z" }]
+            }
+          ]
+        });
+        break;
+      }
       reply(id, { pools: [{ poolId: "p", meters: [{ meterId: "daily", usedPercent: 45 }] }] });
       break;
     case "session/new":
@@ -131,6 +145,30 @@ for await (const line of createInterface({ input: process.stdin })) {
     case "session/prompt": {
       active = id;
       action = params.prompt.at(-1)?.text ?? "";
+      if (action === "quota" || action === "claude-quota") {
+        if (action === "claude-quota")
+          update({
+            sessionUpdate: "usage_update",
+            used: 1,
+            size: 100,
+            _meta: { "_claude/rateLimit": { status: "rejected", resetsAt: 1893456000 } }
+          });
+        send({ id, error: { code: -32003, message: "limit" } });
+        break;
+      }
+      if (action === "notice") {
+        if (notices)
+          update({ sessionUpdate: "notice", title: "Could not start Remote Control", severity: "warning" });
+        else text("unwanted");
+        text("> **Could not start Remote Control:** quoted by user");
+        end();
+        break;
+      }
+      if (action.startsWith("Continue the previous answer")) {
+        text(" continued");
+        end();
+        break;
+      }
       if (action === "crash") {
         startChild();
         process.exit(1);
@@ -170,7 +208,8 @@ for await (const line of createInterface({ input: process.stdin })) {
         break;
       }
       if (action === "echo-key") {
-        text(key);
+        text(key.slice(0, -4));
+        text(key.slice(-4));
         end();
         break;
       }

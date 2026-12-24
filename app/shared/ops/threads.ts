@@ -53,7 +53,8 @@ export const threadOps = {
   }),
   resume_run: defineOp({
     about: "Continue stopped work from where it was.",
-    input: ItemId,
+    // 省略なら今すぐ。時刻なら予約、null なら予約を取り消す
+    input: ItemId.extend({ resume_at: z.number().int().nonnegative().nullable().optional() }),
     output: z.object({ item: ItemSummary }),
     callers: HUMAN,
     effect: "root",

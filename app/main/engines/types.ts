@@ -61,7 +61,12 @@ export type EngineEvent =
   // 答える前に、エンジンが取り下げた
   | { type: "permission_withdrawn"; permission_id: string }
   // 1回の頼みの終わり。failed のときだけ error
-  | { type: "ended"; reason: "done" | "cancelled" | "failed"; error: ErrorCode | null };
+  | {
+      type: "ended";
+      reason: "done" | "cancelled" | "failed";
+      error: ErrorCode | null;
+      resets_at?: number | null;
+    };
 
 export interface EngineProbe {
   engine: Engine;
@@ -73,7 +78,16 @@ export interface EngineProbe {
   efforts: Effort[];
   usage: { window: string; percent: number; resets_at: number | null }[];
 }
+export type ProviderAction = "sign_in_engine" | "sign_out_engine" | "update_engine";
+export interface FoundServer {
+  name: string;
+  address: string;
+  local: boolean;
+}
 export interface EngineHost {
+  operate?(engine: Engine, action: ProviderAction): Promise<void>;
+  latest?(engine: Engine): Promise<string | null>;
+  discover?(engine: Engine): Promise<FoundServer[]>;
   // 会話を用意する。session_id は、次に続けるときのために残す
   open(start: SessionStart): Promise<{ session_id: string; resumed: boolean }>;
   // 頼む。受け付けたら返る（終わりは ended で届く）

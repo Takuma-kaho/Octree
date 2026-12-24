@@ -4,7 +4,8 @@ import { id, insert, one, run, update } from "../db";
 import { connectors, notices, mcpLists } from "../db/world";
 import { connectors as sample } from "../demo/world";
 import { fail, required, type Context } from "./context";
-import type { Operations } from "./services";
+import { configureMcp, forget } from "../engines/mcp-config";
+import { services, type Operations } from "./services";
 import { reviewWaiting } from "./outbox";
 
 const catalog: Record<Service, { account: string; feeds: Feed[]; scopes?: string[] }> = {
@@ -147,10 +148,12 @@ export const mcpOps: Operations<"save_mcp" | "sign_in_mcp" | "delete_mcp"> = {
     if (same && (!same.found_in || old || same.url !== address || !!same.local !== local))
       fail("duplicate", "Choose a different server name.");
     const key = input.id ?? (same ? String(same.id) : id("mcp"));
+    const { live, secrets } = services(db);
     const signed = !!secret || !!same || (old?.address === address && old.state === "signed_in");
     const values = {
       name,
-      url: local ? "Runs on this Mac" : address,
+      ...(live ? configureMcp(db, secrets, key, address, local, secret) : {}),
+      url: local && !live ? "Runs on this Mac" : address,
       local,
       enabled,
       found_in: null,
@@ -167,6 +170,8 @@ export const mcpOps: Operations<"save_mcp" | "sign_in_mcp" | "delete_mcp"> = {
     return { server: required(servers(ctx, mcp_id).server) };
   },
   delete_mcp(ctx, { mcp_id }) {
+    const ref = one(ctx.db, "SELECT secret_ref FROM mcp_servers WHERE id=?", mcp_id)?.secret_ref;
+    if (typeof ref === "string") forget(ctx.db, services(ctx.db).secrets, ref);
     if (!run(ctx.db, "DELETE FROM mcp_servers WHERE id=? AND found_in IS NULL", mcp_id).changes)
       fail("not_found");
     servers(ctx);

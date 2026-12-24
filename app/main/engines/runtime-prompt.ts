@@ -50,7 +50,14 @@ export function servers(db: Db) {
     if (row.local) {
       const command = z.array(z.string()).nonempty().safeParse(json(row.command));
       if (command.success) entries.push({ name, command: command.data });
-    } else if (row.url) entries.push({ name, url: String(row.url) });
+    } else if (row.url) {
+      const token = row.secret_ref ? required(services(db).secrets).get(String(row.secret_ref)) : null;
+      entries.push({
+        name,
+        url: String(row.url),
+        ...(token ? { headers: { Authorization: "Bearer " + token } } : {})
+      });
+    }
   }
   return entries;
 }
