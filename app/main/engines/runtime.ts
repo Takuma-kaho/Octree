@@ -1,3 +1,4 @@
+import { bindFolder } from "../files/artifacts";
 import { checkScratch } from "../files/scratch";
 import { consultations } from "./runtime-ask";
 import { isAbsolute, basename } from "node:path";
@@ -90,6 +91,7 @@ export function createRuntime(
     turns.delete(key);
     sessions.delete(key);
     gateway.revoke(key);
+    bindFolder(db, key);
     const done = (async () => {
       try {
         if (cancel) await host.cancel(key);
@@ -347,6 +349,7 @@ export function createRuntime(
         if (sessions.get(key)?.config !== config) {
           if (sessions.has(key)) await stop(key, false);
           if (!valid()) return;
+          bindFolder(db, key, cwd);
           const token = gateway.issue(key);
           const opened = await host.open({
             ...choice,

@@ -95,6 +95,7 @@ const OWN_SETTINGS = new Set(["window.json", "secrets"]);
 
 // 最初のスレッドと自動の作業が同じファイルを参照する場合がある。
 const references = `SELECT file_path path FROM artifacts WHERE file_path IS NOT NULL
+  UNION SELECT substr(json_extract(f.value,'$.src'),6) FROM artifacts a,json_each(a.pages) f WHERE f.type='object' AND a.kind='prototype'
   UNION SELECT substr(json_extract(f.value,'$.src'),6) FROM automations a,json_each(a.files) f
   UNION SELECT substr(json_extract(f.value,'$.src'),6) FROM ask_turns t,json_each(t.refs) f
   UNION SELECT substr(json_extract(f.value,'$.src'),6) FROM messages m,json_each(m.attachments) f

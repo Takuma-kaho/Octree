@@ -1,4 +1,4 @@
-import { all, json, type Db } from "../db";
+import { all, json, one, type Db } from "../db";
 import { detail } from "../db/items";
 import { automations, projects, rules } from "../db/world";
 import { getSettings } from "../db/settings";
@@ -9,6 +9,12 @@ export function exportData(db: Db, root: string, path: string, now: number, appV
   const files = new Set<string>();
   const items = all(db, "SELECT * FROM items WHERE deleted_at IS NULL").map((row) => {
     const { item, messages, artifacts, ask, pins } = detail(db, row);
+    for (const file of all(
+      db,
+      "SELECT json_extract(f.value,'$.src') src FROM artifacts a,json_each(a.pages) f WHERE f.type='object' AND a.item_id=? AND a.kind='prototype'",
+      item.id
+    ))
+      files.add(String(file.src).slice(5));
     for (const a of artifacts) {
       const c = a.content;
       if (c.kind === "file") files.add(c.src.slice(5));
@@ -27,7 +33,11 @@ export function exportData(db: Db, root: string, path: string, now: number, appV
     return {
       ...item,
       messages: messages.map((m) => ({ ...m, author_address: null })),
-      artifacts,
+      artifacts: artifacts.map((a) =>
+        a.content.kind === "prototype" && !a.content.demo
+          ? { ...a, pages: json(one(db, "SELECT pages FROM artifacts WHERE id=?", a.id)?.pages) }
+          : a
+      ),
       ask,
       pins,
       decisions,
