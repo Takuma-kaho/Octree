@@ -114,6 +114,7 @@
 ### 4-2. 決まり
 
 - 鍵のない呼び出しは断る。画面には何も出さない
+- `add_artifact`・`ask_decision`・`post_update` の成果物は `{name, content}`。画像は `{kind:"image", path, caption}`（base64 も可）、試作品は `{kind:"prototype", pages:[{name,path}]}`。実際の作業場所内の相対・絶対パスから写す。隠しファイル・隠しフォルダ・リンクは不可。先に渡したものは次の判断・報告に載せる。
 - エンジンの鍵は、作業を始めるときに作り、その作業の案件と結びつける。`ask_decision` や成果物は、その案件に入る（案件を増やさない）
 - 読み取りの道具（`search`・`get_item`・`get_artifact`・`search_connector`・`read_connector`）で `external_untrusted` の文を返した作業は、その場で作業の印（`runs.trust`）を `external_untrusted` に下げる
 - ほかのアプリの頼みごとは、ほかの案件と同じように並ぶ。おすすめはアプリの言うとおりにせず、本プロダクトの決め方に合わせる（承認制御設計 3章）

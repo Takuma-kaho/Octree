@@ -5,6 +5,7 @@ import { all, id, insert, json, one, run, update, type Db } from "../db";
 import { itemTrust } from "../db/access";
 import { appendMessage } from "../db/items";
 import { inputHash } from "../db/receipts";
+import { artifactImports, type PageFile } from "../files/artifacts";
 import { imageType } from "../files/storage";
 import { changed, fail, getItem, required, type Context } from "./context";
 import { services, type Operations } from "./services";
@@ -48,30 +49,42 @@ function store(ctx: Context, work: Owner, files: Ask["artifacts"], message_id: s
   )
     fail("too_large");
   const item_id = work.item.id;
+  const source = artifactImports(ctx.db, work.runId, services(ctx.db).storage, item_id);
   return files.map(({ name, content }) => {
     const key = id("art");
+    let pages: PageFile[] | null = null;
     let data,
       file_path = null;
     // 試作品からほかの案件や任意のファイルを指せないようにする。
-    if (content.kind === "prototype") {
+    if (content.kind === "prototype" && "pages" in content) {
+      const snapshot = source.prototype(content.pages);
+      pages = snapshot.files;
+      data = { kind: "prototype", demo: null, html_pages: snapshot.html_pages };
+    } else if (content.kind === "prototype") {
+      if (content.html_pages.length > 5) fail("too_large");
+      pages = [];
+      data = content;
       if (!content.demo && !content.html_pages.length) fail("invalid_request");
-      for (const page of content.html_pages) {
-        if (
-          !one(
-            ctx.db,
-            `SELECT 1 FROM artifacts a,json_each(a.data,'$.html_pages') p
+      for (const [index, page] of content.html_pages.entries()) {
+        const saved = one(
+          ctx.db,
+          `SELECT a.pages,p.key FROM artifacts a,json_each(a.data,'$.html_pages') p
           WHERE a.item_id=? AND a.kind='prototype' AND json_extract(p.value,'$.src')=?`,
-            item_id,
-            page.src
-          )
-        )
-          fail("not_allowed");
+          item_id,
+          page.src
+        );
+        if (!saved) fail("not_allowed");
+        if (saved.pages)
+          for (const f of json(saved.pages) as PageFile[])
+            if (f.page === saved.key) pages.push({ ...f, page: index });
       }
-    }
-    if (content.kind === "image") {
-      const bytes = Buffer.from(content.data, "base64");
+    } else if (content.kind === "image") {
+      const bytes = "path" in content ? source.image(content.path) : Buffer.from(content.data, "base64");
       const type = imageType(bytes);
-      if (!type || content.mime !== "image/" + type || bytes.toString("base64") !== content.data)
+      if (
+        !type ||
+        ("data" in content && (content.mime !== "image/" + type || bytes.toString("base64") !== content.data))
+      )
         fail("invalid_request", "Check the image bytes and MIME type.");
       file_path = services(ctx.db).storage.write(item_id, key, type, bytes);
       data = { kind: "image", caption: content.caption, images: [{ label: name, src: "file:" + file_path }] };
@@ -84,6 +97,7 @@ function store(ctx: Context, work: Owner, files: Ask["artifacts"], message_id: s
       kind: content.kind,
       data,
       file_path,
+      pages,
       trust: work.trust
     });
     return key;
@@ -153,6 +167,15 @@ function publish(ctx: Context, work: Owner, input: Ask | OpParsed<"post_update">
     work: null,
     command: null
   });
+  // 先に渡された成果物も、この作業の次の報告に一度だけ載せる。
+  run(
+    db,
+    `UPDATE artifacts SET message_id=? WHERE item_id=? AND message_id IS NULL AND id IN
+    (SELECT json_extract(payload,'$.artifact_id') FROM run_events WHERE run_id=? AND event_type='add_artifact')`,
+    message.id,
+    item_id,
+    work.runId
+  );
   const artifact_ids = store(ctx, work, input.artifacts, message.id);
   ctx.events.push({ type: "thread.message", item_id, message });
   const pending = one(db, "SELECT 1 FROM proposals WHERE item_id=? AND state='open'", item_id);
@@ -276,6 +299,12 @@ export const aiHandlers: Operations<keyof typeof aiOps> = {
   add_artifact(ctx, input) {
     const work = owner(ctx, input.item_id);
     const artifact_id = required(store(ctx, work, [input], null)[0]);
+    insert(ctx.db, "run_events", {
+      run_id: work.runId,
+      event_type: "add_artifact",
+      payload: { artifact_id },
+      at: ctx.now
+    });
     changed(ctx, work.item.id, true);
     return { item_id: work.item.id, artifact_id };
   },

@@ -12,6 +12,7 @@
 //   本文を細くしすぎると全画面に、成果物を細くしすぎると閉じる。相談を細くしすぎると閉じる
 //   閉じたあとも、そのまま反対へ引けば戻る。右はしのつまみを左へ引くと相談が開く。ダブルクリックで元の幅
 // - 案件の中身も、決めたことも裏が持つ。ここが持つのは、開いているもの・選んでいるもの・書きかけだけ
+import { follow, locate } from "./page-pins";
 import type { Artifact } from "@shared/model/artifact";
 import type { ItemDetail, ItemSummary, Pin } from "@shared/model/item";
 import type { Priority } from "@shared/codes";
@@ -72,7 +73,7 @@ import {
   artState,
   current,
   DEVICE,
-  FORM_PAGES,
+  pageNames,
   histHtml,
   isKind,
   paneCanvas,
@@ -290,7 +291,7 @@ export function initItem({
   };
   const pinPage = (a: Artifact): number => (isKind(a, "prototype") ? page : 0);
   const pinLabel = (a: Artifact, pg: number): string =>
-    isKind(a, "prototype") ? `${artName(a)} · ${FORM_PAGES[pg] ?? ""}` : artName(a);
+    isKind(a, "prototype") ? `${artName(a)} · ${pageNames(a)[pg] ?? ""}` : artName(a);
   const refLabel = (kind: "pin" | "artifact", id: string): string | undefined => {
     const x = item();
     if (!x) return undefined;
@@ -1041,12 +1042,13 @@ export function initItem({
   function renderPane(quiet = false): void {
     const a = openArt(),
       x = item(),
-      put = quiet ? repaint : paint,
+      put = quiet || (a && isKind(a, "prototype") && !a.content.demo) ? repaint : paint,
       // 差分の行に書いている途中なら、カーソルは欄に残す
       draw = (el: HTMLElement, html: string): void =>
         document.activeElement?.matches("[data-difin]") ? keepFocus(el, () => put(el, html)) : put(el, html);
     if (!a || !x) return draw(paneEl, "");
     const isForm = isKind(a, "prototype");
+    const names = isForm ? pageNames(a) : [];
     const prevSegs = captureSegs(paneEl);
     draw(
       paneEl,
@@ -1063,7 +1065,7 @@ export function initItem({
                 )
                 .join(
                   ""
-                )}</div><span class="pane-pagewrap"><button type="button" class="pane-chip" data-pagemenu aria-expanded="${pageMenu}">Page · ${FORM_PAGES[page] ?? ""} ${ICON.chev}</button>${pageMenu ? `<div class="pane-pagemenu" role="menu">${FORM_PAGES.map((n, i) => `<button type="button" role="menuitem" class="${i === page ? "is-on" : ""}" data-page="${i}"><span class="n">${i + 1}</span>${n}</button>`).join("")}</div>` : ""}</span>`
+                )}</div><span class="pane-pagewrap"><button type="button" class="pane-chip" data-pagemenu aria-expanded="${pageMenu}">Page · ${esc(names[page] ?? "")} ${ICON.chev}</button>${pageMenu ? `<div class="pane-pagemenu" role="menu">${names.map((n, i) => `<button type="button" role="menuitem" class="${i === page ? "is-on" : ""}" data-page="${i}"><span class="n">${i + 1}</span>${esc(n)}</button>`).join("")}</div>` : ""}</span>`
             : ""
         }
         <span class="grow"></span>
@@ -1109,6 +1111,9 @@ export function initItem({
     const a = openArt();
     if (!canvas || !a) return;
     canvas.querySelectorAll<HTMLElement>(".pane-pin").forEach((n) => n.remove());
+    const frame = canvas.querySelector<HTMLIFrameElement>("iframe.pv-page");
+    // 端末を切り替えても、枠を作り直さず入力とスクロール位置を保つ。
+    const layer = canvas.querySelector(".pane-cover") ?? canvas;
     const pg = pinPage(a);
     const cr = canvas.getBoundingClientRect();
     if (!cr.width) return;
@@ -1128,7 +1133,8 @@ export function initItem({
       pin.style.left = `${Math.max(0, Math.min(100, x))}%`;
       pin.style.top = `${Math.max(0, Math.min(100, y))}%`;
       pin.textContent = String(p.n);
-      canvas.append(pin);
+      layer.append(pin);
+      if (frame) follow(frame, pin, p);
     }
   }
   // 成果物の大きさが変わったら（ウィンドウ・端末の切り替え）、置き直す
@@ -2253,17 +2259,27 @@ export function initItem({
       const inside = (v: number): number => Math.max(0, Math.min(1, v));
       if (!x) return;
       const stay = here(look);
-      return void store
-        .call("add_pin", {
-          artifact_id: a.id,
-          page: pinPage(a),
-          path: el ? (pathOf(el, canvas) ?? []).join("/") : "",
-          fx: r?.width ? inside((e.clientX - r.left) / r.width) : 0,
-          fy: r?.height ? inside((e.clientY - r.top) / r.height) : 0,
-          x: Math.max(1, Math.min(96, ((e.clientX - c.left) / c.width) * 100)),
-          y: Math.max(3, Math.min(99, ((e.clientY - c.top) / c.height) * 100))
-        })
-        .then(async ({ pins }) => {
+      const pg = pinPage(a);
+      const frame = canvas.querySelector<HTMLIFrameElement>("iframe.pv-page");
+      const u = inside((e.clientX - c.left) / c.width),
+        v = inside((e.clientY - c.top) / c.height);
+      const anchor = frame
+        ? locate(frame, u, v)
+        : Promise.resolve({
+            path: el ? (pathOf(el, canvas) ?? []).join("/") : "",
+            fx: r?.width ? inside((e.clientX - r.left) / r.width) : 0,
+            fy: r?.height ? inside((e.clientY - r.top) / r.height) : 0
+          });
+      return void anchor
+        .then(async (point) => {
+          if (frame && (!frame.isConnected || pg !== page || !commenting || openArt()?.id !== a.id)) return;
+          const { pins } = await store.call("add_pin", {
+            artifact_id: a.id,
+            page: pg,
+            ...point,
+            x: Math.max(1, Math.min(96, u * 100)),
+            y: Math.max(3, Math.min(99, v * 100))
+          });
           const known = new Set(detail(x).pins.map((p) => p.id));
           await store.load(x.id);
           if (item()?.id !== x.id) return;

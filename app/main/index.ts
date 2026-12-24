@@ -25,6 +25,7 @@ import { openLive } from "./live";
 import { createBackend } from "./ops/entry";
 import { isOwnOrigin } from "./ipc-sender";
 import { dataPath, useDataDir } from "./paths";
+import { servePages } from "./pages";
 import { registerScheme, serveRenderer } from "./protocol";
 import { openVoiceChannel } from "./voice/channel";
 import { createVoice } from "./voice";
@@ -119,6 +120,7 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
       backend = live
         ? await openLive(options, dataPath(), undefined, undefined, secretFiles(dataPath(), safeStorage))
         : createBackend({ ...options, mode: "demo" });
+      servePages(backend.db, devUrl);
       if (
         live &&
         process.platform === "darwin" &&

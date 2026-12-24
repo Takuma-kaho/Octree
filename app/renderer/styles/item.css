@@ -672,3 +672,14 @@ button.pane-chip svg { width: 13px; height: 13px; fill: none; stroke: currentCol
 .voice-notice button { flex: none; }
 :is([data-vsend], [data-ak-mic])[aria-busy="true"] { opacity: .55; cursor: progress; }
 [aria-busy="true"] :is(.itm-wave, .wave) i { animation-play-state: paused; }
+
+/* 試作品の中に操作が届くのは、パネルで触るときだけ */
+.pv-page { display: block; width: 100%; height: 100%; border: 0; border-radius: 10px; background: white; }
+.itm-page { height: 200px; overflow: hidden; }
+.itm-page .pv-page { width: 200%; height: 200%; transform: scale(.5); transform-origin: top left; pointer-events: none; border-radius: 0; }
+.pane-canvas:has(> .pv-page) { height: 100%; }
+.pane-cover { pointer-events: none; position: absolute; inset: 0; }
+.is-commenting .pane-cover { pointer-events: auto; }
+.pane-canvas:has(> .pv-page) .pane-pin[hidden] { display: none; }
+.pane-h:has(+ .pane-body .pv-page) .pane-chip { max-width: 150px; overflow: hidden; }
+.pane-h:has(+ .pane-body .pv-page) .pane-pagemenu button { max-width: 240px; overflow: hidden; white-space: nowrap; }

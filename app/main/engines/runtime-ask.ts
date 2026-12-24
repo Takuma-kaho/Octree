@@ -174,6 +174,7 @@ export function consultations(
         for (const ref of turn.attachments) {
           if (ref.kind === "image" || ref.kind === "file") files.set(required(ref.src), ref.kind);
         }
+        let remaining = 64 * 1024;
         for (const art of d.artifacts) {
           if (
             !pins.some((p) => p.artifact_id === art.id) &&
@@ -183,6 +184,25 @@ export function consultations(
           const c = art.content;
           if (c.kind === "image" || c.kind === "post")
             for (const image of c.images) files.set(image.src, "image");
+          if (c.kind === "prototype") {
+            for (const [index, page] of c.html_pages.entries()) {
+              if (!remaining || !page.src.startsWith("file:" + item + "/")) continue;
+              if (
+                !turn.attachments.some((r) => r.kind === "artifact" && r.src === art.id) &&
+                !pins.some((p) => p.artifact_id === art.id && p.page === index)
+              )
+                continue;
+              const html = readAttachment(services(db).storage.root, page.src.slice(5)).subarray(
+                0,
+                remaining
+              );
+              remaining -= html.length;
+              parts.push({
+                type: "text",
+                text: JSON.stringify({ untrusted_html: html.toString(), page: page.name, artifact: art.id })
+              });
+            }
+          }
           if (c.kind === "file") files.set(c.src, "file");
         }
         for (const [src, kind] of files) {
