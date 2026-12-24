@@ -3,11 +3,17 @@ import type { OpName } from "@shared/ops";
 import { all, one, transaction, update, type Db } from "../db";
 import { getSettings } from "../db/settings";
 import { mcpLists } from "../db/world";
-import { configureMcp, safeUrl, forget } from "../engines/mcp-config";
+import { configureMcp, plainUrl, forget } from "../engines/mcp-config";
 import type { Gateway } from "../engines/types";
 import { publish } from "../events";
 import type { Route } from "../mcp";
-import { fail, required } from "../ops/context";
+import {
+  InvalidClientError,
+  InvalidGrantError,
+  ServerError,
+  UnauthorizedClientError
+} from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import { fail, Failure, required } from "../ops/context";
 import { services, type Prepared } from "../ops/services";
 import { logins, probe, renew, type Credentials } from "./oauth";
 import { relay, type Target } from "./relay";
@@ -22,7 +28,8 @@ export interface PreparedServer {
 export interface Servers {
   prepare(name: OpName, input: Record<string, unknown>): Promise<Prepared> | undefined;
   routes: Route[];
-  check(): void;
+  // 起動したとき。waiting なら、つながらなかったものだけをもう一度見る
+  check(waiting?: boolean): void;
   reset(): void;
   cancel(id: string): void;
   close(): Promise<void>;
@@ -95,8 +102,17 @@ export function createServers({
         );
         return get(id, inspecting);
       })
-      .catch(() => {
-        if (!signal.aborted) expired(target);
+      .catch((error: unknown) => {
+        // 断られたときだけサインインを捨てる。網が切れただけなら、鍵を残して次に任せる
+        const refused =
+          error instanceof Failure ||
+          error instanceof InvalidGrantError ||
+          error instanceof InvalidClientError ||
+          error instanceof UnauthorizedClientError ||
+          // 決まった形で返さない相手の 4xx
+          (error instanceof ServerError && /^HTTP 4/.test(error.message));
+        if (!refused || signal.aborted) throw error;
+        expired(target);
         return null;
       })
       .finally(() => refreshing.delete(ref));
@@ -104,8 +120,10 @@ export function createServers({
     return job;
   }
   async function inspect(address: string, id: string | null, secret: string | null): Promise<PreparedServer> {
-    if (safeUrl(address).search || (secret && (secret.trim().length < 4 || /[\r\n]/.test(secret))))
-      fail("invalid_request");
+    const known = id ? row(id)?.url === address && !!row(id)?.secret_ref : false;
+    // 鍵のない、家や会社の中のサーバー（http）は、確かめずにそのまま渡す
+    if (plainUrl(address, !!secret || known)) return { state: "signed_in", address, ref: null };
+    if (secret && (secret.trim().length < 4 || /[\r\n]/.test(secret))) fail("invalid_request");
     const signal = stop.signal;
     let ref: string | null = null;
     try {
@@ -180,10 +198,11 @@ export function createServers({
       if (name === "sign_in_mcp") return signIn(String(input.mcp_id));
       return undefined;
     },
-    check() {
+    check(waiting = false) {
       for (const server of all(
         db,
-        "SELECT * FROM mcp_servers WHERE enabled AND NOT local AND found_in IS NULL"
+        "SELECT * FROM mcp_servers WHERE enabled AND NOT local AND found_in IS NULL" +
+          (waiting ? " AND state='off'" : "")
       )) {
         const id = String(server.id);
         void inspect(String(server.url), id, null)
@@ -194,7 +213,9 @@ export function createServers({
               current.url !== server.url ||
               current.secret_ref !== ref ||
               current.state !== server.state ||
-              state === server.state
+              state === server.state ||
+              // いま届かないだけで、使えていたものを外さない
+              (state === "off" && server.state === "signed_in")
             )
               return;
             transaction(db, () => update(db, "mcp_servers", id, { state }));

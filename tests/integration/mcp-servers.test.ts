@@ -53,6 +53,7 @@ async function setup() {
     register: true,
     issuer: true,
     public: false,
+    cut: false,
     offline: false
   };
   const seen: IncomingMessage["headers"][] = [];
@@ -76,6 +77,7 @@ async function setup() {
       return json({ ...client, client_id: "client" });
     }
     if (req.url === "/token") {
+      if (config.cut) return void req.destroy();
       const params = new URLSearchParams(await body(req));
       if (params.get("resource") !== address) throw Error();
       if (params.get("grant_type") === "refresh_token") {
@@ -338,15 +340,21 @@ it("ブラウザから戻らないまま閉じても待ち続けない", async (
   await services(b.db).servers!.close();
   expect(await waiting).toMatchObject({ error: { code: "timeout" } });
 });
-it("起動時に更新した鍵で接続を確かめ、失敗したら中継しない", async () => {
+it("網が切れているあいだに開いても、サインインと「使える」を残す", async () => {
   const { b, login, callback, config, clock, request } = await setup();
   const waiting = login();
   await callback();
   expect(await waiting).toMatchObject({ ok: true });
   clock.now += 150000;
-  config.offline = true;
+  config.cut = true;
   services(b.db).servers!.check();
-  await vi.waitFor(() => expect(one(b.db, "SELECT state FROM mcp_servers")?.state).toBe("off"));
+  await new Promise((done) => setTimeout(done, 100));
+  expect(one(b.db, "SELECT state,auth FROM mcp_servers")).toMatchObject({
+    state: "signed_in",
+    auth: "oauth"
+  });
+  expect(await (await request()).text()).toContain("Unable to reach the MCP server");
+  config.cut = false;
+  expect(await (await request()).text()).not.toContain("Unable to reach");
   expect(config.refresh).toBe(1);
-  expect((await request()).status).toBe(404);
 });

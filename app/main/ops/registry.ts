@@ -196,6 +196,7 @@ export function register(
       }
     if (now < checkAt) return;
     checkAt = now + 60000;
+    servers?.check(true);
     if (refreshTimeZone(core.db, now))
       publish([{ type: "world.changed", lists: { automations: automations(core.db) } }], options.emit);
     for (const row of all(core.db, "SELECT id FROM automations WHERE enabled AND next_run_at<=?", now)) {

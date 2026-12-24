@@ -73,6 +73,15 @@ export function safeUrl(address: string) {
     fail("invalid_request");
   return url;
 }
+// 鍵を付けないなら、https でなくてもよい（家や会社の中のサーバー）。そのときは true
+export function plainUrl(address: string, secret: boolean) {
+  if (!URL.canParse(address)) fail("invalid_request");
+  const url = new URL(address);
+  if (url.search || url.username || url.password || url.hash) fail("invalid_request");
+  if (!secret && url.protocol === "http:" && !["localhost", "127.0.0.1"].includes(url.hostname)) return true;
+  safeUrl(address);
+  return false;
+}
 export function configureMcp(
   db: Db,
   store: Secrets | undefined,
@@ -83,7 +92,7 @@ export function configureMcp(
   kind: "key" | "oauth" = "key"
 ) {
   const old = one(db, "SELECT url,secret_ref,auth FROM mcp_servers WHERE id=?", key);
-  if (!local && safeUrl(address).search) fail("invalid_request");
+  if (!local) plainUrl(address, !!secret);
   const previous = typeof old?.secret_ref === "string" ? old.secret_ref : null;
   let ref = !local && old?.url === address ? previous : null;
   if (secret) {
