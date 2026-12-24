@@ -1,4 +1,4 @@
-import { called, closeSettings, enterInbox, expect, openSettings, shape, test } from "./app";
+import { call, called, closeSettings, enterInbox, expect, openSettings, shape, test } from "./app";
 
 // つながる先を1つの一覧に（画面レイアウト 4章の Apps・Providers、P10、P12）
 test("アプリと MCP サーバーが1つの一覧に並び、同じ Add から足せる", async ({ page, problems }) => {
@@ -81,18 +81,67 @@ test("外のアプリは、写したあとログインしに来て、許して�
   await expect(page.locator(".st-md-detail .st-drow.is-app")).toHaveCount(3);
   await expect(page.locator(".st-md-detail .st-drow.is-app").first()).toContainText("見るだけ");
   await expect(page.locator(".st-toast")).toContainText("見るだけ");
-  // 設定を閉じているあいだに来たら、知らせから開ける。断ると、残らない
+  // 設定を閉じているあいだに来たら、直接許可を聞く。断ると、残らない
   await page.locator('[data-st-dlg="connect"]').click();
   await page.locator('[data-st-client="opencode"]').click();
   await page.locator(".st-dlg [data-st-copy]").click();
   await page.keyboard.press("Escape");
   await closeSettings(page);
-  await expect(page.locator("#toastLayer .itm-toast")).toContainText("つなごうとしています");
-  await page.keyboard.press("o");
+
   await expect(page.locator(".st-dlg-h b")).toContainText("OpenCode");
   await page.locator("[data-st-refuse]").click();
   await expect(page.locator(".st-dlg")).toHaveCount(0);
-  await expect(page.locator(".st-md-detail .st-drow.is-app")).toHaveCount(3);
+  await expect(page.locator("#settings")).toBeHidden();
   expect(await called(app, "allow_app")).toBe(1);
   expect(problems).toEqual([]);
+});
+
+test("Cursor はボタンで開き、失敗したら同じ待ち受けで再試行できる", async ({ app, page, problems }) => {
+  await enterInbox(page);
+  await call(page, "remove_app", { app_id: "cli_01" });
+  await shape(app, { open_app_setup: { fail: 1 } });
+  await openSettings(page, "providers");
+  await page.locator('[data-st-prov="outside"]').click();
+  await page.locator('[data-st-dlg="connect"]').click();
+  await page.locator('[data-st-client="cursor"]').click();
+  await expect(page.locator(".st-code")).toHaveCount(0);
+  const open = page.getByRole("button", { name: "Cursor を開く" });
+  await open.click();
+  await expect(page.locator(".st-toast")).toContainText("Cursor");
+  await open.click();
+  await expect.poll(() => called(app, "open_app_setup")).toBe(2);
+  expect(await called(app, "connect_app")).toBe(1);
+  await expect(page.locator(".st-dlg-h b")).toContainText("Cursor がつなごうとしています");
+  await page.locator("[data-st-refuse]").click();
+  await expect(page.locator(".st-dlg")).toHaveCount(0);
+  await expect(page.locator("#settings")).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("入力中は許可の知らせから開き、断ったあとも書きかけを残す", async ({ page }) => {
+  await enterInbox(page);
+  await page.locator("#newThreadTop").click();
+  const input = page.locator("[data-ntin]");
+  await input.fill("まだ途中");
+  await call(page, "connect_app", { kind: "opencode" });
+  await expect(page.locator("#toastLayer .itm-toast")).toContainText("つなごうとしています");
+  await expect(input).toBeFocused();
+  await page.locator("[data-sendopen]").click();
+  await page.locator("[data-st-refuse]").click();
+  await expect(page.locator("#settings")).toBeHidden();
+  await expect(input).toHaveValue("まだ途中");
+});
+
+test("Cursor を開く前にキャンセルしたら待ち受けもやめる", async ({ page, app }) => {
+  await enterInbox(page);
+  await call(page, "remove_app", { app_id: "cli_01" });
+  await shape(app, { connect_app: { wait: 700 } });
+  await openSettings(page, "providers");
+  await page.locator('[data-st-prov="outside"]').click();
+  await page.locator('[data-st-dlg="connect"]').click();
+  await page.locator('[data-st-client="cursor"]').click();
+  await page.locator("[data-st-cursor]").click();
+  await page.locator("[data-st-cancelcursor]").click();
+  await expect.poll(() => called(app, "remove_app")).toBe(1);
+  expect(await called(app, "open_app_setup")).toBe(0);
 });

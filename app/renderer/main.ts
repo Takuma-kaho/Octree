@@ -263,6 +263,17 @@ function navTo({ type, id }: Place): void {
   }
 }
 
+// 非表示のきっかけは一覧にないため、ID から直接読み込む
+for (const root of [$("newThreadView"), $("item")]) {
+  root.addEventListener("click", (e) => {
+    const id = near(e, "[data-trigger]")?.dataset.trigger;
+    if (!id) return;
+    if (store.item(id)?.state === "needs_decision") return navTo({ type: "item", id });
+    if (itemOpen()) item.exit();
+    thread.openThread(id);
+  });
+}
+
 const nav: SidebarNav = initSidebarNav({
   root: $("sidebar"),
   onAddProject: projectAdd.open,

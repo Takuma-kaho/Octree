@@ -19,7 +19,7 @@ export const REPEAT: [value: RepeatKind, name: string, desc: string][] = [
   ["weekly", "Every week", "On the days you pick"],
   ["monthly", "Every month", "On the same date each month"],
   ["hourly", "Every few hours", "Through the day"],
-  ["similar", "When something like it comes in", "From your connections"]
+  ["similar", "When mail or a notification arrives", "From your connections"]
 ];
 export const DAYS: [value: Weekday, short: string, long: string][] = [
   ["mon", "Mon", "Mondays"],
@@ -73,7 +73,7 @@ function dayList(r: Repeat, long: boolean): string {
 
 // 長い言い方（設定の一覧）：Every day at 8:00 / Mondays at 8:00 / Mon · Wed · Fri at 8:00
 export function repeatLabel(r: Repeat): string {
-  if (r.kind === "similar") return "When something like it comes in";
+  if (r.kind === "similar") return "When mail or a notification arrives";
   if (r.kind === "hourly") return everyName(r.every ?? 2);
   if (r.kind === "monthly") return `${dateName(r.date ?? 1)} at ${r.time}`;
   if (r.kind === "weekly") return `${dayList(r, true)} at ${r.time}`;
@@ -81,7 +81,7 @@ export function repeatLabel(r: Repeat): string {
 }
 // 短い言い方（箱の下の印・スレッドのタグ・小窓の下）：Every day · 8:00
 export function repeatShort(r: Repeat): string {
-  if (r.kind === "similar") return "When it comes in";
+  if (r.kind === "similar") return repeatLabel(r);
   if (r.kind === "hourly") return everyName(r.every ?? 2);
   if (r.kind === "monthly") return `${dateShort(r.date ?? 1)} · ${r.time}`;
   if (r.kind === "weekly") return `${dayList(r, false)} · ${r.time}`;

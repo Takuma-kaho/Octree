@@ -7,9 +7,9 @@
 import type { ItemState } from "@shared/codes";
 import type { ItemSummary } from "@shared/model/item";
 import type { OpOutput } from "@shared/ops";
-import { SOURCES } from "../data/labels";
 import { store } from "../store";
-import { sourceMark, type PlaceType } from "./sidebar-nav";
+import type { PlaceType } from "./sidebar-nav";
+import { itemSource } from "./item-source";
 import { projMark } from "./project-mark";
 import { priBars } from "./pri-menu";
 import { timeLabel } from "./prefs";
@@ -74,7 +74,7 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
   const isOpen = (): boolean => !scrim.hidden;
 
   function itemRow(x: ItemSummary, hit?: Hit): Row {
-    const who = x.sender || SOURCES[x.source].name;
+    const who = itemSource(x).who;
     const end =
       x.state === "needs_decision"
         ? priBars(x.priority)
@@ -84,7 +84,7 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
     return {
       type: "item",
       id: x.id,
-      html: `<span class="sr-mark">${sourceMark(x.source)}</span><span class="sr-line"><span class="sr-t" translate="no">${markup(x.title, hit?.title_ranges ?? [])}</span><span class="sr-d"${hit?.excerpt || x.sender ? ' translate="no"' : ""}>${hit?.excerpt ? markup(hit.excerpt.text, hit.excerpt.ranges) : markup(who, hit?.sender_ranges ?? [])}</span></span><span class="sr-end">${end}<span class="sr-time">${timeLabel(x.arrived_at)}</span></span>`
+      html: `<span class="sr-mark">${itemSource(x).mark}</span><span class="sr-line"><span class="sr-t" translate="no">${markup(x.title, hit?.title_ranges ?? [])}</span><span class="sr-d"${hit?.excerpt || x.sender ? ' translate="no"' : ""}>${hit?.excerpt ? markup(hit.excerpt.text, hit.excerpt.ranges) : markup(who, hit?.sender_ranges ?? [])}</span></span><span class="sr-end">${end}<span class="sr-time">${timeLabel(x.arrived_at)}</span></span>`
     };
   }
 

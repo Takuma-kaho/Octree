@@ -133,7 +133,7 @@ button.nt-tag:hover, .nt-tag.is-on { background: var(--hover); border-color: var
 /* 頻度を選ぶ */
 .nt-rep-menu { min-width: 320px; }
 .nt-rep-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; }
-.nt-rep-row > span { flex: none; width: 56px; color: var(--muted); font-size: 12.5px; text-align: left; }
+.nt-rep-row > span { flex: none; min-width: 56px; color: var(--muted); font-size: 12.5px; text-align: left; }
 .nt-rep-row .ak-seg > button { height: 26px; padding: 0 7px; font-size: 12.5px; white-space: nowrap; }
 .nt-rep-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 4px 6px 2px 8px; }
 .nt-rep-foot small { flex: 1; color: var(--muted); font-size: 12px; }
@@ -194,3 +194,9 @@ button.nt-tag:hover, .nt-tag.is-on { background: var(--hover); border-color: var
 .nt-halt svg { width: 18px; height: 18px; fill: currentColor; }
 .nt-tag.is-stopped { color: var(--muted); }
 .nt-tag.is-stopped::before { content: ""; width: 7px; height: 7px; border-radius: 1.5px; background: var(--muted); }
+
+.nt:not(:has(.nt-dock .nt-cmp)) .nt-doc:has(.itm-trigger) { padding-bottom: 100px; }
+.nt-opts:has(.is-arrival) { flex-wrap: wrap; }
+.nt-repchip.is-arrival { order: 1; max-width: 100%; margin: 4px 0 0; }
+.nt-repchip.is-arrival [data-ntrepedit] { min-width: 0; }
+.nt-repchip.is-arrival [data-full] { overflow: hidden; text-overflow: ellipsis; }

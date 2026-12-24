@@ -324,7 +324,8 @@ export const SETTINGS: readonly StringRow[] = [
   ["Last used {x}", "最後に使った：{x}", "上次使用：{x}", "上次使用：{x}", "마지막 사용: {x}", "Último uso: {x}", "Último uso: {x}", "Dernière utilisation : {x}", "Zuletzt genutzt: {x}"],
   ["Waiting for {x}…", "{x} を待っています…", "正在等待 {x}…", "正在等待 {x}…", "{x} 기다리는 중…", "Esperando a {x}…", "Aguardando {x}…", "En attente de {x}…", "Warten auf {x}…"],
   ["Run this in Terminal", "ターミナルで実行", "在终端中运行", "在終端機中執行", "터미널에서 실행", "Ejecútalo en Terminal", "Execute no Terminal", "Exécutez ceci dans le Terminal", "Im Terminal ausführen"],
-  ["Cursor Settings › MCP › Add, then paste", "Cursor の設定 › MCP › Add で貼り付け", "Cursor 设置 › MCP › Add，然后粘贴", "Cursor 設定 › MCP › Add，然後貼上", "Cursor 설정 › MCP › Add 후 붙여넣기", "Ajustes de Cursor › MCP › Add y pega", "Configurações do Cursor › MCP › Add e cole", "Réglages de Cursor › MCP › Add, puis collez", "Cursor-Einstellungen › MCP › Add, dann einfügen"],
+  ["Open with a button", "ボタンで開く", "点击按钮打开", "按一下按鈕開啟", "버튼으로 열기", "Abrir con un botón", "Abrir com um botão", "Ouvrir avec un bouton", "Per Klick öffnen"],
+  ["Open Cursor", "Cursor を開く", "打开 Cursor", "開啟 Cursor", "Cursor 열기", "Abrir Cursor", "Abrir Cursor", "Ouvrir Cursor", "Cursor öffnen"],
   ["Settings › Developer › Edit Config, then paste", "設定 › Developer › Edit Config で貼り付け", "设置 › Developer › Edit Config，然后粘贴", "設定 › Developer › Edit Config，然後貼上", "설정 › Developer › Edit Config 후 붙여넣기", "Ajustes › Developer › Edit Config y pega", "Configurações › Developer › Edit Config e cole", "Réglages › Developer › Edit Config, puis collez", "Einstellungen › Developer › Edit Config, dann einfügen"],
   ["No apps yet", "まだありません", "还没有应用", "還沒有 App", "아직 앱이 없습니다", "Aún no hay apps", "Ainda não há apps", "Aucune app", "Noch keine Apps"],
 

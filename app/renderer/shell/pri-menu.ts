@@ -2,7 +2,7 @@
 import type { Priority } from "@shared/codes";
 import type { ItemSummary } from "@shared/model/item";
 import type { Settings } from "@shared/model/settings";
-import { SOURCES } from "../data/labels";
+import { itemSource } from "./item-source";
 import { once, store } from "../store";
 import { esc } from "./dom";
 import { projMark } from "./project-mark";
@@ -35,7 +35,7 @@ export const priItems: PriItem[] = [
 export const learnedLine = (x: ItemSummary, to: Priority): string =>
   x.sender
     ? `From now on, ${x.sender} arrives as ${PRI_NAME[to]}`
-    : `From now on, items from ${SOURCES[x.source].name} arrive as ${PRI_NAME[to]}`;
+    : `From now on, items from ${itemSource(x).name} arrive as ${PRI_NAME[to]}`;
 
 // それを知らせる。取り消すと、ルールも消える。back：戻したあとにすること
 export function tellLearned(

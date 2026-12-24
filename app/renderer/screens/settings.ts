@@ -40,13 +40,13 @@ import {
   type KeyedApp
 } from "../data/labels";
 import { isRunning, once, store } from "../store";
-import { sourceMark } from "../shell/sidebar-nav";
+import { appIcon, sourceMark } from "../shell/item-source";
 import { logo } from "../shell/brand";
 import { copyText, esc, fieldAt, inputAt, hits, keysOf, must, need, oneOf, targetOf } from "../shell/dom";
 import { failText } from "../shell/failure";
 import { attachTo } from "../shell/attach";
 import { confirm, type Question } from "../shell/confirm";
-import { front, onKeys } from "../shell/front";
+import { FIELD, front, onKeys } from "../shell/front";
 import { letGo } from "../shell/previews";
 import { isReading, press, wrote, type Box } from "../shell/send";
 import { showToast, toast as screenToast } from "../shell/toast";
@@ -112,7 +112,7 @@ const IC = {
   folder: ic(
     '<path d="M2.5 4.8a1.2 1.2 0 0 1 1.2-1.2h2.6l1.4 1.5h4.6a1.2 1.2 0 0 1 1.2 1.2v5.4a1.2 1.2 0 0 1-1.2 1.2H3.7a1.2 1.2 0 0 1-1.2-1.2Z"/>'
   ),
-  apps: ic('<path d="M6 3v3M10 3v3M4.5 6h7v2.5a3.5 3.5 0 0 1-7 0Z"/><path d="M8 12v2"/>'),
+  apps: appIcon,
   mcp: ic(
     '<path d="M3 9.5 9.5 3a2 2 0 0 1 2.8 2.8L6.5 11.6"/><path d="M5.5 7 10 2.5a2 2 0 0 1 2.8 2.8M8.3 13.4 12 9.7a2 2 0 0 0-2.8-2.8"/>'
   ),
@@ -1282,7 +1282,7 @@ export function initSettings({
       })
     );
   }
-  // いつ動くか（似たものが来たときは、その条件の文）と、前に動いた・次に動くとき
+  // いつ動くか（メールや通知が届いたときは、その条件の文）と、前に動いた・次に動くとき
   const whenOf = (a: Pick<Automation, "repeat" | "match_text">): string =>
     (a.repeat.kind === "similar" && a.match_text) || repeatLabel(a.repeat);
   const statusOf = (a: Automation): string =>
@@ -1770,13 +1770,19 @@ export function initSettings({
       `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="${title}"><div class="st-dlg-h"><b>${title}</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div>${body}${foot && `<div class="st-dlg-f">${foot}</div>`}</div></div>`;
     if (dlg === "connect") {
       const tiles = APP_KINDS.map((k) => {
-        const { name, logo: l, sub } = HOWTO[k],
+        const { name, sub } = HOWTO[k],
           has = store.data.client_apps.some((c) => c.kind === k && c.state !== "waiting");
-        return `<button type="button" class="st-tile" data-st-client="${k}"${has ? " disabled" : ""}><span class="st-mark">${logo(l)}</span><span class="tx"><b>${name}</b><small>${has ? "Connected" : sub}</small></span></button>`;
+        return `<button type="button" class="st-tile" data-st-client="${k}"${has ? " disabled" : ""}><span class="st-mark">${logo(APP_LOGO[k])}</span><span class="tx"><b>${name}</b><small>${has ? "Connected" : sub}</small></span></button>`;
       }).join("");
       return box("Connect to Octree", `<div class="st-dlg-b"><div class="st-tiles">${tiles}</div></div>`);
     }
     if (dlg === "howto") {
+      if (client === "cursor")
+        return box(
+          "Connect Cursor",
+          `<div class="st-cursor">${logo("cursor")}<button type="button" class="st-btn is-pri" data-st-cursor>Open Cursor</button></div>`,
+          `<span class="grow">${think("Waiting for Cursor")}</span><button type="button" class="st-btn is-sm" data-st-cancelcursor data-st-dlgclose>Cancel</button>`
+        );
       const { name, where, code } = HOWTO[client];
       return box(
         `Connect ${name}`,
@@ -2100,6 +2106,7 @@ export function initSettings({
   function close(): void {
     if (!isOpen() || closing) return;
     resetLogin();
+    returnAfterReview = false;
     closing = true;
     menu = null;
     root.classList.add("is-closing");
@@ -2152,7 +2159,7 @@ export function initSettings({
   }
   // 小窓を閉じると、書いた文もなくなる。次に書くものは、同じ文でも別のもの
   function closeRule(): void {
-    const only = keyFor?.only || github?.only;
+    const only = keyFor?.only || github?.only || returnAfterReview;
     resetLogin();
     if (only) close();
     if (ruleForm) wrote(ruleKey(ruleForm), { text: "", refs: [] });
@@ -2170,45 +2177,63 @@ export function initSettings({
   function copyIt(k: string): void {
     const kind = oneOf(APP_KINDS, k.replace(/^howto-/, ""));
     if (!kind) return copied1(k, store.data.engines.find((g) => "inst-" + g.id === k)?.install_command ?? "");
-    const write = ({ url }: { url: string }): void => copied1(k, HOWTO[kind].code.replace("{url}", url));
+    if (kind === "cursor") return;
+    connectClient(kind, ({ url }) => copied1(k, HOWTO[kind].code.replace("{url}", url)));
+  }
+  let cursorAttempt = 0;
+  function connectClient(
+    kind: HowtoKind,
+    use: (app: NonNullable<typeof made>) => void | Promise<void>
+  ): void {
     const waits = (id: string | undefined): boolean =>
       store.data.client_apps.some((c) => c.id === id && c.state === "waiting");
-    if (made?.kind === kind && waits(made.id)) return write(made);
-    // 写したときから10分のあいだ、このアプリがログインしに来るのを待つ。相手を選び直したら、前のものは待たない
-    const old = made;
-    ask(
-      "app",
-      HOWTO[kind].name,
-      async () => {
-        const out = await store.call("connect_app", { kind });
-        if (old && waits(old.id)) await store.call("remove_app", { app_id: old.id });
-        return out;
-      },
-      ({ app, endpoint: url }) => {
-        made = { kind, id: app.id, url };
-        write(made);
+
+    // ボタンを押したときから10分のあいだ、このアプリがログインしに来るのを待つ。相手を選び直したら、前のものは待たない
+    const old = made,
+      attempt = cursorAttempt;
+    ask("app", HOWTO[kind].name, async () => {
+      if (old?.kind === kind && waits(old.id)) return use(old);
+      const out = await store.call("connect_app", { kind });
+      if (kind === "cursor" && attempt !== cursorAttempt) {
+        await store.call("remove_app", { app_id: out.app.id });
+        return;
       }
-    );
+      if (old && waits(old.id)) await store.call("remove_app", { app_id: old.id });
+      made = { kind, id: out.app.id, url: out.endpoint };
+      await use(made);
+    });
   }
-  // 待っていたアプリが、ログインしに来た（I22）。つなぎ方を見ていれば、そのまま許すかを聞く
+  // 設定を閉じていたときだけ、許可のあと元の画面に戻す
+  let returnAfterReview = false;
   function appAsks(): void {
-    for (const c of store.data.client_apps) {
+    for (const c of clients()) {
       if (c.state !== "asking" || asked.has(c.id)) continue;
       asked.add(c.id);
-      if (isOpen() && !closing && dlg === "howto" && made?.id === c.id) {
-        review(c.id);
-        continue;
-      }
       const go = (): void => {
-        open({ page: "providers", pick: OUTSIDE });
+        if (!clients().some((x) => x.id === c.id && x.state === "asking")) return;
+        if (!isOpen()) {
+          open({ page: "providers", pick: OUTSIDE });
+          returnAfterReview = true;
+        }
         review(c.id);
       };
-      if (isOpen() && !closing) toast(`<b>${esc(c.name)}</b><div class="tr">Wants to connect</div>`);
-      else
-        screenToast(c.name, "Wants to connect", {
-          button: '<button type="button" data-sendopen><kbd>O</kbd>Open</button>',
-          open: go
-        });
+      const at = front();
+      if (
+        !document.activeElement?.matches(FIELD) &&
+        (at === "screen" ||
+          (at === "settings" && !closing && !menu && (!dlg || dlg === "howto" || dlg === "connect")))
+      ) {
+        go();
+        continue;
+      }
+      const notice = screenToast(c.name, "Wants to connect", {
+        over: true,
+        button: '<button type="button" data-sendopen><kbd>O</kbd>Open</button>',
+        open: () => {
+          notice.close();
+          go();
+        }
+      });
     }
   }
   function review(id: string): void {
@@ -2230,7 +2255,10 @@ export function initSettings({
           : store.call("remove_app", { app_id: c.id }).then(() => false),
       (_, here) => {
         if (allow?.id === c.id) allow = null;
-        if (here) dlg = null;
+        if (here) {
+          dlg = null;
+          if (returnAfterReview) close();
+        }
         if (!yes) return;
         if (here) flash = "cl-" + c.id;
         const name = LEVELS.find(([k]) => k === level)?.[1] ?? "";
@@ -2540,6 +2568,17 @@ export function initSettings({
     const at = (s: string): HTMLElement | null => t.closest<HTMLElement>(s);
     // 小窓の中の小窓
     if (dlg) {
+      if (at("[data-st-cancelcursor]")) {
+        cursorAttempt++;
+        if (
+          made?.kind === "cursor" &&
+          store.data.client_apps.some((c) => c.id === made?.id && c.state === "waiting")
+        ) {
+          const app_id = made.id;
+          made = null;
+          ask("cancel-cursor", "Cursor", () => store.call("remove_app", { app_id }));
+        }
+      }
       if (at("[data-st-dlgclose]") || t.matches("[data-st-dlgout]")) {
         if (menu && t.matches("[data-st-dlgout]")) {
           menu = null;
@@ -2573,6 +2612,10 @@ export function initSettings({
         dlg = "howto";
         return render();
       }
+      if (at("[data-st-cursor]"))
+        return connectClient("cursor", async ({ id }) => {
+          await store.call("open_app_setup", { app_id: id });
+        });
       const lvb = at("[data-st-level]");
       if (lvb && allow) {
         allow.level =

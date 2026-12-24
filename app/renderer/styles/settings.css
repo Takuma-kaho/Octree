@@ -416,3 +416,6 @@
 .st-scopes .ak-mi[hidden] { display: none; }
 .st-scopes .ak-mi.is-active { background: var(--selected); }
 .st-empty-scope { padding: 9px; color: var(--muted); font-size: 13px; }
+
+.st-cursor { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 16px 0 10px; }
+.st-cursor svg { width: 44px; height: 44px; }

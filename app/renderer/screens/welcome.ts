@@ -10,7 +10,7 @@ import { failed } from "../shell/failure";
 import { folderHtml } from "../shell/folder-path";
 import { onKeys } from "../shell/front";
 import { keepFocus } from "../shell/paint";
-import { sourceMark } from "../shell/sidebar-nav";
+import { sourceMark } from "../shell/item-source";
 import { appMark } from "../shell/app-mark";
 import { mountScenery } from "../shell/scenery";
 import { lake } from "../shell/scenes/lake";

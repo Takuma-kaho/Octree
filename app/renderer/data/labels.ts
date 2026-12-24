@@ -149,38 +149,28 @@ export const APP_KINDS = [
 export type HowtoKind = (typeof APP_KINDS)[number];
 const TERMINAL = { sub: "Run once in Terminal", where: "Run this in Terminal" };
 const PASTE = "Paste into its settings";
-export const HOWTO: Record<
-  HowtoKind,
-  { name: string; logo: LogoKey; sub: string; where: string; code: string }
-> = {
+export const HOWTO = {
   claude_code: {
     name: "Claude Code",
-    logo: "claude_code",
     ...TERMINAL,
     code: "claude mcp add --transport http octree {url}\nclaude mcp login octree"
   },
   codex: {
     name: "Codex",
-    logo: "codex",
     ...TERMINAL,
     code: "codex mcp add octree --url {url}"
   },
   opencode: {
     name: "OpenCode",
-    logo: "opencode",
     ...TERMINAL,
     code: "opencode mcp add octree --url {url}\nopencode mcp auth octree"
   },
   cursor: {
     name: "Cursor",
-    logo: "cursor",
-    sub: PASTE,
-    where: "Cursor Settings › MCP › Add, then paste",
-    code: '{\n  "mcpServers": {\n    "octree": { "url": "{url}" }\n  }\n}'
+    sub: "Open with a button"
   },
   claude_desktop: {
     name: "Claude Desktop",
-    logo: "claude_code",
     sub: PASTE,
     where: "Settings › Developer › Edit Config, then paste",
     code: '{\n  "mcpServers": {\n    "octree": {\n      "command": "npx",\n      "args": ["mcp-remote", "{url}"]\n    }\n  }\n}'
@@ -188,14 +178,14 @@ export const HOWTO: Record<
 };
 // 待ちはじめる前に見せておく住所。待ちはじめたあとは、裏が返した住所を使う
 export const DEFAULT_ENDPOINT = "http://127.0.0.1:7425/mcp";
-export const APP_LOGO: Record<AppKind, LogoKey | null> = {
+export const APP_LOGO = {
   claude_code: "claude_code",
   codex: "codex",
   opencode: "opencode",
   claude_desktop: "claude_code",
   cursor: "cursor",
   other: null
-};
+} satisfies Record<AppKind, LogoKey | null>;
 export const LEVEL_KEYS = ["view", "suggest", "work"] as const satisfies AppLevel[];
 export const MODE_KEYS = ["ask_first", "act_and_notify", "background"] as const satisfies Mode[];
 export const ENGINE_KEYS = ["claude_code", "codex", "opencode"] as const satisfies Engine[];
