@@ -20,6 +20,28 @@ export function hasRunOutput(db: Db, runId: string, afterSeq: number) {
   );
 }
 
+// 先に渡された成果物を、この作業の次の報告か問いに一度だけ載せる。
+// 同じ種類・同じ名前のものは新しいほうだけ。一緒に渡されたもの（with_）があれば、そちらを見せる
+export function attachLoose(
+  db: Db,
+  runId: string,
+  message_id: string,
+  with_: { name: string; kind: string }[] = []
+) {
+  const seen = new Set(with_.map((a) => a.kind + "\n" + a.name));
+  for (const a of all(
+    db,
+    `SELECT id,kind,name FROM artifacts WHERE message_id IS NULL AND id IN
+    (SELECT json_extract(payload,'$.artifact_id') FROM run_events WHERE run_id=? AND event_type='add_artifact')
+    ORDER BY rowid DESC`,
+    runId
+  )) {
+    const key = String(a.kind) + "\n" + String(a.name);
+    if (!seen.has(key)) run(db, "UPDATE artifacts SET message_id=? WHERE id=?", message_id, a.id!);
+    seen.add(key);
+  }
+}
+
 function owner({ db, caller }: Context, itemId?: string) {
   if (caller.actor !== "agent") fail("not_allowed");
   const row = required(
@@ -167,14 +189,11 @@ function publish(ctx: Context, work: Owner, input: Ask | OpParsed<"post_update">
     work: null,
     command: null
   });
-  // 先に渡された成果物も、この作業の次の報告に一度だけ載せる。
-  run(
+  attachLoose(
     db,
-    `UPDATE artifacts SET message_id=? WHERE item_id=? AND message_id IS NULL AND id IN
-    (SELECT json_extract(payload,'$.artifact_id') FROM run_events WHERE run_id=? AND event_type='add_artifact')`,
+    work.runId,
     message.id,
-    item_id,
-    work.runId
+    input.artifacts.map(({ name, content }) => ({ name, kind: content.kind }))
   );
   const artifact_ids = store(ctx, work, input.artifacts, message.id);
   ctx.events.push({ type: "thread.message", item_id, message });

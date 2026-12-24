@@ -687,6 +687,8 @@ export function initItem({
     const x = item();
     if (!x) return;
     repaint(docEl, docHtml(x));
+    // 作業が進んで、開いていた成果物が並びからなくなったら、空のパネルを残さない
+    if (paneIdx !== null && !paneArts[paneIdx]) closePane();
     // カーソルのある下書きは描き直さない（書いている途中の文を壊さないため）。まだ直していないなら、新しい文にする
     const t = draftEl(),
       body = draftOn(x);

@@ -4,7 +4,7 @@ import type { RequestAnswer } from "@shared/codes";
 import { all, id, insert, one, run, update, type Db } from "../db";
 import { setDoing } from "../demo/engine";
 import { getSettings } from "../db/settings";
-import { hasRunOutput } from "../ops/ai";
+import { attachLoose, hasRunOutput } from "../ops/ai";
 import { services } from "../ops/services";
 import { changed, getItem, type Context } from "../ops/context";
 import type { EngineEvent } from "./types";
@@ -299,15 +299,13 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
     });
     // 最後の文を、そのまま問いにする（はじめの一文が題、残りが本文）
     const rest = last.slice(first.length).trim();
-    focus(
+    const message = s.write(
       ctx,
-      s.item,
-      s.write(
-        ctx,
-        { kind: "question", headline: question, body: rest || null },
-        s.last ? s.report : undefined
-      )
+      { kind: "question", headline: question, body: rest || null },
+      s.last ? s.report : undefined
     );
+    attachLoose(db, s.run, message);
+    focus(ctx, s.item, message);
   }
   if (notify) {
     const report = one(
@@ -315,7 +313,10 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
       "SELECT id FROM messages WHERE item_id=? AND kind='report' AND author_kind='agent' ORDER BY seq DESC LIMIT 1",
       s.item
     );
-    if (report) focus(ctx, s.item, String(report.id));
+    if (report) {
+      attachLoose(db, s.run, String(report.id));
+      focus(ctx, s.item, String(report.id));
+    }
   }
   update(db, "items", s.item, {
     state: background ? "done" : "needs_decision",
