@@ -54,6 +54,9 @@ test("検索から、MCP サーバーと、外から使う設定が開く", asyn
 
 test("外のアプリは、写したあとログインしに来て、許してからつながる", async ({ app, page, problems }) => {
   await enterInbox(page);
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.resolve() } })
+  );
   await shape(app, {});
   await openSettings(page, "providers");
   await page.locator('[data-st-prov="outside"]').click();

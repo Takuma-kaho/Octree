@@ -3,6 +3,11 @@
 import type { StringRow } from "./row";
 
 export const ITEM: readonly StringRow[] = [
+  ["CC:", "CC：", "抄送：", "副本：", "참조:", "Cc:", "Cc:", "Cc :", "Cc:"],
+  ["Sending to {own}", "{own} に送ります", "即将发送给 {own}", "即將傳送給 {own}", "{own}에게 보냅니다", "Se enviará a {own}", "Será enviado para {own}", "Envoi à {own}", "Wird an {own} gesendet"],
+  ["Sending to {own} and 1 other", "{own} ほか1人 に送ります", "即将发送给 {own} 和另外 1 人", "即將傳送給 {own} 和另外 1 人", "{own} 외 1명에게 보냅니다", "Se enviará a {own} y a otra persona", "Será enviado para {own} e mais uma pessoa", "Envoi à {own} et une autre personne", "Wird an {own} und eine weitere Person gesendet"],
+  ["Sending to {own} and {n} others", "{own} ほか{n}人 に送ります", "即将发送给 {own} 和另外 {n} 人", "即將傳送給 {own} 和另外 {n} 人", "{own} 외 {n}명에게 보냅니다", "Se enviará a {own} y a {n} personas más", "Será enviado para {own} e mais {n} pessoas", "Envoi à {own} et {n} autres personnes", "Wird an {own} und {n} weitere Personen gesendet"],
+  ["{n}s left", "あと {n}秒", "还剩 {n} 秒", "還有 {n} 秒", "{n}초 남음", "Quedan {n} s", "Faltam {n} s", "Encore {n} s", "Noch {n} s"],
   ["Microphone is off", "マイクがオフになっています", "麦克风已关闭", "麥克風已關閉", "마이크가 꺼져 있습니다", "El micrófono está desactivado", "O microfone está desligado", "Le micro est désactivé", "Das Mikrofon ist ausgeschaltet"],
   ["Open Settings", "設定を開く", "打开设置", "打開設定", "설정 열기", "Abrir ajustes", "Abrir ajustes", "Ouvrir les réglages", "Einstellungen öffnen"],
   ["Voice needs macOS 26", "音声入力は macOS 26 以降で使えます", "语音输入需要 macOS 26 或更高版本", "語音輸入需要 macOS 26 或更新版本", "음성 입력은 macOS 26 이상에서 사용할 수 있습니다", "La entrada de voz requiere macOS 26 o posterior", "A entrada de voz requer macOS 26 ou posterior", "La saisie vocale nécessite macOS 26 ou ultérieur", "Spracheingabe erfordert macOS 26 oder neuer"],

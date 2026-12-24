@@ -35,7 +35,7 @@ function markup(s: string, ranges: Ranges): string {
   return html + esc(s.slice(at));
 }
 // 設定の名前を探すとき、大文字・全角・カタカナの違いを見ない
-const fold = (s: string): string =>
+export const fold = (s: string): string =>
   s
     .normalize("NFKC")
     .toLowerCase()

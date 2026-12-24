@@ -1,6 +1,7 @@
 // 試作品との既知の差分（アプリ側で意図して直す障害と、試作品にも共通する見回り課題）
 
 export type KnownDifferenceId =
+  | "account-login-and-replies"
   | "live-voice"
   | "resume-after-limit"
   | "notification-switch"
@@ -38,6 +39,15 @@ export type KnownDifference = {
 };
 
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
+  {
+    id: "account-login-and-replies",
+    summary: "アプリの接続と対象の検索、Gmail のアーカイブ、返信先と取り消し期限を表示",
+    prototypeBehavior: "接続は見本だけで、返信の知らせは4秒",
+    intendedAppBehavior:
+      "Slack は2段、GitHub はログイン状態別。対象が9件以上なら検索。CC を選び、人への送信は10秒待つ",
+    affectedScenes: ["settings-page-apps", "settings-apps-second-account-sending", "settings-dialog-app-key"],
+    allowedSelectors: [".st-drow:has([data-st-sw^='archive-'])"]
+  },
   {
     id: "live-voice",
     summary: "話した文とマイクの状態をその場で出す",

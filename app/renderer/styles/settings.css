@@ -396,3 +396,23 @@
 .st-link .ak-ic { width: 13px; height: 13px; }
 .st-err { color: var(--record); font-size: 13.5px; }
 .st-inp[aria-invalid="true"] { border-color: color-mix(in srgb, var(--record) 60%, transparent); }
+
+.st-dlg.is-key .st-form { overflow-y: auto; }
+.st-step { display: flex; gap: 12px; }
+.st-step > i { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--hover); color: var(--muted); font-size: 12px; font-style: normal; }
+.st-step > div, .st-form .st-step > label { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
+.st-step b { font-size: 14px; font-weight: 600; line-height: 22px; }
+.st-step small { margin-top: -5px; color: var(--muted); font-size: 12.5px; }
+.st-step .st-inp { width: 100%; }
+.st-login-code { padding: 18px 0 14px; font: 600 30px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-align: center; }
+.st-btn[data-st-github] { align-self: center; white-space: normal; height: auto; min-height: 32px; }
+
+.st-scope-menu { display: flex; flex-direction: column; width: 236px; }
+.st-find { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; padding: 5px 9px 8px; border-bottom: 1px solid var(--hair); color: var(--muted); }
+.st-find .ak-ic { width: 14px; height: 14px; }
+.st-find input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--fg); font-size: 14px; }
+.st-scopes { max-height: 212px; overflow: auto; }
+.st-scopes .ak-ic { width: 15px; height: 15px; }
+.st-scopes .ak-mi[hidden] { display: none; }
+.st-scopes .ak-mi.is-active { background: var(--selected); }
+.st-empty-scope { padding: 9px; color: var(--muted); font-size: 13px; }

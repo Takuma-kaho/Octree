@@ -7,6 +7,8 @@
 // - 外のアプリから Octree を使う設定は、Providers の一覧のいちばん下
 // - メニュー・考え中・モデルのポップアップ・切り替えの下じきは shell/agent-ui.ts と seg.ts（右パネルと共通）
 // - 値はどれも裏が持つ。ここが持つのは、開いているページやメニューと、書きかけだけ
+import { fold } from "../shell/search";
+import { OpError } from "../api";
 import { dictate, type Dictation } from "../shell/voice";
 import type { AppLevel, Mode, Priority, Service, Source } from "@shared/codes";
 import { CONNECT_FIELDS, CONNECT_METHOD } from "@shared/model/connect";
@@ -328,6 +330,7 @@ export interface SettingsOptions {
 export interface SettingsScreen {
   open: (o?: { page?: SettingsPage | undefined; pick?: string | undefined; add?: boolean }) => void;
   connectApp: (src: Service) => void;
+  reconnect: (id: string) => void;
   close: () => void;
   isOpen: () => boolean;
   flash: (id: string) => void;
@@ -338,6 +341,7 @@ export interface SettingsScreen {
 const DIALOGS = [
   "addApp",
   "appKey",
+  "github",
   "addMcp",
   "rule",
   "connect",
@@ -437,7 +441,8 @@ export function initSettings({
   let copied: string | null = null;
   let toastHtml = "";
   let toastTimer = 0;
-  let keyFor: { src: KeyedApp; v: string[]; bad?: boolean; only?: boolean } | null = null; // 鍵を入れているアプリ。only：はじめての画面から来た
+  let keyFor: { src: KeyedApp; v: string[]; bad?: string; only?: boolean; retry?: boolean } | null = null; // 鍵を入れているアプリ。only：はじめての画面から来た
+  let github: { code?: string; url?: string; copied?: boolean; only: boolean; retry: boolean } | null = null;
   let dlg: Dialog | null = null; // 開いている小窓
   let form = freshForm();
   let appSel = store.data.connectors[0]?.id;
@@ -589,7 +594,54 @@ export function initSettings({
         : !sel.length
           ? "None"
           : sel.slice(0, 2).join(", ") + (sel.length > 2 ? ` +${sel.length - 2}` : "");
-    return `<span class="st-anc"><button type="button" class="st-dd${open ? " is-on" : ""}" data-st-menu="${esc(id)}" aria-expanded="${open}"><span class="v">${esc(txt)}</span>${IC.chev}</button>${open ? `<div class="ak-menu is-right${anim ? " is-new" : ""}" role="menu" style="min-width:210px"><h5>${label}</h5>${items.map((x) => `<button type="button" class="ak-mi" role="menuitemcheckbox" aria-checked="${sel.includes(x)}" data-st-multi="${esc(`${id}|${x}`)}"><span class="st-check${sel.includes(x) ? " is-on" : ""}">${IC.ok}</span><span class="tx">${esc(x)}</span></button>`).join("")}</div>` : ""}</span>`;
+    const search = items.length > 8;
+    const selected = new Set(sel);
+    const rows = open
+      ? items
+          .map((x, i) => {
+            const on = selected.has(x);
+            return `<button type="button" id="st-scope-${i}" class="ak-mi" role="menuitemcheckbox" aria-checked="${on}" data-st-multi="${esc(x)}">${search ? "" : `<span class="st-check${on ? " is-on" : ""}">${IC.ok}</span>`}<span class="tx" translate="no">${esc(x)}</span>${search && on ? IC.ok : ""}</button>`;
+          })
+          .join("")
+      : "";
+    const list = search
+      ? `<label class="st-find">${IC.search}<input data-st-find="${esc(id)}" placeholder="Search ${label.toLowerCase()}" aria-label="Search ${label.toLowerCase()}" autocomplete="off" spellcheck="false"></label>
+      <div class="st-scopes">${rows}<div class="st-empty-scope" hidden>No matches</div></div>`
+      : `<h5>${label}</h5>${rows}`;
+    return `<span class="st-anc"><button type="button" class="st-dd${open ? " is-on" : ""}" data-st-menu="${esc(id)}" aria-expanded="${open}"><span class="v">${esc(txt)}</span>${IC.chev}</button>${open ? `<div class="ak-menu is-right${search ? " st-scope-menu" : ""}${anim ? " is-new" : ""}" role="menu" style="min-width:210px">${list}</div>` : ""}</span>`;
+  }
+  function filterScopes(input: HTMLInputElement, active?: string): void {
+    const needle = fold(input.value.trim());
+    let count = 0;
+    root.querySelectorAll<HTMLElement>("[data-st-multi]").forEach((row) => {
+      row.hidden = !fold(row.dataset.stMulti ?? "").includes(needle);
+      row.classList.toggle("is-active", row.id === active && !row.hidden);
+      if (!row.hidden) count++;
+    });
+    need(root, ".st-empty-scope").hidden = count !== 0;
+    if (!active) need(root, ".st-scopes").scrollTop = 0;
+  }
+  function scopeKey(e: KeyboardEvent, field: HTMLInputElement): boolean {
+    if (e.isComposing) return true;
+    if (e.key === "Escape" && field.value) {
+      e.preventDefault();
+      field.value = "";
+      filterScopes(field);
+      return true;
+    }
+    if (!["ArrowUp", "ArrowDown", "Enter"].includes(e.key)) return false;
+    e.preventDefault();
+    const rows = [...root.querySelectorAll<HTMLElement>("[data-st-multi]:not([hidden])")];
+    if (!rows.length) return true;
+    const at = rows.findIndex((r) => r.classList.contains("is-active"));
+    if (e.key === "Enter") rows[Math.max(0, at)]?.click();
+    else {
+      const next = e.key === "ArrowUp" ? (at <= 0 ? rows.length - 1 : at - 1) : (at + 1) % rows.length;
+      rows[at]?.classList.remove("is-active");
+      rows[next]?.classList.add("is-active");
+      rows[next]?.scrollIntoView({ block: "nearest" });
+    }
+    return true;
   }
   function more(id: string, items: MoreItem[], anim: boolean): string {
     const open = menu === id;
@@ -1440,8 +1492,8 @@ export function initSettings({
     const A = APPS[c.service],
       id = esc(c.id);
     const status =
-      busy === c.id
-        ? think("Waiting for your browser")
+      busy === c.id || (github?.retry && c.service === "github")
+        ? think("Checking")
         : c.state === "expired"
           ? `<button type="button" class="st-btn is-sm is-pri" data-st-reconnect="${id}">Reconnect</button>`
           : busy === "chk-" + c.id
@@ -1466,6 +1518,7 @@ export function initSettings({
               )}</div></div>`
             : ""
         }
+        ${c.archive_done === null ? "" : `<div class="st-drow"><div class="tx"><div class="st-tt">Also archive in Gmail when marked done</div><div class="st-ds">Undo to move it back to the inbox</div></div><div class="ctl">${sw("archive-" + c.id, c.archive_done, "Also archive in Gmail when marked done")}</div></div>`}
       </div>
       <div class="st-dsec"><h3>Agents</h3><div class="st-drow"><div class="tx"><div class="st-tt">Agents can use it</div><div class="st-ds">${esc(A.can)}</div>${usedBy()}</div><div class="ctl">${sw("ag-" + c.id, c.agents_allowed, "Agents can use it")}</div></div></div>
       <div class="st-dsec"><h3>Sending</h3>
@@ -1656,19 +1709,28 @@ export function initSettings({
           const mine = store.data.connectors.some((c) => c.service === src),
             full = !roomFor(src);
           const sub =
-            busy === "add-" + src
-              ? think("Waiting for your browser")
-              : full
-                ? "Connected"
-                : mine
-                  ? `${IC.plus}Add another account`
-                  : esc(APPS[src].feeds[0][1]);
-          return `<button type="button" class="st-tile" data-st-connect="${src}"${full || busy === "add-" + src ? " disabled" : ""}>${mark(src)}<span class="tx"><b>${esc(SOURCES[src].name)}</b><small>${sub}</small></span></button>`;
+            github && src === "github"
+              ? think("Checking")
+              : busy === "add-" + src
+                ? think("Waiting for your browser")
+                : full
+                  ? "Connected"
+                  : mine
+                    ? `${IC.plus}Add another account`
+                    : esc(APPS[src].feeds[0][1]);
+          return `<button type="button" class="st-tile" data-st-connect="${src}"${full || github || busy === "add-" + src ? " disabled" : ""}>${mark(src)}<span class="tx"><b>${esc(SOURCES[src].name)}</b><small>${sub}</small></span></button>`;
         })
         .join("");
       return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="Add"><div class="st-dlg-h"><b>Add</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div>
         <div class="st-dlg-b"><h4>Brings things into Inbox, and agents can use it</h4><div class="st-tiles">${tiles}</div>
         <h4>Something else?</h4><div class="st-tiles"><button type="button" class="st-tile" style="grid-column:1/-1" data-st-dlg="addMcp"><span class="st-mark">${IC.mcp}</span><span class="tx"><b>Custom MCP server</b><small>Agents only. A URL, or a command that runs on this Mac</small></span>${IC.fwd}</button></div>${foundHtml()}</div></div></div>`;
+    }
+    if (dlg === "github" && github?.code) {
+      return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg is-key" role="dialog" aria-label="Connect GitHub">
+        <div class="st-dlg-h">${mark("github")}<b>Connect GitHub</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div>
+        <div class="st-form"><div class="st-login-code" translate="no">${esc(github.code)}</div>
+        <button type="button" class="st-btn" data-st-github${github.copied ? " disabled" : ""}>${github.copied ? "Waiting in your browser…" : "Copy code and open GitHub" + IC.open}</button></div>
+        <div class="st-dlg-f"><small></small><button type="button" class="st-btn is-sm" data-st-keyback>${github.only || github.retry ? "Cancel" : "Back"}</button></div></div></div>`;
     }
     const kf = keyFor,
       K = kf && KEY_FORMS[kf.src];
@@ -1677,16 +1739,18 @@ export function initSettings({
         ok = K.labels.every((_, i) => kf.v[i]?.trim()),
         wait = busy === "add-" + kf.src;
       return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg is-key" role="dialog" aria-label="Connect ${name}"><div class="st-dlg-h">${mark(kf.src)}<b>Connect ${name}</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div><div class="st-form">
+        ${kf.src === "slack" ? `<div class="st-step"><i>1</i><div><b>Create a Slack app</b><small>Click “Create”, then “Install”</small><button type="button" class="st-btn is-sm" data-st-keylink>${K.link}${IC.open}</button></div></div><div class="st-step"><i>2</i>` : ""}
         ${K.labels
           .map(([n, ph], i) => [n, ph, CONNECT_FIELDS[kf.src][i]?.secret ?? true] as const)
           .map(
             ([n, ph, secret], i) =>
-              `<label>${n}<input class="st-inp${secret ? " st-mono" : ""}" type="${secret ? "password" : "text"}" data-st-key="${i}" placeholder="${ph}" value="${esc(kf.v[i] || "")}" autocomplete="off"${kf.bad ? ' aria-invalid="true"' : ""}></label>`
+              `<label>${kf.src === "slack" ? `<b>${n}</b>` : n}<input class="st-inp${secret ? " st-mono" : ""}" type="${secret ? "password" : "text"}" data-st-key="${i}" placeholder="${ph}" value="${esc(kf.v[i] || "")}" autocomplete="off"${kf.bad ? ' aria-invalid="true"' : ""}></label>`
           )
           .join("")}
-        ${kf.bad ? `<div class="st-err">Couldn’t sign in to ${name}. Check the key and try again.</div>` : ""}
-        <button type="button" class="st-link" data-st-keylink>${K.link}${IC.open}</button>
-      </div><div class="st-dlg-f"><small>${K.note || ""}</small>${wait ? think("Checking") : `<button type="button" class="st-btn is-sm" data-st-keyback>${kf.only ? "Cancel" : "Back"}</button><button type="button" class="st-btn is-sm is-pri" data-st-keyok${ok ? "" : " disabled"}>Connect</button>`}</div></div></div>`;
+        ${kf.src === "slack" ? "</div>" : ""}
+        ${kf.bad ? `<div class="st-err">${esc(kf.bad)}</div>` : ""}
+        ${kf.src === "slack" ? "" : `<button type="button" class="st-link" data-st-keylink>${K.link}${IC.open}</button>`}
+      </div><div class="st-dlg-f"><small>${K.note || ""}</small>${wait ? think("Checking") : `<button type="button" class="st-btn is-sm" data-st-keyback>${kf.only || kf.retry ? "Cancel" : "Back"}</button><button type="button" class="st-btn is-sm is-pri" data-st-keyok${ok ? "" : " disabled"}>Connect</button>`}</div></div></div>`;
     }
     if (dlg === "addMcp") {
       const ok = mcpReady();
@@ -1847,7 +1911,21 @@ export function initSettings({
     const body = PAGES[page](anim),
       dialog = dlgHtml(dlg === shownDlg);
     const oldHeight = doc.querySelector<HTMLElement>(".st-notifications")?.offsetHeight;
+    // 選び直したときも検索欄と一覧の位置を保つ
+    const oldFind = doc.querySelector<HTMLInputElement>("[data-st-find]");
+    const active = doc.querySelector(".st-scopes .is-active")?.id;
+    const listTop = doc.querySelector(".st-scopes")?.scrollTop ?? 0;
     draw(doc, body);
+    const find = doc.querySelector<HTMLInputElement>("[data-st-find]");
+    if (find) {
+      if (oldFind && oldFind.dataset.stFind === find.dataset.stFind && oldFind !== find) {
+        find.replaceWith(oldFind);
+      }
+      const field = need<HTMLInputElement>(doc, "[data-st-find]");
+      filterScopes(field, active);
+      need(doc, ".st-scopes").scrollTop = listTop;
+      if (field !== find || !oldFind) field.focus({ preventScroll: true });
+    }
     const card = doc.querySelector<HTMLElement>(".st-notifications");
     if (card && oldHeight && !entering && prevSw.get("notify") !== (v().notify !== "off")) {
       card.style.setProperty("--from", oldHeight + "px");
@@ -2021,6 +2099,7 @@ export function initSettings({
 
   function close(): void {
     if (!isOpen() || closing) return;
+    resetLogin();
     closing = true;
     menu = null;
     root.classList.add("is-closing");
@@ -2073,6 +2152,9 @@ export function initSettings({
   }
   // 小窓を閉じると、書いた文もなくなる。次に書くものは、同じ文でも別のもの
   function closeRule(): void {
+    const only = keyFor?.only || github?.only;
+    resetLogin();
+    if (only) close();
     if (ruleForm) wrote(ruleKey(ruleForm), { text: "", refs: [] });
     ruleForm = dlg = null;
   }
@@ -2157,14 +2239,134 @@ export function initSettings({
     );
   }
 
-  // アプリをつなぐ。鍵が要るもの（Gmail・X など）は、先に鍵の欄を出す
+  function resetLogin(): void {
+    keyFor = null;
+    closeAfter = false;
+    if (!github) return;
+    github = null;
+    void store.call("stop_github_login", {}).catch(() => {});
+  }
+  function begin(src: Service, only = false, retry = false): void {
+    resetLogin();
+    if (src === "github") {
+      void loginGitHub(only, retry);
+      return;
+    }
+    if (!isKeyed(src)) {
+      closeAfter = only;
+      if (only) dlg = "addApp";
+      return connect(src);
+    }
+    showKey(src, only, retry);
+  }
+  function showKey(src: KeyedApp, only: boolean, retry: boolean): void {
+    keyFor = { src, v: [], only, retry };
+    dlg = "appKey";
+    render();
+    root.querySelector<HTMLElement>("[data-st-key]")?.focus();
+  }
+  async function loginGitHub(only: boolean, retry: boolean): Promise<void> {
+    const attempt = (github = { only, retry });
+    if (isOpen()) render();
+    try {
+      const { state, code, url } = await store.call("start_github_login", {});
+      if (github !== attempt) return;
+      // 手元でログイン済みなら設定画面も開かない
+      if (state !== "signed_in" && !isOpen()) {
+        github = null;
+        open({ page: "apps" });
+        github = attempt;
+      }
+      if (state === "unavailable") {
+        github = null;
+        return showKey("github", only, retry);
+      }
+      if (state === "waiting") {
+        if (!code || !url) throw new Error("Missing GitHub login code");
+        Object.assign(attempt, { code, url });
+        dlg = "github";
+      }
+      if (isOpen()) render();
+      const { connector } = await store.call("connect", {
+        service: "github",
+        method: state === "waiting" ? "browser_login" : "cli_login",
+        fields: {}
+      });
+      if (github !== attempt) return;
+      github = null;
+      connected(
+        connector,
+        true,
+        only,
+        !retry && store.data.connectors.some((c) => c.service === "github" && c.id !== connector.id)
+      );
+    } catch (error) {
+      if (github !== attempt) return;
+      resetLogin();
+      if (dlg === "github") dlg = only || retry ? null : "addApp";
+      if (only) close();
+      connectError("github", error);
+    }
+    if (isOpen() && !closing) render();
+  }
+  function connected(connector: Connector, here: boolean, only: boolean, another: boolean): void {
+    if (here) {
+      dlg = null;
+      keyFor = null;
+      page = "apps";
+      appSel = connector.id;
+      flash = null;
+      closeAfter = false;
+      if (only) return close();
+    }
+    toast(
+      `<b>${esc(SOURCES[connector.service].name)} connected</b><div class="tr">${another ? "Another account added" : "Things start coming into Inbox"}</div>`
+    );
+  }
+  function reconnect(rcn: Connector): void {
+    later(
+      rcn.id,
+      SOURCES[rcn.service].name,
+      () => store.call("reconnect", { connector_id: rcn.id }),
+      () =>
+        toast(
+          `<b>${esc(SOURCES[rcn.service].name)} reconnected</b><div class="tr">Things come into Inbox again</div>`
+        ),
+      0,
+      (error, here) => {
+        if (
+          here &&
+          error instanceof OpError &&
+          error.code === "auth_expired" &&
+          ["gmail", "slack", "github"].includes(rcn.service)
+        )
+          return begin(rcn.service, false, true);
+        connectError(rcn.service, error);
+        quiet();
+      }
+    );
+  }
+  function connectError(src: Service, error: unknown, form?: typeof keyFor): void {
+    const name = SOURCES[src].name;
+    const supported = ["gmail", "slack", "github"].includes(src);
+    const code = error instanceof OpError ? error.code : null;
+    const message =
+      code === "auth_expired" && form
+        ? `Couldn’t sign in to ${name}. Check the key and try again.`
+        : code === "rate_limited" || code === "over_limit"
+          ? "Limit reached. Try again later."
+          : code === "timeout" || (supported && code === "not_connected")
+            ? failText(error, { at: name })
+            : "Couldn’t connect";
+    if (form && (supported || code !== "not_connected")) form.bad = message;
+    else toast(`<b>${esc(name)}</b><div class="tr">${esc(message)}</div>`);
+  }
   function connect(src: Service, keys: string[] = []): void {
-    const first = !store.data.connectors.some((c) => c.service === src),
-      only = keyFor?.only || closeAfter,
-      kf = keyFor,
+    const kf = keyFor,
+      only = kf?.only || closeAfter,
+      another = !kf?.retry && store.data.connectors.some((c) => c.service === src),
       name = SOURCES[src].name;
     const names = isKeyed(src) ? CONNECT_FIELDS[src].map((f) => f.name) : [];
-    // 送るのは、押したときに書いてあった鍵
     const fields = Object.fromEntries(names.map((n, i) => [n, keys[i] ?? ""]));
     later(
       "add-" + src,
@@ -2172,29 +2374,14 @@ export function initSettings({
       () =>
         store.call("connect", {
           service: src,
-          method: CONNECT_METHOD[src],
+          method: src === "github" ? "api_key" : CONNECT_METHOD[src],
           fields
         }),
-      ({ connector }, here) => {
-        if (here) {
-          dlg = null;
-          keyFor = null;
-          page = "apps";
-          appSel = connector.id;
-          flash = null;
-          closeAfter = false;
-          if (only) return close();
-        }
-        toast(
-          `<b>${esc(name)} connected</b><div class="tr">${first ? "Things start coming into Inbox" : "Another account added"}</div>`
-        );
-      },
-      isKeyed(src) ? 900 : 1400,
+      ({ connector }, here) => connected(connector, here, only, another),
+      store.data.live ? 0 : isKeyed(src) ? 900 : 1400,
       (error, here) => {
-        // 鍵がちがう：欄を赤くして、打ち直せるようにする（E08）。もう閉じていたら、知らせだけ
-        if (here) closeAfter = false;
-        if (here && kf) kf.bad = true;
-        else sorry(name, error);
+        if (here && !kf && only) close();
+        connectError(src, error, here ? kf : null);
       }
     );
   }
@@ -2402,21 +2589,30 @@ export function initSettings({
       const cpy = at("[data-st-copy]");
       if (cpy) return copyIt(cpy.dataset.stCopy ?? "");
       const src = oneOf(keysOf(APPS), at("[data-st-connect]:not([disabled])")?.dataset.stConnect);
-      if (src) {
-        if (!isKeyed(src)) return connect(src);
-        keyFor = { src, v: [] };
-        dlg = "appKey";
-        render();
-        return root.querySelector<HTMLElement>("[data-st-key]")?.focus();
+      if (src) return begin(src);
+      if (at("[data-st-github]") && github?.code && github.url && !github.copied) {
+        const login = github;
+        github.copied = true;
+        void navigator.clipboard.writeText(github.code).then(
+          () => {
+            if (github === login) window.open(login.url);
+          },
+          (error: unknown) => {
+            if (github !== login) return;
+            login.copied = false;
+            sorry("GitHub", error);
+          }
+        );
+        return render();
       }
       // 鍵を作るページは、いつものブラウザで開く（窓の外へ出すのは裏の仕事）
       if (at("[data-st-keylink]") && keyFor) return void window.open(KEY_FORMS[keyFor.src].url);
       if (at("[data-st-keyback]")) {
-        if (keyFor?.only) {
-          dlg = null;
-          return close();
-        }
-        dlg = "addApp";
+        const only = keyFor?.only || github?.only,
+          retry = keyFor?.retry || github?.retry;
+        resetLogin();
+        dlg = only || retry ? null : "addApp";
+        if (only) return close();
         return render();
       }
       if (at("[data-st-keyok]")) return keyFor ? connect(keyFor.src, keyFor.v) : undefined;
@@ -2553,8 +2749,9 @@ export function initSettings({
     }
     const mu = at("[data-st-multi]");
     if (mu) {
-      const [id = "", val = ""] = (mu.dataset.stMulti ?? "").split("|");
-      const c = connBy(id.slice(6));
+      const val = mu.dataset.stMulti;
+      const c = connBy(menu?.slice(6));
+      root.querySelector<HTMLInputElement>("[data-st-find]")?.focus({ preventScroll: true });
       if (c)
         saveConn(c, {
           scopes: c.scopes.filter((x) => x.selected !== (x.name === val)).map((x) => x.name)
@@ -2575,6 +2772,7 @@ export function initSettings({
         gm = engineBy(engine),
         on = connBy(of("on-")),
         ag = connBy(of("ag-")),
+        archive = connBy(of("archive-")),
         a = autoBy(of("auto")),
         r = ruleBy(of("rule")),
         c = store.data.client_apps.find((x) => x.id === of("cl-")),
@@ -2586,6 +2784,8 @@ export function initSettings({
           hidden_models: gm.models.filter((x) => x.hidden !== (x.name === model)).map((x) => x.name)
         });
       if (on) saveConn(on, { enabled: !on.enabled });
+      if (archive && archive.archive_done !== null)
+        saveConn(archive, { archive_done: !archive.archive_done });
       if (ag) saveConn(ag, { agents_allowed: !ag.agents_allowed });
       if (a) changeAuto(a, { enabled: !a.enabled });
       if (r)
@@ -2716,16 +2916,7 @@ export function initSettings({
       return render();
     }
     const rcn = connBy(at("[data-st-reconnect]")?.dataset.stReconnect);
-    if (rcn)
-      return later(
-        rcn.id,
-        SOURCES[rcn.service].name,
-        () => store.call("reconnect", { connector_id: rcn.id }),
-        () =>
-          toast(
-            `<b>${esc(SOURCES[rcn.service].name)} reconnected</b><div class="tr">Things come into Inbox again</div>`
-          )
-      );
+    if (rcn) return reconnect(rcn);
     const ck = connBy(at("[data-st-check]")?.dataset.stCheck);
     if (ck)
       return later(
@@ -2873,6 +3064,7 @@ export function initSettings({
   root.addEventListener("input", (e) => {
     const t = fieldAt(e, "input, textarea");
     if (!t) return;
+    if (t instanceof HTMLInputElement && t.matches("[data-st-find]")) return filterScopes(t);
     if (t.matches("[data-st-q]")) {
       if (e instanceof InputEvent && e.isComposing) return;
       q = t.value;
@@ -2894,7 +3086,7 @@ export function initSettings({
       const kf = keyFor;
       if (!kf) return;
       kf.v[Number(t.dataset.stKey)] = t.value;
-      kf.bad = false;
+      delete kf.bad;
       root.querySelector(".st-err")?.remove();
       t.removeAttribute("aria-invalid");
       const b = root.querySelector<HTMLButtonElement>("[data-st-keyok]");
@@ -2965,6 +3157,8 @@ export function initSettings({
   // 開いているあいだのキーは、全部ここで受ける
   onKeys("settings", (e) => {
     if (closing) return;
+    const find = inputAt(e, "[data-st-find]");
+    if (find && scopeKey(e, find)) return;
     // 時刻の一覧を開いているとき：数字を打つと、その時刻へ（9 → 9:00、930 → 9:30）
     if (menu && TIME_MENUS.has(menu) && /^\d$/.test(e.key) && !hits(e, "input, textarea")) {
       const tm = timeFromKeys(e.key),
@@ -3009,7 +3203,8 @@ export function initSettings({
   const open: SettingsScreen["open"] = ({ page: p = page, pick, add } = {}) => {
     if (closing) return;
     visit++;
-    closeAfter = false;
+    resetLogin();
+    dlg = null;
     if (!isOpen()) lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     goPage(p, pick);
     if (add) dlg = "addApp";
@@ -3023,19 +3218,16 @@ export function initSettings({
   };
   return {
     open,
+    reconnect(id) {
+      const c = connBy(id);
+      if (!c) return;
+      open({ page: "apps", pick: id });
+      reconnect(c);
+    },
     // はじめての画面から：そのアプリをつなぐ小窓だけを出す
     connectApp(src) {
-      open({ page: "apps" });
-      if (isKeyed(src)) {
-        keyFor = { src, v: [], only: true };
-        dlg = "appKey";
-        render();
-        root.querySelector<HTMLElement>("[data-st-key]")?.focus();
-        return;
-      }
-      dlg = "addApp";
-      closeAfter = true;
-      connect(src);
+      if (src !== "github") open({ page: "apps" });
+      if (!github) begin(src, true);
     },
     close,
     isOpen,
