@@ -52,6 +52,14 @@ api.on("window.changed", ({ fullscreen }) =>
   document.documentElement.toggleAttribute("data-fullscreen", fullscreen)
 );
 
+// 窓を開き直したときは、一覧を受け取ってから知らせの先へ進む
+let pending: string | null | undefined;
+let ready = false;
+api.on("notification.open", ({ item_id }) => {
+  if (ready) openNotice(item_id);
+  else pending = item_id;
+});
+
 // 裏から全部を受け取ってから描く。受け取れるまでは、少し間をあけてやり直す
 for (;;) {
   try {
@@ -475,3 +483,15 @@ function restoreLast(): void {
 
 showInboxChrome();
 if (prefs().open_to === "last") restoreLast();
+
+function openNotice(id: string | null) {
+  if (settings.isOpen()) settings.close();
+  if (id) navTo({ type: "item", id });
+  else {
+    navTo({ type: "inbox" });
+    nav.setCurrent("inbox");
+    inbox.showTab("decide");
+  }
+}
+ready = true;
+if (pending !== undefined) openNotice(pending);

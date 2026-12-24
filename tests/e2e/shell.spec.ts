@@ -119,3 +119,21 @@ test("押せないボタンは、乗せても見た目が変わらない", async
   await page.locator('[data-st-sw="allow_other_apps"]').click();
   await same('[data-st-dlg="connect"]');
 });
+
+test("見本で起動し、通知の行き先を開く", async ({ app, page, problems }) => {
+  await enterInbox(page);
+  const jump = (id: string | null) =>
+    app.evaluate(({ BrowserWindow }, item_id) => {
+      BrowserWindow.getAllWindows()[0]!.webContents.send("octree:event", {
+        type: "notification.open",
+        item_id
+      });
+    }, id);
+  await jump("itm_D01");
+  await expect(page.locator("#item")).toBeVisible();
+  await expect(page.locator("#item")).toContainText("マージする？");
+  await jump(null);
+  await expect(page.locator("#item")).toBeHidden();
+  await expect(page.locator(".ibx-row").first()).toBeVisible();
+  expect(problems).toEqual([]);
+});

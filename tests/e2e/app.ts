@@ -21,7 +21,7 @@ export async function launch(dataDir: string): Promise<ElectronApplication> {
   const app = await _electron.launch({
     // CI の Linux には、Chromium の箱に要る権限がない。手元では外さない
     args: [...(process.env["CI"] ? ["--no-sandbox"] : []), "--lang=ja", "."],
-    env: { ...process.env, OCTREE_DATA_DIR: dataDir }
+    env: { ...process.env, OCTREE_MODE: "demo", OCTREE_DATA_DIR: dataDir }
   });
   await closeWithTests(app);
   // OS の選ぶ窓は、テストからは閉じられない。出さずに、やめたことにする（選ぶテストは、自分で差し替える）
