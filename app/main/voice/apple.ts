@@ -21,7 +21,11 @@ const locales = {
   de: "de-DE"
 };
 const limit = 5 * 60;
-const executable = join(import.meta.dirname, "../native/octree-speech");
+// アプリの形にすると、動かすものだけは、まとめたファイルの外に置かれる
+const executable = join(import.meta.dirname, "../native/octree-speech").replace(
+  /app\.asar(?=[\\/])/,
+  "app.asar.unpacked"
+);
 const message = z.object({
   type: z.enum(["preparing", "ready", "draft", "fixed", "done", "unsupported", "failed"]),
   text: z.string().default("")
