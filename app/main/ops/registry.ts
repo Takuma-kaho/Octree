@@ -1,3 +1,4 @@
+import { aiHandlers } from "./ai";
 import type { Language } from "@shared/model/settings";
 import { threadHandlers } from "./threads";
 import { demoEngine, type EnginePort } from "../demo/engine";
@@ -19,6 +20,7 @@ import { publish } from "../events";
 import { deliver } from "../demo/driver";
 
 export const handlers: Readonly<Record<string, Operations<OpName>[OpName]>> = {
+  ...aiHandlers,
   ...inbox,
   ...askHandlers,
   ...threadHandlers,

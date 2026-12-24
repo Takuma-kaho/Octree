@@ -273,6 +273,12 @@ export const NEWS: { version: string; date: string; items: [title: string, text:
 };
 export const LICENSES: { name: string; license: string; note: string; url: string }[] = [
   {
+    name: "@modelcontextprotocol/sdk",
+    license: "MIT License",
+    note: "Connects agents to Octree tools.",
+    url: "https://github.com/modelcontextprotocol/typescript-sdk"
+  },
+  {
     name: "Vite",
     license: "MIT License",
     note: "Builds the app. Not included in it.",
