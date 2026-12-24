@@ -12,13 +12,14 @@
 
 .nt-cmp { margin: 0; }
 .nt-cmp.is-hero .ak-comp { border-color: color-mix(in srgb, var(--fg) 12%, transparent); border-radius: 16px; box-shadow: 0 12px 32px -20px rgba(0, 0, 0, .5); }
-.nt-cmp.is-hero .ak-comp:focus-within { border-color: var(--faint); box-shadow: 0 12px 32px -20px rgba(0, 0, 0, .5), 0 0 0 3px color-mix(in srgb, var(--fg) 6%, transparent); }
 .nt-cmp.is-hero .ak-comp textarea { min-height: 78px; max-height: 220px; padding: 15px 16px 4px; font-size: 16px; }
 .nt-cmp.is-hero .ak-attrow { padding: 10px 12px 0; }
 .nt-cmp.is-hero .ak-tool { padding: 6px 8px 8px; }
 /* 真ん中の箱では、モデルのポップアップは下に開く（形と動きは右パネルと同じ。出てくる向きだけ逆） */
 .nt-cmp.is-hero .ak-pop { top: calc(100% + 9px); right: 0; bottom: auto; left: 0; width: auto; height: min(410px, 48vh); --pop-dy: -6px; }
 .nt-cmp.is-hero .ak-pop.is-new { transform-origin: 70% 0; }
+/* 下に入らないときは、上に開く（fitPicker） */
+.nt-cmp.is-hero .ak-pop.is-up { top: auto; bottom: calc(100% + 9px); --pop-dy: 6px; transform-origin: 70% 100%; }
 
 /* 箱の下：左にプロジェクト、右に優先度と任せ方 */
 .nt-opts { display: flex; align-items: center; gap: 2px; padding: 9px 2px 0; }

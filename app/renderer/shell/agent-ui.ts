@@ -231,7 +231,7 @@ export function createModelPicker(): ModelPicker {
       const permAnim = m.permOpen && !m.permShown;
       m.permShown = m.permOpen;
       return `<div class="ak-pop${anim ? " is-new" : ""}" role="dialog" aria-label="Model">
-      <nav class="rail" data-seg="ak-rail" data-axis="y" data-inset="8" aria-label="Providers">
+      <nav class="rail" data-seg="ak-rail" data-axis="y" aria-label="Providers">
         <button type="button" class="${m.tab === "fav" ? "is-on" : ""}" data-ak-tab="fav" aria-label="Favorites">${IC.star}</button>
         <span class="hr"></span>
         ${providers()

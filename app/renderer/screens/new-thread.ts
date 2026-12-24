@@ -705,6 +705,19 @@ ${esc(e.out)}</pre></details>`;
       <div class="nt-dock">${dock}</div>`;
   }
 
+  // モデルの小窓は、窓に入る高さまで縮める。はみ出すと、画面ごとスクロールしてしまう
+  function fitPicker(): void {
+    const pop = root.querySelector<HTMLElement>(".nt-cmp.is-hero .ak-pop"),
+      box = pop?.parentElement?.getBoundingClientRect();
+    if (!pop || !box) return;
+    const { top, bottom } = root.getBoundingClientRect();
+    const below = bottom - box.bottom - 17,
+      above = box.top - top - 17;
+    const up = below < 300 && above > below;
+    pop.classList.toggle("is-up", up);
+    pop.style.maxHeight = `${Math.floor(up ? above : below)}px`;
+  }
+  window.addEventListener("resize", fitPicker);
   // 開いたメニューが窓の下にはみ出すなら、上に開く
   function flipMenus(): void {
     const bottom = root.getBoundingClientRect().bottom - 8;
@@ -774,6 +787,7 @@ ${esc(e.out)}</pre></details>`;
     picker.afterRender(root);
     centerCurrent(root.querySelector<HTMLElement>("[data-ntlist].is-scroll"));
     flipMenus();
+    fitPicker();
     entering = false;
     dockFresh = false;
     const ta = root.querySelector<HTMLTextAreaElement>("[data-ntin]");

@@ -41,6 +41,21 @@ export type KnownDifference = {
   addedMotions?: readonly string[];
 };
 
+// 見た目の決まりごと変えたものは、試作品のほうに同じ決まりを当ててからくらべる（場面ごとに隠すと、ほかのずれまで見えなくなる）
+// - 太い線で目立たせず、背景の色だけにする
+// - 入力欄は、書いているあいだも枠を光らせない
+export const PROTOTYPE_CSS = `
+.itm-turn.is-fail { box-shadow: none; background: color-mix(in srgb, #E0453A 7%, transparent); }
+.ak-md blockquote { padding: 8px 12px; border: 0; border-radius: 8px; background: var(--hover); }
+.ak-pop .rail > .seg-thumb { right: 9px; left: 9px; width: auto; margin: -8px 0; padding: 8px 0; box-sizing: content-box; border-radius: 9px; background: var(--selected); }
+.ak-pop .ms:focus-within { border-bottom-color: var(--faint); }
+.ak-comp:focus-within { border-color: var(--hair); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
+.nt-cmp.is-hero .ak-comp:focus-within { border-color: color-mix(in srgb, var(--fg) 12%, transparent); box-shadow: 0 12px 32px -20px rgba(0, 0, 0, .5); }
+.st-cmp .ak-comp:focus-within { border-color: var(--hair); }
+.st-inp:focus { border-color: var(--hair); box-shadow: none; }
+.st-search:not(:hover):focus-within { background: none; }
+`;
+
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
   {
     id: "outside-apps-and-arrivals",
