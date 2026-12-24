@@ -1452,7 +1452,7 @@ export function initSettings({
     const mine = servers
       .map(
         (m) =>
-          `<div class="st-mi${appSel === m.id ? " is-on" : ""}" data-st-app="${esc(m.id)}">${mcpMark(m)}<div class="tx"><div class="nm" translate="no">${esc(m.name)}</div><div class="st-ds${m.enabled && m.state === "needs_sign_in" ? " is-warn" : ""}">${mcpState(m)}</div></div>${m.enabled && m.state === "needs_sign_in" ? "" : sw("mcp-" + m.id, m.enabled, "Agents can use it")}</div>`
+          `<div class="st-mi${appSel === m.id ? " is-on" : ""}" data-st-app="${esc(m.id)}">${mcpMark(m)}<div class="tx"><div class="nm" translate="no">${esc(m.name)}</div><div class="st-ds${mcpBad(m) ? " is-warn" : ""}">${mcpState(m)}</div></div>${m.enabled && m.state === "needs_sign_in" ? "" : sw("mcp-" + m.id, m.enabled, "Agents can use it")}</div>`
       )
       .join("");
     const list =
@@ -1543,13 +1543,15 @@ export function initSettings({
       busy === m.id
         ? think("Waiting for your browser")
         : `${waits ? `<button type="button" class="st-btn is-sm is-pri" data-st-signin="${id}">Sign in</button>` : ""}<button type="button" class="st-btn is-sm" data-st-editmcp="${id}">Edit</button>`;
-    return `${backBtn("Apps")}<div class="st-dh">${mcpMark(m)}<b translate="no">${esc(m.name)}</b><span class="grow"></span><span class="st-state${waits ? " is-warn" : m.enabled ? "" : " is-off"}">${mcpState(m)}</span></div>
+    return `${backBtn("Apps")}<div class="st-dh">${mcpMark(m)}<b translate="no">${esc(m.name)}</b><span class="grow"></span><span class="st-state${mcpBad(m) ? " is-warn" : m.enabled ? "" : " is-off"}">${mcpState(m)}</span></div>
       <div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-tt">Address</div><div class="st-ds">${mcpWhere(m)}</div></div><div class="ctl">${act}</div></div></div>
       <div class="st-dsec"><h3>Agents</h3><div class="st-drow"><div class="tx"><div class="st-tt">Agents can use it</div><div class="st-ds">Every agent gets it. Nothing comes into Inbox from it.</div>${usedBy()}</div><div class="ctl">${sw("mcp-" + m.id, m.enabled, "Agents can use it")}</div></div></div>
       <div class="st-dsec"><h3>This server</h3><div class="st-drow"><div class="tx"><div class="st-ds">Without it here, no agent can use it.</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost is-danger" data-st-rmmcp="${id}">Remove</button></div></div></div>`;
   }
   const mcpMark = (m: { local: boolean }): string =>
     `<span class="st-mark">${m.local ? IC.laptop : IC.mcp}</span>`;
+  const mcpBad = (m: McpServer): boolean =>
+    m.enabled && !m.local && (m.state === "needs_sign_in" || m.state === "off");
   const mcpState = (m: McpServer): string =>
     !m.enabled
       ? "Turned off"
@@ -1557,7 +1559,9 @@ export function initSettings({
         ? "Needs sign-in"
         : m.local
           ? "Runs on this Mac"
-          : "Signed in";
+          : m.state === "off"
+            ? "Can’t be reached"
+            : "Signed in";
   const mcpWhere = (m: { local: boolean; address: string }): string =>
     m.local ? "Runs on this Mac" : `<span class="st-mono">${esc(m.address)}</span>`;
 

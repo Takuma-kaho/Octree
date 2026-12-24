@@ -290,6 +290,7 @@ export const SETTINGS: readonly StringRow[] = [
   ["Add server", "サーバーを追加", "添加服务器", "新增伺服器", "서버 추가", "Añadir servidor", "Adicionar servidor", "Ajouter le serveur", "Server hinzufügen"],
   ["Needs sign-in", "サインインが必要", "需要登录", "需要登入", "로그인 필요", "Hay que iniciar sesión", "Login necessário", "Connexion requise", "Anmeldung nötig"],
   ["Runs on this Mac", "この Mac で動きます", "在此 Mac 上运行", "在此 Mac 上執行", "이 Mac에서 실행", "Se ejecuta en este Mac", "Roda neste Mac", "S’exécute sur ce Mac", "Läuft auf diesem Mac"],
+  ["Can’t be reached", "つながりません", "无法连接", "無法連線", "연결할 수 없음", "No se puede conectar", "Não foi possível conectar", "Connexion impossible", "Nicht erreichbar"],
   ["Turned off", "オフ", "已关闭", "已關閉", "꺼짐", "Desactivado", "Desativado", "Désactivé", "Ausgeschaltet"],
   ["In {x}", "{x} にあります", "位于 {x}", "位於 {x}", "{x}에 있음", "En {x}", "No {x}", "Dans {x}", "Aus {x}"],
   ["Added", "追加済み", "已添加", "已新增", "추가됨", "Añadido", "Adicionado", "Ajouté", "Hinzugefügt"],

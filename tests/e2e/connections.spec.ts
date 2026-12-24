@@ -1,4 +1,4 @@
-import { call, called, closeSettings, enterInbox, expect, openSettings, shape, test } from "./app";
+import { call, called, closeSettings, edit, enterInbox, expect, openSettings, shape, test } from "./app";
 
 // つながる先を1つの一覧に（画面レイアウト 4章の Apps・Providers、P10、P12）
 test("アプリと MCP サーバーが1つの一覧に並び、同じ Add から足せる", async ({ page, problems }) => {
@@ -144,4 +144,15 @@ test("Cursor を開く前にキャンセルしたら待ち受けもやめる", a
   await page.locator("[data-st-cancelcursor]").click();
   await expect.poll(() => called(app, "remove_app")).toBe(1);
   expect(await called(app, "open_app_setup")).toBe(0);
+});
+
+test("届かない MCP サーバーは、サインイン中と出さない", async ({ page, dataDir }) => {
+  await enterInbox(page);
+  edit(dataDir, "UPDATE mcp_servers SET state='off' WHERE id='mcp_01'");
+  await page.reload();
+  await openSettings(page, "apps");
+  const row = page.locator('[data-st-app="mcp_01"]');
+  await expect(row).toContainText("つながりません");
+  await row.click();
+  await expect(page.locator(".st-md-detail .st-state")).toHaveText("つながりません");
 });
