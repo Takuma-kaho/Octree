@@ -3,10 +3,20 @@ import { notifications } from "./platform/notifications";
 import { mac, openNotificationSettings } from "./platform/mac";
 import { ModeMismatch } from "./platform/sample";
 import { quitAfterClose } from "./platform/quit";
-import { safeStorage, app, BrowserWindow, dialog, ipcMain, session } from "electron";
+import {
+  safeStorage,
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  session,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent
+} from "electron";
 import { join } from "node:path";
 import type { OctreeEvent } from "@shared/events";
 import { IPC_CALL, IPC_EVENT } from "@shared/ipc";
+import { VOICE_TEXT } from "@shared/voice";
 import { Language } from "@shared/model/settings";
 import { startClock } from "./clock";
 import { openLive } from "./live";
@@ -14,6 +24,9 @@ import { createBackend } from "./ops/entry";
 import { isOwnOrigin } from "./ipc-sender";
 import { dataPath, useDataDir } from "./paths";
 import { registerScheme, serveRenderer } from "./protocol";
+import { openVoiceChannel } from "./voice/channel";
+import { createVoice } from "./voice";
+import { sampleVoice } from "./voice/sample";
 import { createWindow } from "./window";
 
 app.setName("Octree");
@@ -128,21 +141,30 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
       app.quit();
       return;
     }
+    // 自分の窓の、いちばん外側の画面から来たものか
+    const own = (event: IpcMainEvent | IpcMainInvokeEvent) =>
+      !!win &&
+      !win.isDestroyed() &&
+      event.sender === win.webContents &&
+      !!event.senderFrame &&
+      event.senderFrame === win.webContents.mainFrame &&
+      isOwnOrigin(event.senderFrame.url, devUrl);
     ipcMain.handle(IPC_CALL, (event, name: unknown, input: unknown, opId?: unknown) => {
-      if (
-        !win ||
-        win.isDestroyed() ||
-        event.sender !== win.webContents ||
-        !event.senderFrame ||
-        event.senderFrame !== win.webContents.mainFrame ||
-        !isOwnOrigin(event.senderFrame.url, devUrl)
-      ) {
+      if (!own(event)) {
         return { ok: false, error: { code: "not_allowed", hint: "Open the main Octree window." } };
       }
       if (typeof name !== "string" || (opId !== undefined && typeof opId !== "string"))
         return { ok: false, error: { code: "invalid_request", hint: "Check the operation name and ID." } };
       return backend.call(name, input, { actor: "user" }, opId);
     });
+    const closeVoice = openVoiceChannel(
+      createVoice(sampleVoice(backend.db), (text) => {
+        if (win && !win.isDestroyed() && isOwnOrigin(win.webContents.getURL(), devUrl))
+          win.webContents.send(VOICE_TEXT, text);
+      }),
+      own,
+      () => {}
+    );
     const timer = setInterval(() => {
       try {
         backend.tick();
@@ -158,6 +180,7 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
         () => {
           clearInterval(timer);
           ipcMain.removeHandler(IPC_CALL);
+          closeVoice();
           platform = undefined;
           return backend.close();
         },
