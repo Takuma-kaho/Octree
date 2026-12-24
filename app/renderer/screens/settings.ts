@@ -984,7 +984,7 @@ export function initSettings({
         <div class="st-dsec"><h3>Models <small>· ${g.models.length} models${hidden ? ` · ${hidden} hidden` : ""}</small></h3>${g.models
           .map(
             (m) =>
-              `<div class="st-drow is-model${m.hidden ? " is-off" : ""}"><div class="tx"><div class="st-tt">${esc(m.label)}</div>${m.hidden ? '<div class="st-ds">Hidden from the model list</div>' : ""}</div><div class="ctl">${sw(`model|${g.id}|${m.name}`, !m.hidden, `Show ${m.name}`)}</div></div>`
+              `<div class="st-drow is-model${m.hidden ? " is-off" : ""}"><div class="tx"><div class="st-tt">${esc(m.label)}</div></div><div class="ctl">${sw(`model|${g.id}|${m.name}`, !m.hidden, `Show ${m.name}`)}</div></div>`
           )
           .join("")}</div>
         <div class="st-dsec"><h3>What it can use</h3><div class="st-drow"><div class="tx"><div class="st-ds">From Connections. Its own settings stay as they are.</div><div class="st-chips">${tools.join("") || '<span class="st-ds">Nothing yet</span>'}</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-page="apps">Connections${IC.fwd}</button></div></div></div>`;
