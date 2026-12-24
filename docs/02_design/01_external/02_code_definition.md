@@ -166,6 +166,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | MCPサーバーの状態 | `signed_in` / `needs_sign_in` / `local` / `off` | Signed in / Needs sign-in / Runs on this Mac / Turned off | サインイン中 / サインインが必要 / この Mac で動きます / 止めている |
 | ほかのアプリから使えるか（全体のスイッチ） | `true` / `false` | Let other apps use {本プロダクトの名前} | ほかのアプリから使う |
 | ほかのアプリの上限 | `view` / `suggest` / `work` | View only / Can suggest / Can work | 見るだけ / 提案まで / 作業まで |
+| 頼みごとの状態 | `waiting` / `decided` / `dismissed` / `expired` | （アプリに返す） | 判断待ち・取り消し期間中 / 選択・返信済み / 手動で完了・非表示 / 置き換え済み |
 | ほかのアプリの状態 | `waiting` / `asking` / `connected` / `paused` / `removed` | Waiting for {x}… / Wants to connect / Last used {x} / Paused / （一覧から消える） | ログインしに来るのを待っている / 許すのを待っている / つながっている / 止めている / 外した |
 | つなぎ方 | `cli_login` / `browser_login` / `app_password` / `api_key` | Use your {x} sign-in / Sign in with browser / App password / Your API key | 手元のログインを使う / ブラウザでログイン / アプリパスワード / 自分の API キー |
 
