@@ -6,7 +6,7 @@ import type { Project } from "@shared/model/world";
 import type { OpInput, OpOutput } from "@shared/ops";
 import { APPS, SOURCES } from "../data/labels";
 import { once, store } from "../store";
-import { itemSource, sourceMark } from "../shell/sidebar-nav";
+import { itemSource, sourceMark } from "../shell/item-source";
 import { prefs, resumeTime, timeLabel } from "../shell/prefs";
 import { captureSegs, playSegs } from "../shell/seg";
 import { projMark } from "../shell/project-mark";

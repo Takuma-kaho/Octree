@@ -131,3 +131,17 @@ test("入力中は許可の知らせから開き、断ったあとも書きか�
   await expect(page.locator("#settings")).toBeHidden();
   await expect(input).toHaveValue("まだ途中");
 });
+
+test("Cursor を開く前にキャンセルしたら待ち受けもやめる", async ({ page, app }) => {
+  await enterInbox(page);
+  await call(page, "remove_app", { app_id: "cli_01" });
+  await shape(app, { connect_app: { wait: 700 } });
+  await openSettings(page, "providers");
+  await page.locator('[data-st-prov="outside"]').click();
+  await page.locator('[data-st-dlg="connect"]').click();
+  await page.locator('[data-st-client="cursor"]').click();
+  await page.locator("[data-st-cursor]").click();
+  await page.locator("[data-st-cancelcursor]").click();
+  await expect.poll(() => called(app, "remove_app")).toBe(1);
+  expect(await called(app, "open_app_setup")).toBe(0);
+});

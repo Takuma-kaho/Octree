@@ -1,12 +1,8 @@
 // サイドバーの並び：Inbox → Projects → Recent → Settings
 // 件数・プロジェクト・最近の案件は store から出す
-import type { Source } from "@shared/codes";
-import type { ItemSummary } from "@shared/model/item";
-import { appIcon, engineOf } from "./agent-ui";
-import { APP_LOGO, SOURCES } from "../data/labels";
+import { itemSource } from "./item-source";
 import { store } from "../store";
 import { projMark } from "./project-mark";
-import { logo } from "./brand";
 import { esc, near, need, oneOf } from "./dom";
 import { repaint } from "./paint";
 
@@ -27,25 +23,6 @@ function writeFolded(set: Set<string>): void {
   } catch {
     // 保存できなくても、いまの画面の操作は続ける
   }
-}
-
-export const sourceMark = (key: Source): string =>
-  `<span class="src src-${key}" role="img" aria-label="${esc(SOURCES[key].name)}">${logo(key)}</span>`;
-
-// 外からの依頼は、保存用の source と画面に出すアプリが異なる
-export function itemSource({ source, app, sender }: ItemSummary) {
-  const name = app?.name ?? SOURCES[source].name;
-  return {
-    name,
-    who: app?.name ?? (sender || name),
-    key: app ? `app-${app.kind}` : source,
-    engine: app ? undefined : engineOf(source),
-    get mark() {
-      if (!app) return sourceMark(source);
-      const key = APP_LOGO[app.kind];
-      return `<span class="src src-${app.kind}" role="img" aria-label="${esc(name)}">${key ? logo(key) : appIcon}</span>`;
-    }
-  };
 }
 
 // onSelect({ type: "inbox" | "project" | "item" | "settings", id })

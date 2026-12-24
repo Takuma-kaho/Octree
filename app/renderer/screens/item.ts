@@ -19,7 +19,7 @@ import type { Priority } from "@shared/codes";
 import type { OpOutput } from "@shared/ops";
 import { appendSpeech, dictate, listen, voiceNotice, type Dictation, type Recording } from "../shell/voice";
 import { once, store } from "../store";
-import { itemSource, sourceMark } from "../shell/sidebar-nav";
+import { itemSource, sourceMark } from "../shell/item-source";
 import { initAsk, type AskPanel } from "./ask";
 import { bindSash, readWidth, writeWidth } from "../shell/sash";
 import { captureSegs, playSegs } from "../shell/seg";

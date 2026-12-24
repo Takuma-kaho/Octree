@@ -13,7 +13,7 @@ import type { DiffComment, Doing, ItemDetail, ItemSummary, Message } from "@shar
 import { dictate, type Dictation } from "../shell/voice";
 import { DOING, SUGGESTIONS, THINK_STATES } from "../data/labels";
 import { once, store } from "../store";
-import { itemSource } from "../shell/sidebar-nav";
+import { itemSource } from "../shell/item-source";
 import { captureSegs, playSegs } from "../shell/seg";
 import { PRI_NAME, PRI_ORDER, priBars, newProjectRow, tellLearned } from "../shell/pri-menu";
 import { readBoxChoices, type BoxSettings } from "../shell/box-choices";

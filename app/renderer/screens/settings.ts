@@ -40,7 +40,7 @@ import {
   type KeyedApp
 } from "../data/labels";
 import { isRunning, once, store } from "../store";
-import { sourceMark } from "../shell/sidebar-nav";
+import { appIcon, sourceMark } from "../shell/item-source";
 import { logo } from "../shell/brand";
 import { copyText, esc, fieldAt, inputAt, hits, keysOf, must, need, oneOf, targetOf } from "../shell/dom";
 import { failText } from "../shell/failure";
@@ -77,7 +77,6 @@ import { folderHtml } from "../shell/folder-path";
 import { projMark } from "../shell/project-mark";
 import {
   ic,
-  appIcon,
   IC as BASE_IC,
   av,
   createModelPicker,
@@ -1283,7 +1282,7 @@ export function initSettings({
       })
     );
   }
-  // いつ動くか（似たものが来たときは、その条件の文）と、前に動いた・次に動くとき
+  // いつ動くか（メールや通知が届いたときは、その条件の文）と、前に動いた・次に動くとき
   const whenOf = (a: Pick<Automation, "repeat" | "match_text">): string =>
     (a.repeat.kind === "similar" && a.match_text) || repeatLabel(a.repeat);
   const statusOf = (a: Automation): string =>
@@ -1782,7 +1781,7 @@ export function initSettings({
         return box(
           "Connect Cursor",
           `<div class="st-cursor">${logo("cursor")}<button type="button" class="st-btn is-pri" data-st-cursor>Open Cursor</button></div>`,
-          `<span class="grow">${think("Waiting for Cursor")}</span><button type="button" class="st-btn is-sm" data-st-dlgclose>Cancel</button>`
+          `<span class="grow">${think("Waiting for Cursor")}</span><button type="button" class="st-btn is-sm" data-st-cancelcursor data-st-dlgclose>Cancel</button>`
         );
       const { name, where, code } = HOWTO[client];
       return box(
@@ -2181,6 +2180,7 @@ export function initSettings({
     if (kind === "cursor") return;
     connectClient(kind, ({ url }) => copied1(k, HOWTO[kind].code.replace("{url}", url)));
   }
+  let cursorAttempt = 0;
   function connectClient(
     kind: HowtoKind,
     use: (app: NonNullable<typeof made>) => void | Promise<void>
@@ -2189,10 +2189,15 @@ export function initSettings({
       store.data.client_apps.some((c) => c.id === id && c.state === "waiting");
 
     // ボタンを押したときから10分のあいだ、このアプリがログインしに来るのを待つ。相手を選び直したら、前のものは待たない
-    const old = made;
+    const old = made,
+      attempt = cursorAttempt;
     ask("app", HOWTO[kind].name, async () => {
       if (old?.kind === kind && waits(old.id)) return use(old);
       const out = await store.call("connect_app", { kind });
+      if (kind === "cursor" && attempt !== cursorAttempt) {
+        await store.call("remove_app", { app_id: out.app.id });
+        return;
+      }
       if (old && waits(old.id)) await store.call("remove_app", { app_id: old.id });
       made = { kind, id: out.app.id, url: out.endpoint };
       await use(made);
@@ -2563,6 +2568,17 @@ export function initSettings({
     const at = (s: string): HTMLElement | null => t.closest<HTMLElement>(s);
     // 小窓の中の小窓
     if (dlg) {
+      if (at("[data-st-cancelcursor]")) {
+        cursorAttempt++;
+        if (
+          made?.kind === "cursor" &&
+          store.data.client_apps.some((c) => c.id === made?.id && c.state === "waiting")
+        ) {
+          const app_id = made.id;
+          made = null;
+          ask("cancel-cursor", "Cursor", () => store.call("remove_app", { app_id }));
+        }
+      }
       if (at("[data-st-dlgclose]") || t.matches("[data-st-dlgout]")) {
         if (menu && t.matches("[data-st-dlgout]")) {
           menu = null;

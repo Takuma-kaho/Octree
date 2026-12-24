@@ -2,7 +2,7 @@
 import type { Priority } from "@shared/codes";
 import type { ItemSummary } from "@shared/model/item";
 import type { Settings } from "@shared/model/settings";
-import { itemSource } from "./sidebar-nav";
+import { itemSource } from "./item-source";
 import { once, store } from "../store";
 import { esc } from "./dom";
 import { projMark } from "./project-mark";

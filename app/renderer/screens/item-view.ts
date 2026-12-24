@@ -3,7 +3,7 @@ import { markdown, rich } from "../shell/markdown";
 // 中身は裏から届いたもの（ItemDetail）。ここは、それを試作品の見た目に並べるだけで、何も持たない
 import type { Artifact, ArtifactContent } from "@shared/model/artifact";
 import type { ItemDetail, ItemSummary, Message } from "@shared/model/item";
-import { itemSource, sourceMark } from "../shell/sidebar-nav";
+import { itemSource, sourceMark } from "../shell/item-source";
 import { engineName } from "../shell/agent-ui";
 import { commentsHtml, imageUrl } from "../shell/composer";
 import { timeLabel } from "../shell/prefs";
