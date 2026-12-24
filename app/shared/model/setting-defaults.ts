@@ -3,7 +3,8 @@ import type { Settings } from "./settings";
 // 画面でも使うので、zod を読み込まないファイルに分けておく（内部設計書 3-2）。
 // 言語のはじめの値は OS から決めるので、ここには入れない
 export const SETTING_DEFAULTS: Omit<Settings, "language"> = {
-  notify: "all",
+  // Mac の許可は、本人がオンにしたときに聞く
+  notify: "off",
   sound: true,
   badge: true,
   quiet_hours: true,

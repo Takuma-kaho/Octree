@@ -197,9 +197,17 @@ export function initTour({ root, onDone }: { root: HTMLElement; onDone: () => vo
     const tx = need(root, ".tr-tx"),
       card = need(root, ".tr-card");
     if (enter) tx.innerHTML = `<h1>${words(title)}</h1><p>${words(text)}</p>`;
+    const from = [card.offsetWidth, card.offsetHeight];
     card.className = `tr-card is-${k}`;
     card.innerHTML = CARD[k]();
     if (!enter) return;
+    // カードは1枚のまま、いまの大きさから次の大きさへ。中身だけが入れ替わる
+    const size = [
+      ...(from[1] ? from : [card.offsetWidth, card.offsetHeight]),
+      card.offsetWidth,
+      card.offsetHeight
+    ];
+    ["--w0", "--h0", "--w1", "--h1"].forEach((name, i) => card.style.setProperty(name, `${size[i]}px`));
     [tx, card].forEach((e) => {
       e.classList.remove("is-entering");
       void e.offsetWidth;

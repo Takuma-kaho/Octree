@@ -92,7 +92,7 @@ test("確認のあいだ、キーは中だけに効く。Esc・外を押す・En
   await page.keyboard.press("Shift+Tab");
   await expect(page.locator("[data-cf-ok]")).toBeFocused();
   // できごとが届いて後ろが描き直されても、フォーカスは残る
-  await call(page, "set_setting", { changes: { notify: "off" } });
+  await call(page, "set_setting", { changes: { notify: "all" } });
   await expect(page.locator("[data-cf-ok]")).toBeFocused();
   for (const key of ["n", "j", "e", "?", "Meta+k", "Meta+,"]) await page.keyboard.press(key);
   await expect(page.locator("#search")).toBeHidden();

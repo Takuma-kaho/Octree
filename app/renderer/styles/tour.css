@@ -24,8 +24,13 @@
 .tr-scene { position: absolute; inset: 0; color: var(--fg); }
 .tr-scene[hidden] { display: none; }
 .tr-card { position: relative; z-index: 1; width: min(424px, calc(100% - 72px)); padding: 18px; border: 1px solid var(--hair); border-radius: 16px; background: var(--popover); box-shadow: 0 24px 60px -28px rgba(0, 0, 0, .45); }
-.tr-card.is-entering { animation: tr-in .34s var(--ease) backwards; }
-@keyframes tr-in { from { opacity: 0; transform: translateY(14px) scale(.985); } }
+.tr-card.is-entering { animation: tr-size .32s var(--ease); }
+.tr-card.is-entering > * { animation: tr-in .26s .07s var(--ease) backwards; }
+@keyframes tr-size {
+  from { width: var(--w0); height: var(--h0); overflow: clip; }
+  to { width: var(--w1); height: var(--h1); overflow: clip; }
+}
+@keyframes tr-in { from { opacity: 0; transform: translateY(6px); } }
 .tr-card.is-why { width: 330px; padding: 0; border: 0; background: none; box-shadow: none; }
 .tr-card h3 { margin: 0 0 10px; font-size: 17px; font-weight: 600; }
 .tr-card .itm-q { font-size: 16.5px; }

@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBackend } from "../../app/main/ops/entry";
 import { itemRow, summary } from "../../app/main/db/items";
-import { getSettings } from "../../app/main/db/settings";
+import { changeSettings, getSettings } from "../../app/main/db/settings";
 import { denied, notifications, type Desktop } from "../../app/main/platform/notifications";
 import { moveSample, ModeMismatch } from "../../app/main/platform/sample";
 import { quitAfterClose } from "../../app/main/platform/quit";
@@ -27,6 +27,7 @@ function setup() {
   const backend = createBackend({ language: "ja" });
   clean.push(() => backend.close());
   const { db } = backend;
+  changeSettings(db, { notify: "all" }, 1);
   const time = new Date(2026, 11, 24, 9);
   const close = vi.fn();
   const desktop = {
