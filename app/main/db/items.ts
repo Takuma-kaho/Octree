@@ -4,7 +4,7 @@ import { all, one, insert, update, id, json, type Row, type Db } from ".";
 import { itemTrust } from "./access";
 import { callerTrust, weakest, type Caller } from "../policy";
 import { sendingChoice } from "./policies";
-import { copies } from "./conversations";
+import { conversation, copies } from "./conversations";
 
 function clientApp(value: unknown) {
   const app = json(value) as { kind: string; name: string } | null;
@@ -142,6 +142,7 @@ export function detail(db: Db, row: Row) {
     "SELECT * FROM requests WHERE item_id=? AND state='pending' ORDER BY created_at LIMIT 1",
     key
   );
+  const talk = conversation(db, key);
   return ItemDetail.parse({
     item,
     messages: messages(db, key),
@@ -150,9 +151,13 @@ export function detail(db: Db, row: Row) {
     proposal: proposal(db, key),
     request: request ? { ...request, answers: json(request.engine_options) } : null,
     draft: draft ?? null,
+    // カレンダーへの返事は、任せる範囲を持たない（いつも本人が決める）
     sending:
-      draft && item.sender && item.connector_id ? sendingChoice(db, item.connector_id, item.sender) : null,
+      draft && item.sender && item.connector_id && !talk?.event
+        ? sendingChoice(db, item.connector_id, item.sender)
+        : null,
     cc: copies(db, key),
+    event: talk?.event ?? null,
     decision:
       one(
         db,

@@ -7,7 +7,9 @@ export function fakeConnector(account = "me@example.com", scopes: Scope[] = []) 
     waiting: Incoming[] = [],
     closed: string[] = [],
     sent: Outgoing[] = [],
-    archived = new Map<string, boolean>();
+    archived = new Map<string, boolean>(),
+    gone: string[] = [],
+    moved: NonNullable<Fetched["events"]> = [];
   let failure: Error | null = null;
   const reply = async <T>(value: () => T): Promise<T> => {
     await Promise.resolve();
@@ -17,6 +19,7 @@ export function fakeConnector(account = "me@example.com", scopes: Scope[] = []) 
   const connector: Connector = {
     connect: (fields) => reply(() => ({ account, credential: fields, scopes })),
     scopes: () => reply(() => scopes),
+    cancel: () => {},
     fetch: (_account, { cursor, since, open, every }) =>
       reply((): Fetched => {
         const items = waiting.splice(0, 50).filter((x) => cursor || x.messages.some((m) => m.at >= since));
@@ -25,6 +28,8 @@ export function fakeConnector(account = "me@example.com", scopes: Scope[] = []) 
           cursor: String(Number(cursor ?? 0) + items.length),
           more: waiting.length > 0,
           closed: closed.splice(0).filter((id) => open.includes(id)),
+          gone: gone.splice(0),
+          events: moved.splice(0),
           wait: null
         };
       }),
@@ -60,6 +65,8 @@ export function fakeConnector(account = "me@example.com", scopes: Scope[] = []) 
       waiting.push(...items);
     },
     close: (id: string) => closed.push(id),
+    vanish: (id: string) => gone.push(id),
+    move: (id: string, event: NonNullable<Fetched["events"]>[number]["event"]) => moved.push({ id, event }),
     // null で直る
     fail: (error: Error | null) => void (failure = error)
   };
@@ -91,7 +98,8 @@ export function fakeOutside() {
     connectors: {
       gmail: fakeConnector().connector,
       slack: fakeConnector().connector,
-      github: fakeConnector().connector
+      github: fakeConnector().connector,
+      google_calendar: fakeConnector().connector
     },
     login: {
       start: () => Promise.resolve({ state: "signed_in" as const, code: null, url: null }),

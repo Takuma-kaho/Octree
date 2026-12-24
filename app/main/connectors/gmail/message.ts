@@ -51,6 +51,18 @@ export function replyTo(mail: ParsedMail, self: string[]): ReplyTo | null {
     }
   };
 }
+// 予定の招待・変更・中止・返事を運ぶメール。添えられただけの予定（METHOD:PUBLISH）は、ふつうのメール
+function invitation(mail: ParsedMail) {
+  return mail.attachments.some(
+    ({ contentType, headers, content }) =>
+      contentType === "text/calendar" &&
+      /^(?:request|cancel|reply|counter|declinecounter)$/i.test(
+        (headers.get("content-type") as { params?: Record<string, string> } | undefined)?.params?.method ??
+          /^METHOD:(\w+)/m.exec(content.toString("utf8", 0, 4000))?.[1] ??
+          ""
+      )
+  );
+}
 // Gmail が付け直したときも、送ったときの ID で見分ける
 function original(mail: ParsedMail) {
   const line = mail.headerLines.find(({ key }) => key === "x-google-original-message-id")?.line;
@@ -88,7 +100,8 @@ export async function conversation(
   const messages = [];
   let latest: ParsedMail | undefined;
   const self = [email];
-  let subject = "";
+  let subject = "",
+    planned = false;
   for (const row of rows) {
     const mail = await simpleParser(row.source ?? fail("not_found"), {
       skipHtmlToText: true,
@@ -100,6 +113,7 @@ export async function conversation(
     if (mine) self.push(from.address);
     else latest = mail;
     subject ||= mail.subject ?? "";
+    planned = invitation(mail);
     messages.push({
       id: original(mail) ?? mail.messageId ?? row.emailId ?? fail("not_found"),
       mine,
@@ -117,6 +131,7 @@ export async function conversation(
     messages,
     automatic: category || (!!latest && automatic(latest)),
     reply: latest ? replyTo(latest, self) : null,
+    ...(planned ? { calendar: true } : {}),
     change: null
   };
 }

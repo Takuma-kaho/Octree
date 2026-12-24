@@ -260,8 +260,7 @@ test("外したアカウントをつなぎ直すと、その名前が出る。�
   await openSettings(page, "apps");
   for (const [service, url] of [
     ["gmail", "https://myaccount.google.com/apppasswords"],
-    ["x", "https://developer.x.com/en/portal/dashboard"],
-    ["discord", "https://discord.com/developers/applications"]
+    ["x", "https://developer.x.com/en/portal/dashboard"]
   ] as const) {
     await page.locator('[data-st-dlg="addApp"]').click();
     await page.locator(`[data-st-connect="${service}"]`).click();

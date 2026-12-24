@@ -222,6 +222,25 @@ export const Run = z.object({
 });
 export type Run = z.infer<typeof Run>;
 
+// 招待された予定。いちばん新しい様子だけを持つ
+export const EventInfo = z.object({
+  start: Time,
+  // 終日のときは、最後の日の翌日の0時
+  end: Time,
+  all_day: z.boolean(),
+  // 場所か、オンライン会議の名前
+  place: z.string().nullable(),
+  // 本人と主催者のほかに招かれた人
+  guests: z.number().int(),
+  repeats: z.boolean(),
+  // 時間が変わったとき、前の時間
+  before: z.object({ start: Time, end: Time }).nullable(),
+  cancelled: z.boolean(),
+  // その日の、ほかの予定（早い順）
+  day: z.array(z.object({ title: z.string(), start: Time, end: Time, overlaps: z.boolean() }))
+});
+export type EventInfo = z.infer<typeof EventInfo>;
+
 export const ItemDetail = z.object({
   item: ItemSummary,
   messages: z.array(Message),
@@ -249,6 +268,8 @@ export const ItemDetail = z.object({
     })
     .nullable()
     .default(null),
+  // カレンダーの招待のとき
+  event: EventInfo.nullable().default(null),
   pins: z.array(Pin),
   ask: z.object({
     // 相談役が読むものと、すぐ聞ける質問

@@ -32,6 +32,7 @@ const a = { account: "me", credential: { token: "fake" } };
 const out: Outgoing = {
   kind: "comment",
   action: null,
+  rsvp: null,
   key: "abc",
   thread: "org/repo#5",
   to: [],

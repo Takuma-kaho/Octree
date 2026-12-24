@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { Priority, type Engine } from "@shared/codes";
 import { expand } from "../git";
 import { OPS } from "@shared/ops";
-import type { Incoming, Sorted } from "../connectors/types";
+import type { EventInfo } from "@shared/model/item";
+import type { Incoming, Rsvp, Sorted } from "../connectors/types";
 import { all, id, insert, one, run, update, type Db } from "../db";
 import { authorize } from "../db/access";
 import { saveDraft } from "../db/items";
@@ -57,6 +58,26 @@ export function matchRules(
   };
 }
 
+// 招待：空いていれば出席をすすめ、重なっていれば別の時間のお願いを先に出す。お願いの文がなければ、どれもすすめない
+function answers({ cancelled, before, day }: EventInfo, draft: boolean): Answer[] {
+  if (cancelled) return [];
+  const busy = day.some((e) => e.overlaps);
+  const list: Answer[] = [
+    { label: before ? "Still attend" : "Attend", rsvp: "accepted", result: "Accepted" },
+    { label: "Decline", rsvp: "declined", result: "Declined" }
+  ];
+  if (draft) list.unshift({ label: "Ask for another time", rsvp: "tentative", result: "" });
+  else list.push({ label: "Maybe", rsvp: "tentative", result: "Answered maybe" });
+  return list.map((a, i) => ({ ...a, best: !i && (draft || !busy) }));
+}
+interface Answer {
+  label: string;
+  rsvp: Rsvp;
+  // 空なら、下書きを送る
+  result: string;
+  best?: boolean;
+}
+
 export function prepareReply(
   ctx: Context,
   item_id: string,
@@ -64,7 +85,8 @@ export function prepareReply(
   engine: Engine | null,
   label: string,
   canReply = true,
-  review = false
+  review = false,
+  event: EventInfo | null = null
 ) {
   const { db, now } = ctx,
     item = getItem(db, item_id);
@@ -90,7 +112,13 @@ export function prepareReply(
   const proposal_id = id("prp");
   insert(db, "proposals", { id: proposal_id, item_id, question: item.title, state: "open", created_at: now });
   let seq = 0;
-  function option(label: string, next_kind: string, result_text: string, action: string | null = null) {
+  function option(
+    label: string,
+    next_kind: string,
+    result_text: string,
+    action: string | null = null,
+    answer: Answer | null = null
+  ) {
     insert(db, "options", {
       id: id("opt"),
       proposal_id,
@@ -99,18 +127,24 @@ export function prepareReply(
       next_kind,
       result_text,
       action,
+      rsvp: answer?.rsvp ?? null,
       next_state: result_text ? "done" : "needs_decision",
-      recommended: seq === 1 && !action,
+      recommended: answer ? !!answer.best : seq === 1 && !action,
       connector_id: item.connector_id
     });
   }
-  if (!canReply) option("Mark done", "other", "Marked done");
+  if (!canReply || event?.cancelled) option("Mark done", "other", "Marked done");
+  else if (event)
+    for (const a of answers(event, hasDraft))
+      option(a.label, a.result ? "comment" : "send_reply", a.result || "Sent to " + item.sender, null, a);
   else {
     if (hasDraft) option(label, "send_reply", "Sent to " + item.sender);
     if (review) option("Approve", "comment", "Approved", "approve");
     option("Write it myself", "other", "");
   }
-  update(db, "items", item_id, { prep: hasDraft ? "drafted" : review && canReply ? "proposed" : "none" });
+  update(db, "items", item_id, {
+    prep: hasDraft ? "drafted" : (review || event) && canReply ? "proposed" : "none"
+  });
   return drafted;
 }
 
@@ -190,7 +224,7 @@ export function applySorted(ctx: Context, item_id: string, incoming: Incoming, s
       ? "fyi"
       : incoming.kind === "review"
         ? "review_needed"
-        : incoming.kind === "ci" || !incoming.reply
+        : incoming.kind === "ci" || incoming.event || !incoming.reply
           ? "decision_needed"
           : "reply_needed";
   let project_id = item.project_id;
@@ -208,7 +242,9 @@ export function applySorted(ctx: Context, item_id: string, incoming: Incoming, s
       null;
   }
   update(db, "items", item_id, {
-    ai_line: sorted?.line ?? null,
+    ai_line:
+      sorted?.line ??
+      (incoming.event?.cancelled ? "Cancelled" : incoming.event?.before ? "The time changed" : null),
     reason,
     project_id,
     ...(item.priority_source === "ai" && (priority || sorted)
@@ -224,8 +260,19 @@ export function applySorted(ctx: Context, item_id: string, incoming: Incoming, s
       : item.source === "slack" && channel?.startsWith("#")
         ? "Reply in " + channel
         : "Send reply";
-  const body = sorted?.draft?.trim() || null;
-  const drafted = prepareReply(ctx, item_id, body, engine, label, !!incoming.reply, review);
+  // 招待への文は、ほかの予定と重なっていて、別の時間をお願いするときだけ
+  const wanted = !incoming.event || incoming.event.day.some((e) => e.overlaps);
+  const body = (wanted && sorted?.draft?.trim()) || null;
+  const drafted = prepareReply(
+    ctx,
+    item_id,
+    body,
+    engine,
+    incoming.event ? "Ask" : label,
+    !!incoming.reply,
+    review,
+    incoming.event
+  );
   if (hide && item.state !== "hidden") {
     update(db, "items", item_id, { state: "hidden", state_changed_at: now, unread: false });
     insert(db, "decisions", {
@@ -243,6 +290,7 @@ export function applySorted(ctx: Context, item_id: string, incoming: Incoming, s
     sorted?.routine &&
     sorted.need === "reply" &&
     !review &&
+    !incoming.event &&
     !incoming.automatic &&
     incoming.messages.at(-1)?.mine === false &&
     delegate(ctx, item_id, body, engine, sorted.model ?? settings.default_model.model)

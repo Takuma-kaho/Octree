@@ -83,16 +83,7 @@ export const RuleKind = z.enum(["hide", "priority", "recommendation"]);
 export const RuleSource = z.enum(["hide_reason", "priority_change", "decision_history", "written"]);
 
 // ---------- 9章 つながる先 ----------
-export const Service = z.enum([
-  "gmail",
-  "slack",
-  "x",
-  "github",
-  "google_calendar",
-  "notion",
-  "linear",
-  "discord"
-]);
+export const Service = z.enum(["gmail", "slack", "x", "github", "google_calendar", "notion", "linear"]);
 export const ConnectorState = z.enum(["connected", "paused", "expired", "disconnected", "error"]);
 export const Feed = z.enum(["reply", "mentions", "mine", "invites", "assigned", "all", "off"]);
 export const ConnectMethod = z.enum(["cli_login", "browser_login", "app_password", "api_key"]);

@@ -36,6 +36,7 @@ const a = { account: "team.slack.com", credential: { token: "xoxp-test", user: "
 const out: Outgoing = {
   kind: "send_reply",
   action: null,
+  rsvp: null,
   key: "abc",
   thread: "C1:1",
   to: [],

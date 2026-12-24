@@ -18,7 +18,7 @@ export function matchArrival(db: Db, item: string) {
     if (!condition) continue;
     if (
       text.includes(condition) ||
-      (/写真/.test(condition) && /写真/.test(text) && !/(GitHub|Slack|Discord)/i.test(condition))
+      (/写真/.test(condition) && /写真/.test(text) && !/(GitHub|Slack)/i.test(condition))
     )
       insert(db, "demo_matches", { id: id("match"), automation_id: job.id, item_id: item });
   }

@@ -10,8 +10,12 @@ export const CONNECT_FIELDS = {
     { name: "api_key", secret: true },
     { name: "api_secret", secret: true }
   ],
-  discord: [{ name: "bot_token", secret: true }],
   slack: [{ name: "token", secret: true }],
+  // 自分用の鍵（Google の Personal mode）。このあと、ブラウザで許可する
+  google_calendar: [
+    { name: "client_id", secret: false },
+    { name: "client_secret", secret: true }
+  ],
   // 手元の gh がないときだけ
   github: [{ name: "token", secret: true }]
 } as const satisfies Partial<Record<Service, readonly { name: string; secret: boolean }[]>>;
@@ -24,8 +28,7 @@ export const CONNECT_METHOD: Record<Service, ConnectMethod> = {
   github: "cli_login",
   google_calendar: "browser_login",
   notion: "browser_login",
-  linear: "browser_login",
-  discord: "api_key"
+  linear: "browser_login"
 };
 
 // 自分用の Slack アプリを、中身を入れたまま作り始めるページ。会話を読み、本人として返すための許可だけを求める
@@ -54,6 +57,9 @@ export const SLACK_APP_URL =
       settings: { org_deploy_enabled: false, socket_mode_enabled: false, token_rotation_enabled: false }
     })
   );
+// 自分のアカウントだけで使う鍵を作るページ。審査は要らない
+export const GOOGLE_CLIENT_URL = "https://console.cloud.google.com/auth/overview/personal?clientType=desktop";
+export const GOOGLE_API_URL = "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com";
 export const GITHUB_TOKEN_URL = "https://github.com/settings/tokens/new?scopes=repo&description=Octree";
 
 // 人に送るものを、元に戻せる時間（承認制御設計 5章）

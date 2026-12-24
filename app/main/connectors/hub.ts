@@ -8,7 +8,7 @@ import { services } from "../ops/services";
 import { fail, Failure, required, type Context } from "../ops/context";
 import { reviewWaiting } from "../ops/outbox";
 import { account, delay, expire, notify, refreshScopes } from "./accounts";
-import { intake, needsSort, resolved } from "./intake";
+import { intake, needsSort, refreshEvent, resolved } from "./intake";
 import { lookup } from "./lookup";
 import { matchRules } from "../ops/sorting";
 import { isLiveService, RateLimited, type Sorted, type LiveService } from "./types";
@@ -24,7 +24,7 @@ export interface Prepared {
   selectedPath?: string;
   repos?: Repo[];
   connected?: Connected;
-  hits?: (Hit & { connector_id: string; service: "gmail" | "slack" | "github" })[];
+  hits?: (Hit & { connector_id: string; service: LiveService })[];
   conversation?: Incoming;
   login?: { state: "signed_in" | "waiting" | "unavailable"; code: string | null; url: string | null };
 }
@@ -138,8 +138,17 @@ export function createHub(options: {
         });
         valid();
         wait = Math.max(wait, page.wait ?? 0);
+        // 招待のメールは、同じアカウントのカレンダーをつないでいれば、そちらに出るものにまとめる
+        const planned = !!one(
+          db,
+          "SELECT 1 FROM connectors WHERE service='google_calendar' AND state='connected' AND enabled AND feed!='off' AND lower(account_label)=lower(?)",
+          String(c.account_label)
+        );
         const items = page.items.filter(
-          (x) => x.messages.length && (every || x.messages.at(-1)?.mine || feed === "all" || !x.automatic)
+          (x) =>
+            x.messages.length &&
+            !(x.calendar && planned) &&
+            (every || x.messages.at(-1)?.mine || feed === "all" || !x.automatic)
         );
         for (let i = 0; i < items.length; i += 10) {
           valid();
@@ -168,6 +177,8 @@ export function createHub(options: {
           for (const x of batch) {
             valid();
             let result = results.get(x.id) ?? null;
+            // 招待は、いつも本人が決める
+            if (x.event && result) result = { ...result, need: "decision", routine: false };
             const matches = result?.automation_ids?.filter((id) => allowed.has(id)) ?? [];
             if ((x.aside || (x.automatic && feed !== "all")) && !matches.length && !x.messages.at(-1)?.mine)
               continue;
@@ -216,13 +227,17 @@ export function createHub(options: {
               ctx,
               key,
               remote,
-              service === "slack" || page.items.some((x) => x.id === remote && x.messages.at(-1)?.mine)
+              service === "slack" ||
+                service === "google_calendar" ||
+                page.items.some((x) => x.id === remote && x.messages.at(-1)?.mine)
                 ? "replied"
                 : service === "gmail"
                   ? "archived"
                   : "closed"
             )
           );
+        for (const remote of page.gone ?? []) write((ctx) => resolved(ctx, key, remote, "closed"));
+        for (const { id, event } of page.events ?? []) write((ctx) => refreshEvent(ctx, key, id, event));
         if (page.more && page.cursor === cursor) fail("busy");
         cursor = page.cursor;
         if (!initial || !page.more)
@@ -346,7 +361,7 @@ export function createHub(options: {
   async function connect(service: LiveService, method: string, input: Record<string, string>) {
     const fields: Record<string, string> = {};
     if (service === "github" && method === "browser_login") await outside.login.finished();
-    else if (method === "api_key" || method === "app_password") {
+    else if (method === "api_key" || method === "app_password" || service === "google_calendar") {
       if (method !== CONNECT_METHOD[service] && !(service === "github" && method === "api_key"))
         fail("invalid_request");
       for (const { name } of CONNECT_FIELDS[service]) {
@@ -393,6 +408,7 @@ export function createHub(options: {
   }
   function stopLogin() {
     outside.login.stop();
+    for (const c of Object.values(outside.connectors)) c.cancel?.();
   }
   function shutdown() {
     stopLogin();

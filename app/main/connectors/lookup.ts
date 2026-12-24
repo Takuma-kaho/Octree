@@ -59,7 +59,7 @@ export function lookup(
     if (
       one(
         db,
-        "SELECT 1 FROM connectors WHERE state='connected' AND service IN ('gmail','github','slack') AND (? IS NULL OR service=?)",
+        "SELECT 1 FROM connectors WHERE state='connected' AND service IN ('gmail','github','slack','google_calendar') AND (? IS NULL OR service=?)",
         service ?? null,
         service ?? null
       )

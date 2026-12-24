@@ -385,6 +385,7 @@ export const aiHandlers: Operations<keyof typeof aiOps> = {
   draft_message(ctx, { connector_id, to, subject, body }) {
     const { db, now, caller } = ctx;
     const { service } = agentConnector(db, connector_id);
+    if (service === "google_calendar") fail("invalid_request", "Use Gmail or Slack to write to someone.");
     if (/[\r\n\0]/.test(to + (subject ?? "")) || /[\u202a-\u202e\u2066-\u2069]/u.test(to))
       fail("invalid_request");
     const item_id = id("itm");

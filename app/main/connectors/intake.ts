@@ -3,6 +3,7 @@ import { sourceName } from "../db/search";
 import { attachIncoming } from "../ops/attachments";
 import { changed, getItem, type Context } from "../ops/context";
 import { applySorted, matchRules } from "../ops/sorting";
+import type { EventInfo } from "@shared/model/item";
 import type { Incoming, IncomingMessage, LiveService, Sorted } from "./types";
 
 function color(name: string) {
@@ -61,6 +62,23 @@ export function needsSort(db: Db, key: string, service: LiveService, x: Incoming
   )
     return false;
   return !x.messages.at(-1)?.mine && !matchRules(db, x, key, service).hide;
+}
+
+// その日のほかの予定が動いただけのとき。並べ直したり、知らせたりはしない
+export function refreshEvent(ctx: Context, key: string, remote: string, event: EventInfo) {
+  const { db } = ctx,
+    value = JSON.stringify(event);
+  const row = one(
+    db,
+    `SELECT i.id FROM items i JOIN conversations t ON t.item_id=i.id
+    WHERE i.connector_id=? AND i.external_id=? AND i.deleted_at IS NULL AND i.state='needs_decision' AND t.event IS NOT ?`,
+    key,
+    remote,
+    value
+  );
+  if (!row) return;
+  run(db, "UPDATE conversations SET event=? WHERE item_id=?", value, String(row.id));
+  changed(ctx, String(row.id), true);
 }
 
 export function resolved(ctx: Context, key: string, remote: string, how: "replied" | "archived" | "closed") {
@@ -162,10 +180,11 @@ export function intake(
     });
   run(
     db,
-    "UPDATE conversations SET url=?,subject=?,reply=?,attempts=0,retry_at=0 WHERE item_id=?",
+    "UPDATE conversations SET url=?,subject=?,reply=?,event=?,attempts=0,retry_at=0 WHERE item_id=?",
     x.url,
     x.title,
     x.reply ? JSON.stringify(x.reply) : null,
+    x.event ? JSON.stringify({ ...x.event, free: undefined }) : null,
     item
   );
   if (pending(db, item)) {

@@ -49,9 +49,9 @@ export function liveSender(db: Db, outside: Outside): Sender {
     );
     const { service, auth } = account(db, String(send.connector_id));
     const data = payload.parse(json(send.payload));
-    const action = data.option_id
-      ? one(db, "SELECT action FROM options WHERE id=?", data.option_id)?.action
-      : null;
+    const option = data.option_id
+      ? one(db, "SELECT action,rsvp FROM options WHERE id=?", data.option_id)
+      : undefined;
     const item = String(send.item_id);
     const views = replyViews(db, item, data.attachments);
     if (views.length !== data.attachments.length) fail("send_failed");
@@ -59,7 +59,8 @@ export function liveSender(db: Db, outside: Outside): Sender {
       key,
       ...target.parse(json(send.destination)),
       kind: z.enum(["send_reply", "post", "comment", "merge"]).parse(send.kind),
-      action: action === "approve" ? "approve" : null,
+      action: option?.action === "approve" ? "approve" : null,
+      rsvp: z.enum(["accepted", "declined", "tentative"]).nullish().parse(option?.rsvp) ?? null,
       body: data.body,
       files: views.map((v) => {
         if (!v.src?.startsWith("file:")) fail("send_failed");
