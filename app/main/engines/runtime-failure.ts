@@ -44,6 +44,15 @@ export function failure(ctx: Context, s: Stream, problem: Problem) {
       });
     return { title: "Folder not found", line: folder || "This project has no folder.", actions };
   }
+  if (current.engine === "opencode" && (code === "auth_expired" || current.state === "signed_out")) {
+    retry();
+    handoff();
+    return {
+      title: "You’re signed out of " + name,
+      line: "Run opencode auth login in Terminal, then try again.",
+      actions
+    };
+  }
   if (code === "auth_expired" || code === "not_connected" || current.state === "signed_out") {
     actions.push({ label: "Sign in and continue", recovery: { kind: "sign_in", engine: current.engine } });
     handoff();

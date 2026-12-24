@@ -127,7 +127,7 @@ export function notifications(db: Db, desktop: Desktop, clock = Date.now) {
     if (next.engine)
       notice.subtitle = STOPPED[COLS.indexOf(prefs.language)]!.replace(
         "{x}",
-        next.engine === "codex" ? "Codex" : "Claude Code"
+        next.engine === "codex" ? "Codex" : next.engine === "opencode" ? "OpenCode" : "Claude Code"
       );
     visible.set(id, desktop.show(notice, id));
   }

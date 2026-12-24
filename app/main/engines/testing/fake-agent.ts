@@ -50,7 +50,7 @@ function text(text: string) {
   update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
 }
 const configOptions = Object.entries({
-  mode: ["agent", "read-only", "default", "acceptEdits"],
+  mode: ["agent", "read-only", "default", "acceptEdits", "build"],
   model: ["small", "large"],
   reasoning_effort: ["low", "high"],
   "fast-mode": ["off", "fast"]

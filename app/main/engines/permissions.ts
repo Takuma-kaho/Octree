@@ -43,7 +43,7 @@ function matches(saved: Scope, next: Scope) {
 // 題や道具に渡す引数で、別のサーバーを名乗れないようにする
 function mcp(engine: SessionStart["engine"], call: ToolCallUpdate) {
   const input = fields(call.rawInput);
-  if (engine === "claude_code") {
+  if (engine !== "codex") {
     const name = call.name ?? fields(call._meta?.claudeCode).toolName;
     const match = typeof name === "string" && /^mcp__(.+)__(.+)$/.exec(name);
     if (match && match[1] && match[2]) return { server: match[1], tool: match[2] };
@@ -94,7 +94,7 @@ export class Permissions {
     let scope: Scope | undefined;
     let kind: RequestKind = "tool";
     if (remote) {
-      const args = this.start.engine === "claude_code" ? input : fields(input.arguments);
+      const args = this.start.engine === "codex" ? fields(input.arguments) : input;
       const browser = remote.tool && browserAction(remote.server, remote.tool, args);
       if (browser) {
         tool.browser = browser;
@@ -105,6 +105,8 @@ export class Permissions {
     } else if (tool.kind === "edit") {
       kind = "file_change";
       scope = { type: "edit" };
+      // OpenCode は、許してある変更も聞いてくる（opencode.ts）
+      if (this.start.engine === "opencode" && this.start.permission !== "ask") return select(once);
     } else if (tool.kind === "fetch" || input.url) {
       kind = "network";
     } else if (tool.kind === "execute" && tool.command) {

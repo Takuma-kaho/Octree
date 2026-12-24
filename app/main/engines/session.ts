@@ -9,6 +9,7 @@ import type {
   McpServer
 } from "@agentclientprotocol/sdk/unstable";
 import { Effort } from "@shared/codes";
+import { OPENCODE_EFFORTS } from "./opencode";
 import type { EngineProbe, McpEntry, SessionStart } from "./types";
 
 function server(entry: McpEntry): McpServer {
@@ -78,9 +79,12 @@ async function configure(
   // モデルの変更後に許可を確定。厳しい側にも設定できないときは始めない
   const config = option(options, "mode");
   const modes =
-    start.engine === "claude_code"
-      ? ["default", "acceptEdits", "auto", "bypassPermissions"]
-      : ["read-only", "workspace-write", "agent", "agent-full-access"];
+    start.engine === "opencode"
+      ? // 許可は、起動のときに渡してある
+        ["build"]
+      : start.engine === "claude_code"
+        ? ["default", "acceptEdits", "auto", "bypassPermissions"]
+        : ["read-only", "workspace-write", "agent", "agent-full-access"];
   const level = start.purpose === "ask" ? 0 : { ask: 0, edits: 1, auto: 2, full: 3 }[start.permission];
   for (const mode of modes.slice(0, level + 1).reverse()) {
     try {
@@ -161,6 +165,14 @@ export async function inspect(agent: ClientContext, cwd: string, probe: EnginePr
     const result = Effort.safeParse(o.value);
     return result.success ? [result.data] : [];
   });
+  if (probe.engine === "opencode") {
+    probe.efforts = OPENCODE_EFFORTS;
+    // サインインの状態は返さない。使えるモデルがなければ、まだ何もつながっていない
+    if (!probe.models.length) {
+      probe.state = "signed_out";
+      return;
+    }
+  }
   probe.state = "available";
   const quota = await agent.request("quota/status", {}).catch(() => null);
   probe.usage =

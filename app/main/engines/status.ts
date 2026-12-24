@@ -7,9 +7,10 @@ import { engines, mcpLists } from "../db/world";
 import { publish } from "../events";
 import type { EngineHost, EngineProbe, FoundServer, ProviderAction } from "./types";
 
-const INSTALL: Partial<Record<Engine, string>> = {
+const INSTALL: Record<Engine, string> = {
   claude_code: "curl -fsSL https://claude.ai/install.sh | bash",
-  codex: "npm install -g @openai/codex"
+  codex: "npm install -g @openai/codex",
+  opencode: "curl -fsSL https://opencode.ai/install | bash"
 };
 const WINDOWS: Record<string, string> = { PT5H: "Every 5 hours", P7D: "This week" };
 // 訳の表にある形にする
@@ -34,8 +35,20 @@ export function createStatus(
     const events: OctreeEvent[] = [],
       now = clock();
     transaction(db, () => {
-      const row = one(db, "SELECT id,latest_version FROM agents WHERE engine=?", p.engine);
-      if (!row) return;
+      const find = () => one(db, "SELECT id,latest_version FROM agents WHERE engine=?", p.engine);
+      // あとから対応したエンジンは、はじめて調べたときに表へ足す
+      if (!find())
+        insert(db, "agents", {
+          id: id("agt"),
+          engine: p.engine,
+          state: "not_installed",
+          enabled: true,
+          models: [],
+          hidden_models: [],
+          efforts: [],
+          usage: []
+        });
+      const row = find()!;
       const candidate = latest ?? row.latest_version;
       const newer =
         typeof candidate === "string" &&
@@ -49,7 +62,7 @@ export function createStatus(
         latest_version: newer ?? p.version,
         account: p.account,
         plan_label: p.plan,
-        install_command: INSTALL[p.engine] ?? null,
+        install_command: INSTALL[p.engine],
         checked_at: now,
         // サインアウト中は取れない。前に分かったものを残す
         ...(p.models.length ? { models: p.models, efforts: p.efforts } : {}),
@@ -126,7 +139,7 @@ export function createStatus(
   async function refresh() {
     const lists = new Map<Engine, FoundServer[]>();
     await Promise.all(
-      (["claude_code", "codex"] as const).map(async (engine) => {
+      (["claude_code", "codex", "opencode"] as const).map(async (engine) => {
         const probe = await host.probe(engine);
         if (!db.isOpen) return;
         save(probe);

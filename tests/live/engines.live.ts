@@ -12,7 +12,7 @@ import type { OctreeEvent } from "@shared/events";
 import type { OpInput, OpName, OpOutput } from "@shared/ops";
 import { openLive } from "../../app/main/live";
 
-const CHEAP = { claude_code: /haiku/i, codex: /luna|mini/i, opencode: /./ };
+const CHEAP = { claude_code: /haiku/i, codex: /luna|mini/i, opencode: /big-pickle/i };
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 it.each((process.env["OCTREE_LIVE"] ?? "").split(",").filter(Boolean) as Engine[])(

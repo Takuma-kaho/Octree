@@ -26,16 +26,26 @@ export function providerCli(options: HostOptions, signal: AbortSignal) {
   }
   return {
     async operate(engine: Engine, action: ProviderAction) {
+      // OpenCode のサインインは、相手を選ぶ画面がターミナルに出る
+      if (engine === "opencode" && action !== "update_engine") throw Error("agent_unavailable");
       const auth = action === "sign_in_engine" ? "login" : "logout";
       await invoke(
         engine,
-        action === "update_engine" ? ["update"] : engine === "claude_code" ? ["auth", auth] : [auth],
+        action === "update_engine"
+          ? [engine === "opencode" ? "upgrade" : "update"]
+          : engine === "claude_code"
+            ? ["auth", auth]
+            : [auth],
         600000
       );
     },
     async latest(engine: Engine) {
-      if (options.adapter || engine === "opencode") return null;
-      const pkg = engine === "claude_code" ? "@anthropic-ai%2fclaude-code" : "@openai%2fcodex";
+      if (options.adapter) return null;
+      const pkg = {
+        claude_code: "@anthropic-ai%2fclaude-code",
+        codex: "@openai%2fcodex",
+        opencode: "opencode-ai"
+      }[engine];
       const response = await fetch("https://registry.npmjs.org/" + pkg + "/latest", {
         redirect: "error",
         signal: AbortSignal.any([signal, AbortSignal.timeout(8000)])
@@ -45,6 +55,7 @@ export function providerCli(options: HostOptions, signal: AbortSignal) {
       return typeof version === "string" && /^\d+\.\d+\.\d+$/.test(version) ? version : null;
     },
     async discover(engine: Engine) {
+      if (engine === "opencode") return discovered(engine, await invoke(engine, ["debug", "config"], 20000));
       const args = ["mcp", "list"];
       if (engine === "codex") args.push("--json");
       return discovered(engine, await invoke(engine, args, 20000));
@@ -72,7 +83,12 @@ export function discovered(engine: Engine, output: string) {
       found.push({ name, address: value, local: true });
     }
   }
-  if (engine === "codex") {
+  if (engine === "opencode") {
+    for (const [name, entry] of Object.entries(fields(fields(JSON.parse(output)).mcp))) {
+      const { url, command } = fields(entry);
+      add(name, url ?? (Array.isArray(command) ? command.join(" ") : null));
+    }
+  } else if (engine === "codex") {
     const list: unknown = JSON.parse(output);
     if (!Array.isArray(list)) throw Error("invalid_request");
     for (const entry of list) {
