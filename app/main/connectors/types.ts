@@ -166,6 +166,8 @@ export interface SortRequest {
   incoming: Incoming;
 }
 export interface Sorted {
+  engine?: import("@shared/codes").Engine;
+  model?: string;
   // none は、本人が見なくてよいもの
   need: "reply" | "decision" | "review" | "fyi" | "none";
   // 一覧に出す一言
