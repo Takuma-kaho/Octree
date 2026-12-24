@@ -1,0 +1,188 @@
+// つながる先とのつなぎの約束（段階4の実装計画 3章）
+// - 部品（gmail・slack・github）は、データベースも案件も知らない。取り込み・仕分け・送信の側は、サービスごとの違いを知らない
+// - 鍵は、呼ばれるたびに渡される。部品は、ログ・エラー・返す値に、鍵も本文も入れない
+// - 失敗は Failure（ops/context）で投げる：auth_expired（鍵が効かない）、not_connected（網につながらない）、
+//   rate_limited（RateLimited で、いつまで待つかも）、timeout、send_failed（受け取りを断られたのが確かなときだけ）、not_found
+import type { Feed, NextKind, Service } from "@shared/codes";
+import type { ArtifactContent } from "@shared/model/artifact";
+import { Failure } from "../ops/context";
+
+export type LiveService = Extract<Service, "gmail" | "slack" | "github">;
+export const LIVE_SERVICES = ["gmail", "slack", "github"] as const satisfies readonly LiveService[];
+export const isLiveService = (service: string): service is LiveService =>
+  (LIVE_SERVICES as readonly string[]).includes(service);
+
+// secrets/ に置くもの。GitHub で手元の gh を使うときは空（使うたびに gh から受け取る）
+export type Credential = Record<string, string>;
+export interface Scope {
+  // サービスの中の ID（ラベル、チャンネル、リポジトリ）。Slack の DM は "dm"
+  id: string;
+  name: string;
+  // つないだ直後に選んでおくか
+  selected: boolean;
+}
+export interface Connected {
+  account: string;
+  credential: Credential;
+  scopes: Scope[];
+}
+export interface Person {
+  name: string;
+  // メールアドレス、Slack のユーザーID、GitHub のログイン名
+  address: string;
+}
+export interface IncomingFile {
+  name: string;
+  mime: string;
+  data: Buffer;
+}
+export interface IncomingMessage {
+  id: string;
+  from: Person;
+  // 本人が書いたもの
+  mine: boolean;
+  // 文字だけにしたもの。前の人の文の引用は外す
+  body: string;
+  at: number;
+  files: IncomingFile[];
+}
+// 返すときに要るもの。取り込んだときに残し、送るときにそのまま渡す（メールの References など）
+export interface ReplyTo {
+  to: Person[];
+  cc: Person[];
+  meta: Record<string, string>;
+}
+// 1つの会話（メールのスレッド、Slack のスレッドか DM、PR や Issue）
+export interface Incoming {
+  id: string;
+  scope: string | null;
+  title: string;
+  // 元のアプリで開く住所。https だけ
+  url: string | null;
+  kind: "message" | "mention" | "review" | "ci" | "notice";
+  // 人が書いていないもの（お知らせ、メルマガ、no-reply）
+  automatic: boolean;
+  // 古い順。本人のものも入る
+  messages: IncomingMessage[];
+  // 返せないもの（失敗した CI など）は null
+  reply: ReplyTo | null;
+  // PR の差分
+  change: Extract<ArtifactContent, { kind: "code_change" }> | null;
+}
+export interface FetchRequest {
+  feed: Feed;
+  // 選んでいる範囲。null なら全部
+  scopes: string[] | null;
+  // 前に返したもの。はじめは null で、そのときは since より新しいものだけ
+  cursor: string | null;
+  since: number;
+  // まだ片づいていない会話。よそで片づいたか（本人が返した、アーカイブした）を調べる
+  open: string[];
+}
+export interface Fetched {
+  // 1回に50件まで。残りがあれば more にして、cursor は渡したところまで進める
+  items: Incoming[];
+  cursor: string;
+  more: boolean;
+  // open のうち、よそで片づいたもの
+  closed: string[];
+  // 次に聞いてよいまでの時間（相手が決めているとき）
+  wait: number | null;
+}
+export interface Outgoing {
+  // 同じ鍵のものは1回だけ届く。lookup で見分けられる形で、送るものに付ける
+  key: string;
+  kind: Extract<NextKind, "send_reply" | "post" | "comment" | "merge">;
+  action: "approve" | null;
+  // 返す会話。新しく送るときは null
+  thread: string | null;
+  to: Person[];
+  cc: Person[];
+  subject: string | null;
+  body: string;
+  meta: Record<string, string>;
+  files: IncomingFile[];
+}
+export interface Hit {
+  id: string;
+  title: string;
+  from: string;
+  excerpt: string;
+  at: number;
+  url: string | null;
+}
+export interface Account {
+  account: string;
+  credential: Credential;
+}
+export interface Connector {
+  // 欄に入れたものを確かめる。GitHub は fields が空なら手元の gh を使う
+  connect(fields: Record<string, string>): Promise<Connected>;
+  scopes(account: Account): Promise<Scope[]>;
+  fetch(account: Account, request: FetchRequest): Promise<Fetched>;
+  search(account: Account, query: string, limit: number): Promise<Hit[]>;
+  read(account: Account, id: string): Promise<Incoming>;
+  // 前に送れていれば、そのID。届いていないことが確かなときだけ null
+  lookup(account: Account, out: Outgoing): Promise<string | null>;
+  send(account: Account, out: Outgoing): Promise<string>;
+  // 受信トレイから出す・戻す（Gmail だけ）
+  archive?(account: Account, id: string, archived: boolean): Promise<void>;
+  // つなぎっぱなしのものを閉じる
+  close?(account?: Account): Promise<void>;
+}
+export type Connectors = Record<LiveService, Connector>;
+
+// 手元の gh でのログイン（connectors/github/login）
+export interface GithubLogin {
+  // 待っているあいだにもう一度呼ばれたら、同じコードを返す
+  start(): Promise<{
+    state: "signed_in" | "waiting" | "unavailable";
+    code: string | null;
+    url: string | null;
+  }>;
+  // 本人が GitHub で許すまで待つ
+  finished(): Promise<void>;
+  stop(): void;
+}
+export interface Outside {
+  connectors: Connectors;
+  login: GithubLogin;
+}
+
+export class RateLimited extends Failure {
+  constructor(
+    // UTC のミリ秒。相手が言わなければ null
+    readonly until: number | null
+  ) {
+    super("rate_limited", "Wait until the account can refresh.");
+  }
+}
+
+// 仕分け（engines/sorter）。取り込んだ会話を、エンジンに読ませて分ける
+export interface SortRequest {
+  connector_id?: string;
+  // 呼ぶ側が決めた目印。答えを結び付けるため
+  key: string;
+  service: LiveService;
+  incoming: Incoming;
+}
+export interface Sorted {
+  engine?: import("@shared/codes").Engine;
+  model?: string;
+  // none は、本人が見なくてよいもの
+  need: "reply" | "decision" | "review" | "fyi" | "none";
+  // 一覧に出す一言
+  line: string | null;
+  priority: "urgent" | "high" | "medium" | "low";
+  project_id: string | null;
+  draft: string | null;
+  // 任せた相手への返事として、聞かずに送ってよい中身か（送るかどうかは policy が決める）
+  routine: boolean;
+  // 当たった決まり
+  rule_ids: string[];
+}
+export interface Sorter {
+  // 答えが出なかったものは入れない。呼ぶ側は、仕分けなしで並べる
+  sort(requests: SortRequest[]): Promise<Map<string, Sorted>>;
+  close(): Promise<void>;
+}

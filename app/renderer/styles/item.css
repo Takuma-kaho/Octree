@@ -193,9 +193,9 @@
 .itm-toast { position: relative; width: 260px; padding: 10px 12px 12px; overflow: hidden; border: 1px solid var(--hair); border-radius: 12px; background: var(--popover); box-shadow: var(--pop-shadow); animation: itm-pop .2s var(--ease) both; }
 .itm-toast b { display: block; overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 /* 題ではなく文を出すとき。相手の名前が長くても、どうなるかまで読めるように折り返す */
-.itm-toast.is-line b { white-space: normal; }
+.itm-toast.is-line b { white-space: normal; overflow-wrap: anywhere; }
 .itm-toast .tr { display: flex; align-items: center; gap: 8px; margin-top: 3px; color: var(--muted); font-size: 13.5px; }
-.itm-toast .tr button { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+.itm-toast .tr button { display: flex; flex: none; align-items: center; gap: 5px; color: var(--muted); white-space: nowrap; }
 .itm-toast .tr button:hover { color: var(--fg); }
 .itm-toast .line { position: absolute; bottom: 0; left: 0; height: 2px; background: var(--accent); animation: itm-shrink 4s linear both; }
 @keyframes itm-shrink { from { width: 100%; } to { width: 0; } }
@@ -683,3 +683,9 @@ button.pane-chip svg { width: 13px; height: 13px; fill: none; stroke: currentCol
 .pane-canvas:has(> .pv-page) .pane-pin[hidden] { display: none; }
 .pane-h:has(+ .pane-body .pv-page) .pane-chip { max-width: 150px; overflow: hidden; }
 .pane-h:has(+ .pane-body .pv-page) .pane-pagemenu button { max-width: 240px; overflow: hidden; white-space: nowrap; }
+
+.itm-cc { padding: 8px 14px 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.itm-cc button { max-width: 100%; margin-right: 4px; padding: 1px 7px; border-radius: 6px; color: var(--fg); font: inherit; white-space: normal; }
+.itm-cc button:enabled:hover { background: var(--hover); }
+.itm-cc button[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
+.itm-replywrap .itm-cc { max-height: 20vh; overflow: auto; padding: 0 0 6px; }

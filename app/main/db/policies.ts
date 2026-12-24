@@ -44,7 +44,14 @@ export function setPolicy(db: Db, input: OpParsed<"set_policy">, now: number) {
     connector_id
   );
   const target_address = addresses.length === 1 ? (addresses[0]?.author_address ?? null) : null;
-  const values = { level, target_address, covers_untrusted: !!target_address && op === "reply" };
+  const target_account =
+    one(db, "SELECT account_label FROM connectors WHERE id=?", connector_id)?.account_label ?? null;
+  const values = {
+    level,
+    target_address,
+    target_account,
+    covers_untrusted: !!target_address && op === "reply"
+  };
   if (old) update(db, "policies", String(old.id), values);
   else
     insert(db, "policies", {

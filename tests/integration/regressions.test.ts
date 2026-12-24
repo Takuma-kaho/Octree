@@ -15,7 +15,7 @@ it("先に聞くへ変更すると自動返信だけを下書きに戻す", () =
   const { call, advance, events, db } = fixture();
   call("set_policy", { ...person, level: "grace" });
   call("decide", { item_id: "itm_D04", option_id: "opt_D04_1", draft_body: null });
-  advance(6000);
+  advance(12000);
   const [send] = call("get_overview", {}).waiting_sends;
   if (!send) throw Error("送信待ちがない");
   expect(call("set_policy", { ...person, level: "human_first" }).returned_item_ids).toEqual([send.item_id]);
@@ -53,7 +53,7 @@ it("段階変更の記録が失敗したら取り消しも通知も確定しな�
   const { call, invoke, advance, db, events } = fixture();
   call("set_policy", { ...person, level: "grace" });
   call("decide", { item_id: "itm_D04", option_id: "opt_D04_1", draft_body: null });
-  advance(6000);
+  advance(12000);
   const send = call("get_overview", {}).waiting_sends[0]!;
   const size = events.length;
   db.exec(

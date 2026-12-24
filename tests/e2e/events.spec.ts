@@ -68,12 +68,7 @@ test("つなぎ終わる前にほかのことを始めたら、画面も書い�
   // 設定を閉じていたら、開かずに、窓の知らせで伝える
   await page.locator('.st-toc [data-st-page="apps"]').click();
   await page.locator('[data-st-dlg="addApp"]').click();
-  await page
-    .locator(
-      '[data-st-connect="slack"]:not([disabled]), [data-st-connect="github"]:not([disabled]), [data-st-connect="linear"]:not([disabled])'
-    )
-    .first()
-    .click();
+  await page.locator('[data-st-connect="linear"]').click();
   await page.keyboard.press("Escape");
   await closeSettings(page);
   await expect(page.locator(".toast-layer .itm-toast")).toBeVisible();

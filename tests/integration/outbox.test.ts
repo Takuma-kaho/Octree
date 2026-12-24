@@ -30,7 +30,7 @@ it("受領直後の停止から再起動しても確認が済むまで再送し�
   try {
     const first = createBackend(opts);
     expect(first.call("decide", input).ok).toBe(true);
-    now += 3999;
+    now += 9999;
     first.tick();
     expect(sends).toBe(0);
     now++;
@@ -62,14 +62,14 @@ it("本人が決めたものには設定変更を適用しない", () => {
   call("set_policy", { ...person, level: "grace" });
   call("decide", input);
   expect(call("set_policy", { ...person, level: "human_first" }).returned_item_ids).toEqual([]);
-  advance(4000);
+  advance(10000);
   expect(one(db, "SELECT state FROM outbound WHERE item_id='itm_D04'")?.state).toBe("sent");
 });
-it.each(["direct", "grace"] as const)("6秒後の新着は一度だけ、%s の時刻どおりに送る", (level) => {
+it.each(["direct", "grace"] as const)("12秒後の新着は一度だけ、%s の時刻どおりに送る", (level) => {
   const { call, advance, db, events } = fixture();
   call("set_policy", { ...person, level });
   call("decide", input);
-  advance(5999);
+  advance(11999);
   expect(call("get_overview", {}).items).toHaveLength(24);
   advance(1);
   if (level === "grace") {
@@ -86,7 +86,7 @@ it("送信直前に作業が止まっていれば送らない", () => {
   const { call, advance, db } = fixture();
   call("set_policy", { ...person, level: "grace" });
   call("decide", input);
-  advance(6000);
+  advance(12000);
   const send = call("get_overview", {}).waiting_sends[0]!;
   db.prepare("UPDATE runs SET state='stopped' WHERE item_id=?").run(send.item_id);
   advance(30000);
@@ -97,7 +97,7 @@ it("送信待ちの時点では送信済みと表示せず、通知のIDで取�
   const { call, advance, db } = fixture();
   call("set_policy", { ...person, level: "grace" });
   call("decide", input);
-  advance(6000);
+  advance(12000);
   const send = call("get_overview", {}).waiting_sends[0]!;
   expect(call("get_item", { item_id: send.item_id }).item.outcome).toBeNull();
   expect(call("undo", { undo_id: send.outbound_id }).item.state).toBe("needs_decision");
@@ -108,7 +108,7 @@ it("同名でも相手のアドレスが変わっていれば送らない", () =
   const { call, advance, db } = fixture();
   call("set_policy", { ...person, level: "grace" });
   call("decide", input);
-  advance(6000);
+  advance(12000);
   const send = call("get_overview", {}).waiting_sends[0]!;
   db.prepare(
     "UPDATE messages SET author_address='another@example.org' WHERE author_kind='person' AND item_id=?"
@@ -136,7 +136,7 @@ it("送信の受領拒否を通知し、再実行しない", () => {
   });
   try {
     backend.call("decide", input);
-    now += 4000;
+    now += 10000;
     backend.tick();
     now += 60000;
     backend.tick();
@@ -153,7 +153,7 @@ it("自分で書いた返事では連続回数もデモの新着も変えない"
   const { call, advance, db } = fixture();
   call("set_policy", { ...person, level: "grace" });
   call("reply", reply);
-  advance(6000);
+  advance(12000);
   expect(call("get_item", { item_id: reply.item_id }).sending?.streak).toBe(5);
   expect(one(db, "SELECT 1 FROM effect_outbox WHERE kind='demo_arrival'")).toBeUndefined();
   expect(call("get_overview", {}).items).toHaveLength(24);
@@ -203,7 +203,7 @@ it.each(["itm_D01", "itm_D04"])(
     call("undo", { undo_id: first.undo!.id });
     expect(call("get_item", { item_id })).toEqual(before);
     call("reply_by_voice", voice);
-    advance(4000);
+    advance(item_id === "itm_D04" ? 10000 : 4000);
     expect(call("get_item", { item_id }).item).toMatchObject(
       item_id === "itm_D04"
         ? { state: "done", ai_line: "Sent to 佐藤 美咲", outcome: "replied", work_state: null }
@@ -227,7 +227,7 @@ it.each(["decide", "reply", "reply_by_voice"] as const)(
     try {
       const { call, tick } = backend;
       expect(call(op, op === "decide" ? { ...input, draft_body: reply.body } : reply).ok).toBe(true);
-      now += 4000;
+      now += 10000;
       tick();
       expect(call("get_item", { item_id: input.item_id })).toMatchObject({
         value: {
@@ -263,7 +263,7 @@ it("担当が交代した後の送信結果は古い担当が書き込めない"
   try {
     const { call, tick, db } = backend;
     expect(call("decide", input).ok).toBe(true);
-    now += 4000;
+    now += 10000;
     tick();
     expect(one(db, "SELECT state,external_id FROM outbound WHERE item_id=?", input.item_id)).toMatchObject({
       state: "sending",
@@ -363,7 +363,7 @@ it("元の相手と待機中の送信先が違えば、送信直前に止めて�
   const { call, advance, db } = fixture();
   call("set_policy", { ...person, level: "grace" });
   call("decide", input);
-  advance(6000);
+  advance(12000);
   const send = call("get_overview", {}).waiting_sends[0]!;
   db.prepare(`UPDATE outbound SET "to"='別の相手' WHERE id=?`).run(send.outbound_id);
   advance(30000);
@@ -391,7 +391,7 @@ it("送信待ちの自動返信を停止すると下書きを残して判断待�
   const { call, db, advance } = fixture();
   call("set_policy", { ...person, level: "grace" });
   call("decide", input);
-  advance(6000);
+  advance(12000);
   const send = call("get_overview", {}).waiting_sends[0]!;
   const key = { item_id: send.item_id };
   call("stop_run", key);
@@ -419,7 +419,7 @@ it("受領不明のマージは停止後に未着が分かっても送り直さ�
   try {
     const key = { item_id: "itm_D01" };
     expect(b.call("decide", { ...key, option_id: "opt_D01_1", draft_body: null }).ok).toBe(true);
-    now += 4000;
+    now += 10000;
     b.tick();
     expect(b.call("stop_run", key).ok).toBe(true);
     now += 30000;

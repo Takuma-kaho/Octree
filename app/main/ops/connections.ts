@@ -1,7 +1,9 @@
+import { notify, refreshScopes } from "../connectors/accounts";
+import type { Connected } from "../connectors/types";
 import { CONNECT_FIELDS } from "@shared/model/connect";
 import type { Feed, Service } from "@shared/codes";
-import { id, insert, one, run, update } from "../db";
-import { connectors, notices, mcpLists } from "../db/world";
+import { afterTransaction, id, insert, one, run, update } from "../db";
+import { connectors, mcpLists } from "../db/world";
 import { connectors as sample } from "../demo/world";
 import { fail, required, type Context } from "./context";
 import { configureMcp, forget } from "../engines/mcp-config";
@@ -22,10 +24,30 @@ const catalog: Record<Service, { account: string; feeds: Feed[]; scopes?: string
   linear: { account: "memo-app", feeds: ["assigned", "off"] },
   discord: { account: "minato#2024", feeds: ["mentions", "off"] }
 };
-function notify({ db, events }: Context) {
-  const list = connectors(db);
-  events.push({ type: "world.changed", lists: { connectors: list, notices: notices(db) } });
-  return list;
+function refresh(ctx: Context, key: string, connected?: Connected) {
+  const { db } = ctx;
+  const { hub, secrets } = services(db);
+  if (!hub) return;
+  if (connected) {
+    const ref = id("key"),
+      store = required(secrets);
+    const old = one(db, "SELECT secret_ref FROM connectors WHERE id=?", key)?.secret_ref;
+    store.put(ref, JSON.stringify(connected.credential));
+    afterTransaction(db, (ok) => {
+      if (!ok) store.remove(ref);
+    });
+    if (typeof old === "string") forget(db, store, old);
+    update(db, "connectors", key, { secret_ref: ref });
+    refreshScopes(db, key, connected.scopes);
+    run(
+      db,
+      "UPDATE sync_state SET state='idle',attempts=0,last_error=NULL,retry_at=NULL,wait_until=NULL WHERE connector_id=?",
+      key
+    );
+  }
+  afterTransaction(db, (ok) => {
+    if (ok) hub.refresh(key);
+  });
 }
 function find({ db }: Context, key: string) {
   return required(connectors(db).find((c) => c.id === key));
@@ -38,10 +60,55 @@ function change(ctx: Context, key: string, values: Record<string, unknown>) {
 }
 const keyFields: Partial<Record<Service, readonly { name: string }[]>> = CONNECT_FIELDS;
 export const connectionOps: Operations<
-  "connect" | "reconnect" | "save_connector" | "disconnect" | "check_connector"
+  | "connect"
+  | "reconnect"
+  | "save_connector"
+  | "disconnect"
+  | "check_connector"
+  | "start_github_login"
+  | "stop_github_login"
 > = {
+  // 見本の GitHub は、いつもログインずみ
+  start_github_login: ({ login }) => login ?? { state: "signed_in", code: null, url: null },
+  stop_github_login: ({ db }) => {
+    services(db).hub?.stopLogin();
+    return {};
+  },
   connect(ctx, { service, method, fields }) {
     const { db, now } = ctx;
+    if (services(db).hub) {
+      const connected = required(ctx.connected);
+      const old = one(
+        db,
+        "SELECT * FROM connectors WHERE service=? AND account_label=?",
+        service,
+        connected.account
+      );
+      if (old && old.state !== "expired" && old.state !== "disconnected") fail("invalid_request");
+      const key = old ? String(old.id) : id("con");
+      const values = {
+        state: "connected",
+        enabled: true,
+        connect_method: method,
+        checked_at: now,
+        notice_dismissed_at: null
+      };
+      if (old) update(db, "connectors", key, values);
+      else {
+        insert(db, "connectors", {
+          id: key,
+          service,
+          account_label: connected.account,
+          agents_allowed: true,
+          feed: catalog[service].feeds[0],
+          archive_since: service === "gmail" ? now : null,
+          ...values
+        });
+        insert(db, "sync_state", { connector_id: key, state: "idle" });
+      }
+      refresh(ctx, key, connected);
+      return { connector: required(notify(ctx).find((c) => c.id === key)) };
+    }
     // 認証の成否だけを模擬し、入力値は表示名にも転用しない。
     if (method === "app_password" || method === "api_key") {
       const values = (keyFields[service] ?? []).map(({ name }) => fields[name]?.trim() ?? "");
@@ -65,7 +132,8 @@ export const connectionOps: Operations<
       enabled: true,
       agents_allowed: true,
       state: "connected",
-      feed: app.feeds[0]
+      feed: app.feeds[0],
+      archive_since: service === "gmail" ? now : null
     });
     for (const scope of first?.scopes ?? app.scopes ?? [])
       insert(db, "connector_scopes", { connector_id: key, scope, selected: true });
@@ -73,7 +141,11 @@ export const connectionOps: Operations<
     return { connector: required(notify(ctx).find((c) => c.id === key)) };
   },
   reconnect(ctx, { connector_id }) {
+    const c = find(ctx, connector_id);
+    if (services(ctx.db).hub && ctx.connected?.account !== c.account) fail("auth_expired");
+    refresh(ctx, connector_id, ctx.connected);
     return change(ctx, connector_id, {
+      ...(services(ctx.db).hub && c.service === "github" ? { connect_method: "cli_login" } : {}),
       state: "connected",
       notice_dismissed_at: null,
       checked_at: ctx.now,
@@ -82,6 +154,17 @@ export const connectionOps: Operations<
   },
   disconnect(ctx, { connector_id }) {
     find(ctx, connector_id);
+    const { hub, secrets } = services(ctx.db);
+    if (hub) {
+      hub.detach(connector_id);
+      run(
+        ctx.db,
+        `UPDATE effect_outbox SET payload=json_set(payload,'$.stopped',1) WHERE kind='send_outbound' AND json_extract(payload,'$.outbound_id') IN (SELECT id FROM outbound WHERE state='sending' AND connector_id=?)`,
+        connector_id
+      );
+      const ref = one(ctx.db, "SELECT secret_ref FROM connectors WHERE id=?", connector_id)?.secret_ref;
+      if (typeof ref === "string") forget(ctx.db, secrets, ref);
+    }
     update(ctx.db, "connectors", connector_id, {
       state: "disconnected",
       secret_ref: null,
@@ -93,7 +176,7 @@ export const connectionOps: Operations<
     notify(ctx);
     return {};
   },
-  save_connector(ctx, { connector_id, enabled, feed, scopes, agents_allowed }) {
+  save_connector(ctx, { connector_id, enabled, feed, scopes, agents_allowed, archive_done }) {
     const c = find(ctx, connector_id);
     if (
       (feed && !catalog[c.service].feeds.includes(feed)) ||
@@ -109,11 +192,15 @@ export const connectionOps: Operations<
           connector_id,
           name
         );
+    refresh(ctx, connector_id);
     const on = enabled ?? c.enabled;
     return change(ctx, connector_id, {
       enabled: on,
       feed: feed ?? c.feed,
       agents_allowed: agents_allowed ?? c.agents_allowed,
+      ...(archive_done === undefined || c.archive_done === null || archive_done === c.archive_done
+        ? {}
+        : { archive_since: archive_done ? ctx.now : null }),
       state: c.state === "expired" ? "expired" : on ? "connected" : "paused"
     });
   },

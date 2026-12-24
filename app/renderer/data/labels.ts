@@ -1,6 +1,6 @@
 // 画面に出す名前と見た目だけの表。値そのもの（案件、つながる先の状態など）は、裏から届いたもの（store.ts）を使う
 import type { AppKind, AppLevel, DoingKind, Engine, Feed, Mode, Service, Source } from "@shared/codes";
-import type { CONNECT_FIELDS } from "@shared/model/connect";
+import { GITHUB_TOKEN_URL, SLACK_APP_URL, type CONNECT_FIELDS } from "@shared/model/connect";
 import type { Repeat } from "@shared/model/world";
 import type { LogoKey } from "../shell/brand";
 
@@ -129,6 +129,8 @@ export const KEY_FORMS: Record<
     url: "https://developer.x.com/en/portal/dashboard",
     note: "The X API is paid."
   },
+  slack: { labels: [["Paste the User OAuth Token", "xoxp-"]], link: "Open Slack", url: SLACK_APP_URL },
+  github: { labels: [["Token", "ghp_"]], link: "Create a token", url: GITHUB_TOKEN_URL },
   discord: {
     labels: [["Bot token", ""]],
     link: "Open the Discord developer portal",
@@ -277,6 +279,24 @@ export const LICENSES: { name: string; license: string; note: string; url: strin
     license: "MIT License",
     note: "Connects agents to Octree tools.",
     url: "https://github.com/modelcontextprotocol/typescript-sdk"
+  },
+  {
+    name: "imapflow",
+    license: "MIT License",
+    note: "Reads Gmail messages.",
+    url: "https://www.npmjs.com/package/imapflow"
+  },
+  {
+    name: "mailparser",
+    license: "MIT License",
+    note: "Parses email messages.",
+    url: "https://www.npmjs.com/package/mailparser"
+  },
+  {
+    name: "nodemailer",
+    license: "MIT-0",
+    note: "Sends Gmail messages.",
+    url: "https://www.npmjs.com/package/nodemailer"
   },
   {
     name: "Vite",

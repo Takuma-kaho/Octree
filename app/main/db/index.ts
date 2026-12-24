@@ -1,4 +1,6 @@
+import { routine } from "./migrations/015-routine";
 import { autoResume } from "./migrations/013-auto-resume";
+import { connections } from "./migrations/014-connections";
 import { consultation } from "./migrations/011-consultation";
 import { scratch } from "./migrations/012-scratch";
 import { randomUUID } from "node:crypto";
@@ -79,7 +81,9 @@ export function openDatabase(
     folders,
     consultation,
     scratch,
-    autoResume
+    autoResume,
+    connections,
+    routine
   ]
 ): Db {
   const existing = path !== ":memory:" && existsSync(path) && statSync(path).size > 0;

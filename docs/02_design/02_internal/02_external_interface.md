@@ -127,18 +127,11 @@
 
 ### 5-1. 共通の形
 
-```ts
-interface Connector {
-  service: Service;
-  connect(method: ConnectMethod): Promise<Account>; // つなぎ方に合わせてログイン・キーを確かめる
-  fetch(cursor: string | null): Promise<{ items: Incoming[]; cursor: string }>;
-  search?(query: ConnectorQuery): Promise<ConnectorHit[]>;  // エージェントが受け付け口から探すとき（結果はすべて external_untrusted）
-  read?(id: string): Promise<ConnectorItem>;               // 1件の中身を読むとき（同上）
-  send(out: Outbound): Promise<{ externalId: string }>;
-  check(): Promise<ConnectorState>;
-  scopes(): Promise<string[]>;           // ラベル、チャンネル、リポジトリ など
-}
-```
+共通の型は `app/main/connectors/types.ts`。段階4は Gmail、Slack、GitHub に対応する。
+
+- `connect(fields)` で本人と範囲を確認する。鍵は暗号化して別に保存し、呼び出すときだけ渡す。
+- `scopes` で範囲を更新し、`fetch` には選択範囲、進み具合、未完了の会話を渡す。`search` と `read` の結果も外部の文として扱う。
+- `lookup` で未着が分かったものだけ `send` する。`archive` は Gmail の受信トレイへの出し入れ。`close` は接続を閉じる。
 
 ### 5-2. サービスごとの決まり
 
@@ -153,6 +146,9 @@ interface Connector {
 | Linear | 自分が担当の Issue とメンション | コメント、状態を変える |
 | Discord | メンション、DM | 返信 |
 
+- GitHub の失敗した CI は、「作業の名前と枝」ごとに1つの会話にする。本文は、コミットの題と、落ちた仕事・手順・GitHub が出した理由。10分ごとに見直し、あとの実行が通っていれば片づける
+- Slack は、メンション、DM、本人が2週間のうちに書いたスレッドだけを読む
+
 ### 5-3. 失敗したとき
 
 | 起きたこと | 動き |
@@ -160,7 +156,7 @@ interface Connector {
 | 鍵の期限が切れた | 鍵を新しくし直す。できなければ「つなぎ直しが必要」にして知らせる |
 | 上限を超えた | 相手が言う時間まで待つ。言わなければ、やり直しの間隔を倍にする |
 | ネットが切れた | やり直しの間隔で試す |
-| 送れなかった | 送るものを `failed` にして知らせる。同じ鍵で送り直せる |
+| 送れなかった | 受領拒否なら判断待ちに戻す。受領不明なら同じ鍵で照合する |
 
 ### 5-4. Slack のつなぎ方
 

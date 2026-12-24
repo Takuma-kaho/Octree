@@ -1,3 +1,5 @@
+import { agentConnector } from "../connectors/lookup";
+import { prepareReply } from "./sorting";
 import { Engine } from "@shared/codes";
 import type { OpParsed } from "@shared/ops";
 import { aiOps } from "@shared/ops/ai";
@@ -254,7 +256,69 @@ function decision(ctx: Context, { request_id }: OpParsed<"get_decision">) {
   });
 }
 
+function outside({ caller, db }: Context) {
+  if (caller.actor === "agent") update(db, "runs", caller.id, { trust: "external_untrusted" });
+}
 export const aiHandlers: Operations<keyof typeof aiOps> = {
+  search_connector(ctx, { service, limit }) {
+    if (!ctx.hits) fail("not_connected");
+    const hits = ctx.hits.slice(0, limit);
+    for (const hit of hits) {
+      if (
+        agentConnector(ctx.db, hit.connector_id).service !== hit.service ||
+        (service && hit.service !== service)
+      )
+        fail("not_allowed");
+    }
+    outside(ctx);
+    return { hits };
+  },
+  read_connector(ctx, { connector_id, id }) {
+    agentConnector(ctx.db, connector_id);
+    if (!ctx.conversation) fail("not_connected");
+    if (ctx.conversation.id !== id) fail("not_found");
+    outside(ctx);
+    const { title, url, messages } = ctx.conversation;
+    return {
+      title,
+      url,
+      messages: messages.map(({ from, mine, body, at }) => ({ from: from.name, mine, body, at }))
+    };
+  },
+  draft_message(ctx, { connector_id, to, subject, body }) {
+    const { db, now, caller } = ctx;
+    const { service } = agentConnector(db, connector_id);
+    if (/[\r\n\0]/.test(to + (subject ?? "")) || /[\u202a-\u202e\u2066-\u2069]/u.test(to))
+      fail("invalid_request");
+    const item_id = id("itm");
+    const engine = caller.actor === "agent" ? owner(ctx).engine : null;
+    insert(db, "items", {
+      id: item_id,
+      origin: "agent",
+      source: service,
+      connector_id,
+      sender_name: to,
+      title: subject?.trim() ? to + " · " + subject : to,
+      state: "needs_decision",
+      reason: "decision_needed",
+      prep: "drafted",
+      priority: "medium",
+      priority_source: "ai",
+      unread: true,
+      arrived_at: now,
+      state_changed_at: now
+    });
+    insert(db, "conversations", {
+      item_id,
+      connector_id,
+      external_id: null,
+      subject,
+      reply: { to: [{ name: to, address: to }], cc: [], meta: {} }
+    });
+    prepareReply(ctx, item_id, body, engine, "Send");
+    changed(ctx, item_id, true);
+    return { item_id };
+  },
   ask_decision(ctx, input) {
     const { db, now } = ctx;
     const work = owner(ctx, input.item_id);

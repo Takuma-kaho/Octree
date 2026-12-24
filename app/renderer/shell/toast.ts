@@ -49,14 +49,30 @@ export function toast(
     button = "",
     line = false,
     wrap = false,
+    until,
+    countdown = false,
     ...acts
-  }: { button?: string; line?: boolean; wrap?: boolean } & Acts = {}
+  }: { button?: string; line?: boolean; wrap?: boolean; until?: number; countdown?: boolean } & Acts = {}
 ): Toast {
-  return showToast(
+  const ms = until === undefined ? TOAST_MS : Math.max(1, until - Date.now());
+  const shown = showToast(
     `<div class="itm-toast${wrap ? " is-line" : ""}${acts.over ? " is-top" : ""}"><b>${esc(title)}</b><div class="tr"><span>${esc(status)}</span>${button ? `<span class="grow"></span>${button}` : ""}</div>${line ? '<span class="line"></span>' : ""}</div>`,
-    TOAST_MS,
+    ms,
     acts
   );
+  if (line && until !== undefined) need(shown.el, ".line").style.animationDuration = `${ms}ms`;
+  if (countdown && until !== undefined) {
+    const label = need(shown.el, ".tr > span");
+    const tick = (): void => {
+      if (!shown.isShown()) return;
+      const left = until - Date.now();
+      if (left <= 0) return shown.close();
+      label.textContent = `${Math.ceil(left / 1000)}s left`;
+      window.setTimeout(tick, left % 1000 || 1000);
+    };
+    tick();
+  }
+  return shown;
 }
 
 export function initToast(): void {

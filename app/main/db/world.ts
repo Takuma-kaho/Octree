@@ -44,6 +44,7 @@ export function connectors(db: Db) {
       account: c.account_label,
       enabled: !!c.enabled,
       agents_allowed: !!c.agents_allowed,
+      archive_done: c.service === "gmail" ? c.archive_since !== null : null,
       scopes: all(db, "SELECT * FROM connector_scopes WHERE connector_id=? ORDER BY rowid", c.id!).map(
         (s) => ({ name: s.scope, selected: !!s.selected })
       )

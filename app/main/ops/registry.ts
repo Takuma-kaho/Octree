@@ -7,7 +7,8 @@ import type { OctreeEvent } from "@shared/events";
 import type { OpReply, OpName } from "@shared/ops";
 import { all, update, type Db } from "../db";
 import type { Identity } from "../db/access";
-import { liveDialogs } from "../git/dialogs";
+import { githubDialogs } from "../git/dialogs";
+import { connectedGithub } from "../connectors/accounts";
 import { demoDialogs, Storage, type Dialogs } from "../files/storage";
 import { install, type Operations } from "./services";
 import { handlers as inbox } from "./items";
@@ -20,6 +21,8 @@ import { refreshTimeZone } from "./automations";
 import { publish } from "../events";
 import { createRuntime, type LiveOptions } from "../engines/runtime";
 import { deliver } from "../demo/driver";
+import { createHub } from "../connectors/hub";
+import { createSorter } from "../engines/sorter";
 
 export const handlers: Readonly<Record<string, Operations<OpName>[OpName]>> = {
   ...aiHandlers,
@@ -50,7 +53,12 @@ export type DemoImmediateOp = Exclude<
 >;
 export type ImmediateOp = Exclude<
   DemoImmediateOp,
-  "check_engines" | import("../engines/types").ProviderAction
+  | "connect"
+  | "reconnect"
+  | "check_connector"
+  | "start_github_login"
+  | "check_engines"
+  | import("../engines/types").ProviderAction
 >;
 interface Core {
   db: Db;
@@ -63,6 +71,7 @@ interface Core {
     opId?: string
   ): OpReply | Promise<OpReply>;
   tick: () => void;
+  drain: () => Promise<void>;
   close: () => void | Promise<void>;
 }
 export function register(
@@ -78,23 +87,42 @@ export function register(
   storage.recover();
   const clock = options.clock ?? Date.now;
   const live = options.live && createRuntime(core.db, options.live, clock, options.emit);
+  const outside = options.live?.outside;
+  const hub =
+    options.live && outside
+      ? createHub({
+          db: core.db,
+          outside,
+          clock,
+          sorter: createSorter(core.db, options.live.host, clock),
+          ...(options.emit ? { emit: options.emit } : {})
+        })
+      : null;
   install(core.db, {
+    hub,
     live: !!live || options.mode === "live",
     storage,
     secrets: options.live?.secrets,
     language: options.language ?? "en",
     engine: live ?? options.engine ?? demoEngine(core.db, options.random, clock()),
     developerDir: options.developerDir ?? "~/Developer",
-    dialogs: { ...demoDialogs, ...(options.mode === "live" ? liveDialogs : {}), ...options.dialogs },
+    dialogs: {
+      ...demoDialogs,
+      ...(options.mode === "live" ? githubDialogs(() => connectedGithub(core.db)) : {}),
+      ...options.dialogs
+    },
     version: options.version ?? "0.1.0"
   });
   live?.recover();
+  hub?.tick();
   let checkAt = 0;
   const tick = () => {
     core.tick();
     const now = clock();
-    if (live) live.tick();
-    else deliver(core.db, now, options.emit);
+    if (live) {
+      live.tick();
+      hub?.tick();
+    } else deliver(core.db, now, options.emit);
     if (!live)
       for (const row of all(
         core.db,
@@ -133,7 +161,12 @@ export function register(
         void core.close();
         storage.close();
       };
-      if (live) return live.close().finally(finish);
+      if (live)
+        return core
+          .drain()
+          .then(() => hub?.close())
+          .then(() => live.close())
+          .finally(finish);
       finish();
     }
   };

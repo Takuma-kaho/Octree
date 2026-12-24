@@ -4,6 +4,8 @@ import { createEngineHost } from "./engines/host";
 import type { EngineHost, Gateway } from "./engines/types";
 import { createWorkspaces } from "./git";
 import { openGateway } from "./mcp";
+import { openOutside } from "./connectors";
+import type { Outside } from "./connectors/types";
 
 type Options = NonNullable<Parameters<typeof createBackend>[0]>;
 export async function openLive(
@@ -11,7 +13,8 @@ export async function openLive(
   dataDir: string,
   host: EngineHost = createEngineHost(),
   port?: number,
-  secrets?: import("./engines/mcp-config").Secrets
+  secrets?: import("./engines/mcp-config").Secrets,
+  outside: Outside = openOutside()
 ) {
   // 受け付け口は、操作の入口ができてから開く。開くまでは、何も頼まない（tick を動かさない）
   let opened: Gateway | null = null;
@@ -31,7 +34,7 @@ export async function openLive(
   const backend = createBackend({
     ...options,
     mode: "live",
-    live: { host, gateway, ...(secrets ? { secrets } : {}), workspaces: createWorkspaces(dataDir) }
+    live: { host, gateway, outside, ...(secrets ? { secrets } : {}), workspaces: createWorkspaces(dataDir) }
   });
   opened = await openGateway({
     db: backend.db,

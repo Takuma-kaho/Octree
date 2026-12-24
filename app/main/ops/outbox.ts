@@ -1,3 +1,7 @@
+import { sameTarget, recordSent } from "../connectors/sender";
+import { expire } from "../connectors/accounts";
+import { Failure } from "./context";
+import { routineReview } from "../policy/routine";
 import { z } from "zod";
 import { Trust } from "@shared/codes";
 import { all, one, id, insert, json, update, transaction, type Db, type Row } from "../db";
@@ -18,9 +22,9 @@ export interface Delivery {
 }
 export interface Sender {
   // null は未着が確定。確認できないときは例外にして送らない。
-  lookup(key: string): string | null;
+  lookup(key: string): string | null | Promise<string | null>;
   // 受領拒否が確定した場合だけ null。通信断等は例外で区別する。
-  send(delivery: Delivery): string | null;
+  send(delivery: Delivery): string | null | Promise<string | null>;
 }
 export function fakeSender(db: Db): Sender {
   return {
@@ -45,6 +49,12 @@ const metadata = z.object({
 });
 function allowed(ctx: Context, send: Row) {
   const { db } = ctx;
+  if (
+    services(db).hub &&
+    (!one(db, "SELECT 1 FROM connectors WHERE id=? AND enabled AND state='connected'", send.connector_id!) ||
+      !sameTarget(db, send))
+  )
+    return false;
   if (send.decided_by === "user") return true;
   try {
     const meta = metadata.parse(json(send.payload));
@@ -61,7 +71,12 @@ function allowed(ctx: Context, send: Row) {
       caller,
       meta.op,
       { ...meta, item_id: send.item_id },
-      ctx.review ?? (demo ? demoReview : undefined),
+      ctx.review ??
+        (demo
+          ? one(db, "SELECT 1 FROM runs WHERE id=? AND routine_target IS NOT NULL", meta.caller_id)
+            ? routineReview(db, String(send.item_id), meta.caller_id)
+            : demoReview
+          : undefined),
       Trust.parse(send.trust)
     );
     if (route.result !== "direct" && route.result !== "grace") return false;
@@ -103,7 +118,11 @@ export function restartGrace(db: Db, now: number) {
 }
 export function reviewWaiting(ctx: Context) {
   const returned: string[] = [];
-  for (const send of all(ctx.db, selects + "WHERE o.state='waiting' AND d.decided_by='policy'")) {
+  for (const send of all(
+    ctx.db,
+    selects + "WHERE o.state='waiting' AND (d.decided_by='policy' OR ?)",
+    Number(!!services(ctx.db).hub)
+  )) {
     if (!allowed(ctx, send)) returned.push(undo(ctx, String(send.id), true).item.id);
   }
   return returned;
@@ -117,8 +136,7 @@ function prepare(ctx: Context, owner: string) {
     .object({
       item_id: z.string().optional(),
       message_id: z.string().optional(),
-      outbound_id: z.string().optional(),
-      stopped: z.literal(1).optional()
+      outbound_id: z.string().optional()
     })
     .parse(json(effect.payload));
   if (effect.kind === "demo_arrival") {
@@ -178,12 +196,13 @@ function prepare(ctx: Context, owner: string) {
     complete(db, key, owner, "cancelled", now);
     return true;
   }
-  update(db, "outbound", String(send.id), { state: "sending" });
-  return { key, send, stopped: payload.stopped };
+  // 初回の照合中は、まだ渡していないので接続解除や停止で取り消せる。
+  if (!services(db).hub) update(db, "outbound", String(send.id), { state: "sending" });
+  return { key, send };
 }
 
 // 処理ロジック5-2。送信の前後でコミットを分け、期限切れの担当者には結果を書かせない。
-export function processOne(ctx: Context, sender: Sender) {
+export function processOne(ctx: Context, sender: Sender, clock: () => number) {
   const { db, now, events } = ctx;
   const owner = id("worker");
   const task = transaction(db, () => prepare(ctx, owner));
@@ -209,73 +228,150 @@ export function processOne(ctx: Context, sender: Sender) {
   }
   const { key, send } = task;
   const token = String(send.idempotency_key);
-  let external: string | null = null;
-  try {
-    if (send.state === "sending") external = sender.lookup(token);
-    if (external === null) {
-      if (send.state === "sending" && (task.stopped || !allowed(ctx, send))) {
-        transaction(db, () => {
-          if (!complete(db, key, owner, "cancelled", now)) return;
-          update(db, "outbound", String(send.id), { state: "waiting" });
-          undo(ctx, String(send.id), true);
+  const hub = services(db).hub;
+  const ref = one(db, "SELECT secret_ref FROM connectors WHERE id=?", send.connector_id!)?.secret_ref;
+  let timedOut = false;
+  const owns = () =>
+    !timedOut &&
+    db.isOpen &&
+    clock() < now + 25000 &&
+    !!one(
+      db,
+      `SELECT 1 FROM effect_outbox e,items i,connectors c WHERE e.id=? AND e.status='running' AND e.lease_owner=? AND i.id=? AND i.deleted_at IS NULL AND c.id=? AND c.secret_ref IS ?`,
+      key,
+      owner,
+      send.item_id!,
+      send.connector_id!,
+      ref ?? null
+    );
+  const finish = (external: string | null, expired = false) => {
+    if (!owns()) return;
+    const now = clock();
+    ctx.now = now;
+    transaction(db, () => {
+      if (!complete(db, key, owner, external ? "succeeded" : "failed", now)) return;
+      if (expired && hub) expire(ctx, String(send.connector_id));
+      const result = external ? "sent" : "failed";
+      const itemId = String(send.item_id);
+      const payload = z
+        .object({
+          op: z.string(),
+          body: z.string(),
+          result_text: z.string(),
+          outcome: z.string().nullable()
+        })
+        .parse(json(send.payload));
+      if (!external) {
+        // 判断を戻すと返信文は履歴から消えるため、先に本人の文を下書きに残す。
+        if (send.decided_by === "user" && send.kind === "send_reply" && payload.body)
+          saveDraft(db, getItem(db, itemId), payload.body, now, { actor: "user" });
+        update(db, "outbound", String(send.id), { state: "waiting" });
+        undo(ctx, String(send.id), true, true);
+      } else if (send.decided_by === "policy" || payload.op === "reply_by_voice") {
+        update(db, "items", itemId, {
+          state: "done",
+          work_state: null,
+          state_changed_at: now,
+          ai_line: payload.result_text,
+          outcome: payload.outcome
         });
-        return true;
+        changed(ctx, itemId, true);
       }
-      external = sender.send({
-        idempotency_key: token,
-        connector_id: String(send.connector_id),
-        kind: String(send.kind),
-        to: String(send.to),
-        payload: json(send.payload)
+      if (external && hub) {
+        recordSent(db, send, external, now);
+        const fresh = one(
+          db,
+          `SELECT seq FROM messages WHERE item_id=? AND author_kind='person' AND seq>json_extract(?, '$.through') ORDER BY seq LIMIT 1`,
+          itemId,
+          send.destination!
+        );
+        if (fresh)
+          update(db, "items", itemId, {
+            state: "needs_decision",
+            current_from_seq: fresh.seq,
+            outcome: null,
+            ai_line: null,
+            prep: "none",
+            work_state: null,
+            state_changed_at: now
+          });
+        changed(ctx, itemId, true);
+      }
+      update(db, "outbound", String(send.id), {
+        state: result,
+        external_id: external || null,
+        error: external ? null : "send_failed",
+        sent_at: external ? now : null
       });
+      insert(db, "logs", {
+        id: id("log"),
+        actor: "system",
+        op: external ? "sent" : "send_failed",
+        target_kind: "outbound",
+        target_id: send.id,
+        at: now
+      });
+      events.push({
+        type: "send.ended",
+        outbound_id: String(send.id),
+        item_id: String(send.item_id),
+        result
+      });
+    });
+  };
+  const failed = (error: unknown) => {
+    // 未着を確かめられないときは、次の担当が照合からやり直す。まだ渡していないものは、10分で諦めて判断待ちに戻す
+    const code = error instanceof Failure ? error.code : null;
+    const handed = one(db, "SELECT state FROM outbound WHERE id=?", send.id!)?.state === "sending";
+    if (
+      ["auth_expired", "send_failed", "invalid_request", "not_found"].includes(code ?? "") ||
+      (!handed && clock() - Number(send.send_after) > 600000)
+    )
+      finish(null, code === "auth_expired");
+  };
+  const deliver = (found: string | null) => {
+    if (!owns()) return;
+    if (found) return finish(found);
+    const stopped = one(
+      db,
+      "SELECT json_extract(payload,'$.stopped') stopped FROM effect_outbox WHERE id=?",
+      key
+    )?.stopped;
+    if (stopped || !allowed(ctx, send)) {
+      transaction(db, () => {
+        if (!complete(db, key, owner, "cancelled", clock())) return;
+        update(db, "outbound", String(send.id), { state: "waiting" });
+        undo(ctx, String(send.id), true);
+      });
+      return;
     }
-  } catch {
-    // 不明な結果は次の担当が受領記録を確認する。勝手に再送しない。
-    return true;
+    if (hub) update(db, "outbound", String(send.id), { state: "sending" });
+    const result = sender.send({
+      idempotency_key: token,
+      connector_id: String(send.connector_id),
+      kind: String(send.kind),
+      to: String(send.to),
+      payload: json(send.payload)
+    });
+    if (result instanceof Promise) return result.then((value) => finish(value));
+    finish(result);
+  };
+  try {
+    const lookup = hub || send.state === "sending" ? sender.lookup(token) : null;
+    const pending = lookup instanceof Promise ? lookup.then(deliver) : deliver(lookup);
+    if (pending) {
+      let timer: ReturnType<typeof setTimeout>;
+      const timeout = new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          resolve();
+        }, 25000);
+        timer.unref();
+      });
+      return Promise.race([pending.catch(failed), timeout]).finally(() => clearTimeout(timer));
+    }
+  } catch (error) {
+    failed(error);
   }
-  transaction(db, () => {
-    if (!complete(db, key, owner, external ? "succeeded" : "failed", now)) return;
-    const result = external ? "sent" : "failed";
-    const itemId = String(send.item_id);
-    const payload = z
-      .object({
-        op: z.string(),
-        body: z.string(),
-        result_text: z.string(),
-        outcome: z.string().nullable()
-      })
-      .parse(json(send.payload));
-    if (!external) {
-      // 判断を戻すと返信文は履歴から消えるため、先に本人の文を下書きに残す。
-      if (send.decided_by === "user" && send.kind === "send_reply" && payload.body)
-        saveDraft(db, getItem(db, itemId), payload.body, now, { actor: "user" });
-      update(db, "outbound", String(send.id), { state: "waiting" });
-      undo(ctx, String(send.id), true, true);
-    } else if (send.decided_by === "policy" || payload.op === "reply_by_voice") {
-      update(db, "items", itemId, {
-        state: "done",
-        work_state: null,
-        state_changed_at: now,
-        ai_line: payload.result_text,
-        outcome: payload.outcome
-      });
-      changed(ctx, itemId, true);
-    }
-    update(db, "outbound", String(send.id), {
-      state: result,
-      external_id: external || null,
-      error: external ? null : "send_failed",
-      sent_at: external ? now : null
-    });
-    insert(db, "logs", {
-      id: id("log"),
-      actor: "system",
-      op: external ? "sent" : "send_failed",
-      target_kind: "outbound",
-      target_id: send.id,
-      at: now
-    });
-    events.push({ type: "send.ended", outbound_id: String(send.id), item_id: String(send.item_id), result });
-  });
   return true;
 }

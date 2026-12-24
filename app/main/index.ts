@@ -96,6 +96,9 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
         version: app.getVersion(),
         dialogs: {
           openNotificationSettings,
+          openExternal: (url) => {
+            void shell.openExternal(url).catch(() => {});
+          },
           chooseFolder: async () => {
             const result = await dialog.showOpenDialog({ properties: ["openDirectory"] });
             return result.canceled ? null : (result.filePaths[0] ?? null);

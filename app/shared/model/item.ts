@@ -148,6 +148,9 @@ export const SendingChoice = z.object({
 });
 export type SendingChoice = z.infer<typeof SendingChoice>;
 
+export const Cc = z.object({ name: z.string(), address: z.string(), included: z.boolean() });
+export type Cc = z.infer<typeof Cc>;
+
 export const Decision = z.object({
   id: z.string(),
   kind: C.DecisionKind,
@@ -227,6 +230,8 @@ export const ItemDetail = z.object({
   request: EngineRequest.nullable(),
   draft: Draft.nullable(),
   sending: SendingChoice.nullable(),
+  // 返信が一緒に届く人。外した人は included が false
+  cc: z.array(Cc).default([]),
   decision: Decision.nullable(),
   run: Run.nullable(),
   // 自動の作業で始まったとき、または始めるときにくり返しを付けたとき

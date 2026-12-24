@@ -121,6 +121,14 @@ export const itemOps = {
     effect: "reversible",
     errors: ["not_found", "too_large"]
   }),
+  set_cc: defineOp({
+    about: "Choose whether one of the people in copy gets the reply.",
+    input: ItemId.extend({ address: z.string(), included: z.boolean() }),
+    output: z.object({ item: ItemSummary }),
+    callers: HUMAN,
+    effect: "reversible",
+    errors: ["not_found", "duplicate"]
+  }),
   mark_done: defineOp({
     about: "Close an item that needs nothing more. From an agent this works only on report-only items.",
     input: ItemId,

@@ -1,4 +1,4 @@
-import type { Repo } from "@shared/model/world";
+import type { Hub, Prepared } from "../connectors/hub";
 import type { Language } from "@shared/model/settings";
 import type { EnginePort } from "../demo/engine";
 import type { OpName, OpOutput, OpParsed } from "@shared/ops";
@@ -7,12 +7,14 @@ import type { Dialogs, Storage } from "../files/storage";
 import type { Context } from "./context";
 
 export type Operations<N extends OpName> = {
-  [K in N]: (ctx: Context & { repos?: Repo[] }, input: OpParsed<K>) => OpOutput<K>;
+  [K in N]: (ctx: Context & Prepared, input: OpParsed<K>) => OpOutput<K>;
 };
 export interface Services {
   engine: EnginePort;
   storage: Storage;
   live: boolean;
+  // 本物のつながる先。見本と、つながる先を渡さないテストでは null
+  hub: Hub | null;
   secrets: import("../engines/mcp-config").Secrets | undefined;
   developerDir: string;
 

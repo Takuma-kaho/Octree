@@ -267,3 +267,12 @@ it.each([
   expect(events[0]).toMatchObject({ text: JSON.stringify(expected) });
   expect(chromeConnected).toHaveBeenCalledTimes(purpose === "work" ? 1 : 0);
 });
+it("仕分けでは読み取りの道具も渡さない", async () => {
+  const run_id = "sort_test";
+  await host.open({ ...start, run_id, engine: "claude_code", purpose: "ask", mcp: [] });
+  await host.prompt(run_id, [{ type: "text", text: "meta" }]);
+  await until("ended");
+  expect(events[0]).toMatchObject({
+    text: JSON.stringify({ claudeCode: { options: { tools: [], strictMcpConfig: true } } })
+  });
+});

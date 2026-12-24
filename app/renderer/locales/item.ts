@@ -3,6 +3,15 @@
 import type { StringRow } from "./row";
 
 export const ITEM: readonly StringRow[] = [
+  // よそで片づいたもの
+  ["Replied in {x}", "{x} で返信ずみ", "已在 {x} 中回复", "已在 {x} 中回覆", "{x}에서 답장함", "Respondido en {x}", "Respondido no {x}", "Répondu dans {x}", "In {x} beantwortet"],
+  ["Archived in {x}", "{x} でアーカイブずみ", "已在 {x} 中归档", "已在 {x} 中封存", "{x}에서 보관함", "Archivado en {x}", "Arquivado no {x}", "Archivé dans {x}", "In {x} archiviert"],
+  ["Closed in {x}", "{x} で解決ずみ", "已在 {x} 中解决", "已在 {x} 中解決", "{x}에서 해결됨", "Resuelto en {x}", "Resolvido no {x}", "Résolu dans {x}", "In {x} erledigt"],
+  ["CC:", "CC：", "抄送：", "副本：", "참조:", "Cc:", "Cc:", "Cc :", "Cc:"],
+  ["Sending to {own}", "{own} に送ります", "即将发送给 {own}", "即將傳送給 {own}", "{own}에게 보냅니다", "Se enviará a {own}", "Será enviado para {own}", "Envoi à {own}", "Wird an {own} gesendet"],
+  ["Sending to {own} and 1 other", "{own} ほか1人 に送ります", "即将发送给 {own} 和另外 1 人", "即將傳送給 {own} 和另外 1 人", "{own} 외 1명에게 보냅니다", "Se enviará a {own} y a otra persona", "Será enviado para {own} e mais uma pessoa", "Envoi à {own} et une autre personne", "Wird an {own} und eine weitere Person gesendet"],
+  ["Sending to {own} and {n} others", "{own} ほか{n}人 に送ります", "即将发送给 {own} 和另外 {n} 人", "即將傳送給 {own} 和另外 {n} 人", "{own} 외 {n}명에게 보냅니다", "Se enviará a {own} y a {n} personas más", "Será enviado para {own} e mais {n} pessoas", "Envoi à {own} et {n} autres personnes", "Wird an {own} und {n} weitere Personen gesendet"],
+  ["{n}s left", "あと {n}秒", "还剩 {n} 秒", "還有 {n} 秒", "{n}초 남음", "Quedan {n} s", "Faltam {n} s", "Encore {n} s", "Noch {n} s"],
   ["Microphone is off", "マイクがオフになっています", "麦克风已关闭", "麥克風已關閉", "마이크가 꺼져 있습니다", "El micrófono está desactivado", "O microfone está desligado", "Le micro est désactivé", "Das Mikrofon ist ausgeschaltet"],
   ["Open Settings", "設定を開く", "打开设置", "打開設定", "설정 열기", "Abrir ajustes", "Abrir ajustes", "Ouvrir les réglages", "Einstellungen öffnen"],
   ["Voice needs macOS 26", "音声入力は macOS 26 以降で使えます", "语音输入需要 macOS 26 或更高版本", "語音輸入需要 macOS 26 或更新版本", "음성 입력은 macOS 26 이상에서 사용할 수 있습니다", "La entrada de voz requiere macOS 26 o posterior", "A entrada de voz requer macOS 26 ou posterior", "La saisie vocale nécessite macOS 26 ou ultérieur", "Spracheingabe erfordert macOS 26 oder neuer"],
@@ -116,6 +125,9 @@ export const ITEM: readonly StringRow[] = [
   ["New", "新しい", "新", "新", "새것", "Nueva", "Nova", "Nouvelle", "Neu"],
   ["Current top photo", "今のトップの写真", "当前首页照片", "目前首頁照片", "현재 대표 사진", "Foto principal actual", "Foto principal atual", "Photo d’accueil actuelle", "Aktuelles Titelbild"],
   ["New photo", "新しい写真", "新照片", "新照片", "새 사진", "Foto nueva", "Foto nova", "Nouvelle photo", "Neues Foto"],
+  ["Send reply", "返信を送る", "发送回复", "傳送回覆", "답장 보내기", "Enviar respuesta", "Enviar resposta", "Envoyer la réponse", "Antwort senden"],
+  ["Approve", "承認する", "批准", "核准", "승인", "Aprobar", "Aprovar", "Approuver", "Genehmigen"],
+  ["Approved", "承認しました", "已批准", "已核准", "승인됨", "Aprobado", "Aprovado", "Approuvé", "Genehmigt"],
   ["Send email", "メールを送る", "发送邮件", "傳送郵件", "이메일 보내기", "Enviar correo", "Enviar e-mail", "Envoyer l’e-mail", "E-Mail senden"],
   ["Write it myself", "自分で書く", "我自己写", "我自己寫", "직접 쓰기", "Escribirlo yo", "Escrever eu mesmo", "L’écrire moi-même", "Selbst schreiben"],
   ["Work left before release", "リリースまでに残っている作業", "发布前剩余工作", "發布前剩餘工作", "출시 전 남은 작업", "Trabajo pendiente antes del lanzamiento", "Trabalho restante antes do lançamento", "Travail restant avant la sortie", "Offene Arbeit vor dem Release"],

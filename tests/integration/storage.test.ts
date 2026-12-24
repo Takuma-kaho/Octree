@@ -226,7 +226,7 @@ it.each(["export_data", "choose_folder"] as const)(
       expect(b.call("mark_done", { item_id: "itm_D04" }).ok).toBe(true);
       const undo_id = one(b.db, "SELECT id FROM undo_changes WHERE item_id='itm_D04'")?.id;
       expect(b.call("undo", { undo_id }).ok).toBe(true);
-      now += 4000;
+      now += 10000;
       b.tick();
       expect(one(b.db, "SELECT state FROM outbound WHERE item_id='itm_D01'")?.state).toBe("sent");
       dialog.resolve(null);

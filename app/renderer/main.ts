@@ -163,8 +163,7 @@ const inbox: Inbox = initInbox({
   onOpen: (id, ids) => item.open(id, ids),
   onOpenThread: (id) => thread.openThread(id),
   onJump: (id) => navTo({ type: "item", id }),
-  // 知らせの帯の「Reconnect」：設定の Apps を開いて、そのつながる先を選んでおく
-  onNoticeFix: (id) => settings.open({ page: "apps", pick: id })
+  onNoticeFix: (id) => settings.reconnect(id)
 });
 
 const thread: NewThread = initNewThread({
@@ -219,10 +218,7 @@ const projectEditor: ProjectEditor = initProjectEditor({
 const projectAdd = initProjectAdd({
   app: $("app"),
   onAdded: (id) => (settings.isOpen() ? settings.flash(`proj-${id}`) : nav.flash(id)),
-  onLinkGitHub: () => {
-    const app = store.data.connectors.find((c) => c.service === "github")?.id;
-    settings.open({ page: "apps", ...(app ? { pick: app } : { add: true }) });
-  }
+  onLinkGitHub: () => settings.connectApp("github")
 });
 initFolderPath($("app"));
 
