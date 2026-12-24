@@ -163,8 +163,7 @@ const inbox: Inbox = initInbox({
   onOpen: (id, ids) => item.open(id, ids),
   onOpenThread: (id) => thread.openThread(id),
   onJump: (id) => navTo({ type: "item", id }),
-  // 知らせの帯の「Reconnect」：設定の Apps を開いて、そのつながる先を選んでおく
-  onNoticeFix: (id) => settings.open({ page: "apps", pick: id })
+  onNoticeFix: (id) => settings.reconnect(id)
 });
 
 const thread: NewThread = initNewThread({

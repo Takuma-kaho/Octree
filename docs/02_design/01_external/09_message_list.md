@@ -87,8 +87,9 @@
 | I23 | {相手} — {送る文} — Sending in {t} | {相手} — {送る文} — 送信まで {t} | あり（30秒のあいだ。任せる範囲が「30秒後に送る」のとき） |
 | I24 | Continues at {x} / Cancel | {x} に自動で続けます / やめる | 予約中のスレッド |
 | I25 | Continues {x} | {x} に続けます | 進行中の一覧 |
+| I26 | Sending to {own} and {n} others — {n}s left | {相手} ほか{人数}人 に送ります — あと {秒}秒 | Z で取り消す。CC がなければ人数は省く |
 
-- 取り消しのボタンは「Z Undo」、開くボタンは「O Open」。知らせは4秒で消える。I23 だけは、送るまでの30秒のあいだ出しておく。ほかの知らせが出たら、そのあとに残りの時間で出し直す。待っているものが2件以上あるときと、ほかの知らせが出ているあいだは、見えていない分をその下に1行ずつ並べる（画面詳細設計 2-5）
+- 取り消しのボタンは「Z Undo」、開くボタンは「O Open」。通常4秒、I26 は取り消し期限（10秒）で消える。I23 は、送るまでの30秒のあいだ出しておく。ほかの知らせが出たら、そのあとに残りの時間で出し直す。待っているものが2件以上あるときと、ほかの知らせが出ているあいだは、見えていない分をその下に1行ずつ並べる（画面詳細設計 2-5）
 - AIが代わりに返信した案件は、完了の一覧の一言を「Replied for you」（代わりに返信しました）にする
 
 ## 5. 注意（W）
@@ -116,11 +117,13 @@
 | E08 | Couldn’t sign in to {x}. Check the key and try again. | {x} につなげませんでした。キーを確かめて、もう一度試してください。 | キー・アプリパスワードを入れ直す |
 | E09 | That didn’t work. Try again. | うまくいきませんでした。もう一度試してください。 | もう一度試す（ほかのどれにも当たらないとき） |
 | E10 | Too late to undo | もう取り消せません | 案件を開いて見直す |
-| E12 | GitHub isn’t connected yet / GitHub is disconnected | GitHub は、まだつないでいません／GitHub の接続が切れています | ［GitHub をつなぐ］［つなぎ直す］で、設定の Apps へ |
+| E12 | GitHub isn’t connected yet / GitHub is disconnected | GitHub は、まだつないでいません／GitHub の接続が切れています | ［GitHub をつなぐ］［つなぎ直す］で、GitHub の接続を始める |
 | E13 | Use an https:// or git@ URL without a name or password | 名前とパスワードの入っていない、https:// か git@ のURLを使ってください | 住所を直す |
 | E14 | Didn’t catch that | 聞き取れませんでした | もう一度話す |
 | E15 | Microphone is off | マイクがオフになっています | Open Settings（設定を開く）でマイクを許可する |
 | E16 | Voice needs macOS 26 | 音声入力は macOS 26 以降で使えます | 欄に打ち込む |
+| E17 | Couldn’t connect | つなげませんでした | アプリの接続に失敗 |
+| E18 | Limit reached. Try again later. | 上限に達しました。しばらくしてからもう一度試してください。 | 時間をおいてつなぐ |
 | E11 | Files can be up to 10 MB | ファイルは 10 MB までです | 小さいファイルを選ぶ |
 
 - 断られた操作の理由は、右上（設定の中なら設定の右上）の知らせに、案件の題と一緒に出す。画面はそのまま。プロジェクトを足す小窓では、欄の下に出す

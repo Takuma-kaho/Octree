@@ -330,6 +330,7 @@ export interface SettingsOptions {
 export interface SettingsScreen {
   open: (o?: { page?: SettingsPage | undefined; pick?: string | undefined; add?: boolean }) => void;
   connectApp: (src: Service) => void;
+  reconnect: (id: string) => void;
   close: () => void;
   isOpen: () => boolean;
   flash: (id: string) => void;
@@ -607,7 +608,7 @@ export function initSettings({
       ? `<label class="st-find">${IC.search}<input data-st-find="${esc(id)}" placeholder="Search ${label.toLowerCase()}" aria-label="Search ${label.toLowerCase()}" autocomplete="off" spellcheck="false"></label>
       <div class="st-scopes">${rows}<div class="st-empty-scope" hidden>No matches</div></div>`
       : `<h5>${label}</h5>${rows}`;
-    return `<span class="st-anc"><button type="button" class="st-dd${open ? " is-on" : ""}" data-st-menu="${esc(id)}" aria-expanded="${open}"><span class="v">${esc(txt)}</span>${IC.chev}</button>${open ? `<div class="ak-menu ${search ? "st-scope-menu" : "is-right"}${anim ? " is-new" : ""}" role="menu" style="min-width:210px">${list}</div>` : ""}</span>`;
+    return `<span class="st-anc"><button type="button" class="st-dd${open ? " is-on" : ""}" data-st-menu="${esc(id)}" aria-expanded="${open}"><span class="v">${esc(txt)}</span>${IC.chev}</button>${open ? `<div class="ak-menu is-right${search ? " st-scope-menu" : ""}${anim ? " is-new" : ""}" role="menu" style="min-width:210px">${list}</div>` : ""}</span>`;
   }
   function filterScopes(input: HTMLInputElement, active?: string): void {
     const needle = fold(input.value.trim());
@@ -1491,8 +1492,8 @@ export function initSettings({
     const A = APPS[c.service],
       id = esc(c.id);
     const status =
-      busy === c.id
-        ? think("Waiting for your browser")
+      busy === c.id || (github?.retry && c.service === "github")
+        ? think("Checking")
         : c.state === "expired"
           ? `<button type="button" class="st-btn is-sm is-pri" data-st-reconnect="${id}">Reconnect</button>`
           : busy === "chk-" + c.id
@@ -1920,7 +1921,7 @@ export function initSettings({
       if (oldFind && oldFind.dataset.stFind === find.dataset.stFind && oldFind !== find) {
         find.replaceWith(oldFind);
       }
-      const field = doc.querySelector<HTMLInputElement>("[data-st-find]")!;
+      const field = need<HTMLInputElement>(doc, "[data-st-find]");
       filterScopes(field, active);
       need(doc, ".st-scopes").scrollTop = listTop;
       if (field !== find || !oldFind) field.focus({ preventScroll: true });
@@ -2266,10 +2267,16 @@ export function initSettings({
   }
   async function loginGitHub(only: boolean, retry: boolean): Promise<void> {
     const attempt = (github = { only, retry });
-    render();
+    if (isOpen()) render();
     try {
       const { state, code, url } = await store.call("start_github_login", {});
       if (github !== attempt) return;
+      // 手元でログイン済みなら設定画面も開かない
+      if (state !== "signed_in" && !isOpen()) {
+        github = null;
+        open({ page: "apps" });
+        github = attempt;
+      }
       if (state === "unavailable") {
         github = null;
         return showKey("github", only, retry);
@@ -2279,7 +2286,7 @@ export function initSettings({
         Object.assign(attempt, { code, url });
         dlg = "github";
       }
-      render();
+      if (isOpen()) render();
       const { connector } = await store.call("connect", {
         service: "github",
         method: state === "waiting" ? "browser_login" : "cli_login",
@@ -2298,7 +2305,7 @@ export function initSettings({
       resetLogin();
       if (dlg === "github") dlg = only || retry ? null : "addApp";
       if (only) close();
-      connectError("GitHub", error);
+      connectError("github", error);
     }
     if (isOpen() && !closing) render();
   }
@@ -2316,17 +2323,42 @@ export function initSettings({
       `<b>${esc(SOURCES[connector.service].name)} connected</b><div class="tr">${another ? "Another account added" : "Things start coming into Inbox"}</div>`
     );
   }
-  function connectError(name: string, error: unknown, form?: typeof keyFor): void {
+  function reconnect(rcn: Connector): void {
+    later(
+      rcn.id,
+      SOURCES[rcn.service].name,
+      () => store.call("reconnect", { connector_id: rcn.id }),
+      () =>
+        toast(
+          `<b>${esc(SOURCES[rcn.service].name)} reconnected</b><div class="tr">Things come into Inbox again</div>`
+        ),
+      0,
+      (error, here) => {
+        if (
+          here &&
+          error instanceof OpError &&
+          error.code === "auth_expired" &&
+          ["gmail", "slack", "github"].includes(rcn.service)
+        )
+          return begin(rcn.service, false, true);
+        connectError(rcn.service, error);
+        quiet();
+      }
+    );
+  }
+  function connectError(src: Service, error: unknown, form?: typeof keyFor): void {
+    const name = SOURCES[src].name;
+    const supported = ["gmail", "slack", "github"].includes(src);
     const code = error instanceof OpError ? error.code : null;
     const message =
       code === "auth_expired" && form
         ? `Couldn’t sign in to ${name}. Check the key and try again.`
         : code === "rate_limited" || code === "over_limit"
           ? "Limit reached. Try again later."
-          : code === "timeout"
+          : code === "timeout" || (supported && code === "not_connected")
             ? failText(error, { at: name })
             : "Couldn’t connect";
-    if (form && code !== "not_connected") form.bad = message;
+    if (form && (supported || code !== "not_connected")) form.bad = message;
     else toast(`<b>${esc(name)}</b><div class="tr">${esc(message)}</div>`);
   }
   function connect(src: Service, keys: string[] = []): void {
@@ -2346,10 +2378,10 @@ export function initSettings({
           fields
         }),
       ({ connector }, here) => connected(connector, here, only, another),
-      isKeyed(src) ? 900 : 1400,
+      store.data.live ? 0 : isKeyed(src) ? 900 : 1400,
       (error, here) => {
         if (here && !kf && only) close();
-        connectError(name, error, here ? kf : null);
+        connectError(src, error, here ? kf : null);
       }
     );
   }
@@ -2884,27 +2916,7 @@ export function initSettings({
       return render();
     }
     const rcn = connBy(at("[data-st-reconnect]")?.dataset.stReconnect);
-    if (rcn)
-      return later(
-        rcn.id,
-        SOURCES[rcn.service].name,
-        () => store.call("reconnect", { connector_id: rcn.id }),
-        () =>
-          toast(
-            `<b>${esc(SOURCES[rcn.service].name)} reconnected</b><div class="tr">Things come into Inbox again</div>`
-          ),
-        0,
-        (error, here) => {
-          if (
-            here &&
-            error instanceof OpError &&
-            error.code === "auth_expired" &&
-            ["gmail", "slack", "github"].includes(rcn.service)
-          )
-            return begin(rcn.service, false, true);
-          sorry(SOURCES[rcn.service].name, error);
-        }
-      );
+    if (rcn) return reconnect(rcn);
     const ck = connBy(at("[data-st-check]")?.dataset.stCheck);
     if (ck)
       return later(
@@ -3206,10 +3218,16 @@ export function initSettings({
   };
   return {
     open,
+    reconnect(id) {
+      const c = connBy(id);
+      if (!c) return;
+      open({ page: "apps", pick: id });
+      reconnect(c);
+    },
     // はじめての画面から：そのアプリをつなぐ小窓だけを出す
     connectApp(src) {
-      open({ page: "apps" });
-      begin(src, true);
+      if (src !== "github") open({ page: "apps" });
+      if (!github) begin(src, true);
     },
     close,
     isOpen,

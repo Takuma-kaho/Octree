@@ -84,3 +84,28 @@ test("GitHub はログイン済みならそのまま、未ログインなら本�
   await expect(page.locator(".st-toast")).toContainText("GitHub");
   await expect(page.locator(".st-dlg")).toHaveCount(0);
 });
+
+test("期限切れのGitHubは再接続からトークンの入力へ進む", async ({ app, page }) => {
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (event: unknown, name: string, input: { method?: string }) => unknown;
+    const real = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers.get(
+      "octree:call"
+    )!;
+    ipcMain.removeHandler("octree:call");
+    ipcMain.handle("octree:call", (event, name: string, input: { method?: string }) => {
+      if (name === "reconnect") return { ok: false, error: { code: "auth_expired", hint: "" } };
+      if (name === "start_github_login")
+        return { ok: true, value: { state: "unavailable", code: null, url: null } };
+      if (name === "connect" && input.method !== "api_key") throw new Error("unexpected login");
+      return real(event, name, input);
+    });
+  });
+  await page.keyboard.press("Escape");
+  await page.locator('[data-st-app="con_04"]').click();
+  await page.locator("[data-st-reconnect]").click();
+  await expect(page.locator(".st-dlg-h")).toContainText("GitHub をつなぐ");
+  await page.locator("[data-st-key]").fill("sample");
+  await page.locator("[data-st-keyok]").click();
+  await expect(page.locator(".st-toast")).toContainText("GitHub");
+  await expect(page.locator(".st-dlg")).toHaveCount(0);
+});

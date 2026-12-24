@@ -1,16 +1,5 @@
 import type { ElectronApplication, Page } from "@playwright/test";
-import {
-  call,
-  called,
-  edit,
-  enterInbox,
-  expect,
-  openSettings,
-  row,
-  sentTo,
-  shape,
-  test
-} from "./app";
+import { call, called, edit, enterInbox, expect, openSettings, row, sentTo, shape, test } from "./app";
 
 // プロジェクトを足す・変える（画面レイアウト P09）と、フォルダの場所の見せ方
 type Project = {
@@ -155,7 +144,10 @@ test("GitHub が切れていれば、つなぎ直しへ案内する。つなが�
   await start(page);
   await from(page, "github");
   await expect(dialog(page)).toContainText("GitHub の接続が切れています");
+  await shape(app, {});
   await page.locator("[data-pe-link]").click();
+  await expect.poll(() => called(app, "start_github_login")).toBe(1);
+  await expect.poll(() => called(app, "connect")).toBe(1);
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.locator("#settings")).toBeHidden();
 
