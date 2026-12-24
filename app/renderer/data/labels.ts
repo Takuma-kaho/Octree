@@ -281,6 +281,24 @@ export const LICENSES: { name: string; license: string; note: string; url: strin
     url: "https://github.com/modelcontextprotocol/typescript-sdk"
   },
   {
+    name: "imapflow",
+    license: "MIT License",
+    note: "Reads Gmail messages.",
+    url: "https://www.npmjs.com/package/imapflow"
+  },
+  {
+    name: "mailparser",
+    license: "MIT License",
+    note: "Parses email messages.",
+    url: "https://www.npmjs.com/package/mailparser"
+  },
+  {
+    name: "nodemailer",
+    license: "MIT-0",
+    note: "Sends Gmail messages.",
+    url: "https://www.npmjs.com/package/nodemailer"
+  },
+  {
     name: "Vite",
     license: "MIT License",
     note: "Builds the app. Not included in it.",
