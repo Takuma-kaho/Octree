@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { build as viteBuild } from "vite";
 import { composeSideBySide, compareRgba, decodePng, type MaskRect } from "./png";
-import { knownDifferencesForScene, withNewCopy, type KnownDifference } from "./known-differences";
+import {
+  knownDifferencesForScene,
+  PROTOTYPE_CSS,
+  withNewCopy,
+  type KnownDifference
+} from "./known-differences";
 import { closeWithTests } from "../orphan";
 
 export const VIEWPORT = { width: 1280, height: 800 } as const;
@@ -278,6 +283,7 @@ export async function launchPrototypeSide({ moving = false }: SideOptions = {}):
   });
   await page.waitForLoadState("domcontentloaded");
   await prepareWindow(electron, page, moving);
+  await page.addStyleTag({ content: PROTOTYPE_CSS });
 
   return {
     kind: "prototype",

@@ -19,7 +19,7 @@
 /* 目次 */
 .st-nav { display: flex; flex: none; flex-direction: column; width: 220px; padding: 12px 10px; border-right: 1px solid var(--hair); background: var(--st-panel); }
 .st-search { display: flex; align-items: center; gap: 8px; height: 34px; margin-bottom: 10px; padding: 0 10px; border-radius: 9px; color: var(--muted); transition: background-color .15s; }
-.st-search:hover, .st-search:focus-within { background: var(--hover); }
+.st-search:hover { background: var(--hover); }
 .st-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--fg); font: inherit; font-size: 14px; }
 .st-search input::placeholder { color: var(--muted); }
 .st-toc { position: relative; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
@@ -128,8 +128,7 @@
 .st-state.is-warn::before { background: var(--accent); }
 .st-state.is-off::before { background: var(--faint); }
 .st .ak-think.sm { gap: 7px; height: auto; color: var(--muted); font-size: 13px; }
-.st-inp { height: 32px; padding: 0 10px; border: 1px solid var(--hair); border-radius: 8px; outline: 0; background: var(--card); color: var(--fg); font: inherit; font-size: 13.5px; transition: border-color .12s, box-shadow .12s; }
-.st-inp:focus { border-color: var(--faint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fg) 6%, transparent); }
+.st-inp { height: 32px; padding: 0 10px; border: 1px solid var(--hair); border-radius: 8px; outline: 0; background: var(--card); color: var(--fg); font: inherit; font-size: 13.5px; }
 .st-inp::placeholder { color: var(--muted); }
 .st-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
 .st-chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 1px solid var(--hair); border-radius: 999px; font-size: 12.5px; white-space: nowrap; }
@@ -373,7 +372,6 @@
 .st-compose { display: flex; flex-direction: column; gap: 14px; }
 .st-compose-f { display: flex; justify-content: flex-end; gap: 8px; }
 .st-cmp .ak-comp { box-shadow: none !important; }
-.st-cmp .ak-comp:focus-within { border-color: var(--faint); }
 .st-doc:has(> .st-compose) { padding-bottom: 28px; }
 .st-compose .st-cmp textarea { min-height: 156px !important; max-height: 300px !important; }
 /* ＋ のトレイは箱の上に出る。その分だけ箱を下げ、書く欄を縮めて、＋ の位置は動かさない */

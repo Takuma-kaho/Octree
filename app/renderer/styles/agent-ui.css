@@ -57,7 +57,6 @@
 /* 入力欄。＋ のトレイは、この後ろに重なる */
 .ak-cwrap { position: relative; flex: none; }
 .ak-comp { position: relative; z-index: 2; border: 1px solid var(--hair); border-radius: 14px; background: var(--card); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); transition: border-color .15s, box-shadow .15s; }
-.ak-comp:focus-within { border-color: var(--faint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fg) 6%, transparent); }
 .ak-comp.is-drag { border-color: var(--ask); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ask) 20%, transparent); }
 .ak-attrow { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 10px 0; }
 .ak-comp textarea { display: block; width: 100%; min-height: 40px; max-height: 140px; padding: 10px 12px 4px; border: 0; border-radius: 10px; outline: 0; background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 1.55; resize: none; }
@@ -141,14 +140,13 @@
 .ak-pop .rail > button { position: relative; z-index: 1; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; color: var(--muted); transition: background-color .12s, color .12s; }
 .ak-pop .rail > button:hover { background: var(--hover); color: var(--fg); }
 .ak-pop .rail > button.is-on { color: var(--fg); }
-.ak-pop .rail > .seg-thumb { position: absolute; right: -1px; width: 2px; border-radius: 2px; background: #4C8DF6; transition: top .25s var(--ease), height .25s var(--ease); }
+.ak-pop .rail > .seg-thumb { position: absolute; right: 9px; left: 9px; border-radius: 9px; background: var(--selected); transition: top .25s var(--ease), height .25s var(--ease); }
 .ak-pop .rail .ak-pav { width: 26px; height: 26px; }
 .ak-pop .rail .ak-pav .logo { width: 15px; height: 15px; }
 .ak-star { width: 21px; height: 21px; fill: currentColor; }
 .ak-pop .rail .hr { width: 24px; height: 1px; margin: 2px 0; background: var(--hair); }
 .ak-pop .ml { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px 12px; border-right: 1px solid var(--hair); }
-.ak-pop .ms { display: flex; flex: none; align-items: center; gap: 8px; height: 40px; padding: 0 2px; border-bottom: 1px solid var(--faint); color: var(--muted); transition: border-color .15s; }
-.ak-pop .ms:focus-within { border-bottom-color: #4C8DF6; }
+.ak-pop .ms { display: flex; flex: none; align-items: center; gap: 8px; height: 40px; padding: 0 2px; border-bottom: 1px solid var(--faint); color: var(--muted); }
 .ak-pop .ms input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--fg); font: inherit; font-size: 14.5px; }
 .ak-pop .ms input::placeholder { color: var(--muted); }
 .ak-pop .mr { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding-top: 8px; overflow-y: auto; }
@@ -171,7 +169,8 @@
 .ak-pop .rs { display: flex; flex-direction: column; min-width: 0; padding: 8px 10px; }
 .ak-pop .rh { display: flex; flex: none; align-items: center; gap: 10px; height: 40px; padding: 0 4px; border-bottom: 1px solid var(--hair); color: var(--muted); font-size: 14.5px; }
 .ak-pop .rh span { margin-left: auto; overflow: hidden; font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
-.ak-pop .rr { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; }
+.ak-pop .rr { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding-top: 8px; overflow-y: auto; }
+.ak-pop .rr > * { flex: none; }
 .ak-rrow { display: flex; align-items: center; height: 36px; padding: 0 8px; border-radius: 8px; font-size: 14.5px; text-align: left; transition: background-color .12s; }
 .ak-rrow:hover { background: var(--hover); }
 .ak-rrow .d { margin-left: auto; color: var(--muted); font-size: 13px; }
