@@ -132,3 +132,80 @@ export function search(db: Db, query: string): OpOutput<"search"> {
     : [];
   return { items, projects };
 }
+
+// 自動選択では、同じ言葉を何度書いても点を増やさない（処理ロジック3-1）。
+const common = new Set(
+  "確認 修正 変更 追加 対応 調査 作業 実装 更新 削除 改善 表示 画面 内容 部分 問題 不具合 必要 お願い 今日 至急 テスト エラー fix check please the and for update add change this that"
+    .split(" ")
+    .map(fold)
+);
+const weak = new Set(
+  "ボタン フォーム ページ デザイン サイト ファイル ログイン メニュー button form page login"
+    .split(" ")
+    .map(fold)
+);
+function terms(text: string) {
+  return new Set(
+    (text.normalize("NFKC").match(/[\p{Script=Han}々]{2,}|[ァ-ヶー]{2,}|[a-zA-Z][a-zA-Z0-9]{2,}/gu) ?? [])
+      .map(fold)
+      .filter((w) => !common.has(w))
+  );
+}
+export function automaticProject(db: Db, active: import("@shared/model/world").Project[], text: string) {
+  const query = fold(text);
+  const named = active
+    .filter((p) => query.includes(fold(p.name)))
+    .sort((a, b) => b.name.length - a.name.length);
+  if (named.length) return named[0]!.name.length === named[1]?.name.length ? undefined : named[0];
+  const words = [...terms(text)].slice(0, 8);
+  if (!words.length || !active.length) return;
+  const scores = new Map<string, number>();
+  function score(key: string, source: string, folder = false) {
+    const value = fold(source);
+    let points = 0;
+    for (const word of words) {
+      if (!value.includes(word)) continue;
+      points += weak.has(word) ? 1 : folder || word.length >= 4 ? 5 : 3;
+    }
+    scores.set(key, Math.max(scores.get(key) ?? 0, points));
+  }
+  for (const p of active)
+    for (const f of p.folders) {
+      score(p.id, f.path.split("/").filter(Boolean).at(-1) ?? "", true);
+      if (f.github_repo)
+        score(
+          p.id,
+          f.github_repo
+            .split("/")
+            .at(-1)!
+            .replace(/\.git$/, ""),
+          true
+        );
+    }
+  // 頻出語は候補を途中で切ると偏るため、語ごと除く。
+  const keys = new Set<string>();
+  for (const w of words) {
+    const short = [...w].length < 3;
+    const hits = all(
+      db,
+      `SELECT item_id FROM search_index WHERE ${short ? "instr(title,?) OR instr(body,?)" : "search_index MATCH ?"} LIMIT 129`,
+      ...(short ? [w, w] : ['{title body} : "' + w + '"'])
+    );
+    if (hits.length <= 128) for (const hit of hits) keys.add(String(hit.item_id));
+  }
+  if (keys.size) {
+    const rows = all(
+      db,
+      `SELECT i.project_id,i.title,(SELECT group_concat(m.body,char(10)) FROM messages m WHERE m.item_id=i.id AND m.author_kind='user' AND m.kind='message') request
+ FROM items i WHERE i.id IN (${[...keys].map(() => "?").join(",")}) AND i.deleted_at IS NULL AND i.state!='hidden' AND i.project_id IS NOT NULL AND i.origin='user'`,
+      ...keys
+    );
+    for (const row of rows)
+      score(String(row.project_id), String(row.title) + "\n" + String(row.request ?? ""));
+  }
+  const ranked = active
+    .map((project) => ({ project, points: scores.get(project.id) ?? 0 }))
+    .sort((a, b) => b.points - a.points);
+  const best = ranked[0]!;
+  return best.points >= 5 && best.points >= 2 * (ranked[1]?.points ?? 0) ? best.project : undefined;
+}

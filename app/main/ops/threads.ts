@@ -1,3 +1,4 @@
+import { automaticProject } from "../db/search";
 import { scheduleResume } from "../engines/resume";
 import { scratchPath } from "../files/scratch";
 import type { threadOps } from "@shared/ops/threads";
@@ -44,10 +45,7 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
   function automatic() {
     const active = choices.filter((p) => !p.archived);
     if (!live) return active.find((p) => p.id === guessProject(text)) ?? active[0];
-    const named = active
-      .filter((p) => text.toLowerCase().includes(p.name.toLowerCase()))
-      .sort((a, b) => b.name.length - a.name.length)[0];
-    return named;
+    return automaticProject(db, active, text);
   }
   const project =
     input.project_id === "none"
