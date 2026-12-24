@@ -298,6 +298,7 @@ export async function launchAppSide({ moving = false }: SideOptions = {}): Promi
     args: [...commonArgs(moving), "."],
     env: {
       ...process.env,
+      OCTREE_MODE: "demo",
       OCTREE_DATA_DIR: dataDir,
       // 窓の時計と同じ時刻から始めて、「3m」などの見え方をそろえる
       OCTREE_START_TIME: String(FIXED_EPOCH_MS)

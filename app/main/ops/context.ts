@@ -43,13 +43,13 @@ export function touchRecent({ db, events }: Context, key: string) {
   );
   events.push({ type: "world.changed", lists: { recent: recent(db) } });
 }
-export function changed({ db, events }: Context, key: string, detail = false) {
+export function changed({ db, events }: Context, key: string, detail = false, restored = false) {
   const item = getItem(db, key);
   if (detail) {
     reindex(db, key);
     events.push({ type: "item.detail_changed", item_id: key });
   }
   if (item.state === "hidden") events.push({ type: "world.changed", lists: { recent: recent(db) } });
-  events.push({ type: "item.changed", item });
+  events.push({ type: "item.changed", item, ...(restored ? { restored } : {}) });
   return item;
 }

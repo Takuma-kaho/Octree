@@ -128,10 +128,10 @@ export function undo(ctx: Context, key: string, returning = false, failed = fals
     run(db, "DELETE FROM rules WHERE id=?", prev.rule_id);
     events.push({ type: "world.changed", lists: { rules: rules(db) } });
   }
-  return restoreItem(ctx, itemId, prev);
+  return restoreItem(ctx, itemId, prev, !failed);
 }
 
-function restoreItem(ctx: Context, itemId: string, prev: Change) {
+function restoreItem(ctx: Context, itemId: string, prev: Change, restored = true) {
   const { db, events } = ctx;
   const hidden = getItem(db, itemId).state === "hidden";
   if (prev.proposal) update(db, "proposals", prev.proposal, { state: "open" });
@@ -140,7 +140,7 @@ function restoreItem(ctx: Context, itemId: string, prev: Change) {
   if (prev.run) update(db, "runs", String(prev.run.id), prev.run);
   update(db, "items", itemId, prev.item);
   if (hidden) events.push({ type: "world.changed", lists: { recent: recent(db) } });
-  return { item: changed(ctx, itemId, true) };
+  return { item: changed(ctx, itemId, true, restored) };
 }
 
 // 非表示を解くときは案件だけを戻し、理由から学習した決まりは残す（処理ロジック5-1）。

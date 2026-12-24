@@ -169,7 +169,8 @@ export function createStore(port: Port): Store {
         Object.keys(event.lists).forEach(touch);
         Object.assign(data, event.lists);
         return emit({ type: "world" });
-      // 窓の形は、画面が自分で受ける（main.ts）。データではないので、写しには入れない
+      // 窓の形と通知の行き先は、画面が自分で受ける（main.ts）。データではないので、写しには入れない
+      case "notification.open":
       case "window.changed":
         return;
       case "data.deleted":

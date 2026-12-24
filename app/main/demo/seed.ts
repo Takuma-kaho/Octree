@@ -1,3 +1,4 @@
+import { ModeMismatch } from "../platform/sample";
 import type { Language } from "@shared/model/settings";
 import { insert, one, transaction, type Db } from "../db";
 import { changeSettings } from "../db/settings";
@@ -19,8 +20,7 @@ export function seed(db: Db, now: number, language: Language, requested?: "live"
   const ago = (minutes: number) => now - minutes * 60000;
   const populate = () => {
     const saved = one(db, "SELECT mode FROM database_mode")?.mode;
-    if (saved && requested && saved !== requested)
-      throw Error("本物と見本には別のデータフォルダを指定してください");
+    if (saved && requested && saved !== requested) throw new ModeMismatch();
     const mode = saved ?? requested ?? "demo";
     if (!saved) insert(db, "database_mode", { singleton: 1, mode });
     if (one(db, "SELECT 1 FROM settings UNION ALL SELECT 1 FROM items LIMIT 1")) return;
