@@ -1,6 +1,6 @@
 import { secretFiles } from "./engines/mcp-config";
 import { notifications } from "./platform/notifications";
-import { mac } from "./platform/mac";
+import { mac, openNotificationSettings } from "./platform/mac";
 import { ModeMismatch } from "./platform/sample";
 import { quitAfterClose } from "./platform/quit";
 import { safeStorage, app, BrowserWindow, dialog, ipcMain, session } from "electron";
@@ -54,11 +54,13 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
     let win: BrowserWindow | undefined;
     const devUrl = app.isPackaged ? undefined : process.env["ELECTRON_RENDERER_URL"];
     let platform: ReturnType<typeof notifications> | undefined;
+    let blocked = false;
     // 自分の画面だけに流す
     const emit = (event: OctreeEvent): void => {
       if (win && !win.isDestroyed() && isOwnOrigin(win.webContents.getURL(), devUrl))
         win.webContents.send(IPC_EVENT, event);
       platform?.emit(event);
+      if (event.type === "window.changed" && blocked) emit({ type: "notification.blocked", blocked });
     };
     let backend: ReturnType<typeof createBackend>;
     function open(id: string | null) {
@@ -78,6 +80,7 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
         clock: startClock(process.env["OCTREE_START_TIME"], app.isPackaged),
         version: app.getVersion(),
         dialogs: {
+          openNotificationSettings,
           chooseFolder: async () => {
             const result = await dialog.showOpenDialog({ properties: ["openDirectory"] });
             return result.canceled ? null : (result.filePaths[0] ?? null);
@@ -109,7 +112,15 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
       )
         platform = notifications(
           backend.db,
-          mac(() => win, open),
+          mac(
+            () => win,
+            open,
+            (next) => {
+              if (next === blocked) return;
+              blocked = next;
+              emit({ type: "notification.blocked", blocked });
+            }
+          ),
           options.clock
         );
     } catch (error) {

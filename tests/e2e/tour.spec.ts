@@ -10,7 +10,9 @@ async function finishPractice(page: Page): Promise<void> {
   await page.keyboard.press("Enter");
   await page.keyboard.press("x");
   // 押した x が、次のページの例文を消さない
-  await expect(card(page).locator("[data-tr-why]")).toHaveValue("家で働いているので、会社のお知らせは要らない");
+  await expect(card(page).locator("[data-tr-why]")).toHaveValue(
+    "家で働いているので、会社のお知らせは要らない"
+  );
   await page.keyboard.press("Enter");
   await page.keyboard.press("Meta+Enter");
   await card(page).locator('[data-tr="mic"]').click();

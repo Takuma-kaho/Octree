@@ -58,6 +58,16 @@ export function isSendKey(e: KeyboardEvent): boolean {
 // 何分前か。時計が少し先に進んでいても、0 より小さくしない
 export const minutesAgo = (at: number): number => Math.max(0, Math.floor((Date.now() - at) / 60000));
 
+// 予約は相対時刻にせず、別の日だけ日付も添える。
+export function resumeTime(at: number): string {
+  const d = new Date(at);
+  const date =
+    d.toDateString() === new Date().toDateString()
+      ? ""
+      : new Intl.DateTimeFormat(prefs().language, { month: "short", day: "numeric" }).format(d) + " ";
+  return date + d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+
 // Time format：「3m」か「14:05」か。suffix は案件の画面の「40m ago」用
 export function timeLabel(at: number, { suffix = "" }: { suffix?: string } = {}): string {
   const min = minutesAgo(at);

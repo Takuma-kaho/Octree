@@ -31,6 +31,7 @@ export const ItemSummary = z.object({
   project_id: z.string().nullable(),
   mode: C.Mode.nullable(),
   work_state: C.WorkState.nullable(),
+  resume_at: Time.nullable().default(null),
   outcome: C.Outcome.nullable(),
   unread: z.boolean(),
   arrived_at: Time,

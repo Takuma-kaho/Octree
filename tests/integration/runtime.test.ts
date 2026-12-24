@@ -676,3 +676,66 @@ it("引き受け後の失敗なら同じ依頼を二重に送らない", async (
     { type: "text", text: "Continue the interrupted task from where you stopped." }
   ]);
 });
+
+it("使用量が戻るまで判断待ちにせず、予約から続けてまた失敗したら本人に戻す", async () => {
+  const b = fixture(),
+    t = b.start();
+  b.call("set_setting", { changes: { auto_resume: true } });
+  await b.tick();
+  const reset = 1800000001000;
+  t.emit({ type: "ended", reason: "failed", error: "rate_limited", resets_at: reset });
+  expect(t.detail()).toMatchObject({
+    item: { state: "in_progress", work_state: "stopped", resume_at: reset },
+    proposal: null
+  });
+  expect(b.call("get_overview", {}).items.find((i) => i.id === t.item.id)?.resume_at).toBe(reset);
+  expect(
+    b.events.some(
+      (e) => e.type === "item.changed" && e.item.id === t.item.id && e.item.state === "needs_decision"
+    )
+  ).toBe(false);
+  await b.tick(999);
+  expect(b.prompts).toHaveLength(1);
+  await b.tick(1);
+  expect(b.prompts).toHaveLength(2);
+  expect(t.detail().item).toMatchObject({ work_state: "working", resume_at: null });
+  // しばらく進んでからなら、また予約する
+  await b.tick(600000);
+  const next = reset + 700000;
+  t.emit({ type: "ended", reason: "failed", error: "usage_exhausted", resets_at: next });
+  expect(t.detail().item).toMatchObject({ work_state: "stopped", resume_at: next });
+  await b.tick(100000);
+  await b.tick(); // 10分空いたので、会話を開き直してから続きを渡す
+  expect(b.prompts).toHaveLength(3);
+  t.emit({ type: "ended", reason: "failed", error: "usage_exhausted", resets_at: next + 1000 });
+  expect(t.detail().item).toMatchObject({ state: "needs_decision", resume_at: null });
+  await b.tick(1001);
+  expect(b.prompts).toHaveLength(3);
+});
+it.each([null, 1799999999000, 1800000000000])(
+  "回復時刻が未来でなければ判断待ちに戻す（%s）",
+  async (resets_at) => {
+    const b = fixture(),
+      t = b.start();
+    b.call("set_setting", { changes: { auto_resume: true } });
+    await b.tick();
+    t.emit({ type: "ended", reason: "failed", error: "usage_exhausted", resets_at });
+    expect(t.detail().item).toMatchObject({ state: "needs_decision", resume_at: null });
+  }
+);
+it("予約の取り消しは停止を保ち、手動再開は予約を消す", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  const reset = 1800000001000;
+  t.emit({ type: "ended", reason: "failed", error: "usage_exhausted", resets_at: reset });
+  const schedule = (resume_at: number | null) => b.call("resume_run", { ...t.key, resume_at }).item;
+  expect(schedule(reset).resume_at).toBe(reset);
+  expect(schedule(null)).toMatchObject({ resume_at: null, work_state: "stopped" });
+  await b.tick(1000);
+  expect(b.prompts).toHaveLength(1);
+  schedule(reset + 2000);
+  expect(b.call("resume_run", t.key).item).toMatchObject({ resume_at: null, work_state: "working" });
+  await b.tick(2000);
+  expect(b.prompts).toHaveLength(2);
+});

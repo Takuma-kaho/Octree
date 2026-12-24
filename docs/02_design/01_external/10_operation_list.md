@@ -113,6 +113,7 @@
 |---|---|---|---|
 | 設定を開く | — | ○ | ⌘, |
 | 設定を変える（モデルのお気に入りも） | `set_setting` | ○ | — |
+| Mac の通知設定を開く | `open_notification_settings` | ○ | — |
 | アプリをつなぐ・つなぎ直す・外す | `connect`／`reconnect`／`disconnect` | ○ | — |
 | つないだアプリの取り込みと、エージェントが使えるかを変える | `save_connector` | ○ | — |
 | つないだアプリを今すぐ調べる | `check_connector` | ○ | — |

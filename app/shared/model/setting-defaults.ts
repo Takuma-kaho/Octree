@@ -25,6 +25,7 @@ export const SETTING_DEFAULTS: Omit<Settings, "language"> = {
   fallback_model: "none",
   default_mode: "ask_first",
   default_priority: "agent_decides",
+  auto_resume: false,
   show_work: "live",
   learn: true,
   auto_sort: true,

@@ -30,7 +30,9 @@ import { failed } from "../shell/failure";
 import { onKeys, whenCovered } from "../shell/front";
 import { fillField, keepFocus, paint, repaint, whenTyped } from "../shell/paint";
 import { mountScene } from "../shell/pixel-scene";
-import { isSendKey, minutesAgo, prefs, timeLabel } from "../shell/prefs";
+import { COLS } from "../locales/strings";
+import { CANCEL_RESUME } from "../locales/thread";
+import { isSendKey, minutesAgo, prefs, resumeTime, timeLabel } from "../shell/prefs";
 import { onePress } from "../shell/press";
 import { isReading, press, type Press } from "../shell/send";
 import { toast, toastShown } from "../shell/toast";
@@ -628,6 +630,10 @@ ${esc(e.out)}</pre></details>`;
       if (e.k === "img") parts.push((seg = { head: null, list: [] }));
     }
     const html = parts.map((x) => ("head" in x ? segHtml(x) : entryHtml(x.entry))).join("");
+    if (st === "stopped" && d.item.resume_at) {
+      const cancel = CANCEL_RESUME[COLS.indexOf(prefs().language)]!;
+      return `${html}<div class="nt-end is-wait">${IC.clock}<span>Continues at ${esc(resumeTime(d.item.resume_at))}</span><button type="button" class="st-btn is-sm is-ghost" data-nt-cancel-resume translate="no">${esc(cancel)}</button></div>`;
+    }
     return working(d) ? `${html}<div class="nt-think"></div>` : html;
   }
   function segHtml(seg: Segment): string {
@@ -1223,6 +1229,13 @@ ${esc(e.out)}</pre></details>`;
     if (ur) {
       setBox({ refs: box().refs.filter((_, i) => i !== Number(ur.dataset.ntunref)) });
       return render(true);
+    }
+    if (t.closest("[data-nt-cancel-resume]")) {
+      const x = T().item;
+      void once(`run:${x.id}`, () => store.call("resume_run", { item_id: x.id, resume_at: null })).catch(
+        failed(x.title)
+      );
+      return;
     }
     if (t.closest("[data-nthalt]")) return halt();
     if (t.closest("[data-ntdock]")) {

@@ -238,7 +238,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 設定 | 値 | 画面（英語） | はじめ |
 |---|---|---|---|
 | 言語 | `ja` / `en` / `zh-Hans` / `zh-Hant` / `ko` / `es` / `pt` / `fr` / `de` | 日本語 / English / 简体中文 / 繁體中文 / 한국어 / Español / Português / Français / Deutsch | OS の言語（合わなければ `en`） |
-| 知らせ | `all` / `urgent` / `off` | Anything that needs me / Only Urgent and High / Off | `all` |
+| 知らせ | `all` / `urgent` / `off` | Notifications（オンで全件）・Anything that needs me / Only Urgent and High | `all` |
 | 音、Dock の件数 | `true` / `false` | Sound / Count on the Dock icon | `true` |
 | 知らせない時間 | `true` / `false`、始まりと終わりの時刻 | Quiet hours | `true`、22:00〜8:00 |
 | 朝のまとめ | `true` / `false`、時刻 | Morning summary | `false`、9:00 |
@@ -253,6 +253,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 動きを減らす | `system` / `on` / `off` | System / On / Off | `system` |
 | 新しいスレッドの森 | `true` / `false` | Forest on New thread | `true` |
 | 新しいスレッドの任せ方 | 3章の任せ方 | When it’s done | `ask_first` |
+| 使用量が戻ったら自動で続ける | `true` / `false` | Continue after limits reset | `false` |
 | 新しいスレッドの優先度 | `agent_decides` と 3章の優先度 | Agent decides など | `agent_decides` |
 | 学習する | `true` / `false` | Learn from what I do | `true` |
 | プロジェクトに振り分ける | `true` / `false` | Sort new items into projects | `true` |
