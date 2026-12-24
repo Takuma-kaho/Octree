@@ -100,7 +100,7 @@
 | 作業を止める・続ける | `stop_run`／`resume_run` | ○ | — | | S（■・▶） |
 | 判断を頼む（優先度は任意） | `ask_decision` | | 提案 | | — |
 | 報告を出す（優先度は任意） | `post_update` | | 提案 | | — |
-| 頼んだ判断の結果を受け取る | `get_decision`／`wait_for_decision` | | 提案 | | — |
+| 自分が頼んだ判断の結果を取り消し期間のあとに受け取る | `get_decision`／`wait_for_decision` | | 提案 | | — |
 | 自動の作業を作る・直す・止める・消す | `save_automation`／`delete_automation` | ○ | — | | — |
 | 自動の作業を今すぐ動かす | `run_automation` | ○ | — | ○ | — |
 
@@ -124,7 +124,7 @@
 | エンジンを更新する・サインインする・サインアウトする | `update_engine`／`sign_in_engine`／`sign_out_engine` | ○ | — |
 | MCPサーバーを足す・直す・止める・サインインする・消す | `save_mcp`／`sign_in_mcp`／`delete_mcp` | ○ | — |
 | ほかのアプリがログインしに来るのを待つ・許す・外す | `connect_app`／`allow_app`／`remove_app` | ○ | — |
-| つなぐアプリを開く（Cursor。入れるかはアプリが聞く） | `open_app_setup` | ○ | — |
+| 待っている Cursor を開く（接続先は実際に開いた番号） | `open_app_setup` | ○ | — |
 | ログインしに来たことを受け取る（受け付け口だけが呼ぶ） | `app_asked` | — | — |
 | ほかのアプリの上限を変える・止める | `set_app_level`／`pause_app` | ○ | — |
 | 任せる範囲を変える（下書きの「送る」の左、設定の Apps） | `set_policy` | ○ | — |

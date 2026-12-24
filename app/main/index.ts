@@ -85,8 +85,14 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
       const jump = () => emit({ type: "notification.open", item_id: id });
       if (created || win.webContents.isLoadingMainFrame()) win.webContents.once("did-finish-load", jump);
       else jump();
+      front();
+    }
+    // いま見ている画面のまま、窓だけを前に出す
+    function front() {
+      if (!win || win.isDestroyed()) win = mainWindow();
       if (win.isMinimized()) win.restore();
       win.show();
+      app.focus({ steal: true });
       win.focus();
     }
     try {
@@ -95,6 +101,7 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
         clock: startClock(process.env["OCTREE_START_TIME"], app.isPackaged),
         version: app.getVersion(),
         dialogs: {
+          focus: front,
           openNotificationSettings,
           openExternal: (url) => {
             void shell.openExternal(url).catch(() => {});

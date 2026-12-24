@@ -42,9 +42,12 @@ export async function openLive(
     db: backend.db,
     call: (name, raw, identity) => backend.call(name, raw, identity),
     port,
+    clock: options.clock,
+    emit: options.emit,
     routes: [
       ...appRoutes({
         db: backend.db,
+        secrets,
         clock: options.clock ?? Date.now,
         call: (name, raw, identity) => backend.call(name, raw, identity)
       }),
@@ -52,6 +55,7 @@ export async function openLive(
     ]
   });
   services(backend.db).servers?.check();
+  services(backend.db).endpoint = opened.url;
   const check = async () => {
     await backend.call("check_engines", {});
   };
