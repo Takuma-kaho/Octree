@@ -165,3 +165,37 @@ test("届かない MCP サーバーは、サインイン中と出さない", asy
   await row.click();
   await expect(page.locator(".st-md-detail .st-state")).toHaveText("つながりません");
 });
+
+test("プロバイダーを追加から、まだのものの入れ方が開き、全部入っていても一覧は出る", async ({
+  app,
+  page,
+  dataDir,
+  problems
+}) => {
+  await enterInbox(page);
+  await openSettings(page, "providers");
+  const rows = page.locator('.st-md-list [data-st-prov]:not([data-st-prov="outside"])');
+  await expect(rows).toHaveCount(2);
+  await page.locator("[data-st-addprov]").click();
+  const tile = (name: string) => page.locator(".st-dlg .st-tile", { hasText: name });
+  await expect(tile("Claude Code")).toBeDisabled();
+  await expect(tile("Codex")).toContainText("つながっています");
+  await tile("OpenCode").click();
+  await expect(page.locator(".st-dlg")).toHaveCount(0);
+  await expect(page.locator(".st-md-detail")).toContainText("インストール");
+  await expect(rows).toHaveCount(3);
+  // 入れ終わると、使えるモデルの数と、相手を足すコマンドが出る
+  edit(
+    dataDir,
+    `UPDATE agents SET state='available',version='1.19.6',latest_version='1.19.6',checked_at=1,enabled=1,models='[{"name":"a/b","label":"A/B"}]' WHERE engine='opencode'`
+  );
+  await page.reload();
+  await openSettings(page, "providers");
+  await rows.last().click();
+  await expect(rows.last()).toContainText("1 モデル");
+  await page.locator(".st-md-detail [data-st-copy]").click();
+  await expect.poll(() => copied(app)).toBe("opencode auth login");
+  await page.locator("[data-st-addprov]").click();
+  await expect(page.locator(".st-dlg .st-tile:disabled")).toHaveCount(3);
+  expect(problems).toEqual([]);
+});

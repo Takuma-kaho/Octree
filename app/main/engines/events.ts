@@ -90,7 +90,11 @@ export function toolSnapshot(update: ToolCallUpdate, previous?: ToolCall): ToolC
   for (const diff of diffs) paths.add(diff.path);
   if (typeof input.file_path === "string") paths.add(input.file_path);
   const line = typeof input.command === "string" ? unwrap(input.command) : previous?.command?.line;
-  const exit = output.exit_code ?? output.exitCode ?? fields(update._meta?.terminal_exit).exit_code;
+  const exit =
+    output.exit_code ??
+    output.exitCode ??
+    fields(output.metadata).exit ??
+    fields(update._meta?.terminal_exit).exit_code;
   // 動いているあいだの content は、出力ではなく道具の説明のことがある
   const text =
     status === "completed" || status === "failed"
@@ -132,6 +136,7 @@ export class TurnEvents {
   private message: string | null = null;
   private tools = new Map<string, ToolCall>();
   private sources = new Map<string, ToolCallUpdate>();
+  private whole = new Map<string, ToolCall["diffs"]>();
   // 本プロダクトの道具（結果は案件に出る）と、道具を探す道具は、作業の記録に出さない
   private quiet(id: string) {
     const source = this.sources.get(id),
@@ -160,6 +165,11 @@ export class TurnEvents {
       this.tools.get(call.toolCallId)
     );
   }
+  // 書く前の確認に付いた、ファイル全体の違い。書き終えたら、これを結果にする
+  keep(call: ToolCallUpdate) {
+    const { diffs } = toolSnapshot(call);
+    if (diffs.length) this.whole.set(call.toolCallId, diffs);
+  }
   update(u: SessionUpdate): EngineEvent | null {
     if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text") {
       this.message = u.messageId ?? this.message ?? randomUUID();
@@ -180,7 +190,8 @@ export class TurnEvents {
           _meta: u._meta ?? this.source(u)?._meta
         });
       if (this.quiet(tool.id)) return null;
-      return { type: "tool", tool };
+      const whole = tool.status === "completed" && this.whole.get(tool.id);
+      return { type: "tool", tool: whole ? { ...tool, diffs: whole } : tool };
     }
     if (u.sessionUpdate === "plan")
       return {

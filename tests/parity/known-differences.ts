@@ -1,6 +1,7 @@
 // 試作品との既知の差分（アプリ側で意図して直す障害と、試作品にも共通する見回り課題）
 
 export type KnownDifferenceId =
+  | "add-provider-dialog"
   | "outside-apps-and-arrivals"
   | "account-login-and-replies"
   | "live-voice"
@@ -55,8 +56,18 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     prototypeBehavior: "接続は見本だけで、返信の知らせは4秒",
     intendedAppBehavior:
       "Slack は2段、GitHub はログイン状態別。対象が9件以上なら検索。CC を選び、人への送信は10秒待つ",
-    affectedScenes: ["settings-page-apps", "settings-apps-second-account-sending", "settings-dialog-app-key"],
-    allowedSelectors: [".st-drow:has([data-st-sw^='archive-'])"]
+    affectedScenes: [
+      "settings-page-apps",
+      "settings-apps-second-account-sending",
+      "settings-dialog-app-key",
+      "settings-dialog-add-app",
+      "settings-dialog-add-mcp"
+    ],
+    allowedSelectors: [
+      // アーカイブの行の分だけ、下が動く
+      ".st-md-detail .st-dsec:nth-of-type(n+3)",
+      ".st-drow:has([data-st-sw^='archive-'])"
+    ]
   },
   {
     id: "live-voice",
@@ -243,6 +254,15 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     affectedScenes: ["thread-P01", "thread-sent-finished", "act-thread-reply"],
     allowedSelectors: [".nt-now", ".nt-think"],
     droppedMotions: ["nt-pulse@nt-pulse"]
+  },
+  {
+    id: "add-provider-dialog",
+    summary: "まだ入っていないエンジンは、「Add provider」の小窓から選ぶ",
+    prototypeBehavior: "入っていない OpenCode も左の一覧に並び、「Add provider」はその行を選ぶだけ",
+    intendedAppBehavior:
+      "左の一覧は入っているものだけ。「Add provider」は、対応しているエンジンのタイルを並べる",
+    affectedScenes: ["settings-page-providers"],
+    allowedSelectors: [".st-md-list:has([data-st-addprov])"]
   },
   {
     id: "connections-in-one-list",

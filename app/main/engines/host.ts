@@ -6,6 +6,7 @@ import { launch, locate, versionOf, type HostOptions } from "./process";
 import { inspect, prepare } from "./session";
 import { Permissions, withdrawn } from "./permissions";
 import { fields, TurnEvents } from "./events";
+import { openCodeEnv, openCodeTool } from "./opencode";
 
 // 鍵が道具の出力などに戻ったときだけ伏せ、確認の ID や状態は保つ
 const visibleFields = new Set(["text", "title", "detail", "line", "output", "path", "old_text", "new_text"]);
@@ -68,6 +69,8 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
       if (text.length > keep) emit({ ...event, text: text.slice(0, text.length - keep) });
     }
     const permissions = new Permissions(start, emit);
+    const servers = start.mcp.map((entry) => entry.name);
+    const open_code = start.engine === "opencode";
     let reset: number | null = null;
     let turn: TurnEvents | undefined;
     let cancelling: NodeJS.Timeout | undefined;
@@ -83,12 +86,23 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
           const rate = fields(meta?.["_claude/rateLimit"] ?? meta?.rateLimit);
           if (typeof rate.resetsAt === "number" && rate.status !== "allowed") reset = rate.resetsAt * 1000;
         }
-        const event = turn.update(params.update);
+        const { update } = params;
+        const event = turn.update(
+          open_code && (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update")
+            ? openCodeTool(update, servers)
+            : update
+        );
         if (event) accept(event);
       })
       .onRequest("session/request_permission", ({ params, signal }) => {
         if (params.sessionId !== sessionId || !turn || cancelling) return withdrawn;
-        return permissions.request(params, signal, turn);
+        if (!open_code) return permissions.request(params, signal, turn);
+        turn.keep(params.toolCall);
+        return permissions.request(
+          { ...params, toolCall: openCodeTool(params.toolCall, servers) },
+          signal,
+          turn
+        );
       });
     let connection: ReturnType<typeof app.connect> | undefined;
     function finish(reason: "done" | "cancelled" | "failed", error?: unknown) {
@@ -117,7 +131,7 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
     async function open() {
       const installation = await locate(start.engine, options);
       if (!installation || closed) throw Error("agent_unavailable");
-      child = launch(installation, start.cwd);
+      child = launch(installation, start.cwd, open_code ? openCodeEnv(start) : {});
       connection = app.connect(child.stream);
       void child.exited.then(() => close(true));
       void connection.closed.then(() => close(true));
@@ -240,7 +254,7 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
         }
         result.version = await versionOf(installation);
         if (disposed) return result;
-        const child = launch(installation, tmpdir());
+        const child = launch(installation, tmpdir(), engine === "opencode" ? openCodeEnv() : {});
         const connection = client()
           .onRequest("session/request_permission", () => withdrawn)
           .connect(child.stream);

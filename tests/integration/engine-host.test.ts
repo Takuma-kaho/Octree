@@ -174,7 +174,11 @@ it("契約、使用量、選べるモデルと深さを返す", async () => {
     efforts: ["low", "high"],
     models: [{ name: "small" }, { name: "large" }]
   });
-  expect((await host.probe("opencode")).state).toBe("not_installed");
+  // OpenCode は深さを返さないことがあるので、いつも同じものを出す
+  expect(await host.probe("opencode")).toMatchObject({
+    state: "available",
+    efforts: ["low", "medium", "high"]
+  });
 });
 
 it("Claude Code の道具は正式名で区別し、変更の許可は作業内で共有する", async () => {

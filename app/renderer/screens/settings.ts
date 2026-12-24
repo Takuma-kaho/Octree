@@ -347,10 +347,12 @@ const DIALOGS = [
   "connect",
   "howto",
   "allow",
+  "addProvider",
   "news",
   "licenses"
 ] as const;
 type Dialog = (typeof DIALOGS)[number];
+const OPENCODE_LOGIN = "opencode auth login";
 // MCP サーバーを足す・直す小窓の中身。edit：直しているもの
 interface McpForm {
   name: string;
@@ -896,15 +898,19 @@ export function initSettings({
     const engines = store.data.engines;
     // エンジンが1つもなくても、見出しと「Add provider」は出す
     const outside = provSel === OUTSIDE;
-    const g = outside ? undefined : (engineBy(provSel) ?? engines[0]);
+    const g = outside
+      ? undefined
+      : (engineBy(provSel) ?? engines.find((e) => e.state !== "not_installed") ?? engines[0]);
     const list =
       engines
+        // まだ入っていないものは「Add provider」の中に並べる。選んだときだけ、入れ方をここに出す
+        .filter((e) => e.state !== "not_installed" || e.id === g?.id)
         .map((e) => {
           const on = g?.id === e.id ? " is-on" : "";
           if (e.state === "not_installed")
             return `<div class="st-mi${on}" data-st-prov="${esc(e.id)}"><span class="st-pav is-miss">${logo(e.engine)}</span><div class="tx"><div class="nm">${engName(e)}</div><div class="st-ds">Not installed</div></div></div>`;
           const out = e.state === "signed_out";
-          return `<div class="st-mi${on}" data-st-prov="${esc(e.id)}">${pav(e)}<div class="tx"><div class="nm">${engName(e)}<span class="st-mono">v${esc(e.version ?? "")}</span>${behind(e) ? `<span class="up" role="img" aria-label="Update available">${IC.update}</span>` : ""}</div><div class="st-ds${out ? " is-warn" : ""}">${out ? "Signed out" : `Signed in · ${esc(e.plan ?? "")}`}</div></div>${sw("eng-" + e.id, e.enabled, `Use ${engName(e)}`)}</div>`;
+          return `<div class="st-mi${on}" data-st-prov="${esc(e.id)}">${pav(e)}<div class="tx"><div class="nm">${engName(e)}<span class="st-mono">v${esc(e.version ?? "")}</span>${behind(e) ? `<span class="up" role="img" aria-label="Update available">${IC.update}</span>` : ""}</div><div class="st-ds${out ? " is-warn" : ""}">${out ? "Signed out" : e.engine === "opencode" ? `${e.models.length} models` : `Signed in · ${esc(e.plan ?? "")}`}</div></div>${sw("eng-" + e.id, e.enabled, `Use ${engName(e)}`)}</div>`;
         })
         .join("") +
       `<button type="button" class="st-md-add" data-st-addprov>${IC.plus}Add provider</button>${outsideItem()}`;
@@ -948,14 +954,26 @@ export function initSettings({
     }[v().fallback_model];
     const meter = ({ window: n, percent, resets }: EngineInfo["usage"][number]): string =>
       `<div class="st-drow is-use"><div class="tx"><div class="st-use-h"><span class="st-tt">${esc(n)}</span><span class="st-ds">${percent}% used · ${esc(resets)}</span></div><div class="st-meter${percent >= 80 ? " is-hi" : ""}"><i style="width:${Math.min(100, percent)}%"></i></div></div></div>`;
+    const update =
+      busy === g.id
+        ? think("Updating")
+        : behind(g)
+          ? `<button type="button" class="st-btn is-sm is-pri" data-st-update="${id}">${IC.out}Update now</button>`
+          : '<span class="st-state">Up to date</span>';
+    // OpenCode は、アカウントも使用量も教えてくれない。相手や鍵を足すのは、ターミナルの中
+    const own =
+      g.engine === "opencode"
+        ? `<div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx">${g.state === "signed_out" ? '<div class="st-tt">Signed out</div>' : `<div class="st-ds">${g.models.length} models</div>`}${behind(g) ? `<div class="st-ds" style="color:color-mix(in srgb,var(--accent) 85%,var(--fg))">v${esc(g.latest_version ?? "")} is available</div>` : ""}</div><div class="ctl">${update}</div></div></div>
+        <div class="st-dsec"><h3>Account</h3><div class="st-drow"><div class="tx"><div class="st-ds">To add an account or a key, run this in Terminal, then check again.</div></div><div class="ctl">${busy === g.id ? think("Checking") : `<button type="button" class="st-btn is-sm" data-st-recheck="${id}">${IC.refresh}Check again</button>`}</div></div><div class="st-code"><span class="st-mono">${OPENCODE_LOGIN}</span>${copyBtn("login-" + g.id)}</div></div>`
+        : "";
     const status =
       g.state === "signed_out"
         ? `<div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-tt">Signed out</div><div class="st-ds">New threads can’t use it until you sign in.</div></div><div class="ctl">${busy === "in-" + g.id ? think("Waiting for your browser") : `<button type="button" class="st-btn is-sm is-pri" data-st-engin="${id}">Sign in</button>`}</div></div></div>`
-        : `<div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-ds">Signed in as ${account} · ${plan}</div>${behind(g) ? `<div class="st-ds" style="color:color-mix(in srgb,var(--accent) 85%,var(--fg))">v${esc(g.latest_version ?? "")} is available</div>` : ""}</div><div class="ctl">${busy === g.id ? think("Updating") : behind(g) ? `<button type="button" class="st-btn is-sm is-pri" data-st-update="${id}">${IC.out}Update now</button>` : '<span class="st-state">Up to date</span>'}</div></div></div>
+        : `<div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-ds">Signed in as ${account} · ${plan}</div>${behind(g) ? `<div class="st-ds" style="color:color-mix(in srgb,var(--accent) 85%,var(--fg))">v${esc(g.latest_version ?? "")} is available</div>` : ""}</div><div class="ctl">${update}</div></div></div>
         <div class="st-dsec"><h3>Usage <small>· ${plan}</small></h3>${g.usage.map(meter).join("")}<div class="st-drow"><div class="tx"><div class="st-ds">When it runs out: ${esc(fb)}</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-page="threads">Fallback${IC.fwd}</button></div></div></div>
         <div class="st-dsec"><h3>Account</h3><div class="st-drow"><div class="tx"><div class="st-tt">${account}</div><div class="st-ds">Uses the plan you already pay for. To use another account, sign out and sign in again.</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-engout="${id}">Sign out</button></div></div></div>`;
     return `${backBtn("Providers")}<div class="st-dh">${pav(g)}<b>${engName(g)}</b><span class="grow"></span><span class="st-mono" style="color:var(--muted)">v${esc(g.version ?? "")}</span></div>
-        ${status}
+        ${own || status}
         <div class="st-dsec"><h3>Permissions</h3><div class="st-drow is-inline"><div class="tx"><div class="st-tt">New threads</div></div><div class="ctl">${dd(
           "perm-" + g.id,
           PERMS.map((x): PickItem => [x.id, x.name, x.icon, x.desc]),
@@ -1772,6 +1790,15 @@ export function initSettings({
     }
     const box = (title: string, body: string, foot = ""): string =>
       `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="${title}"><div class="st-dlg-h"><b>${title}</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div>${body}${foot && `<div class="st-dlg-f">${foot}</div>`}</div></div>`;
+    if (dlg === "addProvider") {
+      const tiles = store.data.engines
+        .map((g) => {
+          const has = ["available", "update_available"].includes(g.state);
+          return `<button type="button" class="st-tile" data-st-newprov="${esc(g.id)}"${has ? " disabled" : ""}><span class="st-mark">${logo(g.engine)}</span><span class="tx"><b>${engName(g)}</b><small>${has ? "Connected" : g.state === "signed_out" ? "Signed out" : "Run once in Terminal"}</small></span></button>`;
+        })
+        .join("");
+      return box("Add provider", `<div class="st-dlg-b"><div class="st-tiles">${tiles}</div></div>`);
+    }
     if (dlg === "connect") {
       const tiles = APP_KINDS.map((k) => {
         const { name, sub } = HOWTO[k],
@@ -2181,6 +2208,8 @@ export function initSettings({
   function copyIt(k: string): void {
     const kind = oneOf(APP_KINDS, k.replace(/^howto-/, ""));
     const engine = store.data.engines.find((g) => "inst-" + g.id === k);
+    if (k.startsWith("login-"))
+      copied1(k, OPENCODE_LOGIN).catch((error: unknown) => sorry("OpenCode", error));
     if (engine)
       copied1(k, engine.install_command ?? "").catch((error: unknown) => sorry(engName(engine), error));
     if (!kind) return;
@@ -2632,6 +2661,13 @@ export function initSettings({
           ) ?? allow.level;
         return render();
       }
+      const added = engineBy(at("[data-st-newprov]")?.dataset.stNewprov);
+      if (added) {
+        provSel = added.id;
+        mdDetail = true;
+        dlg = null;
+        return render();
+      }
       if (at("[data-st-allow]")) return answerApp(true);
       if (at("[data-st-refuse]")) return answerApp(false);
       const f = store.data.found_mcp_servers.find((x) => x.name === at("[data-st-import]")?.dataset.stImport);
@@ -2962,7 +2998,7 @@ export function initSettings({
       // 1つも知らないときは、探すところから
       if (!store.data.engines.length)
         return later("checkall", "Providers", () => store.call("check_engines", {}), undefined, 1200);
-      provSel = store.data.engines.find((g) => g.state === "not_installed")?.id ?? provSel;
+      dlg = "addProvider";
       return render();
     }
     const rcn = connBy(at("[data-st-reconnect]")?.dataset.stReconnect);

@@ -105,7 +105,7 @@ it("公式コマンドを待つ間は書き込みを閉じ、再調査し、配�
   expect(b.call("get_item", { item_id: "itm_D04" }).ok).toBe(true);
   expect(await check).toMatchObject({ ok: true });
   await b.call("check_engines", {});
-  expect(latest).toHaveBeenCalledTimes(2);
+  expect(latest).toHaveBeenCalledTimes(3);
   expect(
     mcpLists(b.db)
       .found_mcp_servers.find((m) => m.name === "design")

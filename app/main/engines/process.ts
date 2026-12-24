@@ -20,7 +20,11 @@ export interface HostOptions {
 function environment() {
   const env = { ...process.env };
   for (const key of Object.keys(env)) {
-    if (/^(CLAUDE|ANTHROPIC_|OPENAI_|CODEX|MCP|T3|OCTREE_|ELECTRON_|NODE_OPTIONS|NODE_CHANNEL_FD)/i.test(key))
+    if (
+      /^(CLAUDE|ANTHROPIC_|OPENAI_|CODEX|MCP|T3|OCTREE_|ELECTRON_|NODE_OPTIONS|NODE_CHANNEL_FD|OPENCODE(?!_(API_KEY|CONFIG|CONFIG_DIR)$))/i.test(
+        key
+      )
+    )
       delete env[key];
   }
   return env;
@@ -41,6 +45,7 @@ async function searchPath(env: NodeJS.ProcessEnv) {
         ...(env.PATH ?? "").split(delimiter),
         ...(await loginPath).split(delimiter),
         join(home, ".local/bin"),
+        join(home, ".opencode/bin"),
         "/opt/homebrew/bin",
         "/usr/local/bin",
         join(home, ".npm-global/bin"),
@@ -58,19 +63,21 @@ async function searchPath(env: NodeJS.ProcessEnv) {
 }
 
 export async function locate(engine: Engine, options: HostOptions) {
-  if (engine === "opencode") return null;
   const env = environment();
   if (options.adapter) return { env, executable: options.cli ?? process.execPath, adapter: options.adapter };
   env.PATH = await searchPath(env);
   const claude = engine === "claude_code";
+  const name = claude ? "claude" : engine;
   for (const dir of env.PATH.split(delimiter)) {
-    const executable = join(dir, (claude ? "claude" : "codex") + (windows ? ".exe" : ""));
+    const executable = join(dir, name + (windows ? ".exe" : ""));
     try {
       await access(executable, constants.X_OK);
       if (!(await stat(executable)).isFile()) continue;
     } catch {
       continue;
     }
+    // OpenCode は、自分で ACP を話す
+    if (engine === "opencode") return { env, executable, adapter: null };
     env[claude ? "CLAUDE_CODE_EXECUTABLE" : "CODEX_PATH"] = executable;
     const pkg = claude ? "claude-agent-acp" : "codex-acp";
     const adapter = join(
@@ -102,14 +109,18 @@ async function stopWindows(pid: number, exited: Promise<void>) {
   if (!elapsed) return;
   await execute("taskkill", ["/PID", String(pid), "/T", "/F"]).catch(() => {});
 }
-export function launch({ env, adapter }: Installation, cwd: string) {
-  const args = [process.execPath, adapter];
+export function launch(
+  { env, executable, adapter }: Installation,
+  cwd: string,
+  extra: NodeJS.ProcessEnv = {}
+) {
+  const [program, ...args] = adapter ? [process.execPath, adapter] : [executable, "acp"];
   const child = spawn(
-    windows ? process.execPath : "/bin/sh",
-    windows ? [adapter] : ["-c", guard, "octree", ...args],
+    windows ? program : "/bin/sh",
+    windows ? args : ["-c", guard, "octree", program, ...args],
     {
       cwd,
-      env: { ...env, ELECTRON_RUN_AS_NODE: "1" },
+      env: { ...env, ...extra, ...(adapter ? { ELECTRON_RUN_AS_NODE: "1" } : {}) },
       detached: !windows,
       stdio: ["pipe", "pipe", "ignore", "pipe"]
     }

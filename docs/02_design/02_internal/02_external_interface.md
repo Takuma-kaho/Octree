@@ -44,9 +44,18 @@
 |---|---|---|
 | Claude Code | `PATH` と、よく入る場所から `claude` を探す。`claude --version` | `initialize`、`auth/status` と空の会話でログインとモデルを調べる。使用量は `quota/status` で取れた分だけ表示する |
 | Codex | 同じく `codex`。`codex --version` | 同上 |
-| OpenCode など | 同じ方法で足せるようにしておく | 入っていなければ、入れ方のコマンドを出す |
+| OpenCode | 同じく `opencode`（`~/.opencode/bin` も見る）。自分で ACP を話すので、部品を挟まず `opencode acp` を動かす | 空の会話（`OPENCODE_DB=:memory:` で、履歴に残さない）でモデルを調べる。アカウントと使用量は返ってこない。モデルが1つもなければ、サインアウト中とみなす |
 
 - つなぐ部品は `@agentclientprotocol/claude-agent-acp` と `@agentclientprotocol/codex-acp`。部品に付いてくるエンジンは使わず、見つけた手元のものを `CLAUDE_CODE_EXECUTABLE`・`CODEX_PATH` で渡す（ユーザーが入れて、ログインしたものをそのまま動かす）
+
+**OpenCode の許可**：何も渡さないと、確認なしで全部を実行する。`OPENCODE_CONFIG_CONTENT` で、4段階に合わせた決まりを起動のときに渡す（`engines/opencode.ts`）。
+
+- 道具は1つずつ名指しする。`*` だけだと、作業するフォルダの `opencode.json` にある「コマンドは許可」が勝つ
+- 編集は、許してあるときも聞かせて host が答える。ファイル全体の違いは、この確認にしか付かない。フォルダの外は `external_directory` として別に聞いてくる
+- 助手（subagent）の確認は ACP に出てこず、止まったままになる。助手には聞く代わりに断り、「自動」より下では助手を使わせない
+- 考える深さはモデルごとに違う。低・中・高を出し、そのモデルにないものはモデルのはじめの深さで動く
+- サインインは相手を選ぶ画面がターミナルに出るので、`opencode auth login` を案内する
+- 仕分けには、ユーザーが選んでいるモデルだけを使う（ほかの会社のモデルへメールの中身を送らない）
 
 ### 3-2. 作業の始め方
 
@@ -60,12 +69,12 @@
 
 #### 3-2-1. 許可の渡し方
 
-| 許可 | Claude Code | Codex |
-|---|---|---|
-| 先に聞く | `default` | `read-only` |
-| 編集は任せる | `acceptEdits` | `workspace-write` |
-| 自動 | `auto` | `agent` |
-| すべて任せる | `bypassPermissions` | `agent-full-access` |
+| 許可 | Claude Code | Codex | OpenCode（自動で許すもの） |
+|---|---|---|---|
+| 先に聞く | `default` | `read-only` | 読む・探す |
+| 編集は任せる | `acceptEdits` | `workspace-write` | ＋ フォルダの中の編集 |
+| 自動 | `auto` | `agent` | ＋ コマンド、ネットワーク |
+| すべて任せる | `bypassPermissions` | `agent-full-access` | すべて |
 
 - 選べない許可は厳しい側に寄せる。相談ではいちばん厳しい設定にし、確認はすべて断る
 - 「この作業のあいだ許可」は接続中の作業ごとに覚え、エンジンには「今回だけ」と答える。作業内のファイル変更、同じサーバーの同じ道具、同じコマンドが対象。ブラウザは同じサーバーの道具で共有し、別のサイトを開くときは聞き直す。コマンドの書き出しが示されたときは語の切れ目まで比べ、複合コマンドは完全一致に限る
