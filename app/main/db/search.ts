@@ -1,3 +1,4 @@
+import type { Project } from "@shared/model/world";
 import type { ItemSummary } from "@shared/model/item";
 import type { OpOutput } from "@shared/ops";
 import { all, one, run, type Db } from ".";
@@ -151,7 +152,7 @@ function terms(text: string) {
       .filter((w) => !common.has(w))
   );
 }
-export function automaticProject(db: Db, active: import("@shared/model/world").Project[], text: string) {
+export function automaticProject(db: Db, active: Project[], text: string) {
   const query = fold(text);
   const named = active
     .filter((p) => query.includes(fold(p.name)))

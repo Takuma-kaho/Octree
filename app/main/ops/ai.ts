@@ -169,7 +169,7 @@ function publish(ctx: Context, work: Owner, input: Ask | OpParsed<"post_update">
       outcome: null,
       ...(services(db).live
         ? item.priority_source === "ai"
-          ? { priority: input.priority ?? (ask && input.urgent ? "urgent" : "medium") }
+          ? { priority: input.priority ?? (!ask ? "low" : input.urgent ? "urgent" : "medium") }
           : {}
         : !ask || input.urgent
           ? { priority: ask ? "urgent" : "low", priority_source: "ai" }

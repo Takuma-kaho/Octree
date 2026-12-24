@@ -864,7 +864,7 @@ it("任せた報告だけ優先度を採用し、完了時も保つ", async () =
     expect(t.detail().item.priority).toBe(priority ?? "high");
     expect(b.invoke("post_update", { body: "追記" }, agent).ok).toBe(true);
     t.emit(done);
-    expect(t.detail().item.priority).toBe(priority ?? "medium");
+    expect(t.detail().item.priority).toBe("low");
   }
 });
 it("本人が変更したら次の判断依頼でも上書きしない", async () => {

@@ -105,7 +105,7 @@
 | | `search_connector`、`read_connector` | つながる先（Gmail、Slack、GitHub、カレンダーなど）の中を探して読む。設定で「エージェントが使える」がオンのものだけ。返る文はすべて `external_untrusted` |
 | 提案まで | `ask_decision` | 問い、選択肢（名前と、おすすめか）、説明、成果物、プロジェクト、任意の優先度（旧 urgent も可）。頼みごとのIDを返す |
 | | `get_decision`、`wait_for_decision` | 頼みごとの状態（`waiting`・`decided`・`dismissed`・`expired`）、選んだ選択肢、書いた文。待つ秒数には上限がある |
-| | `post_update` | 報告の文、成果物、任意の優先度（任せた場合のみ。省略は中） |
+| | `post_update` | 報告の文、成果物、任意の優先度（任せた場合のみ。省略は低） |
 | | `save_draft`、`add_artifact` | 下書き、成果物 |
 | 作業まで | `start_thread`、`reply_thread` | スレッドを始める、続きを頼む（呼んだ側の上限を超える許可のスレッドは始められず、強い許可の既存スレッドへも送れない） |
 | | `set_priority`、`move_to_project`、`mark_done` | 案件を整理する（完了にできるのは、報告だけの案件） |
