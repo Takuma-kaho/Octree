@@ -129,7 +129,7 @@ export const KEY_FORMS: Record<
     url: "https://developer.x.com/en/portal/dashboard",
     note: "The X API is paid."
   },
-  slack: { labels: [["User OAuth Token", "xoxp-"]], link: "Open Slack", url: SLACK_APP_URL },
+  slack: { labels: [["Paste the User OAuth Token", "xoxp-"]], link: "Open Slack", url: SLACK_APP_URL },
   github: { labels: [["Token", "ghp_"]], link: "Create a token", url: GITHUB_TOKEN_URL },
   discord: {
     labels: [["Bot token", ""]],

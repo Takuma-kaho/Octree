@@ -2,7 +2,6 @@ import type { ElectronApplication, Page } from "@playwright/test";
 import {
   call,
   called,
-  closeSettings,
   edit,
   enterInbox,
   expect,
@@ -158,8 +157,7 @@ test("GitHub が切れていれば、つなぎ直しへ案内する。つなが�
   await expect(dialog(page)).toContainText("GitHub の接続が切れています");
   await page.locator("[data-pe-link]").click();
   await expect(dialog(page)).toHaveCount(0);
-  await expect(page.locator(".st-md-detail")).toContainText("GitHub");
-  await closeSettings(page);
+  await expect(page.locator("#settings")).toBeHidden();
 
   edit(dataDir, "UPDATE connectors SET state='connected' WHERE service='github'");
   await start(page);

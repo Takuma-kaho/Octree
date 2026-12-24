@@ -3,6 +3,16 @@
 import type { StringRow } from "./row";
 
 export const SETTINGS: readonly StringRow[] = [
+  ["Create a Slack app", "Slack アプリを作る", "创建 Slack 应用", "建立 Slack 應用程式", "Slack 앱 만들기", "Crear una aplicación de Slack", "Criar um app do Slack", "Créer une application Slack", "Slack-App erstellen"],
+  ["Click “Create”, then “Install”", "「作成」のあと「インストール」を押す", "点击“创建”，然后点击“安装”", "按一下「建立」，再按「安裝」", "‘만들기’를 누른 다음 ‘설치’를 누르세요", "Pulsa «Crear» y luego «Instalar»", "Clique em “Criar” e depois em “Instalar”", "Cliquez sur « Créer », puis sur « Installer »", "Klicke auf „Erstellen“, dann auf „Installieren“"],
+  ["Open Slack", "Slack を開く", "打开 Slack", "開啟 Slack", "Slack 열기", "Abrir Slack", "Abrir Slack", "Ouvrir Slack", "Slack öffnen"],
+  ["Paste the User OAuth Token", "User OAuth Token を貼る", "粘贴 User OAuth Token", "貼上 User OAuth Token", "User OAuth Token 붙여넣기", "Pegar el User OAuth Token", "Colar o User OAuth Token", "Coller le User OAuth Token", "User OAuth Token einfügen"],
+  ["Copy code and open GitHub", "コードをコピーして GitHub を開く", "复制代码并打开 GitHub", "複製代碼並開啟 GitHub", "코드 복사 후 GitHub 열기", "Copiar código y abrir GitHub", "Copiar código e abrir GitHub", "Copier le code et ouvrir GitHub", "Code kopieren und GitHub öffnen"],
+  ["Waiting in your browser…", "ブラウザで待っています…", "正在等待浏览器授权…", "正在等待瀏覽器授權…", "브라우저에서 승인 대기 중…", "Esperando en el navegador…", "Aguardando no navegador…", "En attente dans le navigateur…", "Warte auf Bestätigung im Browser…"],
+  ["Token", "トークン", "令牌", "權杖", "토큰", "Token", "Token", "Jeton", "Token"],
+  ["Create a token", "トークンを作る", "创建令牌", "建立權杖", "토큰 만들기", "Crear un token", "Criar um token", "Créer un jeton", "Token erstellen"],
+  ["Couldn’t connect", "つなげませんでした", "无法连接", "無法連線", "연결할 수 없습니다", "No se pudo conectar", "Não foi possível conectar", "Connexion impossible", "Verbindung fehlgeschlagen"],
+  ["Limit reached. Try again later.", "上限に達しました。しばらくしてからもう一度試してください。", "已达上限。请稍后重试。", "已達上限。請稍後再試。", "한도에 도달했습니다. 나중에 다시 시도하세요.", "Se alcanzó el límite. Inténtalo más tarde.", "Limite atingido. Tente novamente mais tarde.", "Limite atteinte. Réessayez plus tard.", "Limit erreicht. Versuche es später erneut."],
   // 目次
   ["Search settings", "設定を検索", "搜索设置", "搜尋設定", "설정 검색", "Buscar ajustes", "Pesquisar configurações", "Rechercher dans les réglages", "Einstellungen durchsuchen"],
   ["Settings sections", "設定の目次", "设置分区", "設定分區", "설정 섹션", "Secciones de ajustes", "Seções das configurações", "Sections des réglages", "Einstellungsbereiche"],

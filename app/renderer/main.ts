@@ -219,10 +219,7 @@ const projectEditor: ProjectEditor = initProjectEditor({
 const projectAdd = initProjectAdd({
   app: $("app"),
   onAdded: (id) => (settings.isOpen() ? settings.flash(`proj-${id}`) : nav.flash(id)),
-  onLinkGitHub: () => {
-    const app = store.data.connectors.find((c) => c.service === "github")?.id;
-    settings.open({ page: "apps", ...(app ? { pick: app } : { add: true }) });
-  }
+  onLinkGitHub: () => settings.connectApp("github")
 });
 initFolderPath($("app"));
 
