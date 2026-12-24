@@ -697,3 +697,19 @@ button.pane-chip svg { width: 13px; height: 13px; fill: none; stroke: currentCol
 .itm-trigger b { flex: none; max-width: 32%; color: var(--fg); font-weight: 600; }
 .itm-trigger .tx { flex: 1; }
 .itm-trigger > :last-child { flex: none; white-space: nowrap; }
+
+.itm-calendar { max-width: 420px; --gutter: 58px; }
+.itm-calendar:lang(en), .itm-calendar:lang(ko) { --gutter: 78px; }
+.itm-calendar .itm-art-h { align-items: baseline; }
+.itm-calendar .itm-art-h .r { white-space: normal; text-align: right; overflow-wrap: anywhere; text-wrap: balance; }
+.itm-calendar s, .itm-calendar .r > span { display: inline-block; max-width: 100%; }
+.itm-hours { position: relative; margin: 12px 14px 16px var(--gutter); }
+.itm-hours i { position: absolute; inset-inline: 0; height: 1px; background: var(--hair); }
+.itm-hours i span { position: absolute; right: calc(100% + 8px); top: -9px; color: var(--muted); font-size: 12px; font-style: normal; white-space: nowrap; }
+.itm-allday { display: flex; gap: 8px; margin: 8px 14px 0 calc(var(--gutter) + 8px); }
+.itm-allday .itm-slot { flex: 1; }
+.itm-hours .itm-slot { position: absolute; }
+.itm-slot { box-sizing: border-box; padding: 1px 9px; overflow: hidden; border-radius: 6px; background: var(--selected); color: var(--muted); font-size: 12.5px; line-height: 19px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.itm-slot.invite { background: color-mix(in srgb, #E8833A 20%, var(--card)); color: var(--fg); font-weight: 600; }
+.itm-slot.hit { background: color-mix(in srgb, var(--fg) 22%, var(--card)); color: var(--fg); }
+.itm-slot.old { background: none; text-decoration: line-through; border: 1px dashed var(--faint); }

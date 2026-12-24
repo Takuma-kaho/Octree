@@ -1,3 +1,4 @@
+import { calendarHtml } from "./calendar";
 import { SOURCES } from "../data/labels";
 import { markdown, rich } from "../shell/markdown";
 // S02 案件の本文の部品：成果物のカードと、右のパネルの中身、やり取りの1通
@@ -332,7 +333,7 @@ export function turnHtml(m: Message, d: ItemDetail, ctx: ArtContext): string {
   if (m.author_kind === "user")
     return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:#7a7a7a">中</span><b>You</b><span class="t">${t}</span></div>${ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${commentsHtml(m.comments)}${triggerFor(m, d)}</div>`;
   if (!x.app && m.author_kind === "person")
-    return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:${safeColor(m.author_color)}">${esc(initial(m))}</span><b translate="no">${esc(m.author_name ?? "")}</b><span class="sub">${esc(m.author_address ?? "")}</span><span class="t">${itemSource(x).mark} ${t}</span></div>${ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${arts}</div>`;
+    return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:${safeColor(m.author_color)}">${esc(initial(m))}</span><b translate="no">${esc(m.author_name ?? "")}</b><span class="sub" translate="no">${esc(m.author_address ?? "")}</span><span class="t">${itemSource(x).mark} ${t}</span></div>${d.event && m === d.messages.findLast((a) => a.author_kind === "person") ? calendarHtml(d.event, x.title, m.body ?? "") : ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${arts}</div>`;
   // 答えを待って止まっているのは、許可を聞いているときだけ
   const paused = !x.app && d.request && d.request.kind !== "question" && m === current(d).at(-1);
   return `<div class="itm-turn${m.failed ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${agentMark(m, x)}</span><b>${esc(x.app?.name ?? engineName(m.engine ?? itemSource(x).engine ?? "claude_code"))}</b>${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}<span class="t">${t}</span></div>${m.headline ? `<p class="itm-q"${own(m) ? "" : ' translate="no"'}>${esc(m.headline)}</p>` : ""}${bodyHtml(m, ps)}${arts}${paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}</div>`;

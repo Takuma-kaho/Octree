@@ -30,7 +30,6 @@ const ALLOWED_ENGLISH_TERMS = new Set([
   "Google Calendar",
   "Notion",
   "Linear",
-  "Discord",
   "Cursor",
   "Claude Desktop",
   "Claude Code (Terminal)",

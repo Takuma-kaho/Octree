@@ -3,6 +3,13 @@
 import type { StringRow } from "./row";
 
 export const SETTINGS: readonly StringRow[] = [
+  ["Create a personal key in Google", "Google で自分用の鍵を作る", "在 Google 创建个人密钥", "在 Google 建立個人金鑰", "Google에서 개인 키 만들기", "Crear una clave personal en Google", "Criar uma chave pessoal no Google", "Créer une clé personnelle sur Google", "Persönlichen Schlüssel bei Google erstellen"],
+  ["Click “Continue” to see two values", "「続行」を押すと、2つの文字が出ます", "点击“继续”可查看两个值", "按下「繼續」即可看到兩個值", "‘계속’을 누르면 두 값이 표시됩니다", "Pulsa «Continuar» para ver los dos valores", "Clique em “Continuar” para ver os dois valores", "Cliquez sur « Continuer » pour voir les deux valeurs", "Klicke auf „Weiter“, um beide Werte zu sehen"],
+  ["Open Google", "Google を開く", "打开 Google", "開啟 Google", "Google 열기", "Abrir Google", "Abrir Google", "Ouvrir Google", "Google öffnen"],
+  ["Paste both values", "2つを貼る", "粘贴两个值", "貼上兩個值", "두 값 붙여넣기", "Pegar ambos valores", "Colar os dois valores", "Coller les deux valeurs", "Beide Werte einfügen"],
+  ["Client ID", "クライアント ID", "客户端 ID", "用戶端 ID", "클라이언트 ID", "ID de cliente", "ID do cliente", "ID client", "Client-ID"],
+  ["Client secret", "クライアント シークレット", "客户端密钥", "用戶端密碼", "클라이언트 보안 비밀번호", "Secreto de cliente", "Chave secreta do cliente", "Secret client", "Clientschlüssel"],
+  ["Turn on the Google Calendar API", "Google Calendar API をオンにしてください", "请启用 Google Calendar API", "請啟用 Google Calendar API", "Google Calendar API를 켜세요", "Activa la API de Google Calendar", "Ative a API do Google Agenda", "Activez l’API Google Agenda", "Aktiviere die Google Calendar API"],
   ["No matches", "見つかりません", "没有匹配项", "沒有相符項目", "일치하는 항목 없음", "Sin coincidencias", "Nenhum resultado", "Aucun résultat", "Keine Treffer"],
   ["Search channels", "チャンネルを探す", "搜索频道", "搜尋頻道", "채널 검색", "Buscar canales", "Buscar canais", "Rechercher des canaux", "Kanäle suchen"],
   ["Search labels", "ラベルを探す", "搜索标签", "搜尋標籤", "라벨 검색", "Buscar etiquetas", "Buscar marcadores", "Rechercher des libellés", "Labels suchen"],
@@ -379,10 +386,8 @@ export const SETTINGS: readonly StringRow[] = [
   ["Email", "メールアドレス", "邮箱地址", "電子郵件", "이메일", "Correo", "E-mail", "E-mail", "E-Mail"],
   ["App password", "アプリパスワード", "应用专用密码", "應用程式密碼", "앱 비밀번호", "Contraseña de aplicación", "Senha de app", "Mot de passe d’application", "App-Passwort"],
   ["API secret", "API シークレット", "API 密钥（Secret）", "API 密鑰（Secret）", "API 시크릿", "Secreto de API", "Segredo da API", "Secret API", "API-Secret"],
-  ["Bot token", "ボットのトークン", "机器人令牌", "機器人權杖", "봇 토큰", "Token del bot", "Token do bot", "Jeton du bot", "Bot-Token"],
   ["Create an app password", "アプリパスワードを作る", "创建应用专用密码", "建立應用程式密碼", "앱 비밀번호 만들기", "Crear una contraseña de aplicación", "Criar uma senha de app", "Créer un mot de passe d’application", "App-Passwort erstellen"],
   ["Open the X developer portal", "X の開発者ページを開く", "打开 X 开发者平台", "開啟 X 開發者平台", "X 개발자 포털 열기", "Abrir el portal de desarrolladores de X", "Abrir o portal de desenvolvedores do X", "Ouvrir le portail développeur X", "X-Entwicklerportal öffnen"],
-  ["Open the Discord developer portal", "Discord の開発者ページを開く", "打开 Discord 开发者平台", "開啟 Discord 開發者平台", "Discord 개발자 포털 열기", "Abrir el portal de desarrolladores de Discord", "Abrir o portal de desenvolvedores do Discord", "Ouvrir le portail développeur Discord", "Discord-Entwicklerportal öffnen"],
   ["The X API is paid.", "X の API は有料です。", "X API 需要付费。", "X API 需要付費。", "X API는 유료입니다.", "La API de X es de pago.", "A API do X é paga.", "L’API X est payante.", "Die X-API ist kostenpflichtig."],
   ["Couldn’t sign in to {x}. Check the key and try again.", "{x} につなげませんでした。キーを確かめて、もう一度試してください。", "无法登录 {x}。请检查密钥后重试。", "無法登入 {x}。請檢查金鑰後再試一次。", "{x}에 로그인하지 못했습니다. 키를 확인하고 다시 시도하세요.", "No se pudo iniciar sesión en {x}. Revisa la clave e inténtalo de nuevo.", "Não foi possível entrar no {x}. Confira a chave e tente de novo.", "Connexion à {x} impossible. Vérifiez la clé et réessayez.", "Anmeldung bei {x} fehlgeschlagen. Prüfe den Schlüssel und versuche es erneut."],
   ["Connect", "つなぐ", "连接", "連接", "연결", "Conectar", "Conectar", "Connecter", "Verbinden"],
