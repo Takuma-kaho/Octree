@@ -10,7 +10,7 @@ import { messageFiles } from "./migrations/005-message-files";
 import { postImages } from "./migrations/006-post-images";
 import { threadDetails } from "./migrations/007-thread-details";
 import { folderIcon } from "./migrations/008-folder-icon";
-import { folders } from "./migrations/012-folders";
+import { folders } from "./migrations/010-folders";
 import { appLogin } from "./migrations/009-app-login";
 
 export type Db = DatabaseSync;

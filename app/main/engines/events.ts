@@ -20,10 +20,21 @@ export function toolSnapshot(update: ToolCallUpdate, previous?: ToolCall): ToolC
   if (typeof input.file_path === "string") paths.add(input.file_path);
   const line = typeof input.command === "string" ? input.command : previous?.command?.line;
   const exit = output.exit_code ?? output.exitCode ?? fields(update._meta?.terminal_exit).exit_code;
-  const text = content
-    .flatMap((c) => (c.type === "content" && c.content.type === "text" ? [c.content.text] : []))
+  // 動いているあいだの content は、出力ではなく道具の説明のことがある
+  const text =
+    status === "completed" || status === "failed"
+      ? content
+          .flatMap((c) => (c.type === "content" && c.content.type === "text" ? [c.content.text] : []))
+          .join("\n")
+          .replace(/^```\w*\n([\s\S]*?)\n?```$/, "$1")
+      : "";
+  const said = fields(fields(update._meta?.claudeCode).toolResponse);
+  const result = [output.stdout ?? said.stdout, output.stderr ?? said.stderr]
+    .filter((s) => typeof s === "string" && s)
     .join("\n");
-  const result = [output.stdout, output.stderr].filter((s) => typeof s === "string").join("");
+  // 少しずつ届く出力は、つなげる
+  const more = fields(update._meta?.terminal_output_delta).data;
+  const so_far = (previous?.command?.output ?? "") + (typeof more === "string" ? more : "");
   return {
     id: update.toolCallId,
     title: update.title ?? previous?.title ?? update.name ?? "",
@@ -39,7 +50,7 @@ export function toolSnapshot(update: ToolCallUpdate, previous?: ToolCall): ToolC
     command: line
       ? {
           line,
-          output: result || text || previous?.command?.output || "",
+          output: result || (typeof update.rawOutput === "string" ? update.rawOutput : "") || text || so_far,
           exit_code: typeof exit === "number" ? exit : (previous?.command?.exit_code ?? null)
         }
       : null
@@ -50,6 +61,17 @@ export class TurnEvents {
   private message: string | null = null;
   private tools = new Map<string, ToolCall>();
   private sources = new Map<string, ToolCallUpdate>();
+  // 本プロダクトの道具（結果は案件に出る）と、道具を探す道具は、作業の記録に出さない
+  private quiet(id: string) {
+    const source = this.sources.get(id),
+      name = source?.name ?? fields(source?._meta?.claudeCode).toolName,
+      input = fields(source?.rawInput);
+    return (
+      name === "ToolSearch" ||
+      (typeof name === "string" && name.startsWith("mcp__octree__")) ||
+      (input.server === "octree" && typeof input.tool === "string")
+    );
+  }
   source(call: ToolCallUpdate) {
     return this.sources.get(call.toolCallId);
   }
@@ -66,6 +88,7 @@ export class TurnEvents {
       const tool = this.snapshot(u);
       this.tools.set(tool.id, tool);
       if (u.rawInput != null || !this.sources.has(tool.id)) this.sources.set(tool.id, u);
+      if (this.quiet(tool.id)) return null;
       return { type: "tool", tool };
     }
     if (u.sessionUpdate === "plan")

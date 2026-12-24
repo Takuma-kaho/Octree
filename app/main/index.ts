@@ -4,6 +4,7 @@ import type { OctreeEvent } from "@shared/events";
 import { IPC_CALL, IPC_EVENT } from "@shared/ipc";
 import { Language } from "@shared/model/settings";
 import { startClock } from "./clock";
+import { openLive } from "./live";
 import { createBackend } from "./ops/entry";
 import { isOwnOrigin } from "./ipc-sender";
 import { dataPath, useDataDir } from "./paths";
@@ -24,7 +25,7 @@ if (!app.requestSingleInstanceLock()) {
     win?.focus();
   });
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     serveRenderer(join(import.meta.dirname, "../renderer"));
     // マイクや通知などは、使う段階になったら1つずつ許す
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
@@ -36,8 +37,10 @@ if (!app.requestSingleInstanceLock()) {
         win.webContents.send(IPC_EVENT, event);
     };
     let backend: ReturnType<typeof createBackend>;
+    // 段階2が終わるまで、はじめは見本（段階2の実装計画 2章）
+    const live = process.env["OCTREE_MODE"] === "live";
     try {
-      backend = createBackend({
+      const options: NonNullable<Parameters<typeof createBackend>[0]> = {
         path: dataPath("app.db"),
         clock: startClock(process.env["OCTREE_START_TIME"], app.isPackaged),
         version: app.getVersion(),
@@ -62,7 +65,8 @@ if (!app.requestSingleInstanceLock()) {
             .replace(/^([a-z]{2})-[A-Z]{2}$/, "$1")
         ),
         emit
-      });
+      };
+      backend = live ? await openLive(options, dataPath()) : createBackend({ ...options, mode: "demo" });
     } catch {
       // 例外には個人のパスが含まれ得る。窓がなくても終了して次回の起動を妨げない。
       dialog.showErrorBox(
@@ -94,10 +98,15 @@ if (!app.requestSingleInstanceLock()) {
         console.error("effect_outbox: tick failed");
       }
     }, 250);
-    app.once("will-quit", () => {
+    // 動いている作業を止めて、残さず書いてから終わる
+    let closing = false;
+    app.on("will-quit", (event) => {
+      if (closing) return;
+      closing = true;
+      event.preventDefault();
       clearInterval(timer);
       ipcMain.removeHandler(IPC_CALL);
-      backend.close();
+      void Promise.resolve(backend.close()).finally(() => app.quit());
     });
     win = createWindow(emit);
     app.on("activate", () => {

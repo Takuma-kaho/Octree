@@ -134,7 +134,8 @@ export class Permissions {
         type: "permission",
         permission_id: id,
         kind,
-        title: tool.title,
+        // エンジンが書いた説明があれば、何をするかが読んで分かる
+        title: kind === "command" && typeof input.description === "string" ? input.description : tool.title,
         detail:
           tool.command?.line ??
           (typeof input.description === "string" ? input.description : tool.paths.join("\n") || null),

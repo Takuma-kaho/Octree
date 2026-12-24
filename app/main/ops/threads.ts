@@ -6,7 +6,7 @@ import type { Automation } from "@shared/model/world";
 import { all, id, insert, one, run, update } from "../db";
 import { itemTrust } from "../db/access";
 import { currentRun } from "../db/items";
-import { projects, automations } from "../db/world";
+import { engines, projects, automations } from "../db/world";
 import { guessPriority, guessProject, titleOf } from "../demo/content";
 import { weakest, callerTrust, automationChoice } from "../policy";
 import { attach } from "./attachments";
@@ -19,7 +19,9 @@ import { nextRun } from "./schedule";
 
 function runValues(ctx: Context, choice: ModelChoice) {
   const { engine, ...config } = choice;
-  const provider = available(ctx.db, engine);
+  const provider = services(ctx.db).live
+    ? required(engines(ctx.db).find((a) => a.engine === engine))
+    : available(ctx.db, engine);
   return { ...config, agent_id: provider.id };
 }
 function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) {
@@ -28,11 +30,22 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
   const choice = automationChoice(input.choice, job?.repeat ?? repeat);
   const text = input.text.trim(),
     config = runValues(ctx, choice);
+  const live = services(db).live;
   const choices = projects(db);
+  function automatic() {
+    const active = choices.filter((p) => !p.archived);
+    if (!live) return active.find((p) => p.id === guessProject(text)) ?? active[0];
+    const named = active
+      .filter((p) => text.toLowerCase().includes(p.name.toLowerCase()))
+      .sort((a, b) => b.name.length - a.name.length)[0];
+    const recent = one(
+      db,
+      "SELECT i.project_id FROM items i JOIN projects p ON p.id=i.project_id WHERE i.deleted_at IS NULL AND p.state!='archived' ORDER BY i.opened_order DESC,i.arrived_at DESC,i.rowid DESC LIMIT 1"
+    );
+    return named ?? active.find((p) => p.id === recent?.project_id) ?? active[0];
+  }
   const project =
-    input.project_id === null
-      ? (choices.find((p) => p.id === guessProject(text) && !p.archived) ?? choices.find((p) => !p.archived))
-      : required(choices.find((p) => p.id === input.project_id));
+    input.project_id === null ? automatic() : required(choices.find((p) => p.id === input.project_id));
   const project_id = project?.id ?? null;
   const folder =
     input.folder_id === null
@@ -44,7 +57,8 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
     runId = id("run");
   const files = job?.attachments ?? input.attachments;
   const first = files[0];
-  const title = titleOf(text || (first && "name" in first ? (first.name.split(/[/\\]/).at(-1) ?? "") : ""));
+  const subject = text || (first && "name" in first ? (first.name.split(/[/\\]/).at(-1) ?? "") : "");
+  const title = live ? subject.split(/\r?\n/, 1)[0]!.trim() : titleOf(subject);
   const match =
     job && caller.actor === "system"
       ? one(db, "SELECT item_id FROM demo_matches WHERE id=? AND automation_id=?", ctx.opId, job.id)
@@ -68,13 +82,13 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
     mode,
     reason: "decision_needed",
     prep: "none",
-    priority: input.priority ?? guessPriority(text),
+    priority: input.priority ?? (live ? "medium" : guessPriority(text)),
     priority_source: input.priority ? "user" : "ai",
     unread: false,
     arrived_at: now,
     state_changed_at: now,
-    ask_reads: "提案と、これまでのやり取り",
-    ask_suggestions: ["くわしく説明して", "前提は合ってる？", "あなたならどうする？"]
+    ask_reads: live ? null : "提案と、これまでのやり取り",
+    ask_suggestions: live ? [] : ["くわしく説明して", "前提は合ってる？", "あなたならどうする？"]
   });
   insert(db, "runs", {
     id: runId,
@@ -122,7 +136,7 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
     ).automation;
     update(db, "items", key, { automation_id: automation.id });
   }
-  services(db).engine.start({ runId, choice, message, now });
+  services(db).engine.start({ runId, choice, message, now, context: ctx });
   return { item: changed(ctx, key, true), automation };
 }
 function resume(ctx: Context, key: string, runId: string) {
@@ -132,6 +146,25 @@ function resume(ctx: Context, key: string, runId: string) {
   services(db).engine.resume(runId, now);
   const doing = currentRun(db, key)?.doing;
   if (doing) ctx.events.push({ type: "run.doing", item_id: key, doing });
+}
+export function stopSends(ctx: Context, runId: string, item_id: string) {
+  const { db } = ctx;
+  for (const send of all(
+    db,
+    "SELECT id FROM outbound WHERE state='waiting' AND (run_id=? OR item_id=?)",
+    runId,
+    item_id
+  ))
+    undo(ctx, String(send.id), true);
+  // 受領が不明なものは照合だけ残す。再開しても送り直さない。
+  run(
+    db,
+    `UPDATE effect_outbox SET payload=json_set(payload,'$.stopped',1)
+      WHERE kind='send_outbound' AND json_extract(payload,'$.outbound_id') IN
+        (SELECT id FROM outbound WHERE state='sending' AND (run_id=? OR item_id=?))`,
+    runId,
+    item_id
+  );
 }
 export const threadHandlers: Operations<keyof typeof threadOps> = {
   start_thread: start,
@@ -147,20 +180,27 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
     )
       fail("invalid_request", "Reply to an agent thread with text or a file.");
     const config = runValues(ctx, choice);
-    if (session.state === "stopped") resume(ctx, item_id, session.id);
+    if (session.state === "stopped" && !services(db).live) resume(ctx, item_id, session.id);
+    // 次の返信の許可を、今の作業には適用しない。
+    const deferred = services(db).live && session.state === "working";
     const queued = item.work_state === "queued";
     const trust = weakest(callerTrust(ctx.caller), itemTrust(db, item_id));
     update(db, "runs", session.id, {
-      ...config,
+      ...(deferred ? {} : config),
+      ...(!deferred && services(db).live && choice.engine !== session.choice.engine
+        ? { session_id: null }
+        : {}),
       state: queued ? "queued" : "working",
       ended_at: null,
+      stopped_at: null,
       trust
     });
     update(db, "items", item_id, {
-      agent_id: config.agent_id,
+      ...(deferred ? {} : { agent_id: config.agent_id }),
       state: "in_progress",
       work_state: queued ? "queued" : "working",
       outcome: null,
+      ...(services(db).live && !deferred ? { source: choice.engine } : {}),
       ...(item.state === "done"
         ? { state_changed_at: now, ai_line: body.trim().slice(0, 40) || item.ai_line }
         : {})
@@ -176,7 +216,7 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
       written,
       attachments.map((a) => attach(db, item_id, a, written.id, callerTrust(ctx.caller)))
     );
-    services(db).engine.prompt({ runId: session.id, choice, message, now });
+    services(db).engine.prompt({ runId: session.id, choice, message, now, context: ctx });
     return { item: changed(ctx, item_id, true), message };
   },
   stop_run(ctx, { item_id }) {
@@ -187,22 +227,7 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
     if (!["working", "queued", "waiting_user"].includes(session.state)) fail("not_found");
     // 処理ロジック3-3。送信担当が拾えない状態にしてからエンジンを止める。
     update(db, "runs", session.id, { state: "stopped", stopped_at: now });
-    for (const send of all(
-      db,
-      "SELECT id FROM outbound WHERE state='waiting' AND (run_id=? OR item_id=?)",
-      session.id,
-      item_id
-    ))
-      undo(ctx, String(send.id), true);
-    // 受領が不明なものは照合だけ残す。再開しても送り直さない。
-    run(
-      db,
-      `UPDATE effect_outbox SET payload=json_set(payload,'$.stopped',1)
-      WHERE kind='send_outbound' AND json_extract(payload,'$.outbound_id') IN
-        (SELECT id FROM outbound WHERE state='sending' AND (run_id=? OR item_id=?))`,
-      session.id,
-      item_id
-    );
+    stopSends(ctx, session.id, item_id);
     // 本人の答えと返信は、送る前に止めても、続けたときに渡す（処理ロジック3-3）。
     run(
       db,
@@ -225,7 +250,7 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
     const item = getItem(ctx.db, item_id),
       session = required(currentRun(ctx.db, item_id));
     if (session.state !== "stopped") return { item };
-    available(ctx.db, session.choice.engine, false);
+    if (!services(ctx.db).live) available(ctx.db, session.choice.engine, false);
     resume(ctx, item_id, session.id);
     return { item: changed(ctx, item_id, true) };
   },

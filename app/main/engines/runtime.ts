@@ -1,0 +1,460 @@
+import { isAbsolute, basename } from "node:path";
+import type { OctreeEvent } from "@shared/events";
+import type { EnginePort } from "../demo/engine";
+import {
+  afterTransaction,
+  all,
+  id,
+  insert,
+  json,
+  one,
+  run,
+  transaction,
+  update,
+  type Db,
+  type Row
+} from "../db";
+import { currentRun } from "../db/items";
+import { complete, enqueue } from "../db/effects";
+import { getSettings } from "../db/settings";
+import { publish } from "../events";
+import { changed, fail, Failure, required, type Context } from "../ops/context";
+import { stopSends } from "../ops/threads";
+import { available } from "../ops/providers";
+import type { EngineEvent, EngineHost, Gateway, Workspaces } from "./types";
+import { Stream } from "./runtime-stream";
+import { finish, pause, permission, withdraw, type PermissionEvent } from "./runtime-decisions";
+import { instructions, parts, permitted, servers, taskSchema, type Task } from "./runtime-prompt";
+
+export interface LiveOptions {
+  host: EngineHost;
+  gateway: Gateway;
+  workspaces: Workspaces;
+}
+interface Turn {
+  stream: Stream;
+  waiting?: { key: string; token: string };
+  permissions: PermissionEvent[];
+  records: Extract<EngineEvent, { type: "text" | "tool" | "plan" }>[];
+  flushed: number;
+}
+const unavailable = "Check the engine and sign in, then reply to try again.";
+const missing = "Check the project folder, then reply to try again.";
+const failed = "The engine stopped. Reply to try again.";
+function reason(code: unknown, fallback = failed) {
+  if (code === "auth_expired" || code === "agent_unavailable" || code === "not_connected") return unavailable;
+  if (code === "timeout") return "The engine timed out. Reply to try again.";
+  if (code === "rate_limited" || code === "usage_exhausted")
+    return "Usage limit reached. Try again later or choose another engine.";
+  return fallback;
+}
+const pending =
+  "SELECT 1 FROM effect_outbox WHERE run_id=? AND status='pending' AND kind IN ('prompt_engine','answer_request')";
+export function createRuntime(
+  db: Db,
+  { host, gateway, workspaces }: LiveOptions,
+  clock: () => number,
+  emit?: (event: OctreeEvent) => void
+) {
+  const turns = new Map<string, Turn>();
+  const sessions = new Map<string, { config: string; idle: number }>();
+  const jobs = new Map<string, Promise<void>>();
+  const stopping = new Map<string, Promise<void>>();
+  let closed = false;
+  function write(fn: (ctx: Context) => void) {
+    const ctx: Context = {
+      db,
+      now: clock(),
+      caller: { actor: "system" },
+      route: { result: "allow" },
+      opId: id("op"),
+      events: []
+    };
+    transaction(db, () => fn(ctx));
+    publish(ctx.events, emit);
+  }
+  function record(ctx: Context, key: string, event_type: string, payload: object) {
+    insert(db, "run_events", { run_id: key, event_type, payload, at: ctx.now });
+  }
+  function stop(key: string, cancel = true) {
+    const existing = stopping.get(key);
+    if (existing) return existing;
+    turns.delete(key);
+    sessions.delete(key);
+    gateway.revoke(key);
+    const done = (async () => {
+      try {
+        if (cancel) await host.cancel(key);
+      } finally {
+        await host.close(key);
+      }
+    })()
+      .catch(() => {})
+      .finally(() => stopping.delete(key));
+    stopping.set(key, done);
+    return done;
+  }
+  function flush(ctx: Context, t: Turn, end = false) {
+    if (t.records.length) {
+      record(ctx, t.stream.run, "updates", t.records);
+      for (const event of t.records) t.stream.add(db, event);
+    }
+    t.records = [];
+    if (end || getSettings(db).show_work !== "when_done") t.stream.flush(ctx, end);
+    t.flushed = ctx.now;
+  }
+  function nextPermission(ctx: Context, t: Turn) {
+    if (t.waiting) return;
+    const e = t.permissions.shift();
+    if (e) t.waiting = { key: permission(ctx, t.stream, e), token: e.permission_id };
+  }
+  function receive(key: string, e: EngineEvent) {
+    if (closed) return;
+    const row = one(db, "SELECT state FROM runs WHERE id=?", key);
+    if (!row) return;
+    const t = turns.get(key);
+    if (!t || row.state === "stopped" || row.state === "cancelled") {
+      write((ctx) => record(ctx, key, e.type, e));
+      return;
+    }
+    const s = t.stream;
+    if (e.type === "text" || e.type === "plan" || e.type === "tool") {
+      const last = t.records.at(-1);
+      if (e.type === "text" && last?.type === "text" && e.message_id === last.message_id) last.text += e.text;
+      else if (e.type === "tool" && e.tool.command) {
+        const command = e.tool.command;
+        t.records.push({
+          type: "tool",
+          tool: {
+            ...e.tool,
+            command: { ...command, output: command.output.split("\n").slice(-2000).join("\n") }
+          }
+        });
+      } else t.records.push({ ...e });
+      return;
+    }
+    write((ctx) => {
+      flush(ctx, t, e.type === "ended");
+      record(ctx, key, e.type, e);
+      if (e.type === "permission") {
+        if (
+          t.waiting?.token === e.permission_id ||
+          t.permissions.some((p) => p.permission_id === e.permission_id)
+        )
+          return;
+        t.permissions.push(e);
+        if (!t.waiting) nextPermission(ctx, t);
+      } else if (e.type === "permission_withdrawn") {
+        t.permissions = t.permissions.filter((v) => v.permission_id !== e.permission_id);
+        if (t.waiting?.token === e.permission_id) {
+          withdraw(ctx, s, t.waiting.key);
+          t.waiting = undefined;
+          nextPermission(ctx, t);
+        }
+      } else {
+        if (t.waiting) withdraw(ctx, s, t.waiting.key);
+        turns.delete(key);
+        const session = sessions.get(key);
+        if (session) session.idle = ctx.now;
+        if (e.reason === "cancelled") {
+          pause(ctx, key);
+          changed(ctx, s.item, true);
+          afterTransaction(db, (ok) => {
+            if (ok) void stop(key, false);
+          });
+        } else if (e.reason === "failed") {
+          finish(ctx, s, reason(e.error));
+          afterTransaction(db, (ok) => {
+            if (ok) void stop(key, false);
+          });
+        } else if (!one(db, pending, key)) {
+          if (one(db, "SELECT 1 FROM items WHERE id=? AND state IN ('hidden','done')", s.item))
+            update(db, "runs", key, { state: "succeeded", ended_at: ctx.now, doing: null });
+          else finish(ctx, s, null);
+        }
+      }
+    });
+  }
+  const unlisten = host.listen(receive);
+  function queue(
+    op: NonNullable<Task["op"]>,
+    { context, runId, choice, message, now }: Parameters<EnginePort["start"]>[0]
+  ) {
+    const item_id = String(required(one(db, "SELECT item_id FROM runs WHERE id=?", runId)).item_id);
+    const actor = context?.caller;
+    const caller = actor && "id" in actor ? { actor: actor.actor, id: actor.id } : undefined;
+    enqueue(
+      db,
+      context?.opId ?? id("op"),
+      now,
+      "prompt_engine",
+      { op, item_id, message_id: message.id, choice, caller },
+      now,
+      runId
+    );
+  }
+  // 引き受け済みの依頼は、時間がたっても別の担当に渡さない。
+  function claim() {
+    const tasks: Row[] = [];
+    const taken = new Set<string>();
+    for (const row of all(
+      db,
+      `SELECT e.*,r.state FROM effect_outbox e JOIN runs r ON r.id=e.run_id
+      WHERE e.status='pending' AND e.kind IN ('prompt_engine','answer_request') AND r.state!='stopped'
+      ORDER BY CASE WHEN json_extract(e.payload,'$.cancel') THEN 0 WHEN e.kind='answer_request' THEN 1 ELSE 2 END,e.rowid`
+    )) {
+      const key = String(row.run_id);
+      if (jobs.has(key) || stopping.has(key) || taken.has(key)) continue;
+      taken.add(key);
+      if (Number(row.available_at) > clock()) continue;
+      const parsed = taskSchema.safeParse(json(row.payload));
+      if (!parsed.success) {
+        update(db, "effect_outbox", String(row.id), {
+          status: "failed",
+          last_error: "invalid_request",
+          completed_at: clock()
+        });
+        continue;
+      }
+      const p = parsed.data;
+      if (!p.cancel && (row.state !== "working" || (turns.has(key) && !p.answer))) continue;
+      const owner = id("worker");
+      run(
+        db,
+        "UPDATE effect_outbox SET status='running',lease_owner=?,attempts=attempts+1 WHERE id=?",
+        owner,
+        row.id!
+      );
+      tasks.push({ ...row, lease_owner: owner });
+      if (tasks.length === 50) break;
+    }
+    return tasks;
+  }
+  async function dispatch(row: Row) {
+    const key = String(row.run_id),
+      effect = String(row.id),
+      owner = String(row.lease_owner);
+    const p = taskSchema.parse(json(row.payload));
+    function valid() {
+      return (
+        !closed &&
+        !!one(
+          db,
+          "SELECT 1 FROM effect_outbox WHERE id=? AND status='running' AND lease_owner=?",
+          effect,
+          owner
+        )
+      );
+    }
+    function result(ctx: Context, status: "succeeded" | "failed" | "cancelled") {
+      if (complete(db, effect, owner, status, ctx.now))
+        record(ctx, key, String(row.kind), { effect, status });
+    }
+    const session = currentRun(db, p.item_id);
+    if (!session || session.id !== key) {
+      write((ctx) => result(ctx, "cancelled"));
+      return;
+    }
+    const choice = p.choice ?? session.choice;
+    let error = unavailable;
+    try {
+      const current = turns.get(key);
+      if (!valid()) return;
+      if (p.cancel) {
+        await stop(key);
+        if (valid() && row.state === "cancelled")
+          run(
+            db,
+            "UPDATE effect_outbox SET status='cancelled',completed_at=? WHERE run_id=? AND kind='prompt_engine' AND status='pending' AND rowid<(SELECT rowid FROM effect_outbox WHERE id=?)",
+            clock(),
+            key,
+            effect
+          );
+      } else if (p.answer && current) {
+        if (!current.waiting || p.request_id !== current.waiting.key) {
+          write((ctx) => result(ctx, "cancelled"));
+          return;
+        }
+        const token = current.waiting.token;
+        current.waiting = undefined;
+        await host.answer(key, token, p.answer);
+        if (valid() && turns.get(key) === current) write((ctx) => nextPermission(ctx, current));
+      } else {
+        const provider = available(db, choice.engine);
+        if (!permitted(db, p, choice)) throw Error();
+        if (JSON.stringify(choice) !== JSON.stringify(session.choice)) {
+          const { engine, ...settings } = choice;
+          write((ctx) => {
+            update(db, "runs", key, {
+              ...settings,
+              agent_id: provider.id,
+              ...(engine !== session.choice.engine ? { session_id: null } : {})
+            });
+            update(db, "items", p.item_id, { agent_id: provider.id, source: engine });
+            changed(ctx, p.item_id, true);
+          });
+        }
+        const saved = required(
+          one(
+            db,
+            `SELECT r.*,coalesce(f.path,(SELECT path FROM project_folders WHERE project_id=i.project_id ORDER BY seq LIMIT 1)) folder
+          FROM runs r JOIN items i ON i.id=r.item_id LEFT JOIN project_folders f ON f.id=r.folder_id
+          WHERE r.id=? AND i.deleted_at IS NULL`,
+            key
+          )
+        );
+        error = missing;
+        if (!saved.folder) throw Error();
+        let cwd = await workspaces.resolve(String(saved.folder));
+        if (!valid()) return;
+        if (typeof saved.copy_path === "string") {
+          if (isAbsolute(saved.copy_path)) cwd = await workspaces.resolve(saved.copy_path);
+          else {
+            let copy = null;
+            try {
+              copy = await workspaces.createCopy(cwd, basename(saved.copy_path));
+            } catch {
+              /* コピーを作れないときは元のフォルダを使う。 */
+            }
+            if (!valid()) return;
+            update(db, "runs", key, { copy_path: copy?.path ?? null });
+            if (copy) cwd = copy.path;
+            write((ctx) => changed(ctx, p.item_id, true));
+          }
+        }
+        if (!valid()) return;
+        error = unavailable;
+        const mcp = servers(db),
+          config = JSON.stringify({ cwd, choice, mcp });
+        if (sessions.get(key)?.config !== config) {
+          if (sessions.has(key)) await stop(key, false);
+          if (!valid()) return;
+          const token = gateway.issue(key);
+          const opened = await host.open({
+            ...choice,
+            run_id: key,
+            cwd,
+            session_id: typeof saved.session_id === "string" ? saved.session_id : null,
+            purpose: "work",
+            instructions,
+            mcp: [{ name: "octree", url: gateway.url, headers: { Authorization: "Bearer " + token } }, ...mcp]
+          });
+          if (!valid()) {
+            await stop(key, false);
+            return;
+          }
+          sessions.set(key, { config, idle: clock() });
+          update(db, "runs", key, { session_id: opened.session_id });
+        }
+        available(db, choice.engine);
+        if (!permitted(db, p, choice)) throw Error();
+        error = failed;
+        const input = parts(db, p);
+        const stream = new Stream(key, p.item_id, choice, cwd);
+        stream.since = Number(one(db, "SELECT coalesce(max(seq),0) n FROM run_events")?.n);
+        turns.set(key, { stream, permissions: [], records: [], flushed: clock() });
+        await host.prompt(key, input);
+      }
+      if (valid()) write((ctx) => result(ctx, "succeeded"));
+    } catch (cause) {
+      if (!valid()) return;
+      if (cause instanceof Failure) error = reason(cause.code, error);
+      write((ctx) => {
+        result(ctx, "failed");
+        const t = turns.get(key);
+        if (t) flush(ctx, t, true);
+        if (t?.waiting) withdraw(ctx, t.stream, t.waiting.key);
+        finish(ctx, t?.stream ?? new Stream(key, p.item_id, choice, "."), error);
+      });
+      await stop(key);
+    }
+  }
+  function stream(ctx: Context) {
+    for (const t of turns.values()) if (t.records.length && ctx.now - t.flushed >= 250) flush(ctx, t);
+  }
+  function recover() {
+    write((ctx) => {
+      for (const row of all(
+        db,
+        "SELECT id,item_id FROM runs WHERE state IN ('working','queued','waiting_user')"
+      )) {
+        stopSends(ctx, String(row.id), String(row.item_id));
+        pause(ctx, String(row.id));
+      }
+      run(
+        db,
+        "UPDATE effect_outbox SET status='cancelled',completed_at=? WHERE kind='prompt_engine' AND status='pending' AND json_extract(payload,'$.cancel')=1",
+        ctx.now
+      );
+      run(
+        db,
+        "UPDATE effect_outbox SET status='cancelled',completed_at=? WHERE kind IN ('prompt_engine','answer_request') AND status='running'",
+        ctx.now
+      );
+    });
+  }
+  return {
+    start(request) {
+      queue("start_thread", request);
+    },
+    prompt(request) {
+      queue("reply_thread", request);
+    },
+    resume(key, now) {
+      if (one(db, pending, key)) return;
+      const item_id = required(one(db, "SELECT item_id FROM runs WHERE id=?", key)).item_id;
+      enqueue(db, id("op"), now, "prompt_engine", { item_id }, now, key);
+    },
+    cancel(key, now) {
+      const t = turns.get(key);
+      const ctx: Context = {
+        db,
+        now,
+        events: [],
+        opId: id("op"),
+        caller: { actor: "system" },
+        route: { result: "allow" }
+      };
+      if (t) flush(ctx, t, true);
+      pause(ctx, key);
+      afterTransaction(db, (ok) => {
+        if (ok) void stop(key);
+      });
+    },
+    ask() {
+      fail("agent_unavailable");
+    },
+    stream,
+    recover,
+    tick() {
+      if (closed) return;
+      write(stream);
+      for (const [key, session] of sessions) {
+        if (!one(db, "SELECT 1 FROM runs WHERE id=?", key)) void stop(key);
+        else if (!turns.has(key) && !jobs.has(key) && clock() - session.idle >= 600000) void stop(key, false);
+      }
+      for (const row of transaction(db, claim)) {
+        const key = String(row.run_id);
+        jobs.set(
+          key,
+          dispatch(row).finally(() => jobs.delete(key))
+        );
+      }
+    },
+    async close() {
+      closed = true;
+      unlisten();
+      write((ctx) => {
+        for (const t of turns.values()) flush(ctx, t, true);
+      });
+      recover();
+      const keys = new Set([...sessions.keys(), ...jobs.keys()]);
+      await Promise.allSettled([
+        ...Array.from(keys, (key) => stop(key, turns.has(key) || jobs.has(key))),
+        ...stopping.values(),
+        ...jobs.values()
+      ]);
+      await Promise.allSettled([host.dispose(), gateway.close()]);
+    }
+  } satisfies EnginePort & { recover(): void; tick(): void; close(): Promise<void> };
+}

@@ -14,6 +14,8 @@ export interface Services {
   storage: Storage;
   live: boolean;
   developerDir: string;
+  // 本物のとき、手元のエンジンを調べ直す。分かったらできごとで届く
+  checkEngines?: (() => void) | undefined;
   dialogs: Dialogs;
   version: string;
   language: Language;

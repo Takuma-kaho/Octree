@@ -28,7 +28,12 @@ export function writeMessage(
   { db, events, now }: Context,
   item_id: string,
   fields: Pick<Message, "kind" | "body" | "author_kind" | "trust"> &
-    Partial<Pick<Message, "id" | "image" | "engine" | "model" | "command" | "work" | "label">>
+    Partial<
+      Pick<
+        Message,
+        "id" | "image" | "engine" | "model" | "command" | "work" | "label" | "failed" | "headline"
+      >
+    >
 ) {
   const message = appendMessage(db, item_id, {
     at: now,

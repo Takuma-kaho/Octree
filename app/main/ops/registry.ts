@@ -18,6 +18,7 @@ import { projectOps, ruleOps } from "./projects";
 import { automations } from "../db/world";
 import { refreshTimeZone } from "./automations";
 import { publish } from "../events";
+import { createRuntime, type LiveOptions } from "../engines/runtime";
 import { deliver } from "../demo/driver";
 
 export const handlers: Readonly<Record<string, Operations<OpName>[OpName]>> = {
@@ -35,10 +36,12 @@ export const handlers: Readonly<Record<string, Operations<OpName>[OpName]>> = {
 } satisfies Operations<OpName>;
 export interface RuntimeOptions {
   engine?: EnginePort;
+  live?: LiveOptions;
   random?: () => number;
   version?: string;
   mode?: "live" | "demo";
   developerDir?: string;
+  checkEngines?: () => void;
   dialogs?: Partial<Dialogs>;
   schedule?: (tick: () => void) => () => void;
 }
@@ -57,7 +60,7 @@ interface Core {
     opId?: string
   ): OpReply | Promise<OpReply>;
   tick: () => void;
-  close: () => void;
+  close: () => void | Promise<void>;
 }
 export function register(
   core: Core,
@@ -71,40 +74,45 @@ export function register(
   const storage = new Storage(core.db, options.path);
   storage.recover();
   const clock = options.clock ?? Date.now;
+  const live = options.live && createRuntime(core.db, options.live, clock, options.emit);
   install(core.db, {
+    live: !!live || options.mode === "live",
     storage,
     language: options.language ?? "en",
-    engine: options.engine ?? demoEngine(core.db, options.random, clock()),
-    live: options.mode === "live",
+    engine: live ?? options.engine ?? demoEngine(core.db, options.random, clock()),
+    checkEngines: options.checkEngines,
     developerDir: options.developerDir ?? "~/Developer",
     dialogs: { ...demoDialogs, ...(options.mode === "live" ? liveDialogs : {}), ...options.dialogs },
     version: options.version ?? "0.1.0"
   });
+  live?.recover();
   let checkAt = 0;
   const tick = () => {
     core.tick();
     const now = clock();
-    deliver(core.db, now, options.emit);
-    for (const row of all(
-      core.db,
-      `SELECT m.* FROM demo_matches m JOIN automations a ON a.id=m.automation_id WHERE a.enabled AND a.trigger='similar' AND m.retry_at<=?`,
-      now
-    )) {
-      const reply = api.call(
-        "run_automation",
-        { automation_id: row.automation_id },
-        { actor: "system" },
-        String(row.id)
-      );
-      if (!reply.ok) {
-        // 内部設計7章。再起動を挟んでも、利用できないエンジンを毎回呼ばない。
-        const attempts = Number(row.attempts);
-        update(core.db, "demo_matches", String(row.id), {
-          attempts: attempts + 1,
-          retry_at: now + Math.min(1800000, 30000 * 2 ** attempts)
-        });
+    if (live) live.tick();
+    else deliver(core.db, now, options.emit);
+    if (!live)
+      for (const row of all(
+        core.db,
+        `SELECT m.* FROM demo_matches m JOIN automations a ON a.id=m.automation_id WHERE a.enabled AND a.trigger='similar' AND m.retry_at<=?`,
+        now
+      )) {
+        const reply = api.call(
+          "run_automation",
+          { automation_id: row.automation_id },
+          { actor: "system" },
+          String(row.id)
+        );
+        if (!reply.ok) {
+          // 内部設計7章。再起動を挟んでも、利用できないエンジンを毎回呼ばない。
+          const attempts = Number(row.attempts);
+          update(core.db, "demo_matches", String(row.id), {
+            attempts: attempts + 1,
+            retry_at: now + Math.min(1800000, 30000 * 2 ** attempts)
+          });
+        }
       }
-    }
     if (now < checkAt) return;
     checkAt = now + 60000;
     if (refreshTimeZone(core.db, now))
@@ -118,8 +126,12 @@ export function register(
     tick,
     close() {
       stop?.();
-      core.close();
-      storage.close();
+      const finish = () => {
+        void core.close();
+        storage.close();
+      };
+      if (live) return live.close().finally(finish);
+      finish();
     }
   };
   const stop = options.schedule?.(tick);

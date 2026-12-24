@@ -1,9 +1,9 @@
 import type { Engine } from "@shared/codes";
 import type { EngineInfo } from "@shared/model/world";
-import { id, insert, one, run, update, type Db } from "../db";
+import { afterTransaction, id, insert, one, run, update, type Db } from "../db";
 import { clientApps, engines } from "../db/world";
 import { fail, required, type Context } from "./context";
-import type { Operations } from "./services";
+import { services, type Operations } from "./services";
 import { reviewWaiting } from "./outbox";
 
 export function available(db: Db, engine: Engine, checkUsage = true) {
@@ -27,6 +27,11 @@ export const providerOps: Operations<
   "check_engines" | "save_engine" | "update_engine" | "sign_in_engine" | "sign_out_engine"
 > = {
   check_engines({ db, now, events }) {
+    const { checkEngines } = services(db);
+    if (checkEngines) {
+      afterTransaction(db, (committed) => committed && checkEngines());
+      return { engines: engines(db) };
+    }
     run(db, "UPDATE agents SET checked_at=?", now);
     const list = engines(db);
     events.push({ type: "world.changed", lists: { engines: list } });

@@ -7,7 +7,6 @@ import type {
 } from "@agentclientprotocol/sdk/unstable";
 import { Effort } from "@shared/codes";
 import type { EngineProbe, McpEntry, SessionStart } from "./types";
-import { fields } from "./events";
 
 function server(entry: McpEntry): McpServer {
   if (entry.url)
@@ -112,16 +111,13 @@ export async function inspect(agent: ClientContext, cwd: string, probe: EnginePr
   }
   const account = auth?.accounts?.find((a) => a.active) ?? auth?.accounts?.[0];
   probe.account = account?.email ?? account?.name ?? account?.label ?? null;
-  const plan = fields(account?._meta?.claudeCode).plan;
-  probe.plan =
-    typeof plan === "string"
-      ? plan
-      : account?.label.startsWith("ChatGPT ")
-        ? account.label
-        : (account?.description ?? null);
+  probe.plan = account?.label && !account.label.includes("@") ? account.label : null;
   const session = await agent.request("session/new", { cwd, mcpServers: [] });
   const options = session.configOptions ?? [];
-  probe.models = values(option(options, "model")).map((o) => ({ name: o.value, label: o.name }));
+  // default は、ほかのどれかを指す別名
+  probe.models = values(option(options, "model"))
+    .filter((o) => o.value !== "default")
+    .map((o) => ({ name: o.value, label: o.name }));
   probe.efforts = values(option(options, "thought_level")).flatMap((o) => {
     const result = Effort.safeParse(o.value);
     return result.success ? [result.data] : [];
