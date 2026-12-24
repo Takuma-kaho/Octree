@@ -105,7 +105,7 @@
 | アプリ | 貼るもの |
 |---|---|
 | Claude Code（ターミナル） | `claude mcp add --transport http <名前> http://127.0.0.1:7425/mcp`、`claude mcp login <名前>` |
-| Codex（ターミナル） | `codex mcp add <名前> --url http://127.0.0.1:7425/mcp`、`codex mcp login <名前>` |
+| Codex（ターミナル） | `codex mcp add <名前> --url http://127.0.0.1:7425/mcp`（足すと、そのままログインが始まる） |
 | OpenCode（ターミナル） | `opencode mcp add <名前> --url http://127.0.0.1:7425/mcp`、`opencode mcp auth <名前>` |
 | Cursor | 設定の MCP に `{"mcpServers": {"<名前>": {"url": "http://127.0.0.1:7425/mcp"}}}` |
 | Claude Desktop | 設定ファイルに `{"mcpServers": {"<名前>": {"command": "npx", "args": ["mcp-remote", "http://127.0.0.1:7425/mcp"]}}}` |

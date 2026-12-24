@@ -163,7 +163,7 @@ export const HOWTO: Record<
     name: "Codex",
     logo: "codex",
     ...TERMINAL,
-    code: "codex mcp add octree --url {url}\ncodex mcp login octree"
+    code: "codex mcp add octree --url {url}"
   },
   opencode: {
     name: "OpenCode",

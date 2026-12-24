@@ -65,7 +65,7 @@ test("外のアプリは、写したあとログインしに来て、許して�
   // もうつながっているものは選べない
   await expect(page.locator('[data-st-client="cursor"]')).toBeDisabled();
   await page.locator('[data-st-client="codex"]').click();
-  await expect(page.locator(".st-dlg .st-code")).toContainText("codex mcp login octree");
+  await expect(page.locator(".st-dlg .st-code")).toContainText("codex mcp add octree");
   // 写すまでは、待たない
   expect(await called(app, "connect_app")).toBe(0);
   await page.locator(".st-dlg [data-st-copy]").click();
