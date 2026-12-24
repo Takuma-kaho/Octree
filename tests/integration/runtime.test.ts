@@ -1,0 +1,678 @@
+import { existsSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, onTestFinished } from "vitest";
+import type { OpInput, OpOutput } from "@shared/ops";
+import type { OctreeEvent } from "@shared/events";
+import type { EngineEvent, SessionStart, PromptPart, ToolCall } from "../../app/main/engines/types";
+import type { LiveOptions } from "../../app/main/engines/runtime";
+import type { PermissionEvent } from "../../app/main/engines/runtime-decisions";
+import { unwrap } from "../../app/main/engines/events";
+import { createBackend } from "../../app/main/ops/entry";
+import type { ImmediateOp } from "../../app/main/ops/registry";
+import { one, run } from "../../app/main/db";
+import { changeSettings } from "../../app/main/db/settings";
+
+const choice = {
+  engine: "codex",
+  model: "GPT-5.5",
+  permission: "auto",
+  effort: "medium",
+  speed: "standard"
+} as const;
+const input: OpInput<"start_thread"> = {
+  text: "喫茶ミナト\nsecond",
+  choice,
+  project_id: null,
+  folder_id: null,
+  separate_copy: true,
+  priority: null,
+  repeat: null,
+  match_text: null,
+  mode: "ask_first",
+  attachments: []
+};
+const done = { type: "ended", reason: "done", error: null } as const;
+const permission: PermissionEvent = {
+  type: "permission",
+  permission_id: "p1",
+  kind: "command",
+  title: "Test?",
+  detail: "Only once",
+  options: ["deny", "allow_once"],
+  tool: null
+};
+const tool: ToolCall = {
+  id: "read1",
+  kind: "read",
+  title: "Read",
+  paths: ["/copy/a"],
+  status: "completed",
+  command: null,
+  diffs: []
+};
+function fixture(path?: string) {
+  let now = 1800000000000,
+    serial = 0;
+  const events: OctreeEvent[] = [],
+    opens: SessionStart[] = [],
+    answers: string[][] = [],
+    prompts: PromptPart[][] = [],
+    cancelled: string[] = [],
+    revoked: string[] = [],
+    closed: string[] = [],
+    transactions: boolean[] = [];
+  let send: (key: string, e: EngineEvent) => void = () => {};
+  const live: LiveOptions = {
+    host: {
+      listen(fn) {
+        send = fn;
+        return () => {};
+      },
+      open(start) {
+        transactions.push(b.db.isTransaction);
+        opens.push(start);
+        return Promise.resolve({ session_id: "session", resumed: !!start.session_id });
+      },
+      prompt(_, parts) {
+        transactions.push(b.db.isTransaction);
+        prompts.push(parts);
+        if (parts[0]?.type === "text" && parts[0].text === "throw") throw Error("host");
+        return Promise.resolve();
+      },
+      answer(...args) {
+        transactions.push(b.db.isTransaction);
+        answers.push(args);
+        return Promise.resolve();
+      },
+      cancel(key) {
+        transactions.push(b.db.isTransaction);
+        cancelled.push(key);
+        return Promise.resolve();
+      },
+      close(key) {
+        closed.push(key);
+        return Promise.resolve();
+      },
+      dispose() {
+        return Promise.resolve();
+      },
+      probe() {
+        throw Error();
+      }
+    },
+    gateway: {
+      url: "http://localhost/mcp",
+      issue: () => "key" + ++serial,
+      revoke: (key) => revoked.push(key),
+      close: () => Promise.resolve()
+    },
+    workspaces: {
+      resolve: (p) => Promise.resolve(p),
+      createCopy: () => Promise.resolve({ path: "/copy", branch: "tmp" }),
+      removeCopy: () => Promise.resolve(false)
+    }
+  };
+  const b = createBackend({ live, path, clock: () => now, emit: (e) => events.push(e) });
+  run(b.db, "UPDATE automations SET enabled=0");
+  changeSettings(b.db, { show_work: "live" }, now);
+  onTestFinished(async () => {
+    if (b.db.isOpen) await b.close();
+  });
+  function call<N extends ImmediateOp>(name: N, raw: OpInput<N>): OpOutput<N> {
+    const r = b.call(name, raw);
+    if (!r.ok) throw Error(name + " " + r.error.code);
+    return r.value as OpOutput<N>;
+  }
+  async function tick(ms = 0) {
+    now += ms;
+    b.tick();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  function start(fields: Partial<typeof input> = {}) {
+    const { item } = call("start_thread", { ...input, ...fields });
+    const key = { item_id: item.id };
+    const detail = () => call("get_item", key);
+    const id = detail().run!.id;
+    return { id, key, item, detail, emit: (e: EngineEvent) => send(id, e) };
+  }
+  return {
+    ...b,
+    call,
+    invoke: b.call,
+    live,
+    send: (key: string, e: EngineEvent) => send(key, e),
+    start,
+    events,
+    opens,
+    prompts,
+    answers,
+    cancelled,
+    closed,
+    revoked,
+    transactions,
+    tick
+  };
+}
+it("頼む、流れる、確認、答える、停止、移動、再開、返信、完了を通す", async () => {
+  const b = fixture(),
+    t = b.start();
+  expect(t.item).toMatchObject({ title: "喫茶ミナト", project_id: "prj_02", priority: "medium" });
+  expect(b.opens).toHaveLength(0);
+  await b.tick();
+  expect(b.opens[0]).toMatchObject({ cwd: "/copy", session_id: null, purpose: "work" });
+  expect(b.opens[0]?.mcp[0]).toMatchObject({ name: "octree", headers: { Authorization: "Bearer key1" } });
+  for (const text of ["Hello", " world"]) t.emit({ type: "text", message_id: "1", text });
+  expect(t.detail().messages).toHaveLength(1);
+  await b.tick(250);
+  expect(t.detail().messages.at(-1)?.body).toBe("Hello world");
+  t.emit({ type: "tool", tool });
+  t.emit({ type: "tool", tool: { ...tool, id: "read2", paths: ["/copy/b"] } });
+  t.emit({
+    type: "tool",
+    tool: { ...tool, id: "edit", kind: "edit", diffs: [{ path: "/copy/a", old_text: "a", new_text: "b" }] }
+  });
+  t.emit({
+    type: "tool",
+    tool: {
+      ...tool,
+      id: "cmd",
+      kind: "execute",
+      command: {
+        line: "test",
+        output: Array.from({ length: 2001 }, (_, i) => String(i)).join("\n"),
+        exit_code: 0
+      }
+    }
+  });
+  t.emit({ type: "plan", steps: [{ text: "one", done: true }] });
+  t.emit(permission);
+  const d = t.detail();
+  expect(d.messages[2]?.body).toBe("Read 2 files");
+  expect(d.messages[4]?.command?.output.split("\n")).toHaveLength(2000);
+  expect(d.artifacts.map((a) => a.content.kind)).toEqual(["code_change", "report"]);
+  expect(d.run?.state).toBe("waiting_user");
+  expect(d.item.priority).toBe("high");
+  expect(d.proposal?.options.map((o) => o.recommended)).toEqual([false, true]);
+  const answer = { ...t.key, request_id: d.request!.id, option_id: d.proposal!.options[1]!.id };
+  const result = b.call("answer_request", answer);
+  await b.tick(3999);
+  expect(b.answers).toHaveLength(0);
+  await b.tick(1);
+  expect(b.answers).toEqual([[t.id, "p1", "allow_once"]]);
+  await b.tick(-1);
+  expect(b.invoke("undo", { undo_id: result.undo!.id })).toMatchObject({
+    ok: false,
+    error: { code: "timeout" }
+  });
+  b.call("stop_run", t.key);
+  expect(b.revoked).toContain(t.id);
+  expect(b.cancelled).toContain(t.id);
+  t.emit(done);
+  expect(t.detail().run?.state).toBe("stopped");
+  b.call("move_to_project", { ...t.key, project_id: "prj_01" });
+  b.live.workspaces.createCopy = (folder) => Promise.resolve({ path: folder + "/fresh", branch: "tmp" });
+  await b.tick();
+  b.call("resume_run", t.key);
+  await b.tick();
+  expect(b.opens[1]).toMatchObject({ cwd: "~/Developer/memo-app/fresh", session_id: "session" });
+  expect(b.opens[1]?.mcp[0]?.headers?.Authorization).toBe("Bearer key2");
+  b.call("reply_thread", { ...t.key, body: "go", choice: { ...choice, effort: "high" }, attachments: [] });
+  await b.tick();
+  expect(b.prompts).toHaveLength(2);
+  t.emit(done);
+  await b.tick();
+  expect(b.opens.at(-1)?.effort).toBe("high");
+  expect(b.prompts.at(-1)).toEqual([{ type: "text", text: "go" }]);
+  t.emit({ type: "text", message_id: "end", text: "Ready. More." });
+  t.emit(done);
+  expect(t.detail().proposal?.question).toBe("Ready.");
+  b.call("decide", { ...t.key, option_id: t.detail().proposal!.options[0]!.id, draft_body: null });
+  expect(t.detail().item.state).toBe("done");
+  expect(b.transactions.every((v) => !v)).toBe(true);
+});
+it.each(["ask_first", "act_and_notify", "background"] as const)(
+  "任せ方 %s と、終わってからの表示",
+  async (mode) => {
+    const b = fixture(),
+      t = b.start({ mode });
+    changeSettings(b.db, { show_work: "when_done" }, 0);
+    await b.tick();
+    t.emit({ type: "text", message_id: "x", text: "First。Next" });
+    await b.tick(500);
+    expect(t.detail().messages).toHaveLength(1);
+    t.emit(done);
+    const d = t.detail();
+    // 判断待ちにするときは、最後の文がそのまま問いになり、そこから下だけが「いま決めること」
+    if (mode === "ask_first") {
+      expect(d.messages[1]).toMatchObject({ kind: "question", headline: "First。", body: "Next" });
+      expect(d.current_from_seq).toBe(d.messages[1]?.seq);
+    } else expect(d.messages[1]?.body).toBe("First。Next");
+    expect(d.item.state).toBe(mode === "background" ? "done" : "needs_decision");
+    if (mode === "act_and_notify") expect(d.item).toMatchObject({ reason: "fyi", priority: "low" });
+    if (mode === "background") expect(d.item.outcome).toBe("ran_in_background");
+    if (mode === "ask_first") expect(d.proposal?.question).toBe("First。");
+    await b.tick(600000);
+    expect(b.closed).toContain(t.id);
+  }
+);
+it("許可の題は何をするかの問いにし、最後の文の題から記号を外す", async () => {
+  const b = fixture();
+  const line = 'mkdir a &&\n  echo "it\'s" > a/b';
+  const wrapped = `/bin/zsh -lc "${line.replaceAll('"', '\\"')}"`;
+  expect(unwrap(wrapped)).toBe(line);
+  expect(unwrap("/bin/bash -lc pwd")).toBe("pwd");
+  expect(unwrap('/bin/zsh -lc "echo $HOME"')).toBe('/bin/zsh -lc "echo $HOME"');
+  const command = { line, output: "", exit_code: null };
+  const ask = async (fields: Partial<PermissionEvent>) => {
+    const t = b.start();
+    await b.tick();
+    t.emit({ ...permission, ...fields });
+    return t.detail();
+  };
+  const run = await ask({
+    title: wrapped.replace(/\s+/g, " "),
+    detail: line,
+    tool: { ...tool, kind: "execute", command }
+  });
+  expect(run.item.ai_line).toBe("Run mkdir a && …?");
+  expect(run.messages.at(-1)?.body).toBeNull();
+  const file = { kind: "file_change", title: "Edit a", detail: "/copy/a", tool } as const;
+  const edit = await ask(file);
+  expect(edit.item.ai_line).toBe("Change a?");
+  expect(edit.messages.at(-1)?.body).toBeNull();
+  const many = await ask({ ...file, tool: { ...tool, paths: ["/copy/a", "/copy/b"] } });
+  expect(many.item.ai_line).toBe("Change a and 1 more?");
+  expect((await ask({ kind: "tool", title: "Search the web", detail: null })).item.ai_line).toBe(
+    "Allow Search the web?"
+  );
+  const t = b.start();
+  await b.tick();
+  t.emit({
+    type: "tool",
+    tool: { ...tool, id: "x", kind: "execute", title: "Terminal", status: "running", paths: [] }
+  });
+  t.emit({ type: "text", message_id: "1", text: "Use **A** in [a.md](</copy/a.md>)?\n\n- one\n- two" });
+  t.emit(done);
+  const d = t.detail();
+  expect(d.messages.some((m) => m.body === "Terminal")).toBe(false);
+  expect(d.item.ai_line).toBe("Use A in a.md?");
+  expect(d.messages.at(-1)).toMatchObject({ headline: "Use A in a.md?", body: "- one\n- two" });
+});
+it("失敗した依頼に続く別の依頼と外部送信を止めない", async () => {
+  const b = fixture(),
+    bad = b.start({ text: "throw", project_id: "prj_01" }),
+    good = b.start(),
+    missing = b.start({ project_id: "prj_03" });
+  b.call("decide", { item_id: "itm_D04", option_id: "opt_D04_1", draft_body: null });
+  await b.tick(4000);
+  for (const t of [bad, missing]) {
+    expect(t.detail().run?.state).toBe("failed");
+    expect(t.detail().artifacts.at(-1)?.content.kind).toBe("error");
+    expect(t.detail().item.state).toBe("needs_decision");
+  }
+  expect(one(b.db, "SELECT state FROM outbound WHERE item_id='itm_D04'")?.state).toBe("sent");
+  expect(b.prompts).toHaveLength(2);
+  good.emit({ type: "ended", reason: "failed", error: "timeout" });
+  expect(good.detail().run?.state).toBe("failed");
+  await b.tick(60000);
+  expect(b.prompts).toHaveLength(2);
+});
+it("落ちたとき、引き受け済みのものは再送しない", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "octree-runtime-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "app.db"),
+    b = fixture(path),
+    t = b.start();
+  await b.tick();
+  run(b.db, "UPDATE effect_outbox SET status='running',lease_expires_at=0 WHERE run_id=?", t.id);
+  b.db.close();
+  const next = fixture(path);
+  await next.tick(30001);
+  expect(next.call("get_item", t.key).run?.state).toBe("stopped");
+  expect(next.prompts).toHaveLength(0);
+  next.call("resume_run", t.key);
+  await next.tick();
+  expect(next.opens[0]?.session_id).toBe("session");
+  expect(next.prompts[0]?.[0]).not.toEqual({ type: "text", text: input.text });
+});
+it("取り消した判断は確認に戻し、取り下げは作業中に戻す", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  t.emit(permission);
+  const hide = b.call("mark_done", t.key);
+  expect(t.detail().request).toBeNull();
+  b.call("undo", { undo_id: hide.undo!.id });
+  expect(t.detail().request?.state).toBe("pending");
+  t.emit({ type: "permission_withdrawn", permission_id: "p1" });
+  expect(t.detail().item.state).toBe("in_progress");
+  await b.tick(4000);
+  expect(b.cancelled).toHaveLength(0);
+});
+it("コピーが作れないときは元の場所で、添付と差分コメントを渡す", async () => {
+  const b = fixture();
+  b.live.workspaces.createCopy = () => Promise.reject(Error());
+  const image = {
+    kind: "image",
+    mime: "image/png",
+    name: "test.png",
+    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+  } as const;
+  const t = b.start({
+    attachments: [image, { kind: "file", mime: "text/plain", name: "test.txt", data: "YWJj" }]
+  });
+  await b.tick();
+  expect(b.opens[0]?.cwd).toBe("~/Developer/kissa-minato");
+  expect(t.detail().run?.separate_copy).toBe(false);
+  expect(b.prompts[0]?.[1]).toMatchObject({ type: "image", data: image.data });
+  expect(b.prompts[0]?.[2]).toMatchObject({ type: "file" });
+  for (const [before, after] of [
+    ["a", "b"],
+    ["b", "c"]
+  ] as const) {
+    t.emit({
+      type: "tool",
+      tool: { ...tool, kind: "edit", id: before, diffs: [{ path: "foo", old_text: before, new_text: after }] }
+    });
+    await b.tick(250);
+  }
+  t.emit(done);
+  const changes = t.detail().artifacts.filter((a) => a.content.kind === "code_change");
+  expect(changes).toHaveLength(1);
+  expect(changes[0]?.content).toMatchObject({
+    added: 1,
+    removed: 1,
+    files: [{ hunk: { lines: [{ text: "a" }, { text: "c" }] } }]
+  });
+  const comments = [
+    { artifact_id: changes[0]!.id, path: "foo", side: "new" as const, line: 1, body: "Change it" }
+  ];
+  b.call("reply", { ...t.key, body: "", comments, attachments: [], choice });
+  await b.tick(4000);
+  expect(b.prompts[1]).toEqual([{ type: "text", text: JSON.stringify({ comments }) }]);
+  expect(b.opens).toHaveLength(1);
+});
+it("確認の非表示を解除しても、止めたプロセスの確認は戻さない", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  t.emit(permission);
+  b.call("hide", { ...t.key, reason: null });
+  await b.tick(4000);
+  expect(b.cancelled).toContain(t.id);
+  b.call("unhide", t.key);
+  expect(t.detail()).toMatchObject({
+    request: null,
+    proposal: null,
+    run: { state: "stopped" },
+    item: { work_state: "stopped" }
+  });
+});
+it("別のエンジンに引き継ぐときは題と直近のやり取りを先に渡す", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  t.emit({ type: "text", message_id: "report", text: "Latest report." });
+  t.emit(done);
+  const result = b.call("reply", {
+    ...t.key,
+    choice: { ...choice, engine: "claude_code", model: "Sonnet" },
+    body: "Go on",
+    comments: [],
+    attachments: []
+  });
+  await b.tick(4000);
+  expect(result.new_item_id).toBeTruthy();
+  expect(b.opens[1]).toMatchObject({ engine: "claude_code", session_id: null });
+  expect(JSON.stringify(b.prompts[1])).toContain("Latest report.");
+  expect(b.prompts[1]?.at(-1)).toEqual({ type: "text", text: "Go on" });
+});
+it("作業中は許可を引き上げず、閉じるときは取り消しを待つ", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  b.call("reply_thread", {
+    ...t.key,
+    choice: { ...choice, permission: "full" },
+    body: "Later",
+    attachments: []
+  });
+  expect(t.detail().run?.choice.permission).toBe("auto");
+  t.emit(done);
+  await b.tick();
+  expect(t.detail().run?.choice.permission).toBe("full");
+  await b.close();
+  expect(b.revoked).toContain(t.id);
+  expect(b.cancelled).toContain(t.id);
+  expect(b.db.isOpen).toBe(false);
+});
+it("使えないエンジンは判断待ちにし、本人が再試行したら元の依頼を渡す", async () => {
+  const b = fixture();
+  run(b.db, "UPDATE agents SET state='signed_out' WHERE engine='codex'");
+  const t = b.start();
+  await b.tick();
+  expect(t.detail().item.ai_line).toBe("You’re signed out of Codex");
+  expect(t.detail().messages.at(-1)?.failed).toBe(true);
+  expect(b.opens).toHaveLength(0);
+  run(b.db, "UPDATE agents SET state='available' WHERE engine='codex'");
+  b.call("decide", { ...t.key, option_id: t.detail().proposal!.options[0]!.id, draft_body: null });
+  await b.tick(4000);
+  expect(b.prompts).toEqual([[{ type: "text", text: input.text }]]);
+});
+it("確認への答えを渡す前に停止したら、再開まで保留し、新しい確認には流用しない", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  t.emit(permission);
+  const d = t.detail();
+  b.call("answer_request", { ...t.key, request_id: d.request!.id, option_id: d.proposal!.options[1]!.id });
+  b.call("stop_run", t.key);
+  await b.tick(4000);
+  expect(b.prompts).toHaveLength(1);
+  b.call("resume_run", t.key);
+  await b.tick();
+  expect(JSON.stringify(b.prompts[1])).toContain("allow_once");
+  t.emit({ ...permission, permission_id: "next" });
+  expect(t.detail().request?.state).toBe("pending");
+  expect(b.answers).toHaveLength(0);
+});
+
+it("相談だけを止め、受信済みの文に同じ会話の続きを足す", async () => {
+  const b = fixture();
+  const key = { item_id: "itm_D11" };
+  const pin = b.call("add_pin", {
+    artifact_id: "art_D11_1",
+    page: 0,
+    path: "form",
+    fx: 0.1,
+    fy: 0.4,
+    x: 33,
+    y: 72
+  }).pins[0]!;
+  const ask = {
+    ...key,
+    choice,
+    question: "why",
+    attachments: [{ kind: "pin" as const, pin_id: pin.id }],
+    replace_turn_id: null
+  };
+  const { turn } = b.call("ask", ask);
+  const id = { turn_id: turn.id };
+  const answer = () => b.call("get_item", key).ask.turns[0];
+  await b.tick();
+  expect(b.opens[0]).toMatchObject({ purpose: "ask", model: choice.model, permission: "ask", mcp: [] });
+  expect(JSON.stringify(b.prompts[0])).toContain("form");
+  b.send(turn.id, { type: "text", message_id: "a", text: "one" });
+  await b.tick(249);
+  expect(answer()?.answer).toBe("");
+  await b.tick(1);
+  expect(answer()).toMatchObject({ answer: "one", format: "markdown", state: "answering" });
+  b.send(turn.id, { type: "text", message_id: "a", text: " two" });
+  expect(b.call("stop_ask", { ...id, shown_answer: "fake" }).turn.answer).toBe("one two");
+  b.call("resume_ask", id);
+  await b.tick();
+  expect(b.opens[1]?.session_id).toBe("session");
+  b.send(turn.id, { type: "text", message_id: "a", text: " three" });
+  b.send(turn.id, done);
+  expect(b.call("use_as_reply", id)).toMatchObject({ body: "one two three" });
+  b.call("ask", { ...ask, attachments: [], replace_turn_id: turn.id });
+  await b.tick();
+  expect(b.opens[2]?.session_id).toBeNull();
+  expect(answer()?.attachments).toHaveLength(1);
+  b.call("reset_ask", key);
+  b.send(turn.id, done);
+  expect(answer()).toBeUndefined();
+});
+
+it("上限で停止し、予約したときだけ再起動後に一度続ける", async () => {
+  const root = mkdtempSync(join(tmpdir(), "octree-resume-"));
+  const path = join(root, "data.db");
+  try {
+    const b = fixture(path),
+      t = b.start();
+    await b.tick();
+    const reset = 1800000001000;
+    t.emit({ type: "ended", reason: "failed", error: "usage_exhausted", resets_at: reset });
+    expect(t.detail().run?.state).toBe("failed");
+    expect(
+      one(
+        b.db,
+        "SELECT json_extract(payload,'$.resets_at') at FROM run_events WHERE run_id=? AND event_type='ended'",
+        t.id
+      )?.at
+    ).toBe(reset);
+    await b.tick(1001);
+    expect(b.prompts).toHaveLength(1);
+    b.call("resume_run", { ...t.key, resume_at: reset + 200 });
+    expect(t.detail().run?.state).toBe("stopped");
+    await b.close();
+    const reopened = fixture(path);
+    await reopened.tick(1199);
+    expect(reopened.prompts).toHaveLength(0);
+    await reopened.tick(1);
+    await reopened.tick();
+    expect(reopened.prompts).toHaveLength(1);
+    await reopened.close();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("名前のない依頼と明示した「なし」は専用の場所で動き、移動して戻っても再利用する", async () => {
+  const b = fixture();
+  const t = b.start({ text: "../読書 📚 メモ" });
+  const other = b.start({ project_id: "none" });
+  await b.tick();
+  const path = t.detail().run!.folder_path!;
+  expect(t.item.project_id).toBeNull();
+  expect(other.item.project_id).toBeNull();
+  expect(path).toMatch(/\/scratch\/\d{4}-\d{2}-\d{2}-読書-メモ-[a-f0-9]{12}$/);
+  expect(other.detail().run?.folder_path).not.toBe(path);
+  expect(t.detail().run?.separate_copy).toBe(false);
+  expect(b.opens[0]?.cwd).toBe(path);
+  b.call("stop_run", t.key);
+  await b.tick();
+  b.call("move_to_project", { ...t.key, project_id: "prj_02" });
+  b.call("resume_run", t.key);
+  await b.tick();
+  expect(b.opens.at(-1)?.cwd).toBe("~/Developer/kissa-minato");
+  b.call("stop_run", t.key);
+  await b.tick();
+  b.call("move_to_project", { ...t.key, project_id: "none" });
+  b.call("reply_thread", { ...t.key, body: "次", choice, attachments: [] });
+  await b.tick();
+  expect(b.opens.at(-1)?.cwd).toBe(path);
+  b.call("stop_run", t.key);
+  await b.tick();
+  rmSync(path, { recursive: true });
+  b.call("resume_run", t.key);
+  await b.tick();
+  expect(t.detail().artifacts.at(-1)?.content).toMatchObject({ kind: "error", line: path });
+  expect(t.detail().proposal?.options.map((o) => o.label)).toEqual(["Try again now", "Reply myself"]);
+});
+
+it("自動の作業もプロジェクトなしを覚え、毎回違う場所で始める", () => {
+  const b = fixture();
+  const { automation, item } = b.call("start_thread", {
+    ...input,
+    project_id: "none",
+    repeat: { kind: "daily", days: [], time: "9:00", every: null, date: null }
+  });
+  expect(automation?.project_id).toBe("none");
+  const next = b.call("run_automation", { automation_id: automation!.id });
+  expect(next.item.project_id).toBeNull();
+  const folder = (item_id: string) => b.call("get_item", { item_id }).run!.folder_path;
+  expect(folder(item.id)).not.toBe(folder(next.item.id));
+});
+
+it("プロジェクトの2番目のフォルダを選び直して元の依頼を再開する", async () => {
+  const b = fixture();
+  b.live.workspaces.resolve = (p) => (p.endsWith("memo-api") ? Promise.reject(Error()) : Promise.resolve(p));
+  const t = b.start({ project_id: "prj_01", folder_id: "prj_01_1", separate_copy: false });
+  await b.tick();
+  const option = t.detail().proposal!.options[1]!;
+  expect(option.recovery).toMatchObject({ kind: "folder", path: "~/Developer/memo-api" });
+  b.call("decide", { ...t.key, option_id: option.id, draft_body: null, replacement_folder: "/repaired" });
+  await b.tick(4000);
+  expect(b.opens[0]?.cwd).toBe("/repaired");
+  expect(b.prompts[0]?.[0]).toMatchObject({ text: input.text });
+  expect(b.call("list_projects", {}).projects[0]?.folders.map((f) => f.path)).toEqual([
+    "~/Developer/memo-app",
+    "/repaired"
+  ]);
+});
+
+it("上限で止まったら別のエンジンに要約と作業場所を渡す", async () => {
+  const b = fixture(),
+    t = b.start({ project_id: "none" });
+  await b.tick();
+  t.emit({ type: "ended", reason: "failed", error: "usage_exhausted", resets_at: 1800000200000 });
+  const options = t.detail().proposal!.options;
+  expect(options.map((o) => o.recovery?.kind)).toEqual(["schedule", "switch", "retry", undefined]);
+  expect(options[0]?.recommended).toBe(true);
+  b.call("decide", { ...t.key, option_id: options[1]!.id, draft_body: null });
+  await b.tick(4000);
+  expect(b.opens[1]).toMatchObject({ engine: "claude_code", cwd: b.opens[0]?.cwd, session_id: null });
+  expect(b.prompts[1]?.[0]).toHaveProperty("text", expect.stringContaining(input.text));
+});
+
+it("開始前に使い切った場合も、指定時刻に最初の依頼を送る", async () => {
+  const b = fixture();
+  run(
+    b.db,
+    "UPDATE agents SET usage=? WHERE engine='codex'",
+    JSON.stringify([{ window: "5h", percent: 100, resets_at: 1800000200000, resets: "" }])
+  );
+  const t = b.start();
+  await b.tick();
+  expect(t.detail().proposal?.options[0]?.recovery).toEqual({ kind: "schedule", at: 1800000200000 });
+  b.call("resume_run", { ...t.key, resume_at: 1800000200000 });
+  await b.tick(200000);
+  expect(b.prompts).toEqual([[{ type: "text", text: input.text }]]);
+});
+
+it("専用の場所は案件の容量に含め、全消去で一緒に消す", () => {
+  const b = fixture(),
+    t = b.start({ project_id: "none" });
+  const folder = t.detail().run!.folder_path!;
+  const before = b.call("get_storage", {}).items;
+  writeFileSync(join(folder, "note.txt"), "hello");
+  expect(b.call("get_storage", {}).items).toBe(before + 5);
+  b.call("delete_all", {});
+  expect(existsSync(folder)).toBe(false);
+});
+
+it("引き受け後の失敗なら同じ依頼を二重に送らない", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  t.emit({ type: "ended", reason: "failed", error: "timeout" });
+  await b.tick();
+  b.call("decide", { ...t.key, option_id: t.detail().proposal!.options[0]!.id, draft_body: null });
+  await b.tick(4000);
+  expect(b.opens.at(-1)?.session_id).toBe("session");
+  expect(b.prompts.at(-1)).toEqual([
+    { type: "text", text: "Continue the interrupted task from where you stopped." }
+  ]);
+});

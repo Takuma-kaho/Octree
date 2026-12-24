@@ -4,7 +4,18 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { createBackend } from "../../app/main/ops/entry";
 import { one } from "../../app/main/db";
+import type { OpInput, OpOutput } from "@shared/ops";
 import { fixture } from "./fixture";
+
+async function folderCall<N extends "create_folder" | "clone_repo" | "list_repos">(
+  invoke: ReturnType<typeof createBackend>["call"],
+  name: N,
+  input: OpInput<N>
+): Promise<OpOutput<N>> {
+  const result = await invoke(name, input);
+  if (!result.ok) throw Error(result.error.hint);
+  return result.value as OpOutput<N>;
+}
 
 const missing = { error: { code: "not_found" } };
 const invalid = { error: { code: "invalid_request" } };
@@ -147,12 +158,14 @@ it("プロジェクトの保存、フォルダの順序、アーカイブ、復�
   const { call, invoke } = fixture();
   const input = { name: "My App" };
   expect(await invoke("choose_folder", {})).toEqual({ ok: true, value: { path: null } });
-  const { path } = call("create_folder", input);
+  const { path } = await folderCall(invoke, "create_folder", input);
   expect(path).toBe("~/Developer/my-app");
-  expect(call("create_folder", input)).toEqual({ path: "~/Developer/my-app-2" });
-  expect(invoke("create_folder", { ...input, name: "../bad" })).toMatchObject(invalid);
+  expect(await folderCall(invoke, "create_folder", input)).toEqual({ path: "~/Developer/my-app-2" });
+  expect(await invoke("create_folder", { ...input, name: "../bad" })).toMatchObject(invalid);
   call("disconnect", { connector_id: "con_04" });
-  expect(call("create_folder", { name: "another" })).toEqual({ path: "~/Developer/another" });
+  expect(await folderCall(invoke, "create_folder", { name: "another" })).toEqual({
+    path: "~/Developer/another"
+  });
   const p = { name: "My app", icon: "dot", color: "#ffffff", folders: [path, "~/Other"] };
   const { project } = call("create_project", p);
   const key = { project_id: project.id };
@@ -186,13 +199,13 @@ it("書き込み失敗時は接続情報も更新の通知も残らない", () =
   expect(events).toEqual([]);
 });
 
-it("日本語名が重なったときはディスクと登録済みの両方を避けて連番にする", () => {
+it("日本語名が重なったときはディスクと登録済みの両方を避けて連番にする", async () => {
   const dir = mkdtempSync(join(tmpdir(), "octree-folder-"));
   const path = join(dir, "new-project");
-  const b = createBackend({ dialogs: { createFolder: () => ({ path }) } });
+  const b = createBackend({ developerDir: dir });
   try {
     const input = { name: "新規" };
-    expect(b.call("create_folder", input)).toMatchObject({ ok: true, value: { path } });
+    expect(await b.call("create_folder", input)).toMatchObject({ ok: true, value: { path } });
     mkdirSync(path + "-2");
     expect(
       b.call("create_project", {
@@ -202,23 +215,23 @@ it("日本語名が重なったときはディスクと登録済みの両方を�
         color: "#ffffff"
       }).ok
     ).toBe(true);
-    expect(b.call("create_folder", { ...input, name: "開発" })).toMatchObject({
+    expect(await b.call("create_folder", { ...input, name: "開発" })).toMatchObject({
       ok: true,
       value: { path: path + "-4" }
     });
-    expect(b.call("create_folder", input)).toMatchObject({ ok: true, value: { path: path + "-5" } });
+    expect(await b.call("create_folder", input)).toMatchObject({ ok: true, value: { path: path + "-5" } });
   } finally {
     b.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-it("接続中だけGitHubの一覧を新しい順で返し、取り込み先が重なっても元の印を保つ", () => {
+it("接続中だけGitHubの一覧を新しい順で返し、取り込み先が重なっても元の印を保つ", async () => {
   const { call, invoke, events, db } = fixture();
   const key = { connector_id: "con_04" };
-  expect(invoke("list_repos", {})).toMatchObject({ error: { code: "auth_expired" } });
+  expect(await invoke("list_repos", {})).toMatchObject({ error: { code: "auth_expired" } });
   call("reconnect", key);
-  const { repos } = call("list_repos", {});
+  const { repos } = await folderCall(invoke, "list_repos", {});
   const now = call("get_overview", {}).now;
   expect(repos.map((r) => [r.name, r.private, (now - r.updated_at) / 3600000])).toEqual([
     ["memo-app", true, 2],
@@ -226,9 +239,9 @@ it("接続中だけGitHubの一覧を新しい順で返し、取り込み先が�
     ["open-notes", false, 168]
   ]);
   const url = repos[0]!.url;
-  const clone = call("clone_repo", { url });
+  const clone = await folderCall(invoke, "clone_repo", { url });
   expect(clone).toEqual({ name: "memo-app", path: "~/Developer/memo-app-2" });
-  const other = call("clone_repo", { url: "git@git.example.org:project/memo-app.git" });
+  const other = await folderCall(invoke, "clone_repo", { url: "git@git.example.org:project/memo-app.git" });
   expect(other.path).toBe("~/Developer/memo-app-3");
   const { project } = call("create_project", {
     name: clone.name,
@@ -237,13 +250,15 @@ it("接続中だけGitHubの一覧を新しい順で返し、取り込み先が�
     folders: [clone.path, other.path]
   });
   expect(project.folders.map((f) => f.github_repo)).toEqual(["memo-app/memo-app", null]);
-  expect(invoke("clone_repo", { url: "https://someone:private@github.com/foo/bar" })).toMatchObject(invalid);
+  expect(await invoke("clone_repo", { url: "https://someone:private@github.com/foo/bar" })).toMatchObject(
+    invalid
+  );
   const records = JSON.stringify([events, db.prepare("SELECT * FROM logs").all()]);
   expect(records).not.toContain(url);
   expect(records).not.toContain("someone:private");
   expect(records).not.toContain("git.example.org");
   call("disconnect", key);
-  expect(invoke("list_repos", {})).toMatchObject({ error: { code: "not_connected" } });
+  expect(await invoke("list_repos", {})).toMatchObject({ error: { code: "not_connected" } });
 });
 it("名前と色を別々に変え、検索を更新し、フォルダを並べ替えても作業場所を保つ", () => {
   const { call, invoke, db } = fixture();

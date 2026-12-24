@@ -15,8 +15,8 @@ export const threadOps = {
       .object({
         text: z.string(),
         attachments: z.array(Attachment),
-        // null は Auto（書いた文から決める）
-        project_id: z.string().nullable(),
+        // null は自動、"none" はプロジェクトなし
+        project_id: z.string().nullable().describe("null for Auto, none for no project, or a project ID"),
         // null はプロジェクトのはじめのフォルダ、"all" はすべて
         folder_id: z.string().nullable(),
         separate_copy: z.boolean(),
@@ -53,7 +53,8 @@ export const threadOps = {
   }),
   resume_run: defineOp({
     about: "Continue stopped work from where it was.",
-    input: ItemId,
+    // 省略なら今すぐ。時刻なら予約、null なら予約を取り消す
+    input: ItemId.extend({ resume_at: z.number().int().nonnegative().nullable().optional() }),
     output: z.object({ item: ItemSummary }),
     callers: HUMAN,
     effect: "root",
@@ -71,7 +72,7 @@ export const threadOps = {
       match_text: z.string().nullable(),
       mode: C.Mode,
       choice: ModelChoice,
-      project_id: z.string().nullable(),
+      project_id: z.string().nullable().describe("null for Auto, none for no project, or a project ID"),
       enabled: z.boolean()
     }),
     output: z.object({ automation: Automation }),

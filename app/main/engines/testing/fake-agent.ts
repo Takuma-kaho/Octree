@@ -1,0 +1,240 @@
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import type { ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
+
+// 親の突然の終了を別プロセスで再現する
+if (process.argv[2] === "parent") {
+  const path = "../process.ts";
+  const { launch } = (await import(path)) as typeof import("../process");
+  const child = launch(
+    {
+      env: { PATH: process.env.PATH },
+      adapter: fileURLToPath(import.meta.url),
+      executable: process.execPath
+    },
+    process.cwd()
+  );
+  const writer = child.stream.writable.getWriter();
+  await writer.write({ jsonrpc: "2.0", method: "start_child", params: {} });
+  await child.exited;
+  process.exit(0);
+}
+function startChild() {
+  const child = spawn("/bin/sleep", ["60"], { stdio: "ignore" });
+  writeFileSync("pid", String(child.pid));
+}
+type Packet = {
+  id: number;
+  method: string;
+  params: {
+    clientCapabilities?: { session?: { notices?: object } };
+    systemPrompt?: { content: { text: string }[] };
+    mcpServers?: { headers?: { value: string }[] }[];
+    sessionId: string;
+    configId: string;
+    value: string;
+    prompt: { text: string }[];
+  };
+  result?: { outcome: { optionId: string } };
+};
+const send = (data: object) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...data }) + "\n");
+const reply = (id: number, result: object) => send({ id, result });
+const sessionId = "session";
+function update(update: object) {
+  send({ method: "session/update", params: { sessionId, update } });
+}
+function text(text: string) {
+  update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+}
+const configOptions = Object.entries({
+  mode: ["agent", "read-only", "default", "acceptEdits"],
+  model: ["small", "large"],
+  reasoning_effort: ["low", "high"],
+  "fast-mode": ["off", "fast"]
+}).map(([id, values]) => ({
+  id,
+  name: id,
+  type: "select",
+  currentValue: values[0],
+  options: values.map((value) => ({ name: value, value }))
+}));
+const selected: Record<string, string> = {};
+let notices = false;
+let key = "";
+let active = 0;
+let action = "";
+let sequence = 0;
+function ask(toolCall: ToolCallUpdate) {
+  send({
+    id: ++sequence,
+    method: "session/request_permission",
+    params: {
+      sessionId,
+      toolCall,
+      options: [
+        { kind: "allow_once", optionId: "once", name: "Yes" },
+        {
+          kind: "allow_always",
+          optionId: "forever",
+          name: "Yes, and don't ask again for commands that start with `git status`"
+        },
+        { kind: "reject_once", optionId: "deny", name: "No" }
+      ]
+    }
+  });
+}
+function end(stopReason = "end_turn") {
+  reply(active, { stopReason });
+}
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, method, params, result } = JSON.parse(line) as Packet;
+  if (result) {
+    text(result.outcome.optionId ?? "withdrawn");
+    end();
+    continue;
+  }
+  switch (method) {
+    case "start_child":
+      startChild();
+      break;
+    case "initialize":
+      notices = !!params.clientCapabilities?.session?.notices;
+      reply(id, {
+        protocolVersion: 1,
+        agentCapabilities: { sessionCapabilities: { resume: {}, systemPrompt: {} } }
+      });
+      break;
+    case "auth/status":
+      reply(id, { state: "authenticated", accounts: [{ label: "ChatGPT Plus", email: "a@example.test" }] });
+      break;
+    case "quota/status":
+      if (action === "quota") {
+        reply(id, {
+          pools: [
+            {
+              poolId: "main",
+              meters: [{ meterId: "5h", usedPercent: 100, resetsAt: "2030-01-01T00:00:00Z" }]
+            }
+          ]
+        });
+        break;
+      }
+      reply(id, { pools: [{ poolId: "p", meters: [{ meterId: "daily", usedPercent: 45 }] }] });
+      break;
+    case "session/new":
+      key = params.mcpServers?.[0]?.headers?.[0]?.value ?? "";
+      if (params.systemPrompt?.content[0]?.text === "fail") {
+        send({ id, error: { code: -32603, message: key } });
+        break;
+      }
+      reply(id, { sessionId, configOptions });
+      break;
+    case "session/resume":
+      if (params.sessionId === sessionId) reply(id, { configOptions });
+      else send({ id, error: { code: -32002, message: "missing" } });
+      break;
+    case "session/set_config_option":
+      selected[params.configId] = params.value;
+      reply(id, { configOptions });
+      break;
+    case "session/cancel":
+      if (action !== "hang") end("cancelled");
+      break;
+    case "session/prompt": {
+      active = id;
+      action = params.prompt.at(-1)?.text ?? "";
+      if (action === "quota" || action === "claude-quota") {
+        if (action === "claude-quota")
+          update({
+            sessionUpdate: "usage_update",
+            used: 1,
+            size: 100,
+            _meta: { "_claude/rateLimit": { status: "rejected", resetsAt: 1893456000 } }
+          });
+        send({ id, error: { code: -32003, message: "limit" } });
+        break;
+      }
+      if (action === "notice") {
+        if (notices)
+          update({ sessionUpdate: "notice", title: "Could not start Remote Control", severity: "warning" });
+        else text("unwanted");
+        text("> **Could not start Remote Control:** quoted by user");
+        end();
+        break;
+      }
+      if (action.startsWith("Continue the previous answer")) {
+        text(" continued");
+        end();
+        break;
+      }
+      if (action === "crash") {
+        startChild();
+        process.exit(1);
+      }
+      if (action === "hang" || action === "wait") {
+        text(action);
+        break;
+      }
+      if (action === "stream") {
+        text(JSON.stringify(selected));
+        update({
+          sessionUpdate: "plan",
+          entries: [{ content: "step", priority: "high", status: "completed" }]
+        });
+        update({
+          sessionUpdate: "tool_call",
+          toolCallId: "1",
+          kind: "execute",
+          title: "test",
+          rawInput: { command: "echo ok" }
+        });
+        update({
+          sessionUpdate: "tool_call_update",
+          toolCallId: "1",
+          status: "completed",
+          rawOutput: { exit_code: 0 },
+          content: [{ type: "content", content: { type: "text", text: "ok" } }]
+        });
+        update({
+          sessionUpdate: "tool_call",
+          toolCallId: "2",
+          kind: "edit",
+          title: "edit",
+          content: [{ type: "diff", path: "file", newText: "new" }]
+        });
+        end();
+        break;
+      }
+      if (action === "echo-key") {
+        text(key.slice(0, -4));
+        text(key.slice(-4));
+        end();
+        break;
+      }
+      if (action.startsWith("edit:"))
+        ask({ toolCallId: "e", kind: "edit", title: action, rawInput: { file_path: action.slice(5) } });
+      else if (action.startsWith("mcp__"))
+        ask({
+          toolCallId: "m",
+          kind: "other",
+          name: action,
+          title: "octree",
+          rawInput: { server: "octree", tool: "ping" }
+        });
+      else if (action.startsWith("mcp:"))
+        ask({
+          toolCallId: "m",
+          kind: "execute",
+          title: "octree",
+          rawInput: { server: action.slice(4), tool: "ping" }
+        });
+      else ask({ toolCallId: "c", kind: "execute", title: "command", rawInput: { command: action } });
+      if (action === "withdraw") send({ method: "$/cancel_request", params: { requestId: sequence } });
+      break;
+    }
+    default:
+      send({ id, error: { code: -32601, message: "unsupported" } });
+  }
+}

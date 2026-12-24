@@ -110,7 +110,7 @@ export function reviewWaiting(ctx: Context) {
 }
 function prepare(ctx: Context, owner: string) {
   const { db, now } = ctx;
-  const effect = claim(db, now, owner);
+  const effect = claim(db, now, owner, services(db).live);
   if (!effect) return null;
   const key = String(effect.id);
   const payload = z
@@ -138,12 +138,16 @@ function prepare(ctx: Context, owner: string) {
         payload.item_id
       );
       if (session && session.id === effect.run_id && row)
-        services(db).engine.prompt({
-          runId: session.id,
-          choice: session.choice,
-          message: messageFromRow(row),
-          now
-        });
+        return {
+          key,
+          effect,
+          prompt: {
+            runId: session.id,
+            choice: session.choice,
+            message: messageFromRow(row),
+            now
+          }
+        };
     }
     if (effect.run_id)
       insert(db, "run_events", {
@@ -184,6 +188,25 @@ export function processOne(ctx: Context, sender: Sender) {
   const owner = id("worker");
   const task = transaction(db, () => prepare(ctx, owner));
   if (!task || task === true) return !!task;
+  if ("effect" in task && task.effect) {
+    let success = false;
+    try {
+      services(db).engine.prompt(task.prompt);
+      success = true;
+    } catch {
+      // 受け取ったか不明な依頼は再送せず、ほかの送信を進める。
+    }
+    transaction(db, () => {
+      if (complete(db, task.key, owner, success ? "succeeded" : "failed", now))
+        insert(db, "run_events", {
+          run_id: task.effect.run_id,
+          event_type: task.effect.kind,
+          payload: task.effect.payload,
+          at: now
+        });
+    });
+    return true;
+  }
   const { key, send } = task;
   const token = String(send.idempotency_key);
   let external: string | null = null;

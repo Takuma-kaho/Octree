@@ -1,0 +1,125 @@
+import { z } from "zod";
+import { Trust, DecisionKind } from "../codes";
+import { ArtifactContent } from "../model/artifact";
+import { defineOp } from "./define";
+
+const suggest = { human: false, ai: "suggest", auto: false } as const;
+const text = z.string().trim().min(1);
+function existing<K extends ArtifactContent["kind"]>(kind: K) {
+  type Schema = (typeof ArtifactContent.options)[number];
+  const schema = ArtifactContent.options.find(
+    (v): v is Extract<Schema, { shape: { kind: { value: K } } }> => v.shape.kind.value === kind
+  );
+  if (!schema) throw Error("成果物の型がありません");
+  return schema;
+}
+const artifact = z.object({
+  name: text.max(256),
+  content: z.union([
+    existing("report"),
+    existing("table"),
+    existing("code_change"),
+    existing("prototype"),
+    z.object({
+      kind: z.literal("image"),
+      mime: z.enum(["image/png", "image/jpeg", "image/webp"]),
+      data: text,
+      caption: z.string().default("")
+    })
+  ])
+});
+const target = z.object({ item_id: text.optional() });
+const report = target.extend({ artifacts: z.array(artifact).default([]) });
+const saved = z.object({ item_id: text, artifact_ids: z.array(text) });
+const request = z.object({ request_id: text });
+const answer = request.extend({
+  state: z.enum(["waiting", "decided", "dismissed", "expired"]),
+  option_id: text.nullable(),
+  chosen_label: z.string().nullable(),
+  reply_text: z.string().nullable(),
+  trust: Trust
+});
+const read = { callers: suggest, effect: "read", errors: ["not_found", "not_allowed"] } as const;
+const write = {
+  callers: suggest,
+  effect: "reversible",
+  errors: ["invalid_request", "not_allowed", "too_large"]
+} as const;
+export const aiOps = {
+  ask_decision: defineOp({
+    ...write,
+    about:
+      "Ask the user when work needs a decision. Give at least two distinct labels, recommend at most one, and use in_progress to continue or done to finish. Reuse request_key only for retries. End your turn after asking.",
+    input: report.extend({
+      request_key: text.max(128),
+      question: text.max(2000),
+      explanation: z.string().default(""),
+      urgent: z.boolean().default(false),
+      options: z
+        .array(
+          z.object({
+            label: text.max(256),
+            recommended: z.boolean().default(false),
+            next_state: z.enum(["in_progress", "done"])
+          })
+        )
+        .min(2)
+        .max(20)
+    }),
+    output: saved.extend(request.shape)
+  }),
+  get_decision: defineOp({
+    ...read,
+    about: "Check a previous ask_decision by request_id before continuing work.",
+    input: request,
+    output: answer
+  }),
+  wait_for_decision: defineOp({
+    ...read,
+    about: "Wait up to 60 seconds for a previous ask_decision. If still waiting, check again later.",
+    input: request.extend({ timeout_seconds: z.number().int().min(0).max(60).default(60) }),
+    output: answer
+  }),
+  post_update: defineOp({
+    ...write,
+    about:
+      "Post a low-priority FYI when work is ready and no choice is needed. Include any supporting artifacts.",
+    input: report.extend({ body: text }),
+    output: saved
+  }),
+  add_artifact: defineOp({
+    ...write,
+    about:
+      "Attach a report, table, code change, existing prototype or base64 PNG, JPEG or WebP to the current work before asking for a decision.",
+    input: target.extend(artifact.shape),
+    output: z.object({ item_id: text, artifact_id: text })
+  }),
+  search_decisions: defineOp({
+    callers: { human: false, ai: "view", auto: false },
+    effect: "read",
+    errors: ["invalid_request"],
+    about: "Find earlier questions and choices before asking again. Follow next_cursor for more.",
+    input: z.object({
+      query: z.string().max(200),
+      cursor: z
+        .string()
+        .regex(/^\d{1,9}$/)
+        .nullish()
+    }),
+    output: z.object({
+      history: z.array(
+        z.object({
+          id: text,
+          item_id: text,
+          question: z.string().nullable(),
+          kind: DecisionKind,
+          chosen_label: z.string().nullable(),
+          reply_text: z.string().nullable(),
+          at: z.number(),
+          trust: Trust
+        })
+      ),
+      next_cursor: text.nullable()
+    })
+  })
+};

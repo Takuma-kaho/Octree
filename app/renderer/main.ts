@@ -38,7 +38,8 @@ import type { Settings } from "@shared/model/settings";
 import { api } from "./api";
 import { store } from "./store";
 import { applyLook, prefs } from "./shell/prefs";
-import { flushDrafts, pruneDrafts } from "./shell/drafts";
+import { draftOf, flushDrafts, pruneDrafts, setDraft } from "./shell/drafts";
+import { whenTyped } from "./shell/paint";
 import { failed } from "./shell/failure";
 import { startI18n, setLang } from "./shell/i18n";
 import { projMark } from "./shell/project-mark";
@@ -51,6 +52,14 @@ document.documentElement.dataset.os = new URLSearchParams(location.search).get("
 api.on("window.changed", ({ fullscreen }) =>
   document.documentElement.toggleAttribute("data-fullscreen", fullscreen)
 );
+
+// 窓を開き直したときは、一覧を受け取ってから知らせの先へ進む
+let pending: string | null | undefined;
+let ready = false;
+api.on("notification.open", ({ item_id }) => {
+  if (ready) openNotice(item_id);
+  else pending = item_id;
+});
 
 // 裏から全部を受け取ってから描く。受け取れるまでは、少し間をあけてやり直す
 for (;;) {
@@ -397,6 +406,20 @@ function onSettings(before: Settings): void {
   }
   if (changed("text_size", "reduce_motion", "scenery")) thread.refresh();
 }
+// 見ているスレッドが判断待ちになったら、そのまま案件の画面にする（決めるところは、案件の画面だけにある）
+function showDecision(): void {
+  whenTyped(() => {
+    const id = threadOpen() && thread.view() === "thread" ? thread.current() : null;
+    if (!id || store.item(id)?.state !== "needs_decision") return;
+    // 書きかけの返信は、案件の返信の欄に移す
+    const { text, refs } = draftOf(`thread:${id}`);
+    if (text || refs.length) {
+      setDraft(`reply:${id}`, { text, refs });
+      setDraft(`thread:${id}`, { text: "", refs: [] });
+    }
+    navTo({ type: "item", id });
+  });
+}
 let wiped = false;
 store.on((change) => {
   if (change.type === "deleted") {
@@ -414,6 +437,7 @@ store.on((change) => {
   if (change.type === "detail") {
     item.update();
     thread.update();
+    showDecision();
     return;
   }
   if (change.type === "settings") onSettings(change.before);
@@ -421,6 +445,7 @@ store.on((change) => {
   inbox.update();
   item.update();
   thread.update();
+  showDecision();
   settings.update();
   welcome.refresh();
   sending.update();
@@ -475,3 +500,15 @@ function restoreLast(): void {
 
 showInboxChrome();
 if (prefs().open_to === "last") restoreLast();
+
+function openNotice(id: string | null) {
+  if (settings.isOpen()) settings.close();
+  if (id) navTo({ type: "item", id });
+  else {
+    navTo({ type: "inbox" });
+    nav.setCurrent("inbox");
+    inbox.showTab("decide");
+  }
+}
+ready = true;
+if (pending !== undefined) openNotice(pending);

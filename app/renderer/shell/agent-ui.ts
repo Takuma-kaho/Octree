@@ -56,6 +56,9 @@ export const EFFORT_NAME: Record<Effort, string> = {
   xhigh: "XHigh"
 };
 export const DEFAULT_EFFORT: Effort = "medium";
+// エンジンの中の名前（haiku など）を、画面の名前に。見本や、もうないモデルは、残っている名前のまま
+export const modelLabel = (engine: Engine, name: string): string =>
+  (store.data.live && store.engine(engine)?.models.find((m) => m.name === name)?.label) || name;
 type ModelInfo = EngineInfo["models"][number];
 type Row = [engine: Engine, model: ModelInfo];
 // お気に入りのモデル（どの入力欄でも同じ）。一覧の行に乗せると出る ☆ で入れる・外す。値は「エンジン|モデル」
@@ -197,7 +200,11 @@ export function createModelPicker(): ModelPicker {
       m.picked = c.permission;
     },
     start: ({ engine, model, effort, speed }) => {
-      Object.assign(m, { engine, model, effort, tab: engine });
+      const provider = store.engine(engine);
+      if (store.data.live && !provider?.models.some((v) => v.name === model && !v.hidden))
+        model = provider?.models.find((v) => !v.hidden)?.name ?? "";
+      m.effort = effort;
+      m.pick(engine, model);
       m.fast = speed === "fast";
       m.picked = null;
     },
@@ -237,7 +244,7 @@ export function createModelPicker(): ModelPicker {
           .join("")}
       </nav>
       <section class="ml"><label class="ms">${IC.search}<input type="search" placeholder="Search models…" value="${esc(m.mQuery)}" data-ak-mq></label><div class="mr" role="listbox">${m.rows()}</div></section>
-      <section class="rs"><div class="rh">Reasoning<span>${esc(m.model)}</span></div><div class="rr">${(store.engine(m.engine)?.efforts ?? []).map((e) => `<button type="button" class="ak-rrow" data-ak-effort="${e}">${EFFORT_NAME[e]}${e === DEFAULT_EFFORT ? '<span class="d">Default</span>' : ""}${m.effort === e ? '<span class="chk">✓</span>' : ""}</button>`).join("")}</div></section>
+      <section class="rs"><div class="rh">Reasoning<span>${esc(modelLabel(m.engine, m.model))}</span></div><div class="rr">${(store.engine(m.engine)?.efforts ?? []).map((e) => `<button type="button" class="ak-rrow" data-ak-effort="${e}">${EFFORT_NAME[e]}${e === DEFAULT_EFFORT ? '<span class="d">Default</span>' : ""}${m.effort === e ? '<span class="chk">✓</span>' : ""}</button>`).join("")}</div></section>
       <div class="bar">
         <div class="ak-seg" data-seg="ak-speed"><button type="button" class="${m.fast ? "" : "is-on"}" data-ak-speed="standard">Standard</button><button type="button" class="${m.fast ? "is-on" : ""}" data-ak-speed="fast">${IC.bolt}Fast</button></div>
         <div class="perm">
@@ -249,8 +256,14 @@ export function createModelPicker(): ModelPicker {
     },
 
     // 入力欄の中のモデルのボタン
-    trigHtml: (open) =>
-      `<button type="button" class="ak-trig${open ? " is-on" : ""}" data-ak-model aria-expanded="${open}" title="${esc(`${engineName(m.engine)} · ${m.model} · ${EFFORT_NAME[m.effort]}${m.fast ? " · Fast" : ""}`)}">${av(m.engine)}${m.fast ? IC.bolt : ""}<span class="nm">${esc(m.model)}</span><span class="ef">${EFFORT_NAME[m.effort]}</span>${IC.chev}</button>`,
+    trigHtml: (open) => {
+      const e = store.engine(m.engine);
+      const model = store.data.live
+        ? (e?.models.find((v) => v.name === m.model)?.label ?? engineName(m.engine))
+        : m.model;
+      const effort = e?.efforts.includes(m.effort) ? EFFORT_NAME[m.effort] : "";
+      return `<button type="button" class="ak-trig${open ? " is-on" : ""}" data-ak-model aria-expanded="${open}" title="${esc(`${engineName(m.engine)} · ${model}${effort ? " · " + effort : ""}${m.fast ? " · Fast" : ""}`)}">${av(m.engine)}${m.fast ? IC.bolt : ""}<span class="nm">${esc(model)}</span><span class="ef">${effort}</span>${IC.chev}</button>`;
+    },
 
     open: () => {
       m.tab = m.engine;
@@ -260,7 +273,9 @@ export function createModelPicker(): ModelPicker {
       m.permOpen = m.permShown = false;
     },
     pick: (engine, name) => {
-      if (!store.engine(engine)?.efforts.includes(m.effort)) m.effort = DEFAULT_EFFORT;
+      const efforts = store.engine(engine)?.efforts ?? [];
+      if (!efforts.includes(m.effort))
+        m.effort = efforts.includes(DEFAULT_EFFORT) ? DEFAULT_EFFORT : (efforts[0] ?? DEFAULT_EFFORT);
       m.engine = m.tab = engine;
       m.model = name;
     },

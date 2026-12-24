@@ -1,3 +1,7 @@
+import { replaceFolder } from "./projects";
+import { getSettings } from "../db/settings";
+import { scratchPath } from "../files/scratch";
+import { available } from "./providers";
 import type { OpParsed } from "@shared/ops";
 import type { DiffComment, ItemDetail, ItemSummary, ModelChoice, Option } from "@shared/model/item";
 import type { DecisionKind, NextKind, Outcome, ReplyRoute } from "@shared/codes";
@@ -7,6 +11,7 @@ import { detail, itemRow, appendMessage, saveDraft } from "../db/items";
 import { sourceName } from "../db/search";
 import { sendingChoice } from "../db/policies";
 import { waitingSends, engines } from "../db/world";
+import { services } from "./services";
 import { enqueue } from "../db/effects";
 import { learnAnswer, learnHide, recordSend, learnPriority } from "./learning";
 import { callerTrust } from "../policy";
@@ -154,16 +159,23 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
 function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: number, op: Input) {
   const { db, now, opId } = ctx;
   const { item, run } = d;
-  const choice = p.choice ??
-    run?.choice ?? {
-      engine: "codex",
-      model: "GPT-5.5",
-      effort: "medium",
-      speed: "standard",
-      permission: "auto"
-    };
+  const choice =
+    p.choice ??
+    run?.choice ??
+    (services(db).live
+      ? { ...getSettings(db).default_model, permission: "ask" as const }
+      : {
+          engine: "codex" as const,
+          model: "GPT-5.5",
+          effort: "medium" as const,
+          speed: "standard" as const,
+          permission: "auto" as const
+        });
   const engine = engines(db).find((a) => a.engine === choice.engine);
-  if (!engine?.enabled || !["available", "update_available"].includes(engine.state))
+  if (
+    !engine ||
+    (!services(db).live && (!engine.enabled || !["available", "update_available"].includes(engine.state)))
+  )
     fail("agent_unavailable", "Choose an available engine.");
   const { model, effort, speed, permission } = choice;
   const trust = itemTrust(db, item.id);
@@ -190,10 +202,10 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
     });
   }
   const key = prev.child ?? item.id;
-  const values = { state: "working", model, effort, speed, permission };
+  const values = { state: "working", ended_at: null, model, effort, speed, permission };
   if (!prev.child && run) {
     prev.run = required(
-      one(db, "SELECT id,state,model,effort,speed,permission FROM runs WHERE id=?", run.id)
+      one(db, "SELECT id,state,ended_at,model,effort,speed,permission FROM runs WHERE id=?", run.id)
     );
     update(db, "runs", run.id, values);
   } else {
@@ -203,6 +215,9 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
       item_id: key,
       agent_id: engine.id,
       started_by: "user",
+      ...(run
+        ? required(one(db, "SELECT folder_id,scratch_path,copy_path FROM runs WHERE id=?", run.id))
+        : { scratch_path: item.project_id ? null : scratchPath(ctx, key, item.title) }),
       trust,
       started_at: now,
       ...values
@@ -276,6 +291,7 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
       request_id: p.request,
       answer: p.answer,
       option_id: p.option?.id,
+      choice,
       body: p.body,
       comments,
       attachments: op.name === "reply" ? op.input.attachments : [],
@@ -382,6 +398,31 @@ export function decide(ctx: Context, op: Input) {
   if (caller.actor !== "user" && op.name === "mark_done" && (item.reason !== "fyi" || d.request))
     fail("not_allowed");
   const p = plan(db, d, op);
+  const recovery = p.option?.recovery;
+  if (recovery) {
+    if (caller.actor !== "user" || op.name !== "decide" || !d.run || d.run.state !== "failed")
+      fail("human_only");
+    if (recovery.kind === "schedule") fail("invalid_request");
+    if (recovery.kind === "sign_in") available(db, recovery.engine, false);
+    if (recovery.kind === "folder") {
+      if (item.project_id !== recovery.project) fail("invalid_request");
+      const folder_id = replaceFolder(
+        ctx,
+        recovery.project,
+        recovery.path,
+        required(op.input.replacement_folder)
+      );
+      update(db, "runs", d.run.id, { folder_id, copy_path: null });
+    }
+    if (recovery.kind === "switch") {
+      const target = available(db, recovery.engine, true, now);
+      const model = required(target.models.find((m) => !m.hidden)).name;
+      const effort = target.efforts.includes("medium") ? "medium" : (target.efforts[0] ?? "medium");
+      p.choice = { ...d.run.choice, engine: target.engine, model, effort, speed: "standard" };
+      p.state = "done";
+      p.status = "Started in " + sourceName({ ...item, source: target.engine });
+    }
+  }
   const delegated = route.result === "grace" || route.result === "direct";
   const until = now + (delegated ? (route.result === "grace" ? 30000 : 0) : 4000);
   const key = id("dec");
@@ -415,7 +456,7 @@ export function decide(ctx: Context, op: Input) {
     decided_by: caller.actor === "user" ? "user" : "policy",
     policy_id: delegated ? route.policy_id : null,
     reply_text: p.external === "post" ? null : (p.body ?? null),
-    reply_route: op.name.startsWith("reply") ? replyRoute : null,
+    reply_route: op.name.startsWith("reply") || recovery?.kind === "switch" ? replyRoute : null,
     commit_at: until,
     at: now
   });
@@ -424,6 +465,19 @@ export function decide(ctx: Context, op: Input) {
     update(db, "requests", p.request, { state: "answered", answered_by: "user", answer: p.answer ?? null });
   else if (d.request) update(db, "requests", d.request.id, { state: "cancelled" });
   if (p.request && p.answer && p.option) learnAnswer(ctx, item, previous, p.request, p.option.label);
+  if (services(db).live && d.request && !p.answer && d.run) {
+    previous.run = required(one(db, "SELECT id,state,ended_at FROM runs WHERE id=?", d.run.id));
+    enqueue(
+      db,
+      ctx.opId,
+      now,
+      "prompt_engine",
+      { item_id: item.id, cancel: true, request_id: d.request.id },
+      until,
+      d.run.id
+    );
+    if (p.state !== "in_progress") update(db, "runs", d.run.id, { state: "cancelled", ended_at: now });
+  }
   if (p.external) send(ctx, d, p, previous, key, until, op);
   else if (p.state === "in_progress" || replyRoute === "new_thread_with_summary")
     startWork(ctx, d, p, previous, until, op);

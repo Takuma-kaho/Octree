@@ -1,5 +1,7 @@
 import { lstatSync } from "node:fs";
-import { homedir } from "node:os";
+import { folderName } from "@shared/model/folder-name";
+import { expand } from "../git";
+import { staging } from "../git/staging";
 import { join } from "node:path";
 import type { OpParsed } from "@shared/ops";
 import type { Project } from "@shared/model/world";
@@ -18,14 +20,15 @@ function archive(ctx: Context, key: string, state: "active" | "archived") {
   update(ctx.db, "projects", key, { state });
   return projectList(ctx, key);
 }
-function reserveFolder(db: Db, base: string, github_repo: string | null) {
+function availablePath(db: Db, base: string) {
   // 日本語だけの名前は同じ候補になる。未登録の実フォルダも上書きしない。
   for (let i = 1; ; i++) {
     const suffix = i === 1 ? "" : "-" + i;
     const path = base + suffix;
-    const disk = path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
+    const disk = expand(path);
     if (
-      lstatSync(disk, { throwIfNoEntry: false }) ||
+      ((services(db).live || !path.startsWith("~/")) && lstatSync(disk, { throwIfNoEntry: false })) ||
+      one(db, "SELECT 1 FROM folder_jobs WHERE path=?", path) ||
       one(
         db,
         "SELECT 1 FROM project_folders WHERE path IN (?,?) UNION ALL SELECT 1 FROM demo_folders WHERE path IN (?,?)",
@@ -36,7 +39,6 @@ function reserveFolder(db: Db, base: string, github_repo: string | null) {
       )
     )
       continue;
-    insert(db, "demo_folders", { path, github_repo });
     return path;
   }
 }
@@ -50,8 +52,69 @@ export function repoAddress(url: string) {
   const parts = path.split("/");
   // ブラウザの住所欄から写した、リポジトリの中のページ
   if (host === "github.com" && parts.length !== 2) return null;
-  if (parts.some((part) => !/^[-.\p{L}\p{N}_]+$/u.test(part) || part === "." || part === "..")) return null;
+  if (
+    parts.some(
+      (part) => !/^[-.\p{L}\p{N}_]+$/u.test(part) || part.startsWith("-") || part === "." || part === ".."
+    )
+  )
+    return null;
   return { name: parts.at(-1)!, github_repo: host === "github.com" ? path : null };
+}
+
+function checkGithub(db: Db) {
+  if (services(db).live) return;
+  const account = one(
+    db,
+    `SELECT state FROM connectors WHERE service='github' AND enabled AND state IN ('connected','expired')
+      ORDER BY state='connected' DESC LIMIT 1`
+  );
+  if (!account) fail("not_connected", "Connect GitHub first.");
+  if (account.state === "expired") fail("auth_expired", "Reconnect GitHub first.");
+}
+
+export function reserveJob(
+  db: Db,
+  key: string,
+  name: "create_folder" | "clone_repo" | "list_repos",
+  input: Record<string, unknown>,
+  now: number
+) {
+  const { dialogs, developerDir, live } = services(db);
+  const token = id("job");
+  let path: string | null = null,
+    github_repo: string | null = null;
+  if (name === "list_repos") checkGithub(db);
+  else if (name === "create_folder") {
+    const raw = String(input.name).trim();
+    if (!raw || /[/\\\0]/.test(raw) || /^\.{1,2}$/.test(raw) || raw.startsWith("-"))
+      fail("invalid_request", "Choose a folder name.");
+    path = availablePath(db, join(developerDir, folderName(raw)));
+  } else {
+    const repo = repoAddress(String(input.url));
+    if (!repo) fail("invalid_request", "Use an HTTPS or git@ repository address without credentials.");
+    path = availablePath(db, join(developerDir, repo.name));
+    github_repo = repo.github_repo;
+  }
+  insert(db, "folder_jobs", { op_id: key, token, path, github_repo });
+  const stage = live && path ? staging(path, token) : null;
+  return {
+    token,
+    async prepare() {
+      if (!path) return { repos: await dialogs.listRepos(now) };
+      const target = stage?.start() ?? path;
+      if (name === "create_folder") await dialogs.createFolder(target);
+      else await dialogs.cloneRepo(String(input.url), target);
+      return { selectedPath: path };
+    },
+    finish() {
+      if (path) insert(db, "demo_folders", { path, github_repo });
+      stage?.publish();
+    },
+    async cleanup() {
+      await stage?.cleanup();
+      if (db.isOpen) run(db, "DELETE FROM folder_jobs WHERE token=?", token);
+    }
+  };
 }
 
 function setFolders(db: Db, key: string, paths: string[], old?: Project) {
@@ -84,6 +147,28 @@ function setFolders(db: Db, key: string, paths: string[], old?: Project) {
   });
 }
 
+// 古い案件を開いている間に別の場所へ移っていたら、上書きしない。
+export function replaceFolder(ctx: Context, project: string, oldPath: string, path: string) {
+  const { db } = ctx;
+  const old = required(projects(db).find((p) => p.id === project));
+  const folder = old.folders.find((f) => f.path === oldPath);
+  if (!oldPath && !old.folders.length) setFolders(db, project, [path], old);
+  else {
+    if (
+      !folder ||
+      !path.trim() ||
+      path.includes("\0") ||
+      old.folders.some((f) => f.id !== folder.id && f.path === path)
+    )
+      fail("invalid_request");
+    // 同じ場所で止まったほかの作業も、元の順番とフォルダのIDを保つ。
+    if (folder.path !== path)
+      update(db, "project_folders", folder.id, { path, created_by_app: false, github_repo: null });
+  }
+  const updated = projectList(ctx, project).project;
+  return folder?.id ?? required(updated.folders[0]).id;
+}
+
 function projectName(name: string) {
   return name.trim() || fail("invalid_request", "Choose a project name.");
 }
@@ -101,27 +186,15 @@ export const projectOps: Operations<
   choose_folder({ selectedPath }) {
     return { path: selectedPath ?? null };
   },
-  create_folder({ db }, { name }) {
-    if (!name.trim() || /[/\\\0]/.test(name) || /^\.{1,2}$/.test(name.trim()))
-      fail("invalid_request", "Choose a folder name.");
-    return { path: reserveFolder(db, services(db).dialogs.createFolder(name).path, null) };
+  create_folder({ selectedPath }) {
+    return { path: required(selectedPath) };
   },
-  list_repos({ db, now }) {
-    const account = one(
-      db,
-      `SELECT state FROM connectors WHERE service='github' AND enabled AND state IN ('connected','expired')
-      ORDER BY state='connected' DESC LIMIT 1`
-    );
-    if (!account) fail("not_connected", "Connect GitHub first.");
-    if (account.state === "expired") fail("auth_expired", "Reconnect GitHub first.");
-    return { repos: services(db).dialogs.listRepos(now) };
+  list_repos({ db, repos }) {
+    checkGithub(db);
+    return { repos: required(repos) };
   },
-  clone_repo({ db }, { url }) {
-    const repo = repoAddress(url);
-    if (!repo) fail("invalid_request", "Use an HTTPS or git@ repository address without credentials.");
-    const path = reserveFolder(db, "~/Developer/" + repo.name, repo.github_repo);
-    services(db).dialogs.cloneRepo(url, path);
-    return { name: repo.name, path };
+  clone_repo({ selectedPath }, { url }) {
+    return { name: required(repoAddress(url)).name, path: required(selectedPath) };
   },
   create_project(ctx, { name, color, icon, folders }) {
     const { db } = ctx;

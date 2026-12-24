@@ -6,7 +6,10 @@ const shared = { alias: { "@shared": resolve("app/shared") } };
 export default defineConfig({
   main: {
     resolve: shared,
-    build: { outDir: "out/main", rollupOptions: { input: resolve("app/main/index.ts") } }
+    build: {
+      outDir: "out/main",
+      rollupOptions: { external: [/^@agentclientprotocol\//], input: resolve("app/main/index.ts") }
+    }
   },
   preload: {
     resolve: shared,

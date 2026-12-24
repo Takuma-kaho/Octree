@@ -63,7 +63,9 @@ export const EngineInfo = z.object({
   default_permission: C.Permission,
   models: z.array(z.object({ name: z.string(), label: z.string(), hidden: z.boolean() })),
   efforts: z.array(C.Effort),
-  usage: z.array(z.object({ window: z.string(), percent: z.number(), resets: z.string() })),
+  usage: z.array(
+    z.object({ window: z.string(), percent: z.number(), resets: z.string(), resets_at: z.number().nullish() })
+  ),
   install_command: z.string().nullable(),
   checked_at: Time.nullable()
 });
@@ -156,6 +158,7 @@ export type WaitingSend = z.infer<typeof WaitingSend>;
 
 // 開いたときに画面が受け取る全部。案件の中身（ItemDetail）は、開いたときに取りに行く
 export const Overview = z.object({
+  live: z.boolean().default(false),
   now: Time,
   settings: Settings,
   items: z.array(ItemSummary),

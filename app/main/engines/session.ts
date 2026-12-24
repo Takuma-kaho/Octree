@@ -1,0 +1,158 @@
+import type {
+  ClientContext,
+  NewSessionRequest,
+  ResumeSessionResponse,
+  SessionConfigOption,
+  McpServer
+} from "@agentclientprotocol/sdk/unstable";
+import { Effort } from "@shared/codes";
+import type { EngineProbe, McpEntry, SessionStart } from "./types";
+
+function server(entry: McpEntry): McpServer {
+  if (entry.url)
+    return {
+      type: "http",
+      url: entry.url,
+      name: entry.name,
+      headers: Object.entries(entry.headers ?? {}).map(([name, value]) => ({ name, value }))
+    };
+  const [command, ...args] = entry.command ?? [];
+  if (!command) throw Error("invalid_request");
+  return { command, args, name: entry.name, env: [] };
+}
+export function initialize(agent: ClientContext) {
+  return agent.request("initialize", {
+    protocolVersion: 1,
+    clientCapabilities: {
+      session: { notices: {} },
+      fs: { readTextFile: false, writeTextFile: false },
+      terminal: false
+    },
+    clientInfo: { name: "octree", version: "0.1.0" }
+  });
+}
+function values(config?: SessionConfigOption) {
+  return config?.type === "select" ? config.options.flatMap((o) => ("options" in o ? o.options : [o])) : [];
+}
+function option(options: SessionConfigOption[], category: string) {
+  return options.find(
+    (o) =>
+      o.category === category ||
+      o.id === category ||
+      (category === "thought_level" && ["effort", "reasoning_effort"].includes(o.id)) ||
+      (category === "speed" && ["fast", "fast-mode"].includes(o.id))
+  );
+}
+async function configure(
+  agent: ClientContext,
+  sessionId: string,
+  response: ResumeSessionResponse,
+  start: SessionStart
+) {
+  let options = response.configOptions ?? [];
+  async function set(configId: string, value: string) {
+    const result = await agent.request("session/set_config_option", { sessionId, configId, value });
+    if (result.configOptions?.length) options = result.configOptions;
+  }
+  for (const [category, wanted] of [
+    ["model", [start.model]],
+    ["thought_level", [start.effort]],
+    ["speed", start.speed === "fast" ? ["fast", "on"] : ["standard", "off"]]
+  ] as const) {
+    const config = option(options, category);
+    const selectedModel = start.purpose === "ask" && category === "model";
+    if (!config) {
+      if (selectedModel) throw Error("agent_unavailable");
+      continue;
+    }
+    const value = wanted.find((v) => values(config).some((o) => o.value === v));
+    if (selectedModel && !value) throw Error("agent_unavailable");
+    if (value && value !== config.currentValue) {
+      if (selectedModel) await set(config.id, value);
+      else await set(config.id, value).catch(() => {});
+    }
+  }
+  // モデルの変更後に許可を確定。厳しい側にも設定できないときは始めない
+  const config = option(options, "mode");
+  const modes =
+    start.engine === "claude_code"
+      ? ["default", "acceptEdits", "auto", "bypassPermissions"]
+      : ["read-only", "workspace-write", "agent", "agent-full-access"];
+  const level = start.purpose === "ask" ? 0 : { ask: 0, edits: 1, auto: 2, full: 3 }[start.permission];
+  for (const mode of modes.slice(0, level + 1).reverse()) {
+    try {
+      if (config && values(config).some((o) => o.value === mode)) await set(config.id, mode);
+      else if (response.modes?.availableModes.some((o) => o.id === mode))
+        await agent.request("session/set_mode", { sessionId, modeId: mode });
+      else continue;
+      return;
+    } catch {
+      continue;
+    }
+  }
+  throw Error("not_allowed");
+}
+export async function prepare(agent: ClientContext, start: SessionStart) {
+  const init = await initialize(agent);
+  const capabilities = init.agentCapabilities?.sessionCapabilities;
+  const params: NewSessionRequest = { cwd: start.cwd, mcpServers: start.mcp.map(server) };
+  if (start.purpose === "ask" && start.engine === "claude_code")
+    params._meta = { claudeCode: { options: { tools: ["Read", "Glob", "Grep"], strictMcpConfig: true } } };
+  if (start.instructions && capabilities?.systemPrompt)
+    params.systemPrompt = { mode: "append", content: [{ type: "text", text: start.instructions }] };
+  let response: ResumeSessionResponse | undefined;
+  let sessionId = start.session_id;
+  if (sessionId) {
+    const method = capabilities?.resume ? "session/resume" : "session/load";
+    response = await agent.request(method, { ...params, sessionId }).catch(() => undefined);
+  }
+  const resumed = !!response;
+  if (!response || !sessionId) {
+    const session = await agent.request("session/new", params);
+    response = session;
+    sessionId = session.sessionId;
+  }
+  await configure(agent, sessionId, response, start);
+  return { session_id: sessionId, resumed, preamble: params.systemPrompt ? "" : start.instructions };
+}
+
+export async function inspect(agent: ClientContext, cwd: string, probe: EngineProbe) {
+  await initialize(agent);
+  const auth = await agent.request("auth/status", {}).catch(() => null);
+  if (auth?.state === "unauthenticated") {
+    probe.state = "signed_out";
+    return;
+  }
+  const session = await agent.request("session/new", { cwd, mcpServers: [] });
+  // Codex は、会話を1つ始めるまでアカウントを返さない
+  const known = auth?.accounts?.length ? auth : await agent.request("auth/status", {}).catch(() => null);
+  const account = known?.accounts?.find((a) => a.active) ?? known?.accounts?.[0];
+  probe.account = account?.email ?? account?.name ?? account?.label ?? null;
+  probe.plan = account?.label && !account.label.includes("@") ? account.label : null;
+  const options = session.configOptions ?? [];
+  // default は、ほかのどれかを指す別名
+  probe.models = values(option(options, "model"))
+    .filter((o) => o.value !== "default")
+    .map((o) => ({ name: o.value, label: o.name }));
+  probe.efforts = values(option(options, "thought_level")).flatMap((o) => {
+    const result = Effort.safeParse(o.value);
+    return result.success ? [result.data] : [];
+  });
+  probe.state = "available";
+  const quota = await agent.request("quota/status", {}).catch(() => null);
+  probe.usage =
+    quota?.pools.flatMap((p) =>
+      p.meters.flatMap((m) => {
+        const percent = m.usedPercent ?? (m.used != null && m.limit ? (100 * m.used) / m.limit : null);
+        if (percent == null) return [];
+        const resets = Date.parse(m.resetsAt ?? "");
+        return [
+          {
+            window: m.window ?? m.label ?? m.meterId,
+            percent,
+            resets_at: Number.isFinite(resets) ? resets : null
+          }
+        ];
+      })
+    ) ?? [];
+}

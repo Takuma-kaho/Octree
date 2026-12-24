@@ -14,6 +14,7 @@ import { isRunning as isBusy, once, store } from "../store";
 import { captureSegs, playSegs } from "../shell/seg";
 import { HEARD } from "../data/labels";
 import {
+  modelLabel,
   ic,
   IC as BASE_IC,
   av,
@@ -47,7 +48,8 @@ import {
   type PinRef,
   type Ref
 } from "../shell/composer";
-import { ATOMIC, SLOW, shownPart, textHtml, unitEnds } from "./answer";
+import { markdown } from "../shell/markdown";
+import { ATOMIC, SLOW, shownPart, unitEnds } from "./answer";
 
 // 共通の部品（入力欄・モデル・考え中・流れて出る動き）は shell/agent-ui.ts。ここは相談だけのもの
 const IC = {
@@ -184,6 +186,10 @@ export function initAsk({
         was = p.last;
       if (was === t || (was.state === t.state && was.answer === t.answer && was.at === t.at)) continue;
       p.last = t;
+      if (t.format === "markdown") {
+        halted(p);
+        continue;
+      }
       if (t.state === "answering") {
         halted(p);
         p.revealed = false;
@@ -273,7 +279,7 @@ export function initAsk({
   }
 
   // HTML として出してよいのは、裏が持っている見本の答えだけ。本物のエンジンの答えは、文として出す
-  const answerHtml = (t: AskTurn): string => (t.format === "demo_html" ? t.answer : textHtml(t.answer));
+  const answerHtml = (t: AskTurn): string => (t.format === "demo_html" ? t.answer : markdown(t.answer));
   function turnHtml(x: ItemSummary, t: AskTurn, last: boolean): string {
     const p = play(t);
     const me = p.shownMe ? "" : " is-new",
@@ -284,14 +290,14 @@ export function initAsk({
         viewHtml(a, a.kind === "pin" || a.kind === "artifact" ? refLabel(a.kind, a.src ?? "") : undefined)
       )
       .join("");
-    const head = `<div class="ak-who">${av(t.engine)}<b>${esc(t.model)}</b></div>`;
+    const head = `<div class="ak-who">${av(t.engine)}<b>${esc(modelLabel(t.engine, t.model))}</b></div>`;
     const body = t.answer
       ? `<div class="ak-md"${t.format === "markdown" ? ' translate="no"' : ""}>${answerHtml(t)}</div>`
       : "";
     return `<div class="ak-me${me}">${refs ? `<div class="ak-atts">${refs}</div>` : ""}${t.question ? `<div class="ak-bub" translate="no">${esc(t.question)}</div>` : ""}</div>${
       t.state === "answering"
-        ? `<div class="ak-ai${ai}" data-turn="${esc(t.id)}">${head}${thinkBox(thinkStates(x, t), p.ti)}</div>`
-        : `<div class="ak-ai${ai}${last ? " is-last" : ""}" data-turn="${esc(t.id)}">${head}${body}${t.state === "stopped" ? '<div class="ak-cut">Stopped</div>' : ""}${p.streaming ? "" : actsHtml(t)}</div>`
+        ? `<div class="ak-ai${ai}" data-turn="${esc(t.id)}">${head}${body || thinkBox(thinkStates(x, t), p.ti)}</div>`
+        : `<div class="ak-ai${ai}${last ? " is-last" : ""}" data-turn="${esc(t.id)}">${head}${body}${t.state === "stopped" ? `<div class="ak-cut">${esc(t.failure ?? "Stopped")}</div>` : ""}${p.streaming ? "" : actsHtml(t)}</div>`
     }`;
   }
 

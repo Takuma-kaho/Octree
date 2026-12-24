@@ -5,18 +5,8 @@ import { OPS, type OpName } from "../../app/shared/ops";
 import type { OpDef } from "../../app/shared/ops/define";
 import { SETTING_DEFAULTS, Settings } from "../../app/shared/model/settings";
 
-// 操作一覧（10_operation_list.md）にあって、まだ作っていないもの。作る段階はテスト計画書 2章
-const LATER = new Set([
-  "search_decisions",
-  "search_connector",
-  "read_connector",
-  "send",
-  "add_artifact",
-  "ask_decision",
-  "post_update",
-  "get_decision",
-  "wait_for_decision"
-]);
+// 段階4で外部サービスと一緒に足す。
+const LATER = new Set(["search_connector", "read_connector", "send"]);
 
 interface Row {
   human: boolean;

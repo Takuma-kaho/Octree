@@ -20,8 +20,10 @@ export type WorldLists = Pick<
 
 // 裏から画面へのできごと（内部設計書 3-2）。データベースへの書き込みが終わったあとに流す
 export type OctreeEvent =
-  // 案件が増えた・変わった
-  | { type: "item.changed"; item: ItemSummary }
+  // 朝のまとめなら判断待ちの一覧を開く
+  | { type: "notification.open"; item_id: string | null }
+  // 案件が増えた・変わった。取り消して戻したときは知らせない
+  | { type: "item.changed"; item: ItemSummary; restored?: boolean }
   // 中身（提案、下書き、成果物など）が変わった。開いていたら get_item で取り直す
   | { type: "item.detail_changed"; item_id: string }
   // スレッドに1通増えた、または書きかけの1通が伸びた（同じ id なら入れ替える）

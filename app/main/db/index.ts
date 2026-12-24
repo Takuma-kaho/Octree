@@ -1,3 +1,5 @@
+import { consultation } from "./migrations/011-consultation";
+import { scratch } from "./migrations/012-scratch";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -10,6 +12,7 @@ import { messageFiles } from "./migrations/005-message-files";
 import { postImages } from "./migrations/006-post-images";
 import { threadDetails } from "./migrations/007-thread-details";
 import { folderIcon } from "./migrations/008-folder-icon";
+import { folders } from "./migrations/010-folders";
 import { appLogin } from "./migrations/009-app-login";
 
 export type Db = DatabaseSync;
@@ -71,7 +74,10 @@ export function openDatabase(
     postImages,
     threadDetails,
     folderIcon,
-    appLogin
+    appLogin,
+    folders,
+    consultation,
+    scratch
   ]
 ): Db {
   const existing = path !== ":memory:" && existsSync(path) && statSync(path).size > 0;

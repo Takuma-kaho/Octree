@@ -119,7 +119,7 @@
 | 表 | 項目 |
 |---|---|
 | `proposals` | `id`、`item_id`、`question`、`explain`、`state`（`open`・`accepted`・`rejected`・`replaced`）、`created_at` |
-| `options` | `id`、`proposal_id`、`seq`、`label`（英語の名前か中身の文）、`next_kind`（次の一手の種類）、`next_state`（決めたあとの状態）、`result_text`（決めたあとの知らせ）、`recommended`（bool）、`recommend_reason`（おすすめの一行） |
+| `options` | `id`、`proposal_id`、`seq`、`label`（英語の名前か中身の文）、`next_kind`（次の一手の種類）、`next_state`（決めたあとの状態）、`result_text`（決めたあとの知らせ）、`recommended`（bool）、`recommend_reason`（おすすめの一行）、`recovery`（失敗時の操作と引数） |
 
 ### 3-4. `decisions`
 
@@ -173,7 +173,7 @@
 
 ### 3-8. `runs`
 
-`id`、`item_id`、`agent_id`、`started_by`（`user`・`automation`・`run`・`client_app`）、`parent_id`（始めた作業かアプリのID）、`model`、`effort`、`speed`、`permission`（始めた作業やアプリの上限より強くできない）、`trust`（読んだものの中で、いちばん信用の低い印）、`folder_id`、`copy_path`（別のコピーの場所）、`session_id`（エンジンの中の会話のID）、`state`（`queued`・`working`・`waiting_user`・`stopped`・`succeeded`・`failed`・`cancelled`）、`started_at`、`stopped_at`、`ended_at`
+`id`、`item_id`、`agent_id`、`started_by`（`user`・`automation`・`run`・`client_app`）、`parent_id`（始めた作業かアプリのID）、`model`、`effort`、`speed`、`permission`（始めた作業やアプリの上限より強くできない）、`trust`（読んだものの中で、いちばん信用の低い印）、`folder_id`、`copy_path`（別のコピーの場所）、`scratch_path`（プロジェクトなしの作業場所）、`session_id`（エンジンの中の会話のID）、`state`（`queued`・`working`・`waiting_user`・`stopped`・`succeeded`・`failed`・`cancelled`）、`started_at`、`stopped_at`、`ended_at`
 
 - `doing` は現在の作業（JSON の kind と text）。作業中以外は null を返す。
 - 作業ごとの受け付け口の鍵は、メモリの中だけに持ち、ここには書かない
@@ -195,7 +195,7 @@
 
 | 表 | 項目 |
 |---|---|
-| `automations` | `id`、`text`、`trigger`（`schedule`・`similar`）、`repeat`（コード定義書 10章）、`days`（json：曜日）、`date`（`1`〜`28`・`last`）、`every`（時間）、`time`（30分刻み）、`match`（json：似たものの条件）、`mode`、`model`・`effort`・`speed`・`permission`（`runs` と同じ）、`files`（json：付けたもの）、`project_id`、`enabled`（bool）、`last_run_at`、`next_run_at`、`first_item_id` |
+| `automations` | `id`、`text`、`trigger`（`schedule`・`similar`）、`repeat`（コード定義書 10章）、`days`（json：曜日）、`date`（`1`〜`28`・`last`）、`every`（時間）、`time`（30分刻み）、`match`（json：似たものの条件）、`mode`、`model`・`effort`・`speed`・`permission`（`runs` と同じ）、`files`（json：付けたもの）、`project_id`、`no_project`（明示したプロジェクトなし）、`enabled`（bool）、`last_run_at`、`next_run_at`、`first_item_id` |
 | `rules` | `id`、`kind`、`source`、`text`（人が読む文）、`condition`（json：機械が読む条件）、`effect`（json：隠す、優先度、おすすめ）、`state`、`hits`、`last_hit_at`、`origin_item_id`、`created_at` |
 | `logs` | `id`、`actor`、`op`、`target_kind`、`target_id`、`diff`（json：要るものだけ）、`at` |
 | `settings` | `key`、`value`（json）、`updated_at` |

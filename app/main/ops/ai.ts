@@ -1,0 +1,299 @@
+import { Engine } from "@shared/codes";
+import type { OpParsed } from "@shared/ops";
+import { aiOps } from "@shared/ops/ai";
+import { all, id, insert, json, one, run, update, type Db } from "../db";
+import { itemTrust } from "../db/access";
+import { appendMessage } from "../db/items";
+import { inputHash } from "../db/receipts";
+import { imageType } from "../files/storage";
+import { changed, fail, getItem, required, type Context } from "./context";
+import { services, type Operations } from "./services";
+
+// 頼みを送る直前の run_events.seq を境にする。同じ時刻に届いた報告も区別できる。
+export function hasRunOutput(db: Db, runId: string, afterSeq: number) {
+  return !!one(
+    db,
+    "SELECT 1 FROM run_events WHERE run_id=? AND seq>? AND event_type IN ('ask_decision','post_update')",
+    runId,
+    afterSeq
+  );
+}
+
+function owner({ db, caller }: Context, itemId?: string) {
+  if (caller.actor !== "agent") fail("not_allowed");
+  const row = required(
+    one(
+      db,
+      `SELECT r.item_id,r.model,a.engine FROM runs r JOIN agents a ON a.id=r.agent_id
+ WHERE r.id=? AND r.rowid=(SELECT max(rowid) FROM runs WHERE item_id=r.item_id)`,
+      caller.id
+    )
+  );
+  const key = String(row.item_id);
+  if (itemId !== undefined && itemId !== key) fail("not_allowed");
+  return {
+    item: getItem(db, key),
+    runId: caller.id,
+    trust: caller.trust,
+    engine: Engine.parse(row.engine),
+    model: String(row.model)
+  };
+}
+type Owner = ReturnType<typeof owner>;
+type Ask = OpParsed<"ask_decision">;
+function store(ctx: Context, work: Owner, files: Ask["artifacts"], message_id: string | null) {
+  if (
+    Buffer.byteLength(JSON.stringify(files)) > 5 * 1024 * 1024 ||
+    files.filter((a) => a.content.kind === "image").length > 4
+  )
+    fail("too_large");
+  const item_id = work.item.id;
+  return files.map(({ name, content }) => {
+    const key = id("art");
+    let data,
+      file_path = null;
+    // 試作品からほかの案件や任意のファイルを指せないようにする。
+    if (content.kind === "prototype") {
+      if (!content.demo && !content.html_pages.length) fail("invalid_request");
+      for (const page of content.html_pages) {
+        if (
+          !one(
+            ctx.db,
+            `SELECT 1 FROM artifacts a,json_each(a.data,'$.html_pages') p
+          WHERE a.item_id=? AND a.kind='prototype' AND json_extract(p.value,'$.src')=?`,
+            item_id,
+            page.src
+          )
+        )
+          fail("not_allowed");
+      }
+    }
+    if (content.kind === "image") {
+      const bytes = Buffer.from(content.data, "base64");
+      const type = imageType(bytes);
+      if (!type || content.mime !== "image/" + type || bytes.toString("base64") !== content.data)
+        fail("invalid_request", "Check the image bytes and MIME type.");
+      file_path = services(ctx.db).storage.write(item_id, key, type, bytes);
+      data = { kind: "image", caption: content.caption, images: [{ label: name, src: "file:" + file_path }] };
+    } else data = content;
+    insert(ctx.db, "artifacts", {
+      id: key,
+      item_id,
+      message_id,
+      name,
+      kind: content.kind,
+      data,
+      file_path,
+      trust: work.trust
+    });
+    return key;
+  });
+}
+
+function recommend(db: Db, work: Owner, { question, options }: Ask) {
+  const find = (label: unknown) => options.find((o) => o.label === label);
+  const rules = all(
+    db,
+    `SELECT text,json_extract(effect,'$.answer') answer FROM rules
+ WHERE state='active' AND kind='recommendation' AND json_extract(condition,'$.kind')='question'
+ AND json_extract(condition,'$.detail.text')=? ORDER BY created_at DESC`,
+    question
+  );
+  for (const rule of rules) {
+    const option = find(rule.answer);
+    if (option) return { option, reason: String(rule.text) };
+  }
+  const history = all(
+    db,
+    `SELECT o.label FROM decisions d JOIN proposals p ON d.proposal_id=p.id
+ JOIN items i ON d.item_id=i.id LEFT JOIN options o ON d.option_id=o.id
+ WHERE p.question=? AND i.project_id IS ? AND i.deleted_at IS NULL AND d.undone_at IS NULL AND d.decided_by='user'
+ ORDER BY d.at DESC,d.rowid DESC LIMIT 2`,
+    question,
+    work.item.project_id
+  );
+  const repeated = history.length === 2 && history[0]?.label === history[1]?.label && find(history[0]?.label);
+  if (repeated)
+    return {
+      option: repeated,
+      reason:
+        services(db).language === "ja" ? "前の2回も同じ選択でした。" : "You chose this the last two times."
+    };
+  return {
+    option: options.find((o) => o.recommended) ?? options.find((o) => o.next_state === "done") ?? options[0],
+    reason: null
+  };
+}
+
+function publish(ctx: Context, work: Owner, input: Ask | OpParsed<"post_update">) {
+  const { db, now } = ctx;
+  const { item, engine, model, trust } = work;
+  const item_id = item.id;
+  const ask = "question" in input;
+  if (
+    !["needs_decision", "in_progress"].includes(item.state) ||
+    one(db, "SELECT 1 FROM requests WHERE item_id=? AND state='pending'", item_id)
+  )
+    fail("not_allowed");
+  const message = appendMessage(db, item_id, {
+    kind: ask ? "proposal" : "report",
+    author_kind: "agent",
+    engine,
+    model,
+    trust,
+    at: now,
+    headline: ask ? input.question : null,
+    body: ask ? input.explanation : input.body,
+    author_name: null,
+    author_address: null,
+    author_color: null,
+    label: null,
+    to: null,
+    failed: false,
+    work: null,
+    command: null
+  });
+  const artifact_ids = store(ctx, work, input.artifacts, message.id);
+  ctx.events.push({ type: "thread.message", item_id, message });
+  const pending = one(db, "SELECT 1 FROM proposals WHERE item_id=? AND state='open'", item_id);
+  if (ask || !pending) {
+    update(db, "items", item_id, {
+      state: "needs_decision",
+      work_state: null,
+      current_from_seq: message.seq,
+      reason: ask ? "decision_needed" : "fyi",
+      prep: ask ? "proposed" : "none",
+      ai_line: ask ? input.question : input.body.slice(0, 240),
+      unread: true,
+      state_changed_at: now,
+      outcome: null,
+      ...(!ask || input.urgent ? { priority: ask ? "urgent" : "low", priority_source: "ai" } : {})
+    });
+  }
+  return { item_id, artifact_ids };
+}
+
+function decision(ctx: Context, { request_id }: OpParsed<"get_decision">) {
+  const { item, runId } = owner(ctx);
+  const row = required(
+    one(
+      ctx.db,
+      `SELECT p.state,d.kind,d.option_id,o.label,d.reply_text FROM proposals p
+ LEFT JOIN decisions d ON d.proposal_id=p.id AND d.undone_at IS NULL LEFT JOIN options o ON o.id=d.option_id
+ WHERE p.id=? AND p.item_id=? AND EXISTS(SELECT 1 FROM run_events WHERE run_id=? AND event_type='ask_decision' AND json_extract(payload,'$.request_id')=p.id)`,
+      request_id,
+      item.id,
+      runId
+    )
+  );
+  const state =
+    row.state === "open"
+      ? "waiting"
+      : row.state === "replaced"
+        ? "expired"
+        : row.kind === "hide"
+          ? "dismissed"
+          : "decided";
+  const trust = itemTrust(ctx.db, item.id);
+  if (trust === "external_untrusted") update(ctx.db, "runs", runId, { trust });
+  return aiOps.get_decision.output.parse({
+    request_id,
+    state,
+    option_id: row.option_id,
+    chosen_label: row.label,
+    reply_text: row.reply_text,
+    trust
+  });
+}
+
+export const aiHandlers: Operations<keyof typeof aiOps> = {
+  ask_decision(ctx, input) {
+    const { db, now } = ctx;
+    const work = owner(ctx, input.item_id);
+    const run_id = work.runId;
+    const hash = inputHash({ key: input.request_key });
+    const prior = one(
+      db,
+      "SELECT payload FROM run_events WHERE run_id=? AND event_type='ask_decision' AND json_extract(payload,'$.hash')=?",
+      run_id,
+      hash
+    );
+    if (prior) return aiOps.ask_decision.output.parse(json(prior.payload));
+    if (
+      new Set(input.options.map((o) => o.label)).size !== input.options.length ||
+      input.options.filter((o) => o.recommended).length > 1
+    )
+      fail("invalid_request");
+    const result = publish(ctx, work, input);
+    const { item_id } = result;
+    const request_id = id("prp");
+    const { option, reason } = recommend(db, work, input);
+    run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", item_id);
+    insert(db, "proposals", {
+      id: request_id,
+      item_id,
+      question: input.question,
+      explain: input.explanation,
+      state: "open",
+      created_at: now
+    });
+    input.options.forEach((entry, i) =>
+      insert(db, "options", {
+        id: id("opt"),
+        proposal_id: request_id,
+        seq: i + 1,
+        label: entry.label,
+        next_kind: "continue_work",
+        next_state: entry.next_state,
+        result_text: entry.label,
+        recommended: entry === option,
+        recommend_reason: entry === option ? reason : null
+      })
+    );
+    const payload = { ...result, request_id, hash };
+    insert(db, "run_events", { run_id, event_type: "ask_decision", payload, at: now });
+    changed(ctx, item_id, true);
+    return payload;
+  },
+  post_update(ctx, input) {
+    const work = owner(ctx, input.item_id);
+    const result = publish(ctx, work, input);
+    insert(ctx.db, "run_events", {
+      run_id: work.runId,
+      event_type: "post_update",
+      payload: result,
+      at: ctx.now
+    });
+    changed(ctx, result.item_id, true);
+    return result;
+  },
+  add_artifact(ctx, input) {
+    const work = owner(ctx, input.item_id);
+    const artifact_id = required(store(ctx, work, [input], null)[0]);
+    changed(ctx, work.item.id, true);
+    return { item_id: work.item.id, artifact_id };
+  },
+  get_decision: decision,
+  // 待ち時間は書き込みの外（MCP）で扱う。
+  wait_for_decision: decision,
+  search_decisions({ db, caller }, { query, cursor }) {
+    const offset = Number(cursor ?? 0);
+    const rows = all(
+      db,
+      `SELECT d.id,d.item_id,d.at,d.kind,d.reply_text,p.question,o.label chosen_label FROM decisions d JOIN items i ON d.item_id=i.id
+ LEFT JOIN proposals p ON d.proposal_id=p.id LEFT JOIN options o ON d.option_id=o.id
+ WHERE d.undone_at IS NULL AND i.deleted_at IS NULL AND (i.connector_id IS NULL OR i.connector_id IN (SELECT id FROM connectors WHERE enabled AND agents_allowed AND state='connected'))
+ AND instr(lower(coalesce(p.question,i.title)||' '||coalesce(o.label,'')||' '||coalesce(d.reply_text,'')),lower(?))>0
+ ORDER BY d.at DESC,d.rowid DESC LIMIT 21 OFFSET ?`,
+      query,
+      offset
+    );
+    const history = rows.slice(0, 20).map((row) => ({ ...row, trust: itemTrust(db, String(row.item_id)) }));
+    if (caller.actor === "agent" && history.some((r) => r.trust === "external_untrusted"))
+      update(db, "runs", caller.id, { trust: "external_untrusted" });
+    return aiOps.search_decisions.output.parse({
+      history,
+      next_cursor: rows.length > 20 ? String(offset + 20) : null
+    });
+  }
+};

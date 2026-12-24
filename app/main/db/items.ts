@@ -75,7 +75,7 @@ export function artifact(r: Row) {
 export function currentRun(db: Db, key: string) {
   const r = one(
     db,
-    `SELECT r.*,a.engine,f.path folder_path FROM runs r JOIN agents a ON a.id=r.agent_id LEFT JOIN project_folders f ON f.id=r.folder_id WHERE r.item_id=? ORDER BY r.rowid DESC LIMIT 1`,
+    `SELECT r.*,a.engine,CASE WHEN i.project_id IS NULL THEN r.scratch_path ELSE f.path END folder_path FROM runs r JOIN items i ON i.id=r.item_id JOIN agents a ON a.id=r.agent_id LEFT JOIN project_folders f ON f.id=r.folder_id WHERE r.item_id=? ORDER BY r.rowid DESC LIMIT 1`,
     key
   );
   return r
@@ -101,6 +101,7 @@ function proposal(db: Db, key: string) {
   if (!p) return null;
   const options = all(db, "SELECT * FROM options WHERE proposal_id=? ORDER BY seq", p.id!).map((o) => ({
     ...o,
+    recovery: json(o.recovery),
     recommended: !!o.recommended,
     recommend_reason: o.recommend_reason
   }));

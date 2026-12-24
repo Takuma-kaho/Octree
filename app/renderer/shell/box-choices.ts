@@ -71,7 +71,7 @@ export function readBoxChoices(
   const project = projects.find((p) => p.id === s.proj && !p.archived);
   return {
     set: {
-      proj: project?.id ?? "auto",
+      proj: s.proj === "none" ? "none" : (project?.id ?? "auto"),
       pri: oneOf<PriChoice>([...PRI_ORDER, "agent_decides"], text(s.pri)) ?? fresh.pri,
       mode: oneOf(MODES, text(s.mode)) ?? fresh.mode,
       folder:

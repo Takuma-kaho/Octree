@@ -47,7 +47,7 @@ export const askHandlers: Operations<keyof typeof askOps> = {
     const retained = previous && !attachments.length ? previous.turn.attachments : null;
     if (!text && !attachments.length && !retained?.length)
       fail("invalid_request", "Ask a question or attach something.");
-    available(db, choice.engine);
+    available(db, choice.engine, true, now);
     const refs = retained ?? attachments.map((a) => attach(db, item_id, a));
     const key = previous?.turn.id ?? id("ask");
     const values = {
@@ -58,7 +58,9 @@ export const askHandlers: Operations<keyof typeof askOps> = {
       effort: choice.effort,
       speed: choice.speed,
       at: now,
-      format: "demo_html",
+      format: services(db).engine.stopAsk ? "markdown" : "demo_html",
+      session_id: null,
+      failure: null,
       state: "answering",
       answer: ""
     };
@@ -77,6 +79,12 @@ export const askHandlers: Operations<keyof typeof askOps> = {
   stop_ask(ctx, { turn_id, shown_answer }) {
     const { db } = ctx;
     const { turn, item_id } = getTurn(db, turn_id);
+    const engine = services(db).engine;
+    if (engine.stopAsk) {
+      if (turn.state !== "answering") return { turn };
+      update(db, "ask_turns", turn_id, { state: "stopped", answer: engine.stopAsk(turn_id) });
+      return notifyTurn(ctx, turn_id);
+    }
     run(db, "DELETE FROM demo_answers WHERE turn_id=?", turn_id);
     // 画面から返された任意のHTMLを、デモの信頼済み回答として配信しない。
     const answer = answerFor(item_id, turn).startsWith(shown_answer)
@@ -91,11 +99,11 @@ export const askHandlers: Operations<keyof typeof askOps> = {
     if (turn.state !== "stopped") return { turn };
     available(db, turn.engine, false);
     // すでに表示を始めた回答は、考え直さずに残りをすぐ返す。
-    if (turn.answer) {
+    if (turn.answer && !services(db).engine.stopAsk) {
       update(db, "ask_turns", turn_id, { state: "done", answer: answerFor(item_id, turn) });
       return notifyTurn(ctx, turn_id);
     }
-    update(db, "ask_turns", turn_id, { state: "answering" });
+    update(db, "ask_turns", turn_id, { state: "answering", failure: null });
     const result = notifyTurn(ctx, turn_id);
     services(db).engine.ask(
       item_id,
@@ -107,6 +115,14 @@ export const askHandlers: Operations<keyof typeof askOps> = {
   },
   reset_ask({ db, now, events }, { item_id }) {
     getItem(db, item_id);
+    const { engine } = services(db);
+    if (engine.stopAsk)
+      for (const row of all(
+        db,
+        "SELECT id FROM ask_turns WHERE item_id=? AND state='answering' AND deleted_at IS NULL",
+        item_id
+      ))
+        engine.stopAsk(String(row.id));
     run(db, "DELETE FROM demo_answers WHERE turn_id IN (SELECT id FROM ask_turns WHERE item_id=?)", item_id);
     run(db, "UPDATE ask_turns SET deleted_at=? WHERE item_id=? AND deleted_at IS NULL", now, item_id);
     run(db, "DELETE FROM pins WHERE item_id=?", item_id);
@@ -114,7 +130,13 @@ export const askHandlers: Operations<keyof typeof askOps> = {
     return {};
   },
   use_as_reply({ db }, { turn_id }) {
-    return promote(getTurn(db, turn_id).item_id);
+    const { turn, item_id } = getTurn(db, turn_id);
+    if (turn.format === "demo_html") return promote(item_id);
+    if (turn.state !== "done") fail("not_found");
+    return {
+      body: turn.answer,
+      target: one(db, "SELECT 1 FROM messages WHERE item_id=? AND kind='draft'", item_id) ? "draft" : "reply"
+    };
   },
   add_pin(ctx, input) {
     const { db } = ctx;

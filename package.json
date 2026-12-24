@@ -13,6 +13,7 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
+    "start:demo": "OCTREE_MODE=demo electron-vite preview",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json && tsc -p tsconfig.test.json",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -37,6 +38,28 @@
     "vitest": "5"
   },
   "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.119.2",
+    "@agentclientprotocol/codex-acp": "2.17.0",
+    "@agentclientprotocol/sdk": "2.15.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "zod": "4.6.7"
+  },
+  "pnpm": {
+    "overrides": {
+      "@openai/codex>@openai/codex-linux-x64": "-",
+      "@openai/codex>@openai/codex-linux-arm64": "-",
+      "@openai/codex>@openai/codex-darwin-x64": "-",
+      "@openai/codex>@openai/codex-darwin-arm64": "-",
+      "@openai/codex>@openai/codex-win32-x64": "-",
+      "@openai/codex>@openai/codex-win32-arm64": "-",
+      "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-linux-x64": "-",
+      "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-linux-arm64": "-",
+      "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-linux-x64-musl": "-",
+      "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-linux-arm64-musl": "-",
+      "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-darwin-x64": "-",
+      "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-darwin-arm64": "-",
+      "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-win32-x64": "-",
+      "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-win32-arm64": "-"
+    }
   }
 }

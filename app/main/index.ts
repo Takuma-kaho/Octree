@@ -1,9 +1,15 @@
-import { app, BrowserWindow, dialog, ipcMain, session } from "electron";
+import { secretFiles } from "./engines/mcp-config";
+import { notifications } from "./platform/notifications";
+import { mac } from "./platform/mac";
+import { ModeMismatch } from "./platform/sample";
+import { quitAfterClose } from "./platform/quit";
+import { safeStorage, app, BrowserWindow, dialog, ipcMain, session } from "electron";
 import { join } from "node:path";
 import type { OctreeEvent } from "@shared/events";
 import { IPC_CALL, IPC_EVENT } from "@shared/ipc";
 import { Language } from "@shared/model/settings";
 import { startClock } from "./clock";
+import { openLive } from "./live";
 import { createBackend } from "./ops/entry";
 import { isOwnOrigin } from "./ipc-sender";
 import { dataPath, useDataDir } from "./paths";
@@ -11,11 +17,28 @@ import { registerScheme, serveRenderer } from "./protocol";
 import { createWindow } from "./window";
 
 app.setName("Octree");
-useDataDir();
+const live = app.isPackaged || process.env["OCTREE_MODE"] !== "demo";
+function failed(error: unknown) {
+  dialog.showErrorBox(
+    "Octree couldn't start",
+    error instanceof ModeMismatch
+      ? "Octree cannot mix sample and live data. Use separate data folders for each mode."
+      : "Octree couldn't open its database. Check that the data folder is writable and has free space, then reopen Octree."
+  );
+}
+function prepare() {
+  try {
+    useDataDir(live ? "live" : "demo");
+    return true;
+  } catch (error) {
+    failed(error);
+    return false;
+  }
+}
 registerScheme();
 
 // 同時に2つ動くと、同じデータベースを取り合うので、2つ目は前の窓を出して終わる
-if (!app.requestSingleInstanceLock()) {
+if (!prepare() || !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
@@ -24,20 +47,33 @@ if (!app.requestSingleInstanceLock()) {
     win?.focus();
   });
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     serveRenderer(join(import.meta.dirname, "../renderer"));
     // マイクや通知などは、使う段階になったら1つずつ許す
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
     let win: BrowserWindow | undefined;
     const devUrl = app.isPackaged ? undefined : process.env["ELECTRON_RENDERER_URL"];
+    let platform: ReturnType<typeof notifications> | undefined;
     // 自分の画面だけに流す
     const emit = (event: OctreeEvent): void => {
       if (win && !win.isDestroyed() && isOwnOrigin(win.webContents.getURL(), devUrl))
         win.webContents.send(IPC_EVENT, event);
+      platform?.emit(event);
     };
     let backend: ReturnType<typeof createBackend>;
+    function open(id: string | null) {
+      const created = !win || win.isDestroyed();
+      if (created) win = createWindow(emit);
+      if (!win) return;
+      const jump = () => emit({ type: "notification.open", item_id: id });
+      if (created || win.webContents.isLoadingMainFrame()) win.webContents.once("did-finish-load", jump);
+      else jump();
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+    }
     try {
-      backend = createBackend({
+      const options: NonNullable<Parameters<typeof createBackend>[0]> = {
         path: dataPath("app.db"),
         clock: startClock(process.env["OCTREE_START_TIME"], app.isPackaged),
         version: app.getVersion(),
@@ -62,13 +98,22 @@ if (!app.requestSingleInstanceLock()) {
             .replace(/^([a-z]{2})-[A-Z]{2}$/, "$1")
         ),
         emit
-      });
-    } catch {
-      // 例外には個人のパスが含まれ得る。窓がなくても終了して次回の起動を妨げない。
-      dialog.showErrorBox(
-        "Octree couldn't start",
-        "Octree couldn't open its database. Check that the data folder is writable and has free space, then reopen Octree."
-      );
+      };
+      backend = live
+        ? await openLive(options, dataPath(), undefined, undefined, secretFiles(dataPath(), safeStorage))
+        : createBackend({ ...options, mode: "demo" });
+      if (
+        live &&
+        process.platform === "darwin" &&
+        (app.isPackaged || process.env["OCTREE_DATA_DIR"] === undefined)
+      )
+        platform = notifications(
+          backend.db,
+          mac(() => win, open),
+          options.clock
+        );
+    } catch (error) {
+      failed(error);
       app.quit();
       return;
     }
@@ -90,15 +135,25 @@ if (!app.requestSingleInstanceLock()) {
     const timer = setInterval(() => {
       try {
         backend.tick();
+        platform?.tick();
       } catch {
         console.error("effect_outbox: tick failed");
       }
     }, 250);
-    app.once("will-quit", () => {
-      clearInterval(timer);
-      ipcMain.removeHandler(IPC_CALL);
-      backend.close();
-    });
+    // 動いている作業を止めて、残さず書いてから終わる
+    app.on(
+      "will-quit",
+      quitAfterClose(
+        () => {
+          clearInterval(timer);
+          ipcMain.removeHandler(IPC_CALL);
+          platform = undefined;
+          return backend.close();
+        },
+        // will-quit の処理を抜けてから終了する
+        () => setImmediate(() => app.exit(0))
+      )
+    );
     win = createWindow(emit);
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) win = createWindow(emit);

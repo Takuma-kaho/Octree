@@ -44,11 +44,25 @@ export function undo(ctx: Context, key: string, returning = false, failed = fals
   const send = one(db, "SELECT * FROM outbound WHERE decision_id=?", id);
   if (
     entry.undone_at !== null ||
-    (!returning && Number(entry.until) <= now) ||
+    (!returning &&
+      (Number(entry.until) <= now ||
+        one(
+          db,
+          "SELECT 1 FROM effect_outbox WHERE op_id=? AND kind IN ('prompt_engine','answer_request') AND status!='pending'",
+          entry.op_id!
+        ))) ||
     (send && send.state !== "waiting")
   )
     fail("timeout", "The undo period has ended. Open the item to review it.");
   const prev = json(entry.previous) as Change;
+  if (
+    !returning &&
+    services(db).live &&
+    prev.request &&
+    prev.run &&
+    one(db, "SELECT 1 FROM runs WHERE id=? AND state='stopped'", prev.run.id!)
+  )
+    fail("timeout");
   // 移したあとに作業が始まっていたら、フォルダだけを戻せない
   if (prev.item.project_id !== undefined && holds(db, itemId)) fail("timeout");
   // 判断・優先度・プロジェクトは別の列を戻す。新しい同種の変更や同じ学習回数だけを守る。
@@ -114,10 +128,10 @@ export function undo(ctx: Context, key: string, returning = false, failed = fals
     run(db, "DELETE FROM rules WHERE id=?", prev.rule_id);
     events.push({ type: "world.changed", lists: { rules: rules(db) } });
   }
-  return restoreItem(ctx, itemId, prev);
+  return restoreItem(ctx, itemId, prev, !failed);
 }
 
-function restoreItem(ctx: Context, itemId: string, prev: Change) {
+function restoreItem(ctx: Context, itemId: string, prev: Change, restored = true) {
   const { db, events } = ctx;
   const hidden = getItem(db, itemId).state === "hidden";
   if (prev.proposal) update(db, "proposals", prev.proposal, { state: "open" });
@@ -126,7 +140,7 @@ function restoreItem(ctx: Context, itemId: string, prev: Change) {
   if (prev.run) update(db, "runs", String(prev.run.id), prev.run);
   update(db, "items", itemId, prev.item);
   if (hidden) events.push({ type: "world.changed", lists: { recent: recent(db) } });
-  return { item: changed(ctx, itemId, true) };
+  return { item: changed(ctx, itemId, true, restored) };
 }
 
 // 非表示を解くときは案件だけを戻し、理由から学習した決まりは残す（処理ロジック5-1）。
@@ -135,7 +149,7 @@ export function unhide(ctx: Context, itemId: string) {
   if (getItem(db, itemId).state !== "hidden") fail("duplicate");
   const last = one(
     db,
-    `SELECT d.id,d.at,u.previous FROM decisions d
+    `SELECT d.id,d.at,u.previous,u.op_id FROM decisions d
     LEFT JOIN undo_changes u ON u.id=d.id AND u.undone_at IS NULL
     WHERE d.item_id=? AND d.kind='hide' AND d.undone_at IS NULL
     ORDER BY d.at DESC,d.rowid DESC LIMIT 1`,
@@ -156,6 +170,21 @@ export function unhide(ctx: Context, itemId: string) {
       }
     });
   const prev = json(last.previous) as Change;
+  if (services(db).live && prev.request && prev.run) {
+    // まだ止めていなければ取り消す。閉じた確認は復活させない。
+    const pending = run(
+      db,
+      "UPDATE effect_outbox SET status='cancelled',completed_at=? WHERE op_id=? AND status='pending' AND json_extract(payload,'$.cancel')=1",
+      now,
+      last.op_id!
+    );
+    if (!pending.changes) {
+      delete prev.request;
+      delete prev.proposal;
+      prev.run = { id: prev.run.id!, state: "stopped", stopped_at: now, ended_at: null };
+      prev.item = { ...prev.item, state: "in_progress", work_state: "stopped", ai_line: null, prep: "none" };
+    }
+  }
   // 取り消しとちがって、いつでも戻せる。隠しているあいだに届いたものは、前の値で上書きしない
   if (one(db, "SELECT 1 FROM proposals WHERE item_id=? AND state='open'", itemId)) delete prev.proposal;
   if (prev.request && !one(db, "SELECT 1 FROM requests WHERE id=? AND state='cancelled'", prev.request))
