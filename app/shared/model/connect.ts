@@ -10,13 +10,16 @@ export const CONNECT_FIELDS = {
     { name: "api_key", secret: true },
     { name: "api_secret", secret: true }
   ],
-  discord: [{ name: "bot_token", secret: true }]
+  discord: [{ name: "bot_token", secret: true }],
+  slack: [{ name: "token", secret: true }],
+  // 手元の gh がないときだけ
+  github: [{ name: "token", secret: true }]
 } as const satisfies Partial<Record<Service, readonly { name: string; secret: boolean }[]>>;
 
-// つなぎ方（導入・運用設計書 2-4）。Slack は段階4で api_key に変える（今の画面は、ブラウザでつなぐ形）
+// つなぎ方（導入・運用設計書 2-4）
 export const CONNECT_METHOD: Record<Service, ConnectMethod> = {
   gmail: "app_password",
-  slack: "browser_login",
+  slack: "api_key",
   x: "api_key",
   github: "cli_login",
   google_calendar: "browser_login",
@@ -24,3 +27,33 @@ export const CONNECT_METHOD: Record<Service, ConnectMethod> = {
   linear: "browser_login",
   discord: "api_key"
 };
+
+// 自分用の Slack アプリを、中身を入れたまま作り始めるページ。会話を読み、本人として返すための許可だけを求める
+const SLACK_SCOPES = [
+  "channels:history",
+  "channels:read",
+  "chat:write",
+  "files:read",
+  "groups:history",
+  "groups:read",
+  "im:history",
+  "im:read",
+  "im:write",
+  "mpim:history",
+  "mpim:read",
+  "search:read",
+  "users:read"
+];
+export const SLACK_APP_URL =
+  "https://api.slack.com/apps?new_app=1&manifest_json=" +
+  encodeURIComponent(
+    JSON.stringify({
+      display_information: { name: "Octree" },
+      oauth_config: { scopes: { user: SLACK_SCOPES } },
+      settings: { org_deploy_enabled: false, socket_mode_enabled: false, token_rotation_enabled: false }
+    })
+  );
+export const GITHUB_TOKEN_URL = "https://github.com/settings/tokens/new?scopes=repo&description=Octree";
+
+// 人に送るものを、元に戻せる時間（承認制御設計 5章）
+export const SEND_UNDO_MS = 10000;

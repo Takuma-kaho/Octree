@@ -3,7 +3,7 @@ import { engines } from "../db/world";
 import { refreshTimeZone } from "./automations";
 import { inputHash, receipt, record } from "../db/receipts";
 import type { OctreeEvent } from "@shared/events";
-import type { Repo } from "@shared/model/world";
+import type { Prepared } from "../connectors/hub";
 import type { Language } from "@shared/model/settings";
 import { OPS, isOpName, type OpReply, type OpName } from "@shared/ops";
 import { openDatabase, id, json, one, transaction, run } from "../db";
@@ -161,10 +161,7 @@ export function createBackend(options: Options = {}) {
         }
         return { caller, route, now };
       };
-      const execute = (
-        prepared: { selectedPath?: string; repos?: Repo[] } = {},
-        job?: ReturnType<typeof reserveJob>
-      ): OpReply => {
+      const execute = (prepared: Prepared = {}, job?: ReturnType<typeof reserveJob>): OpReply => {
         const value = transaction(db, () => {
           const checked = check(job?.token);
           if ("cached" in checked) return checked.cached;
@@ -220,6 +217,14 @@ export function createBackend(options: Options = {}) {
           .then((prepared) => execute(prepared, result))
           .finally(() => result.cleanup())
           .catch(operationError);
+      }
+      const { hub } = services(db);
+      if (hub) {
+        const checked = check();
+        if ("cached" in checked) return { ok: true, value: checked.cached };
+        const waiting = hub.prepare(name, input);
+        // 待つあいだに変わっていることがあるので、書く前に権限と重複をもう一度確かめる
+        if (waiting) return waiting.then((prepared) => execute(prepared)).catch(operationError);
       }
       if (name !== "choose_folder" && name !== "export_data") return execute();
       // 選択を待つ間も送信と取り消しを進める。選択後は権限と重複をもう一度確かめる。

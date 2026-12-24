@@ -104,6 +104,27 @@ export const worldOps = {
     effect: "root",
     errors: ["not_connected", "auth_expired", "invalid_request", "timeout"]
   }),
+  start_github_login: defineOp({
+    about: "Start signing in to GitHub on this computer. Then use connect with browser_login, which waits.",
+    input: Empty,
+    // signed_in はもうログインずみ、unavailable は gh がない（トークンを入れてもらう）
+    output: z.object({
+      state: z.enum(["signed_in", "waiting", "unavailable"]),
+      code: z.string().nullable(),
+      url: z.string().nullable()
+    }),
+    callers: HUMAN,
+    effect: "root",
+    errors: ["timeout"]
+  }),
+  stop_github_login: defineOp({
+    about: "Stop waiting for the GitHub sign-in.",
+    input: Empty,
+    output: Empty,
+    callers: HUMAN,
+    effect: "root",
+    errors: []
+  }),
   reconnect: defineOp({
     about: "Sign in again to a connected account.",
     input: ConnectorId,
@@ -126,7 +147,8 @@ export const worldOps = {
       enabled: z.boolean().optional(),
       feed: C.Feed.optional(),
       scopes: z.array(z.string()).optional(),
-      agents_allowed: z.boolean().optional()
+      agents_allowed: z.boolean().optional(),
+      archive_done: z.boolean().optional()
     }),
     output: ConnectorOut,
     callers: HUMAN,

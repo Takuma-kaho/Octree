@@ -38,8 +38,17 @@ function change(ctx: Context, key: string, values: Record<string, unknown>) {
 }
 const keyFields: Partial<Record<Service, readonly { name: string }[]>> = CONNECT_FIELDS;
 export const connectionOps: Operations<
-  "connect" | "reconnect" | "save_connector" | "disconnect" | "check_connector"
+  | "connect"
+  | "reconnect"
+  | "save_connector"
+  | "disconnect"
+  | "check_connector"
+  | "start_github_login"
+  | "stop_github_login"
 > = {
+  // 見本の GitHub は、いつもログインずみ
+  start_github_login: ({ login }) => login ?? { state: "signed_in", code: null, url: null },
+  stop_github_login: () => ({}),
   connect(ctx, { service, method, fields }) {
     const { db, now } = ctx;
     // 認証の成否だけを模擬し、入力値は表示名にも転用しない。
@@ -65,7 +74,8 @@ export const connectionOps: Operations<
       enabled: true,
       agents_allowed: true,
       state: "connected",
-      feed: app.feeds[0]
+      feed: app.feeds[0],
+      archive_since: service === "gmail" ? now : null
     });
     for (const scope of first?.scopes ?? app.scopes ?? [])
       insert(db, "connector_scopes", { connector_id: key, scope, selected: true });
@@ -93,7 +103,7 @@ export const connectionOps: Operations<
     notify(ctx);
     return {};
   },
-  save_connector(ctx, { connector_id, enabled, feed, scopes, agents_allowed }) {
+  save_connector(ctx, { connector_id, enabled, feed, scopes, agents_allowed, archive_done }) {
     const c = find(ctx, connector_id);
     if (
       (feed && !catalog[c.service].feeds.includes(feed)) ||
@@ -114,6 +124,9 @@ export const connectionOps: Operations<
       enabled: on,
       feed: feed ?? c.feed,
       agents_allowed: agents_allowed ?? c.agents_allowed,
+      ...(archive_done === undefined || c.archive_done === null || archive_done === c.archive_done
+        ? {}
+        : { archive_since: archive_done ? ctx.now : null }),
       state: c.state === "expired" ? "expired" : on ? "connected" : "paused"
     });
   },

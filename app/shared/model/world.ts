@@ -44,6 +44,8 @@ export const Connector = z.object({
   // 選べる範囲（ラベル、チャンネルなど）。範囲のないサービスは空
   scopes: z.array(z.object({ name: z.string(), selected: z.boolean() })),
   agents_allowed: z.boolean(),
+  // 完了にしたら、元のアプリでもアーカイブするか。できないサービスは null
+  archive_done: z.boolean().nullable(),
   checked_at: Time.nullable()
 });
 export type Connector = z.infer<typeof Connector>;

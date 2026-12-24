@@ -4,6 +4,7 @@ import { all, one, insert, update, id, json, type Row, type Db } from ".";
 import { itemTrust } from "./access";
 import { callerTrust, weakest, type Caller } from "../policy";
 import { sendingChoice } from "./policies";
+import { copies } from "./conversations";
 
 export function summary(r: Row) {
   // 許可待ちの間だけ高く見せる。取り消し・中断でも元の値は失わない。
@@ -140,6 +141,7 @@ export function detail(db: Db, row: Row) {
     draft: draft ?? null,
     sending:
       draft && item.sender && item.connector_id ? sendingChoice(db, item.connector_id, item.sender) : null,
+    cc: copies(db, key),
     decision:
       one(
         db,

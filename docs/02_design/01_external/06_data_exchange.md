@@ -109,7 +109,7 @@
 | | `save_draft`、`add_artifact` | 下書き、成果物 |
 | 作業まで | `start_thread`、`reply_thread` | スレッドを始める、続きを頼む（呼んだ側の上限を超える許可のスレッドは始められず、強い許可の既存スレッドへも送れない） |
 | | `set_priority`、`move_to_project`、`mark_done` | 案件を整理する（完了にできるのは、報告だけの案件） |
-| | `send`、`reply`、`decide` | 任せる範囲の段階に従う。「人が決める」なら案件になり、`waiting_for_user` を返す（エンジンからの確認への返答は `human_only` で不可） |
+| | `reply`、`decide` | 任せる範囲の段階に従う。「人が決める」なら案件になり、`waiting_for_user` を返す（エンジンからの確認への返答は `human_only` で不可） |
 
 ### 4-2. 決まり
 

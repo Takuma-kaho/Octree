@@ -31,6 +31,7 @@ import { finish, pause, permission, withdraw, type PermissionEvent } from "./run
 import { instructions, parts, permitted, servers, taskSchema, type Task } from "./runtime-prompt";
 
 export interface LiveOptions {
+  outside?: import("../connectors/types").Outside;
   secrets?: import("./mcp-config").Secrets;
   host: EngineHost;
   gateway: Gateway;

@@ -254,7 +254,11 @@ function decision(ctx: Context, { request_id }: OpParsed<"get_decision">) {
   });
 }
 
+const unconnected = () => fail("not_connected", "Ask the user to connect the account in Settings › Apps.");
 export const aiHandlers: Operations<keyof typeof aiOps> = {
+  search_connector: unconnected,
+  read_connector: unconnected,
+  draft_message: unconnected,
   ask_decision(ctx, input) {
     const { db, now } = ctx;
     const work = owner(ctx, input.item_id);

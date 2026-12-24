@@ -20,6 +20,8 @@ import { refreshTimeZone } from "./automations";
 import { publish } from "../events";
 import { createRuntime, type LiveOptions } from "../engines/runtime";
 import { deliver } from "../demo/driver";
+import { createHub } from "../connectors/hub";
+import { createSorter } from "../engines/sorter";
 
 export const handlers: Readonly<Record<string, Operations<OpName>[OpName]>> = {
   ...aiHandlers,
@@ -78,7 +80,19 @@ export function register(
   storage.recover();
   const clock = options.clock ?? Date.now;
   const live = options.live && createRuntime(core.db, options.live, clock, options.emit);
+  const outside = options.live?.outside;
+  const hub =
+    options.live && outside
+      ? createHub({
+          db: core.db,
+          outside,
+          clock,
+          sorter: createSorter(core.db, options.live.host, clock),
+          ...(options.emit ? { emit: options.emit } : {})
+        })
+      : null;
   install(core.db, {
+    hub,
     live: !!live || options.mode === "live",
     storage,
     secrets: options.live?.secrets,
@@ -93,8 +107,10 @@ export function register(
   const tick = () => {
     core.tick();
     const now = clock();
-    if (live) live.tick();
-    else deliver(core.db, now, options.emit);
+    if (live) {
+      live.tick();
+      hub?.tick();
+    } else deliver(core.db, now, options.emit);
     if (!live)
       for (const row of all(
         core.db,
@@ -133,7 +149,10 @@ export function register(
         void core.close();
         storage.close();
       };
-      if (live) return live.close().finally(finish);
+      if (live)
+        return Promise.allSettled([hub?.close()])
+          .then(() => live.close())
+          .finally(finish);
       finish();
     }
   };

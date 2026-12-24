@@ -140,7 +140,7 @@ decide(item, option or reply)
 ```
 
 - AIが報告だけの案件を `mark_done` で閉じたときは、判断者を `policy` として記録する
-- AIが `decide`・`send`・`reply` を呼んだときは、先に 5-0 を通す
+- AIが `decide`・`reply` を呼んだときは、先に 5-0 を通す
 
 ### 5-0. 任せる範囲を当てる
 

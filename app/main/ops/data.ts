@@ -27,7 +27,7 @@ export const dataOps: Operations<"check_app_update" | "export_data" | "get_stora
       DELETE FROM search_index; DELETE FROM logs; DELETE FROM sync_state;
       DELETE FROM settings; DELETE FROM rules; DELETE FROM ask_turns; DELETE FROM pins;
       DELETE FROM artifacts; DELETE FROM outbound; DELETE FROM requests; DELETE FROM runs;
-      DELETE FROM decisions; DELETE FROM options; DELETE FROM proposals; DELETE FROM messages;
+      DELETE FROM conversations; DELETE FROM decisions; DELETE FROM options; DELETE FROM proposals; DELETE FROM messages;
       DELETE FROM items; DELETE FROM automations; DELETE FROM policies; DELETE FROM client_apps;
       DELETE FROM mcp_servers; DELETE FROM agents; DELETE FROM connector_scopes;
       DELETE FROM connectors; DELETE FROM project_folders; DELETE FROM projects;`);

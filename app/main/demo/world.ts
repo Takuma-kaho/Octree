@@ -34,6 +34,7 @@ export const connectors = [
     id: "con_01",
     service: "gmail",
     account_label: "minato.cafe@gmail.com",
+    archive_since: 0,
     state: "connected",
     enabled: true,
     feed: "reply",

@@ -12,6 +12,7 @@ import { reviewWaiting } from "./outbox";
 import { move } from "./move";
 import { undo, unhide } from "./undo";
 import { services } from "./services";
+import { conversation } from "../db/conversations";
 
 type Supported =
   | "open_notification_settings"
@@ -133,6 +134,20 @@ export const handlers: Handlers = {
   unhide: (ctx, { item_id }) => unhide(ctx, item_id),
   undo: (ctx, { undo_id }) => undo(ctx, undo_id),
   set_priority: priority,
+  set_cc(ctx, { item_id, address, included }) {
+    const { db } = ctx;
+    const talk = required(conversation(db, item_id));
+    if (getItem(db, item_id).state !== "needs_decision") fail("duplicate");
+    if (!talk.reply?.cc.some((p) => p.address === address)) fail("not_found");
+    const off = talk.cc_off.filter((a) => a !== address);
+    run(
+      db,
+      "UPDATE conversations SET cc_off=? WHERE item_id=?",
+      JSON.stringify(included ? off : [...off, address]),
+      item_id
+    );
+    return { item: changed(ctx, item_id, true) };
+  },
   save_draft(ctx, { item_id, body }) {
     if (Buffer.byteLength(body) > 1048576) fail("too_large", "Shorten the draft.");
     const item = getItem(ctx.db, item_id);
