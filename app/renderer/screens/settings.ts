@@ -550,7 +550,7 @@ export function initSettings({
   // ---------- 部品 ----------
   const rsBtn = (k: SettingKey): string =>
     v()[k] !== DEF[k]
-      ? `<button type="button" class="st-rs" data-st-reset="${k}" title="Reset to default">${IC.reset}</button>`
+      ? `<button type="button" class="st-rs" data-st-reset="${k}" aria-label="Reset to default">${IC.reset}</button>`
       : "";
   const row = ({ id, lead = "", t, own, d = "", c = "", k, cls = "" }: RowOptions): string =>
     `<div class="st-row${cls ? " " + cls : ""}${flash && flash === id ? " is-flash" : ""}"${id ? ` data-st-row="${esc(id)}"` : ""}>${lead ? `<span class="lead">${lead}</span>` : ""}<div class="tx"><div class="st-tt"${own ? ' translate="no"' : ""}>${t}${k ? rsBtn(k) : ""}</div>${d ? `<div class="st-ds">${d}</div>` : ""}</div>${c ? `<div class="ctl">${c}</div>` : ""}</div>`;
@@ -593,12 +593,12 @@ export function initSettings({
   }
   function more(id: string, items: MoreItem[], anim: boolean): string {
     const open = menu === id;
-    return `<span class="st-anc"><button type="button" class="st-ib${open ? " is-on" : ""}" data-st-menu="${esc(id)}" aria-label="More" title="More" aria-expanded="${open}">${IC.more}</button>${open ? `<div class="ak-menu is-right${anim ? " is-new" : ""}" role="menu" style="min-width:170px">${items.map((it) => (it === "hr" ? '<div class="hr"></div>' : `<button type="button" class="ak-mi" role="menuitem" data-st-act="${it[0]}"${it[3] ? ' style="color:var(--st-danger)"' : ""}>${it[2]}<span class="tx">${it[1]}</span></button>`)).join("")}</div>` : ""}</span>`;
+    return `<span class="st-anc"><button type="button" class="st-ib${open ? " is-on" : ""}" data-st-menu="${esc(id)}" aria-label="More" aria-expanded="${open}">${IC.more}</button>${open ? `<div class="ak-menu is-right${anim ? " is-new" : ""}" role="menu" style="min-width:170px">${items.map((it) => (it === "hr" ? '<div class="hr"></div>' : `<button type="button" class="ak-mi" role="menuitem" data-st-act="${it[0]}"${it[3] ? ' style="color:var(--st-danger)"' : ""}>${it[2]}<span class="tx">${it[1]}</span></button>`)).join("")}</div>` : ""}</span>`;
   }
   // メールアドレスはぼかして出す。押すと見える（もう一度押すと隠す）
   const mail = (key: string, m: string): string => {
     const on = shownMail.has(key);
-    return `<button type="button" class="st-mask${on ? " is-shown" : ""}" data-st-reveal="${esc(key)}" title="${on ? "Click to hide" : "Click to show"}" aria-label="${on ? esc(m) : "Email hidden. Click to show"}"><span aria-hidden="true">${esc(m)}</span></button>`;
+    return `<button type="button" class="st-mask${on ? " is-shown" : ""}" data-st-reveal="${esc(key)}" aria-label="${on ? esc(m) : "Email hidden. Click to show"}"><span aria-hidden="true">${esc(m)}</span></button>`;
   };
   // 一覧の中（押すと行を選ぶ）では、ぼかしだけ。見せるのは右の中身で
   const mailText = (key: string, m: string): string =>
@@ -616,7 +616,7 @@ export function initSettings({
         ""
       )}</span><span class="st-ds" style="margin:0">${liveEngines().map(engName).join(", ")}</span></div>`;
   const copyBtn = (k: string): string =>
-    `<button type="button" class="st-ib" data-st-copy="${esc(k)}" aria-label="Copy" title="Copy">${copied === k ? IC.ok : IC.copy}</button>`;
+    `<button type="button" class="st-ib" data-st-copy="${esc(k)}" aria-label="Copy">${copied === k ? IC.ok : IC.copy}</button>`;
 
   // ---------- General ----------
   function general(anim: boolean): string {
@@ -852,7 +852,7 @@ export function initSettings({
           if (e.state === "not_installed")
             return `<div class="st-mi${on}" data-st-prov="${esc(e.id)}"><span class="st-pav is-miss">${logo(e.engine)}</span><div class="tx"><div class="nm">${engName(e)}</div><div class="st-ds">Not installed</div></div></div>`;
           const out = e.state === "signed_out";
-          return `<div class="st-mi${on}" data-st-prov="${esc(e.id)}">${pav(e)}<div class="tx"><div class="nm">${engName(e)}<span class="st-mono">v${esc(e.version ?? "")}</span>${behind(e) ? `<span class="up" title="Update available">${IC.update}</span>` : ""}</div><div class="st-ds${out ? " is-warn" : ""}">${out ? "Signed out" : `Signed in · ${esc(e.plan ?? "")}`}</div></div>${sw("eng-" + e.id, e.enabled, `Use ${engName(e)}`)}</div>`;
+          return `<div class="st-mi${on}" data-st-prov="${esc(e.id)}">${pav(e)}<div class="tx"><div class="nm">${engName(e)}<span class="st-mono">v${esc(e.version ?? "")}</span>${behind(e) ? `<span class="up" role="img" aria-label="Update available">${IC.update}</span>` : ""}</div><div class="st-ds${out ? " is-warn" : ""}">${out ? "Signed out" : `Signed in · ${esc(e.plan ?? "")}`}</div></div>${sw("eng-" + e.id, e.enabled, `Use ${engName(e)}`)}</div>`;
         })
         .join("") +
       `<button type="button" class="st-md-add" data-st-addprov>${IC.plus}Add provider</button>${outsideItem()}`;
@@ -1359,7 +1359,7 @@ export function initSettings({
               d: p.folders[0]
                 ? `${folderHtml(p.folders[0].path)}${p.folders.length > 1 ? ` · ${p.folders.length - 1} more` : ""}`
                 : "No folder yet",
-              c: `<button type="button" class="st-ib" data-st-proj="${esc(p.id)}" aria-label="More" title="More" aria-haspopup="menu">${IC.more}</button>`
+              c: `<button type="button" class="st-ib" data-st-proj="${esc(p.id)}" aria-label="More" aria-haspopup="menu">${IC.more}</button>`
             })
           )
           .join(""),
@@ -1619,11 +1619,11 @@ export function initSettings({
         row({
           t: "What’s new",
           d: `Version ${NEWS.version}`,
-          c: `<button type="button" class="st-ib" data-st-dlg="news" aria-label="What’s new" title="Open">${IC.fwd}</button>`
+          c: `<button type="button" class="st-ib" data-st-dlg="news" aria-label="What’s new">${IC.fwd}</button>`
         }) +
         row({
           t: "Open source licenses",
-          c: `<button type="button" class="st-ib" data-st-dlg="licenses" aria-label="Open source licenses" title="Open">${IC.fwd}</button>`
+          c: `<button type="button" class="st-ib" data-st-dlg="licenses" aria-label="Open source licenses">${IC.fwd}</button>`
         })
     );
   }
@@ -1757,7 +1757,7 @@ export function initSettings({
       return `<div class="st-res">${L.length ? L.map(([p, t, , pick]) => `<button type="button" class="st-nv" data-st-page="${p}"${pick ? ` data-st-with="${pick}"` : ""}>${hit(tr(t), qq)}<small>${NAME[p]}</small></button>`).join("") : '<div class="none">No settings found</div>'}</div>`;
     }
     const warn = store.data.connectors.some((c) => c.state === "expired");
-    return `<nav class="st-toc" data-seg="st-toc" data-axis="y" aria-label="Settings sections">${TOC.map(([h, items], gi) => `${h ? `<div class="st-toc-h">${h}</div>` : gi ? '<div class="st-toc-gap"></div>' : ""}${items.map(([id, n, i]) => `<button type="button" class="st-nv${page === id ? " is-on" : ""}" data-st-page="${id}" title="${n}"${page === id ? ' aria-current="page"' : ""}>${i}${n}${id === "apps" && warn ? '<span class="dot" title="Needs attention"></span>' : ""}</button>`).join("")}`).join("")}</nav>`;
+    return `<nav class="st-toc" data-seg="st-toc" data-axis="y" aria-label="Settings sections">${TOC.map(([h, items], gi) => `${h ? `<div class="st-toc-h">${h}</div>` : gi ? '<div class="st-toc-gap"></div>' : ""}${items.map(([id, n, i]) => `<button type="button" class="st-nv${page === id ? " is-on" : ""}" data-st-page="${id}" aria-label="${n}"${page === id ? ' aria-current="page"' : ""}>${i}${n}${id === "apps" && warn ? '<span class="dot" role="img" aria-label="Needs attention"></span>' : ""}</button>`).join("")}`).join("")}</nav>`;
   }
   // 外枠（ぼかし・小窓・目次の検索）は開いたときに1回だけ作る。あとは中身だけ入れ替える
   // （毎回まるごと作り直すと、小窓が出てくる動きとぼかしがやり直しになってチカチカする）
@@ -1841,7 +1841,7 @@ export function initSettings({
     const sub = page === "automations" && newAuto ? (newAuto.old ? "Edit automation" : "New automation") : "";
     draw(
       el.head,
-      `<div class="st-crumb"><span class="c1">Settings</span><span class="sep">/</span>${sub ? `<button type="button" class="c1 is-link" data-st-autoback>${NAME[page]}</button><span class="sep">/</span><span>${sub}</span>` : `<span>${NAME[page]}</span>`}</div><span class="grow"></span>${changed ? `<button type="button" class="st-tb" data-st-restore title="Restore defaults">${IC.reset}Restore defaults</button>` : ""}<button type="button" class="st-ib" data-st-close aria-label="Close" title="Close">${IC.x}</button>`
+      `<div class="st-crumb"><span class="c1">Settings</span><span class="sep">/</span>${sub ? `<button type="button" class="c1 is-link" data-st-autoback>${NAME[page]}</button><span class="sep">/</span><span>${sub}</span>` : `<span>${NAME[page]}</span>`}</div><span class="grow"></span>${changed ? `<button type="button" class="st-tb" data-st-restore>${IC.reset}Restore defaults</button>` : ""}<button type="button" class="st-ib" data-st-close aria-label="Close">${IC.x}</button>`
     );
     scroll.classList.toggle("is-fill", FILL.has(page));
     const body = PAGES[page](anim),

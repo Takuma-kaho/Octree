@@ -223,7 +223,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 成果物の見る大きさ | `desktop` / `tablet` / `phone` | （絵で出す） | PC / タブレット / スマホ |
 | 成果物の見る形 | `split` / `full` | Split / Full screen | 横に並べる / 全画面 |
 | 成果物の操作 | `interact` / `comment` | Interact / Comment | 操作する / コメント |
-| 写真の比べ方 | `side` / `slider` | Side by side / Slider（絵だけのボタン。名前は乗せたとき） | 並べる / 重ねる |
+| 写真の比べ方 | `side` / `slider` | Side by side / Slider（絵だけのボタン。名前は読み上げ） | 並べる / 重ねる |
 | グラフの見せ方 | `chart` / `table` | Chart / Table（同じ） | グラフ / 表 |
 | 相談の答えの状態 | `answering` / `done` / `stopped` | （■ で出す）/ （出さない）/ Stopped | 答えている / 答えた / 停止中 |
 | ピンの状態 | `draft` / `sent` | （番号の印） | 送る前 / 送った |

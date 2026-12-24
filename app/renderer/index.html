@@ -14,9 +14,9 @@
   <header class="chrome">
     <div class="chrome-left">
       <div class="traffic" aria-label="Window controls">
-        <button type="button" class="tl tl-close" aria-label="Close" title="Close"><svg viewBox="0 0 12 12"><path d="M3.6 3.6l4.8 4.8M8.4 3.6l-4.8 4.8"/></svg></button>
-        <button type="button" class="tl tl-min" aria-label="Minimize" title="Minimize"><svg viewBox="0 0 12 12"><path d="M3 6h6"/></svg></button>
-        <button type="button" class="tl tl-max" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 12 12"><path class="fill" d="M3.4 3.4h4L3.4 7.4Z M8.6 8.6h-4l4-4Z"/></svg></button>
+        <button type="button" class="tl tl-close" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M3.6 3.6l4.8 4.8M8.4 3.6l-4.8 4.8"/></svg></button>
+        <button type="button" class="tl tl-min" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M3 6h6"/></svg></button>
+        <button type="button" class="tl tl-max" aria-label="Full screen"><svg viewBox="0 0 12 12"><path class="fill" d="M3.4 3.4h4L3.4 7.4Z M8.6 8.6h-4l4-4Z"/></svg></button>
       </div>
       <button type="button" class="chrome-btn" id="sidebarToggle" aria-controls="sidebar">
         <svg viewBox="0 0 24 22" aria-hidden="true">
@@ -27,10 +27,10 @@
     </div>
 
     <div class="chrome-main">
-      <button type="button" class="chrome-btn" id="navBack" aria-label="Back" title="Back" disabled>
+      <button type="button" class="chrome-btn" id="navBack" aria-label="Back" disabled>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>
       </button>
-      <button type="button" class="chrome-btn" id="navForward" aria-label="Forward" title="Forward" disabled>
+      <button type="button" class="chrome-btn" id="navForward" aria-label="Forward" disabled>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
       </button>
       <div class="page-title" id="pageTitle">Inbox</div>
@@ -42,7 +42,7 @@
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.2 2.8a1.4 1.4 0 0 1 2 2L6 12l-2.7.7.7-2.7Z"/></svg>
           New thread
         </button>
-        <button type="button" class="chrome-btn" id="viewOptions" aria-label="Sort and view" title="Sort and view">
+        <button type="button" class="chrome-btn" id="viewOptions" aria-label="Sort and view">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5H9M12 5h1.5M2.5 11H4M7 11h6.5"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg>
         </button>
       </div>
@@ -50,16 +50,16 @@
       <!-- 案件を開いているときの操作：前後の案件、完了、そのほか -->
       <div class="chrome-group" id="chromeItem" hidden>
         <span class="chrome-pager" id="pager"></span>
-        <button type="button" class="chrome-btn" id="itemPrev" aria-label="Previous" title="Previous  K">
+        <button type="button" class="chrome-btn" id="itemPrev" aria-label="Previous">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg>
         </button>
-        <button type="button" class="chrome-btn" id="itemNext" aria-label="Next" title="Next  J">
+        <button type="button" class="chrome-btn" id="itemNext" aria-label="Next">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
         </button>
-        <button type="button" class="chrome-btn" id="itemDone" aria-label="Mark done" title="Mark done  E">
+        <button type="button" class="chrome-btn" id="itemDone" aria-label="Mark done">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 8.6 4.5 11.2 9.6 5"/><path d="M7.6 10.6l.6.6 5.1-6.2"/></svg>
         </button>
-        <button type="button" class="chrome-btn" id="itemMore" aria-label="More" title="More" aria-haspopup="menu" aria-expanded="false">
+        <button type="button" class="chrome-btn" id="itemMore" aria-label="More" aria-haspopup="menu" aria-expanded="false">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="8" r=".9" fill="currentColor"/><circle cx="8" cy="8" r=".9" fill="currentColor"/><circle cx="12" cy="8" r=".9" fill="currentColor"/></svg>
         </button>
       </div>
@@ -74,7 +74,7 @@
           <svg viewBox="0 0 552 552" aria-hidden="true"><g fill="#81858B"><path d="M0 124 124 0H144V144H0Z"/><path d="M156 0H312V144H156Z"/><path d="M0 156H144V392H0Z"/><path d="M404 216H552V392H404Z"/><path d="M0 404H144V552H120L0 432Z"/><path d="M156 404H392V552H156Z"/><path d="M404 404H552V432L432 552H404Z"/></g><g fill="#F56A0A"><path d="M324 0H416V96H324Z"/><path d="M324 108H416V204H324Z"/><path d="M428 126H552V204H428Z"/><path d="M428 0H484V51H428Z"/><path d="M496 0H552V51H496Z"/><path d="M428 63H484V114H428Z"/><path d="M496 63H552V114H496Z"/></g></svg>
           <span>Octree</span>
           <span class="brand-tools">
-            <button type="button" class="icon-btn" id="searchOpen" aria-label="Search" title="Search  ⌘K" aria-haspopup="dialog" aria-controls="search" aria-expanded="false">
+            <button type="button" class="icon-btn" id="searchOpen" aria-label="Search" aria-haspopup="dialog" aria-controls="search" aria-expanded="false">
               <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
             </button>
           </span>
@@ -92,7 +92,7 @@
               <span>Projects</span>
               <svg class="side-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
             </button>
-            <button type="button" class="side-add" id="sideAddProject" aria-label="New project" title="New project">
+            <button type="button" class="side-add" id="sideAddProject" aria-label="New project">
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>
             </button>
           </div>
@@ -108,18 +108,18 @@
         <div class="side-foot">
           <button type="button" class="side-row" data-nav="settings">
             <svg class="side-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5H9M12 5h1.5M2.5 11H4M7 11h6.5"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg>
-            <span class="side-name">Settings</span><span class="side-warn" id="sideSettingsWarn" title="A connection needs attention" hidden></span>
+            <span class="side-name">Settings</span><span class="side-warn" id="sideSettingsWarn" role="img" aria-label="A connection needs attention" hidden></span>
           </button>
-          <button type="button" class="side-keys" id="keysOpen" aria-label="Keyboard shortcuts" title="Keyboard shortcuts  ?">
+          <button type="button" class="side-keys" id="keysOpen" aria-label="Keyboard shortcuts">
             <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="3.8" width="13" height="8.4" rx="2"/><path d="M4.3 6.6h0M6.8 6.6h0M9.2 6.6h0M11.7 6.6h0M5.2 9.4h5.6"/></svg>
           </button>
         </div>
       </div>
-      <button type="button" class="sidebar-resize" id="sidebarResize" role="separator" aria-orientation="vertical" aria-label="Sidebar width" title="Drag to resize · Double-click to reset"></button>
+      <button type="button" class="sidebar-resize" id="sidebarResize" role="separator" aria-orientation="vertical" aria-label="Sidebar width"></button>
     </aside>
 
     <!-- 閉じているときだけ出る、左端のつまみ（右に引くと開く） -->
-    <button type="button" class="sidebar-edge" id="sidebarEdge" role="separator" aria-orientation="vertical" aria-label="Open sidebar" title="Drag right to open" hidden></button>
+    <button type="button" class="sidebar-edge" id="sidebarEdge" role="separator" aria-orientation="vertical" aria-label="Open sidebar" hidden></button>
 
     <!-- 画面の中身 -->
     <main class="main" id="main">

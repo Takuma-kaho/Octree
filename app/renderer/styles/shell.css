@@ -371,4 +371,5 @@
 .fp > b { flex: 0 0 auto; max-width: 100%; overflow: hidden; font-weight: inherit; text-overflow: ellipsis; }
 .fp:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .fp-tip { position: absolute; z-index: 210; width: max-content; max-width: min(520px, calc(100% - 16px)); padding: 5px 9px; border-radius: 7px; background: var(--fg); color: var(--card); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; pointer-events: none; }
+.fp-tip.is-text { font-family: inherit; font-size: 12.5px; }
 .fp-tip[hidden] { display: none; }

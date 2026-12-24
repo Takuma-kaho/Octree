@@ -515,7 +515,7 @@ export function initNewThread({
   // 箱の下の 🔁 の印（押すと頻度を選び直す。× で外す）
   const repChip = (): string =>
     set.repeat
-      ? `<span class="nt-repchip"><button type="button" data-ntrepedit title="${esc(repeatLabel(set.repeat))}">${IC.repeat}${esc(repeatShort(set.repeat))}</button><button type="button" class="x" data-ntrepx aria-label="Don’t repeat" title="Don’t repeat">${IC.x}</button></span>`
+      ? `<span class="nt-repchip"><button type="button" data-ntrepedit aria-label="${esc(repeatLabel(set.repeat))}">${IC.repeat}${esc(repeatShort(set.repeat))}</button><button type="button" class="x" data-ntrepx aria-label="Don’t repeat">${IC.x}</button></span>`
       : "";
   // 設定のボタン（箱の下では文字だけ、スレッドでは丸いタグ）
   function setBtns(
@@ -529,8 +529,8 @@ export function initNewThread({
       "mode"
     );
     const p = PRI.find((x) => x[0] === o.pri);
-    const btn = (kind: ButtonMenu, inner: string, title: string, right: boolean): string =>
-      `<span class="nt-anc"><button type="button" class="${cls}${menu === kind ? " is-on" : ""}" data-ntmenu="${kind}" title="${title}" aria-expanded="${menu === kind}">${inner}</button>${menu === kind ? menuHtml(kind, anim, right) : ""}</span>`;
+    const btn = (kind: ButtonMenu, inner: string, right: boolean): string =>
+      `<span class="nt-anc"><button type="button" class="${cls}${menu === kind ? " is-on" : ""}" data-ntmenu="${kind}" aria-expanded="${menu === kind}">${inner}</button>${menu === kind ? menuHtml(kind, anim, right) : ""}</span>`;
     const F = store.project(o.proj)?.folders ?? [];
     const fname =
       o.folder === "all"
@@ -541,14 +541,13 @@ export function initNewThread({
         view === "new" && F.length
           ? btn(
               "folder",
-              `${o.folder === "all" ? IC.folders : IC.folder}<span class="nt-mono">${esc(fname)}</span>${o.copy ? `<span class="nt-copy" title="Separate copy">${IC.copy}</span>` : ""}`,
-              "Folder",
+              `${o.folder === "all" ? IC.folders : IC.folder}<span class="nt-mono">${esc(fname)}</span>${o.copy ? `<span class="nt-copy" role="img" aria-label="Separate copy">${IC.copy}</span>` : ""}`,
               false
             )
           : "",
-      proj: btn("proj", projLabel(o.proj), "Project", false),
-      pri: btn("pri", `${priBars(o.pri)}${p ? p[1] : "Agent decides"}`, "Priority", rightSide),
-      mode: btn("mode", `${m.icon}${m.name}`, "When it’s done", rightSide)
+      proj: btn("proj", projLabel(o.proj), false),
+      pri: btn("pri", `${priBars(o.pri)}${p ? p[1] : "Agent decides"}`, rightSide),
+      mode: btn("mode", `${m.icon}${m.name}`, rightSide)
     };
   }
 
@@ -686,7 +685,7 @@ ${esc(e.out)}</pre></details>`;
             : '<span class="nt-tag is-status">In progress</span>';
     return `<div class="nt-scroll"><div class="nt-doc${entering ? " is-entering" : ""}">
         <h1 class="nt-title" translate="no">${esc(x.title)}</h1>
-        <div class="nt-tags">${tag}${b.pri}${b.proj}${person ? "" : b.mode}${auto ? `<button type="button" class="nt-tag is-repeat" data-ntautolink title="${esc(repeatLabel(auto.repeat))} · Open in Automations">${IC.repeat}${esc(repeatShort(auto.repeat))}</button>` : ""}</div>
+        <div class="nt-tags">${tag}${b.pri}${b.proj}${person ? "" : b.mode}${auto ? `<button type="button" class="nt-tag is-repeat" data-ntautolink>${IC.repeat}${esc(repeatShort(auto.repeat))}</button>` : ""}</div>
         <div class="nt-log">${logHtml(t, st)}</div>
       </div></div>
       <div class="nt-dock">${dock}</div>`;

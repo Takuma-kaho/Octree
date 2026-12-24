@@ -109,8 +109,8 @@ const bar = (
   hit: "talk" | "hide" | "ask",
   open = false
 ): string => `<div class="itm-pill tr-pill${open ? " is-open" : ""}"><button type="button" class="itm-go">${main} <kbd>↵</kbd></button>
-  <button type="button" class="itm-ib${hit === "talk" ? " is-hit" : ""}" data-tr="mic" aria-label="Talk" title="Talk  Space">${IC.mic}</button><button type="button" class="itm-ib" aria-label="Reply" title="Reply  R">${ICON.reply}</button>
-  <span class="itm-more"><span class="vr"></span><button type="button" class="itm-ib${hit === "ask" ? " is-hit" : ""}" data-tr="ask" aria-label="Ask" title="Ask  A">${ICON.ask}</button><button type="button" class="itm-ib" aria-label="Mark done" title="Mark done  E">${ICON.done}</button><button type="button" class="itm-ib${hit === "hide" ? " is-hit" : ""}" data-tr="hide" aria-label="Hide" title="Hide  X">${ICON.hide}</button></span></div>`;
+  <button type="button" class="itm-ib${hit === "talk" ? " is-hit" : ""}" data-tr="mic" aria-label="Talk">${IC.mic}</button><button type="button" class="itm-ib" aria-label="Reply">${ICON.reply}</button>
+  <span class="itm-more"><span class="vr"></span><button type="button" class="itm-ib${hit === "ask" ? " is-hit" : ""}" data-tr="ask" aria-label="Ask">${ICON.ask}</button><button type="button" class="itm-ib" aria-label="Mark done">${ICON.done}</button><button type="button" class="itm-ib${hit === "hide" ? " is-hit" : ""}" data-tr="hide" aria-label="Hide">${ICON.hide}</button></span></div>`;
 const wave = (): string =>
   `<span class="itm-wave">${Array.from({ length: 10 }, (_, i) => `<i style="animation-delay:${i * 70}ms"></i>`).join("")}</span>`;
 

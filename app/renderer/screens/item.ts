@@ -228,9 +228,9 @@ export function initItem({
       <div class="itm-dock"></div>
       <div class="itm-zoom" hidden></div>
     </div>
-    <button type="button" class="itm-sash" data-sash="doc" role="separator" aria-orientation="vertical" aria-label="Item width" title="Drag to resize · Double-click to reset"></button>
+    <button type="button" class="itm-sash" data-sash="doc" role="separator" aria-orientation="vertical" aria-label="Item width"></button>
     <section class="itm-pane" aria-label="Artifact"></section>
-    <button type="button" class="itm-sash" data-sash="ask" role="separator" aria-orientation="vertical" aria-label="Ask width" title="Drag to resize · Double-click to reset"></button>
+    <button type="button" class="itm-sash" data-sash="ask" role="separator" aria-orientation="vertical" aria-label="Ask width"></button>
     <aside class="itm-ask" aria-label="Ask"></aside>`;
   const docEl = need(root, ".itm-doc");
   const scrollEl = need(root, ".itm-scroll");
@@ -476,9 +476,7 @@ export function initItem({
   }
   function sashLabels(): void {
     const docEdge = isFull();
-    sashDoc.title = docEdge ? "Drag right to show the item" : "Drag to resize · Double-click to reset";
     sashDoc.setAttribute("aria-label", docEdge ? "Show the item" : "Item width");
-    sashAsk.title = askOpen ? "Drag to resize · Double-click to reset" : "Drag left to open Ask";
     sashAsk.setAttribute("aria-label", askOpen ? "Ask width" : "Open Ask");
   }
 
@@ -991,7 +989,7 @@ export function initItem({
         ${choiceRows(x)
           .map(
             (r, i) =>
-              `<button type="button" class="itm-op${i === sel ? " is-on" : ""}" role="option" aria-selected="${i === sel}" data-row="${i}" title="${esc(`${r.k ? `${r.k} ` : ""}${r.name}${r.rec ? " · Recommended" : ""}`)}"><span class="n">${i + 1}</span>${r.k ? `<span class="l">${esc(r.k)}</span>` : ""}<span class="nm">${esc(r.name)}</span><span class="end">${r.rec ? '<span class="rd"></span>' : ""}<kbd>↵</kbd></span></button>`
+              `<button type="button" class="itm-op${i === sel ? " is-on" : ""}" role="option" aria-selected="${i === sel}" data-row="${i}"><span class="n">${i + 1}</span>${r.k ? `<span class="l">${esc(r.k)}</span>` : ""}<span class="nm" data-full>${esc(r.name)}</span><span class="end">${r.rec ? '<span class="rd"></span>' : ""}<kbd>↵</kbd></span></button>`
           )
           .join("")}
       </div>
@@ -1014,7 +1012,7 @@ export function initItem({
     }
     const chosenNow = selIdx(x) === zoomIdx;
     zoomEl.hidden = false;
-    zoomEl.innerHTML = `<div class="zh"><b>${esc(o.key)} ${esc(o.name)}</b>${o.recommended ? '<span class="rec">Recommended</span>' : ""}${chosenNow ? '<span class="chosen">✓ Chosen</span>' : ""}<span class="grow"></span><span class="hint">← → to compare · 1–${a.content.options.length} to choose</span><button type="button" class="chrome-btn" data-zoomclose aria-label="Close" title="Close  Esc">${ICON.close}</button></div>
+    zoomEl.innerHTML = `<div class="zh"><b>${esc(o.key)} ${esc(o.name)}</b>${o.recommended ? '<span class="rec">Recommended</span>' : ""}${chosenNow ? '<span class="chosen">✓ Chosen</span>' : ""}<span class="grow"></span><span class="hint">← → to compare · 1–${a.content.options.length} to choose</span><button type="button" class="chrome-btn" data-zoomclose aria-label="Close">${ICON.close}</button></div>
       <div class="zb"><button type="button" class="nav" data-zoomstep="-1" aria-label="Previous">${ICON.chev}</button><div class="zf">${shotHtml(o.image, o.name)}</div><button type="button" class="nav is-next" data-zoomstep="1" aria-label="Next">${ICON.chev}</button></div>`;
   }
   function openZoom(i: number): void {
@@ -1071,10 +1069,10 @@ export function initItem({
             : ""
         }
         <span class="grow"></span>
-        ${isFull() ? `<button type="button" class="pane-btn${askOpen ? " is-on" : ""}" data-ask title="Ask">${ICON.ask}<span>Ask</span></button>` : ""}
-        <button type="button" class="chrome-btn pane-cmt${commenting ? " is-on" : ""}" data-comment="${commenting ? 0 : 1}" aria-label="Comment" title="Comment">${ICON.reply}</button>
-        <button type="button" class="chrome-btn" data-togglefull aria-label="${full ? "Exit full screen" : "Full screen"}" title="${full ? "Exit full screen  Esc" : "Full screen"}">${full ? ICON.exitFull : ICON.full}</button>
-        <button type="button" class="chrome-btn" data-closepane aria-label="Close" title="Close">${ICON.close}</button>
+        ${isFull() ? `<button type="button" class="pane-btn${askOpen ? " is-on" : ""}" data-ask>${ICON.ask}<span>Ask</span></button>` : ""}
+        <button type="button" class="chrome-btn pane-cmt${commenting ? " is-on" : ""}" data-comment="${commenting ? 0 : 1}" aria-label="Comment">${ICON.reply}</button>
+        <button type="button" class="chrome-btn" data-togglefull aria-label="${full ? "Exit full screen" : "Full screen"}">${full ? ICON.exitFull : ICON.full}</button>
+        <button type="button" class="chrome-btn" data-closepane aria-label="Close">${ICON.close}</button>
       </div>
       <div class="pane-body${commenting ? " is-commenting" : ""}">
         <div class="pane-canvas" style="--fw:${isForm ? DEVICE[device] : "620px"}">${paneCanvas(a, detail(x), lineNotes(x), selIdx(x), page)}</div>
@@ -1238,7 +1236,7 @@ export function initItem({
   // 題の下の行：プロジェクト · 優先度（押すと変えられる）
   function metaHtml(x: ItemSummary): string {
     const pj = store.project(x.project_id);
-    return `<div class="itm-meta">${projMark(pj)}${pj ? `<span translate="no">${esc(pj.name)}</span>` : "<span>No project</span>"}<span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${menu === "metapri" ? " is-on" : ""}" data-primenu aria-haspopup="menu" title="Change priority">${priBars(x.priority)}${PRI_NAME[x.priority]}</button></span>${x.priority_source === "learned" ? '<span class="sep">·</span>learned' : ""}</div>`;
+    return `<div class="itm-meta">${projMark(pj)}${pj ? `<span translate="no">${esc(pj.name)}</span>` : "<span>No project</span>"}<span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${menu === "metapri" ? " is-on" : ""}" data-primenu aria-haspopup="menu">${priBars(x.priority)}${PRI_NAME[x.priority]}</button></span>${x.priority_source === "learned" ? '<span class="sep">·</span>learned' : ""}</div>`;
   }
   // ---------- 右上の ⋯（その他）と、優先度・プロジェクトのメニュー ----------
   // menu：null | more | pri | proj（⋯ から） | metapri（題の下の優先度から）

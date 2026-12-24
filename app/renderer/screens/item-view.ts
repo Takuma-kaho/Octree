@@ -91,7 +91,7 @@ const optsHtml = (a: Of<"comparison">, sel = 0, act: "zoom" | "choose" = "zoom")
   `<div class="itm-opts n${a.content.options.length}">${a.content.options
     .map(
       ({ key, name, image, recommended }, i) =>
-        `<button type="button" class="itm-opt${i === sel ? " is-chosen" : ""}" data-oi="${i}" ${act === "zoom" ? `data-zoom="${i}" title="Click to enlarge"` : `data-choose="${i}"`}>${shotHtml(image, name, `<span class="check">${CHECK}</span>`)}<div class="cap"><b>${esc(key)}</b><span class="nm">${esc(name)}</span>${recommended ? '<span class="rec">Recommended</span>' : ""}</div></button>`
+        `<button type="button" class="itm-opt${i === sel ? " is-chosen" : ""}" data-oi="${i}" ${act === "zoom" ? `data-zoom="${i}"` : `data-choose="${i}"`}>${shotHtml(image, name, `<span class="check">${CHECK}</span>`)}<div class="cap"><b>${esc(key)}</b><span class="nm">${esc(name)}</span>${recommended ? '<span class="rec">Recommended</span>' : ""}</div></button>`
     )
     .join("")}</div>`;
 // 文章の選択肢（A・B・C）。押すと選ぶ
@@ -109,12 +109,12 @@ function postHtml(a: Of<"post">): string {
   const looks = images
     .map(
       (img, i) =>
-        `<button type="button" class="gen-pick${i === chosen_image ? " is-on" : ""}" data-postvar="${i}" aria-label="${esc(img.name)}" title="${esc(img.name)}">${madeImage(img, true)}</button>`
+        `<button type="button" class="gen-pick${i === chosen_image ? " is-on" : ""}" data-postvar="${i}" aria-label="${esc(img.name)}">${madeImage(img, true)}</button>`
     )
     .join("");
   const more =
     images.length < POST_LOOKS.length
-      ? `<button type="button" class="gen-new" data-postnew title="Make another" aria-label="Make another"${busy ? " disabled" : ""}>${busy ? '<span class="gen-spin"></span>' : '<svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>'}</button>`
+      ? `<button type="button" class="gen-new" data-postnew aria-label="Make another"${busy ? " disabled" : ""}>${busy ? '<span class="gen-spin"></span>' : '<svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>'}</button>`
       : "";
   return `<div class="xp is-big" data-aid="${esc(a.id)}"><div class="xp-h"><span class="xp-av">${esc([...account_name][0] ?? "")}</span><span class="xp-nm"><b>${esc(account_name)}</b><small>${esc(account)}</small></span></div><div class="xp-tx">${esc(text)}</div><div class="xp-img">${madeImage(images[chosen_image])}</div><div class="gen-row">${looks}${more}</div></div>`;
 }
@@ -125,7 +125,7 @@ function photosPane(a: Of<"image">): string {
     [one, two] = a.content.images;
   if (!one || !two)
     return `<div class="pv-photos">${one ? `<figure><div class="img">${photoHtml(one)}</div><figcaption>${esc(one.label)}</figcaption></figure>` : ""}</div>`;
-  const seg = `<div class="pv-ph-bar" data-aid="${id}"><span class="ch-seg ch-icseg"><button type="button" class="${s.mode === "side" ? "is-on" : ""}" data-phmode="side" title="Side by side" aria-label="Side by side"><svg viewBox="0 0 16 16"><rect x="1.5" y="3.5" width="5.5" height="9" rx="1.2"/><rect x="9" y="3.5" width="5.5" height="9" rx="1.2"/></svg></button><button type="button" class="${s.mode === "slide" ? "is-on" : ""}" data-phmode="slide" title="Slider" aria-label="Slider"><svg viewBox="0 0 16 16"><rect x="1.5" y="3.5" width="13" height="9" rx="1.2"/><path d="M8 2v12"/></svg></button></span></div>`;
+  const seg = `<div class="pv-ph-bar" data-aid="${id}"><span class="ch-seg ch-icseg"><button type="button" class="${s.mode === "side" ? "is-on" : ""}" data-phmode="side" aria-label="Side by side"><svg viewBox="0 0 16 16"><rect x="1.5" y="3.5" width="5.5" height="9" rx="1.2"/><rect x="9" y="3.5" width="5.5" height="9" rx="1.2"/></svg></button><button type="button" class="${s.mode === "slide" ? "is-on" : ""}" data-phmode="slide" aria-label="Slider"><svg viewBox="0 0 16 16"><rect x="1.5" y="3.5" width="13" height="9" rx="1.2"/><path d="M8 2v12"/></svg></button></span></div>`;
   if (s.mode === "slide")
     return `${seg}<div class="pv-slide" data-aid="${id}" style="--pos:${s.pos}%"><div class="ly">${photoHtml(one)}</div><div class="ly is-top">${photoHtml(two)}</div><i class="hd"><span></span></i><span class="lb l">Current</span><span class="lb r">New</span><input type="range" min="0" max="100" value="${s.pos}" data-phpos aria-label="Compare"></div>`;
   return `${seg}<div class="pv-photos">${[one, two].map((p) => `<figure><div class="img">${photoHtml(p)}</div><figcaption>${esc(p.label)}</figcaption></figure>`).join("")}</div>`;
@@ -136,7 +136,7 @@ const cardHead = (title: string, note: string, lead = ""): string =>
 
 function openable(a: Of<OpenKind>, i: number, isOpen: boolean, sel: number): string {
   const cls = `itm-art is-openable${isOpen ? " is-open" : ""}`;
-  const at = `data-pane="${i}" title="Open beside"`;
+  const at = `data-pane="${i}"`;
   if (isKind(a, "code_change")) {
     const { files, added, removed, pull_request } = a.content;
     return `<div class="${cls}" ${at}>${cardHead("Code changes", `${files.length} files · +${added} −${removed}`, pull_request ? sourceMark("github") : "")}<div>${files

@@ -222,7 +222,7 @@ export function createModelPicker(): ModelPicker {
           const key = `${e}|${x.name}`,
             fav = isFav(key),
             tip = fav ? "Remove from favorites" : "Add to favorites";
-          return `<div class="ak-mline"><button type="button" class="ak-mrow" role="option" aria-selected="${on}" data-ak-pick="${esc(key)}"><span class="glyph">${logo(e)}</span><span class="mn">${esc(x.label)}</span>${on ? '<span class="chk">✓</span>' : ""}<kbd>⌘${i + 1}</kbd></button><button type="button" class="ak-fav${fav ? " is-on" : ""}" data-ak-fav="${esc(key)}" aria-pressed="${fav}" aria-label="${tip}" title="${tip}">${IC.star}</button></div>`;
+          return `<div class="ak-mline"><button type="button" class="ak-mrow" role="option" aria-selected="${on}" data-ak-pick="${esc(key)}"><span class="glyph">${logo(e)}</span><span class="mn">${esc(x.label)}</span>${on ? '<span class="chk">✓</span>' : ""}<kbd>⌘${i + 1}</kbd></button><button type="button" class="ak-fav${fav ? " is-on" : ""}" data-ak-fav="${esc(key)}" aria-pressed="${fav}" aria-label="${tip}">${IC.star}</button></div>`;
         })
         .join("");
     },
@@ -234,12 +234,12 @@ export function createModelPicker(): ModelPicker {
       m.permShown = m.permOpen;
       return `<div class="ak-pop${anim ? " is-new" : ""}" role="dialog" aria-label="Model">
       <nav class="rail" data-seg="ak-rail" data-axis="y" data-inset="8" aria-label="Providers">
-        <button type="button" class="${m.tab === "fav" ? "is-on" : ""}" data-ak-tab="fav" aria-label="Favorites" title="Favorites">${IC.star}</button>
+        <button type="button" class="${m.tab === "fav" ? "is-on" : ""}" data-ak-tab="fav" aria-label="Favorites">${IC.star}</button>
         <span class="hr"></span>
         ${providers()
           .map(
             ({ engine: e }) =>
-              `<button type="button" class="${m.tab === e ? "is-on" : ""}" data-ak-tab="${e}" aria-label="${engineName(e)}" title="${engineName(e)}">${av(e)}</button>`
+              `<button type="button" class="${m.tab === e ? "is-on" : ""}" data-ak-tab="${e}" aria-label="${engineName(e)}">${av(e)}</button>`
           )
           .join("")}
       </nav>
@@ -262,7 +262,7 @@ export function createModelPicker(): ModelPicker {
         ? (e?.models.find((v) => v.name === m.model)?.label ?? engineName(m.engine))
         : m.model;
       const effort = e?.efforts.includes(m.effort) ? EFFORT_NAME[m.effort] : "";
-      return `<button type="button" class="ak-trig${open ? " is-on" : ""}" data-ak-model aria-expanded="${open}" title="${esc(`${engineName(m.engine)} · ${model}${effort ? " · " + effort : ""}${m.fast ? " · Fast" : ""}`)}">${av(m.engine)}${m.fast ? IC.bolt : ""}<span class="nm">${esc(model)}</span><span class="ef">${effort}</span>${IC.chev}</button>`;
+      return `<button type="button" class="ak-trig${open ? " is-on" : ""}" data-ak-model aria-expanded="${open}" aria-label="${esc(`${engineName(m.engine)} · ${model}${effort ? " · " + effort : ""}${m.fast ? " · Fast" : ""}`)}">${av(m.engine)}${m.fast ? IC.bolt : ""}<span class="nm" data-full>${esc(model)}</span><span class="ef">${effort}</span>${IC.chev}</button>`;
     },
 
     open: () => {
@@ -363,16 +363,15 @@ export function pickByNumber(e: KeyboardEvent, root: ParentNode): boolean {
 
 // ---------- 入力欄のボタン ----------
 export const micHtml = (rec: boolean): string =>
-  `<button type="button" class="ak-tb ak-mic${rec ? " is-rec" : ""}" data-ak-mic aria-label="${rec ? "Stop and insert" : "Talk"}" title="${rec ? "Stop and insert" : "Talk"}">${IC.mic}<span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>`;
+  `<button type="button" class="ak-tb ak-mic${rec ? " is-rec" : ""}" data-ak-mic aria-label="${rec ? "Stop and insert" : "Talk"}">${IC.mic}<span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>`;
 // 止める（■）・続ける（▶）。動いているものがある場所には必ず置く（進行中の一覧・スレッド・相談で同じもの）
-// key：キーのある場所では、ほかの丸いボタンと同じ吹き出し（shell/tip）で名前と一緒に出す（相談と練習にはない）。
-// null は、案内を出さない（Inbox の行）
-export const haltBtn = (stopped: boolean, cls: string, attr: string, key: string | null = ""): string => {
+// key：キーのある場所では、ほかの丸いボタンと同じ吹き出し（shell/tip）で名前と一緒に出す（相談・練習・Inbox の行にはない）
+export const haltBtn = (stopped: boolean, cls: string, attr: string, key = ""): string => {
   const name = stopped ? "Continue" : "Stop";
   const mark = stopped
     ? '<path d="M5.8 4.2v7.6L12 8Z"/>'
     : '<rect x="4.5" y="4.5" width="7" height="7" rx="1.4"/>';
-  return `<button type="button" class="${cls} is-halt" ${attr} ${key ? `data-tip="${name}|${key}" ` : key === "" ? `title="${name}" ` : ""}aria-label="${name}"><svg viewBox="0 0 16 16" aria-hidden="true">${mark}</svg></button>`;
+  return `<button type="button" class="${cls} is-halt" ${attr} ${key ? `data-tip="${name}|${key}" ` : ""}aria-label="${name}"><svg viewBox="0 0 16 16" aria-hidden="true">${mark}</svg></button>`;
 };
 export const sendHtml = (enabled: boolean): string =>
   `<button type="button" class="ak-send" data-ak-send aria-label="Send"${enabled ? "" : " disabled"}>${IC.send}</button>`;

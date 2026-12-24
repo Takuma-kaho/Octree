@@ -1,4 +1,5 @@
-// フォルダの場所。長ければ前を省略して、最後の名前を必ず残す。乗せるかフォーカスを当てると、全体をすぐ出す
+// フォルダの場所。長ければ前を省略して、最後の名前を必ず残す。乗せるかフォーカスを当てると、全体をすぐ出す。
+// data-full を付けた文も、途中で切れているときだけ、同じ吹き出しで全体を出す（ブラウザの title は使わない）
 import { esc, near, need } from "./dom";
 
 const MAX = 40;
@@ -29,14 +30,17 @@ export function initFolderPath(app: HTMLElement): void {
   const hide = (): void => void (tip.hidden = true);
   // マウスがほかへ動いても、キーで選んでいるもの（スクロールで動いた分も）は出したまま
   const show = (e: Event): void => {
-    const at = near(e, "[data-path]") ?? document.activeElement?.closest<HTMLElement>("[data-path]") ?? null,
-      path = at?.dataset.path;
-    if (!at || !path) return hide();
-    const [head, last] = [need(at, "span"), need(at, "b")];
-    const cut = [head, last].some((x) => x.scrollWidth > x.clientWidth);
+    const WITH = "[data-path], [data-full]";
+    const at = near(e, WITH) ?? document.activeElement?.closest<HTMLElement>(WITH) ?? null;
+    if (!at) return hide();
+    const path = at.dataset.path ?? (at.dataset.full || (at.textContent ?? ""));
+    const parts = at.dataset.path === undefined ? [at] : [need(at, "span"), need(at, "b")];
+    const cut = parts.some((x) => x.scrollWidth > x.clientWidth);
     // 全部見えているものには、同じ文を重ねない
     if (!cut && at.textContent === path) return hide();
     tip.textContent = path;
+    // 場所は等幅、名前はふつうの字
+    tip.classList.toggle("is-text", at.dataset.full === "");
     tip.hidden = false;
     const ar = app.getBoundingClientRect(),
       r = at.getBoundingClientRect();

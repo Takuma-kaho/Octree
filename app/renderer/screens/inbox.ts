@@ -70,7 +70,7 @@ const ICON = {
 const isFyi = (x: ItemSummary): boolean => x.reason === "fyi" || x.reason === "maybe";
 const nameOf = (x: ItemSummary): string => x.sender || SOURCES[x.source].name;
 const bars = (p: Priority): string =>
-  `<span class="pri-bars p${PRI[p]}" title="Priority: ${PRI_NAME[p]}" aria-label="Priority: ${PRI_NAME[p]}"><i></i><i></i><i></i><i></i></span>`;
+  `<span class="pri-bars p${PRI[p]}" aria-label="Priority: ${PRI_NAME[p]}"><i></i><i></i><i></i><i></i></span>`;
 
 // onOpen(id, ids)：行を開くとき。ids は、いま一覧に見えている順番（案件の画面で前後に移るのに使う）
 // onOpenThread(id)：New thread で始めたスレッド（In progress の行）を開くとき
@@ -252,7 +252,7 @@ export function initInbox({
           .map((k) => {
             const n = base.filter((x) => x.source === k).length;
             return n
-              ? `<button type="button" class="ibx-chip${source === k ? " is-on" : ""}" data-src="${k}" title="${esc(SOURCES[k].name)}" aria-label="${esc(SOURCES[k].name)}">${sourceMark(k)}<em>${n}</em></button>`
+              ? `<button type="button" class="ibx-chip${source === k ? " is-on" : ""}" data-src="${k}" aria-label="${esc(SOURCES[k].name)}">${sourceMark(k)}<em>${n}</em></button>`
               : "";
           })
           .join("")
@@ -273,7 +273,7 @@ export function initInbox({
         .map(
           // 一覧の行やタブと見分けがつくよう、橙の枠のカードにする（どのアプリか・何が起きるか・直すボタン）
           (n) =>
-            `<div class="ibx-notice" role="status" data-notice="${esc(n.connector_id)}"><span class="ibx-notice-ic">${sourceMark(n.service)}<i aria-hidden="true">!</i></span><span class="ibx-notice-tx"><b>${esc(SOURCES[n.service].name)} is disconnected</b><small>${esc(APPS[n.service].lost ?? "Nothing new will come in until you reconnect.")}</small></span><button type="button" class="ibx-notice-fix">Reconnect</button><button type="button" class="ibx-notice-x" data-dismiss="${esc(n.id)}" aria-label="Later" title="Later">${ICON.close}</button></div>`
+            `<div class="ibx-notice" role="status" data-notice="${esc(n.connector_id)}"><span class="ibx-notice-ic">${sourceMark(n.service)}<i aria-hidden="true">!</i></span><span class="ibx-notice-tx"><b>${esc(SOURCES[n.service].name)} is disconnected</b><small>${esc(APPS[n.service].lost ?? "Nothing new will come in until you reconnect.")}</small></span><button type="button" class="ibx-notice-fix">Reconnect</button><button type="button" class="ibx-notice-x" data-dismiss="${esc(n.id)}" aria-label="Later">${ICON.close}</button></div>`
         )
         .join("")
     );
@@ -328,12 +328,12 @@ export function initInbox({
         ${
           tab === "decide"
             ? `<span class="ibx-hover">
-                <button type="button" class="ibx-hb${priFor === x.id ? " is-on" : ""}" title="Change priority" aria-label="Change priority" aria-haspopup="menu" data-act="pri">${ICON.priority}</button>
-                <button type="button" class="ibx-hb" title="Mark done  E" aria-label="Mark done" data-act="done">${ICON.done}</button>
-                <button type="button" class="ibx-hb" title="Hide  X" aria-label="Hide" data-act="hide">${ICON.hide}</button>
+                <button type="button" class="ibx-hb${priFor === x.id ? " is-on" : ""}" aria-label="Change priority" aria-haspopup="menu" data-act="pri">${ICON.priority}</button>
+                <button type="button" class="ibx-hb" aria-label="Mark done" data-act="done">${ICON.done}</button>
+                <button type="button" class="ibx-hb" aria-label="Hide" data-act="hide">${ICON.hide}</button>
               </span>`
             : canHalt(x)
-              ? `<span class="ibx-hover">${haltBtn(x.work_state === "stopped", "ibx-hb", 'data-act="halt"', null)}</span>`
+              ? `<span class="ibx-hover">${haltBtn(x.work_state === "stopped", "ibx-hb", 'data-act="halt"')}</span>`
               : ""
         }
       </li>`;
