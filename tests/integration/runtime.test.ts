@@ -7,7 +7,7 @@ import type { OctreeEvent } from "@shared/events";
 import type { EngineEvent, SessionStart, PromptPart, ToolCall } from "../../app/main/engines/types";
 import type { LiveOptions } from "../../app/main/engines/runtime";
 import type { PermissionEvent } from "../../app/main/engines/runtime-decisions";
-import { unwrap } from "../../app/main/engines/events";
+import { TurnEvents, unwrap } from "../../app/main/engines/events";
 import { createBackend } from "../../app/main/ops/entry";
 import type { ImmediateOp } from "../../app/main/ops/registry";
 import { one, run } from "../../app/main/db";
@@ -738,4 +738,117 @@ it("予約の取り消しは停止を保ち、手動再開は予約を消す", a
   expect(b.call("resume_run", t.key).item).toMatchObject({ resume_at: null, work_state: "working" });
   await b.tick(2000);
   expect(b.prompts).toHaveLength(2);
+});
+it("ブラウザは操作ごとに1回数え、入力と画像の履歴を残さず最後の画面だけを保存する", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "octree-browser-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const b = fixture(join(dir, "app.db")),
+    t = b.start(),
+    turn = new TurnEvents();
+  await b.tick();
+  const send = (u: Parameters<TurnEvents["update"]>[0]) => {
+    const event = turn.update(u);
+    if (event) t.emit(event);
+  };
+  send({
+    sessionUpdate: "tool_call",
+    toolCallId: "mcp_startup.browser",
+    title: "startup",
+    name: "mcp__browser__startup",
+    status: "failed"
+  });
+  send({
+    sessionUpdate: "tool_call",
+    toolCallId: "open",
+    title: "private",
+    name: "mcp__claude-in-chrome__navigate",
+    rawInput: { url: "https://user:private@example.com/private?q=private" }
+  });
+  const data = Buffer.from([255, 216, 255, 1, 2, 3, 4]).toString("base64");
+  send({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "open",
+    status: "completed",
+    content: [{ type: "content", content: { type: "image", mimeType: "image/jpeg", data } }]
+  });
+  await b.tick(250);
+  const first = t.detail().messages.at(-1)!;
+  expect(first).toMatchObject({
+    trust: "external_untrusted",
+    work: { kind: "used_browser", count: 1, steps: ["Opened example.com"] }
+  });
+  expect(t.detail().run?.doing).toMatchObject({ browser_id: first.id, text: "Opening example.com" });
+  const file = (src: string) => join(dir, "files", src.slice(5));
+  expect(existsSync(file(first.image!.src!))).toBe(true);
+  send({
+    sessionUpdate: "tool_call",
+    toolCallId: "type",
+    kind: "other",
+    title: "private",
+    _meta: { claudeCode: { toolName: "mcp__claude-in-chrome__computer" } },
+    rawInput: { action: "type", text: "private" }
+  });
+  send({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "type",
+    status: "completed",
+    rawOutput: [{ type: "image", source: { type: "base64", data: "invalid" } }]
+  });
+  await b.tick(250);
+  expect(t.detail().messages.at(-1)?.image).toEqual(first.image);
+  send({
+    sessionUpdate: "tool_call",
+    toolCallId: "look",
+    title: "private",
+    kind: "execute",
+    rawInput: { server: "playwright", tool: "browser_snapshot", arguments: {} }
+  });
+  send({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "look",
+    status: "completed",
+    rawOutput: { result: { content: [{ type: "image", mimeType: "image/jpeg", data }] } }
+  });
+  await b.tick(250);
+  const last = t.detail().messages.at(-1)!;
+  expect(last).toMatchObject({
+    id: first.id,
+    work: { count: 3, steps: ["Opened example.com", "Typed", "Viewed the screen"] }
+  });
+  expect(existsSync(file(first.image!.src!))).toBe(false);
+  expect(existsSync(file(last.image!.src!))).toBe(true);
+  t.emit({ type: "tool", tool });
+  t.emit({
+    type: "tool",
+    tool: {
+      ...tool,
+      id: "batch",
+      browser: { action: "use", host: null },
+      screenshot: data + "A".repeat(7_000_000)
+    }
+  });
+  t.emit(done);
+  expect(t.detail().messages.findLast((m) => m.work?.kind === "used_browser")).toMatchObject({
+    work: { kind: "used_browser", count: 1 },
+    image: null
+  });
+  expect(
+    one(
+      b.db,
+      "SELECT 1 FROM run_events WHERE run_id=? AND (payload LIKE '%private%' OR payload LIKE '%screenshot%')",
+      t.id
+    )
+  ).toBeUndefined();
+});
+it("ブラウザの確認には開く先だけを出す", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  t.emit({
+    ...permission,
+    kind: "tool",
+    detail: null,
+    tool: { ...tool, browser: { action: "open", host: "example.com" } }
+  });
+  expect(t.detail().proposal?.question).toBe("Open example.com?");
 });

@@ -32,7 +32,13 @@ export type PromptPart =
   | { type: "image"; mime: string; data: string }
   | { type: "file"; path: string };
 
+export interface BrowserAction {
+  action: "open" | "click" | "type" | "look" | "use";
+  host: string | null;
+}
 export interface ToolCall {
+  browser?: BrowserAction;
+  screenshot?: string;
   id: string;
   kind: "read" | "edit" | "search" | "execute" | "fetch" | "other";
   title: string;

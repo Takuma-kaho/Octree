@@ -6,9 +6,10 @@ import type {
 } from "@agentclientprotocol/sdk/unstable";
 import type { RequestAnswer, RequestKind } from "@shared/codes";
 import type { EngineEvent, SessionStart } from "./types";
-import { fields, type TurnEvents } from "./events";
+import { browserAction, fields, type TurnEvents } from "./events";
 
 type Scope =
+  | { type: "browser"; server: string; host: string | null }
   | { type: "edit" }
   | { type: "mcp"; server: string; tool: string }
   | { type: "command"; line: string; prefix?: string };
@@ -26,6 +27,10 @@ function commandScope(line: string, name: string): Scope {
   return { type: "command", line, prefix: prefix && starts(line, prefix) ? prefix : undefined };
 }
 function matches(saved: Scope, next: Scope) {
+  if (saved.type === "browser")
+    return (
+      next.type === "browser" && saved.server === next.server && (!next.host || saved.host === next.host)
+    );
   if (saved.type === "edit") return next.type === "edit";
   if (saved.type === "mcp")
     return next.type === "mcp" && saved.server === next.server && saved.tool === next.tool;
@@ -89,7 +94,14 @@ export class Permissions {
     let scope: Scope | undefined;
     let kind: RequestKind = "tool";
     if (remote) {
-      if (remote.tool) scope = { type: "mcp", ...remote };
+      const args = this.start.engine === "claude_code" ? input : fields(input.arguments);
+      const browser = remote.tool && browserAction(remote.server, remote.tool, args);
+      if (browser) {
+        tool.browser = browser;
+        // 開く先を判別できないときは、前に許可したサイトとみなさない。
+        if (browser.host || (browser.action !== "open" && !("url" in args)))
+          scope = { type: "browser", server: remote.server, host: browser.host };
+      } else if (remote.tool) scope = { type: "mcp", ...remote };
     } else if (tool.kind === "edit") {
       kind = "file_change";
       scope = { type: "edit" };
@@ -135,10 +147,15 @@ export class Permissions {
         permission_id: id,
         kind,
         // エンジンが書いた説明があれば、何をするかが読んで分かる
-        title: kind === "command" && typeof input.description === "string" ? input.description : tool.title,
-        detail:
-          tool.command?.line ??
-          (typeof input.description === "string" ? input.description : tool.paths.join("\n") || null),
+        title: tool.browser
+          ? "Browser"
+          : kind === "command" && typeof input.description === "string"
+            ? input.description
+            : tool.title,
+        detail: tool.browser
+          ? null
+          : (tool.command?.line ??
+            (typeof input.description === "string" ? input.description : tool.paths.join("\n") || null)),
         tool,
         options: answers
       });

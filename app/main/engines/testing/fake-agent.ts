@@ -29,6 +29,7 @@ type Packet = {
   id: number;
   method: string;
   params: {
+    _meta?: object;
     clientCapabilities?: { session?: { notices?: object } };
     systemPrompt?: { content: { text: string }[] };
     mcpServers?: { headers?: { value: string }[] }[];
@@ -61,6 +62,7 @@ const configOptions = Object.entries({
   options: values.map((value) => ({ name: value, value }))
 }));
 const selected: Record<string, string> = {};
+let meta: object = {};
 let notices = false;
 let key = "";
 let active = 0;
@@ -124,6 +126,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       reply(id, { pools: [{ poolId: "p", meters: [{ meterId: "daily", usedPercent: 45 }] }] });
       break;
     case "session/new":
+      meta = params._meta ?? {};
       key = params.mcpServers?.[0]?.headers?.[0]?.value ?? "";
       if (params.systemPrompt?.content[0]?.text === "fail") {
         send({ id, error: { code: -32603, message: key } });
@@ -175,6 +178,20 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
       if (action === "hang" || action === "wait") {
         text(action);
+        break;
+      }
+      if (action === "meta") {
+        text(JSON.stringify(meta));
+        end();
+        break;
+      }
+      if (action.startsWith("browser:")) {
+        const [, server, tool, url] = action.split(":");
+        ask({
+          toolCallId: "browser",
+          kind: "execute",
+          rawInput: { server, tool, arguments: url ? { url: "https://" + url } : {} }
+        });
         break;
       }
       if (action === "stream") {

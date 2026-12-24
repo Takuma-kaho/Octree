@@ -123,7 +123,11 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
       void connection.closed.then(() => close(true));
       const timeout = setTimeout(() => void close(true), 60000);
       try {
-        const session = await prepare(connection.agent, start);
+        const session = await prepare(
+          connection.agent,
+          start,
+          options.chromeConnected ?? (options.adapter ? () => false : undefined)
+        );
         if (closed) throw Error("agent_unavailable");
         sessionId = session.session_id;
         preamble = session.preamble;

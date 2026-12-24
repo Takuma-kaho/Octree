@@ -61,6 +61,12 @@ function plain(text: string) {
 }
 // エンジンが渡すのは、コマンドや道具の名前だけのことがある。人やAIが書いた文と同じ場所に出るので、ここで問いの形にする
 function wording(e: PermissionEvent, ja: boolean, title: string, command: string | null, paths: string[]) {
+  const browser = e.tool?.browser;
+  if (browser) {
+    if (browser.action === "open" && browser.host)
+      return ja ? `${browser.host} を開いていい？` : `Open ${browser.host}?`;
+    return ja ? "ブラウザを操作していい？" : "Use the browser?";
+  }
   const flat = (text: string) => unwrap(text.trim()).replace(/\s+/g, " ").trim();
   if (command && flat(title) === flat(command)) {
     const [first = "", ...rest] = command.trim().split("\n");
@@ -90,7 +96,7 @@ export function permission(ctx: Context, s: Stream, e: PermissionEvent) {
     detail = e.detail && display(s.cwd, e.detail);
   const command = e.tool?.command ? display(s.cwd, e.tool.command.line) : null;
   const paths = (e.tool?.paths ?? []).map((path) => display(s.cwd, path));
-  const text = command || title;
+  const text = e.tool?.browser?.host ?? (command || title);
   const question = wording(e, services(db).language === "ja", title, command, paths);
   const rec = recommendation(db, e, text);
   const key = id("req"),

@@ -78,7 +78,11 @@ export function createRuntime(
     publish(ctx.events, emit);
   }
   function record(ctx: Context, key: string, event_type: string, payload: object) {
-    insert(db, "run_events", { run_id: key, event_type, payload, at: ctx.now });
+    // 画面は案件のファイルだけに残す。過去の画像を履歴に複製しない。
+    const data = JSON.stringify(payload, (name, value: unknown) =>
+      name === "screenshot" ? undefined : value
+    );
+    insert(db, "run_events", { run_id: key, event_type, payload: data, at: ctx.now });
   }
   function stop(key: string, cancel = true) {
     const existing = stopping.get(key);

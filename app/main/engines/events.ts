@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { SessionUpdate, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
-import type { EngineEvent, ToolCall } from "./types";
+import type { BrowserAction, EngineEvent, ToolCall } from "./types";
 
 export function fields(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
@@ -17,11 +17,70 @@ export function unwrap(line: string) {
   }
   return inner || line;
 }
+export const screenshotLimit = 5 * 1024 * 1024;
+export const encodedLimit = 4 * Math.ceil(screenshotLimit / 3);
+export function browserAction(
+  server: string,
+  tool: string,
+  args: Record<string, unknown>
+): BrowserAction | undefined {
+  if (
+    !/^(claude-in-chrome|playwright|browser|chrome-devtools|chrome|puppeteer)$/i.test(server) &&
+    !tool.startsWith("browser_")
+  )
+    return;
+  const name = tool.replace(/^browser_/, "");
+  const action = name === "computer" && typeof args.action === "string" ? args.action : name;
+  const url = typeof args.url === "string" ? URL.parse(args.url) : null;
+  const host = url && /^https?:$/.test(url.protocol) ? url.host : null;
+  if (/^(navigate|navigate_page|goto|open|new_page|open_url)$/.test(action)) return { action: "open", host };
+  if (/(^|_)(click|press|select|key)(_|$)/.test(action)) return { action: "click", host };
+  if (/(^|_)(type|fill|form_input|input_text)(_|$)/.test(action)) return { action: "type", host };
+  if (/(^|_)(screenshot|snapshot|read_page|get_page_text|find)(_|$)/.test(action))
+    return { action: "look", host };
+  return { action: "use", host };
+}
+function screenshot(update: ToolCallUpdate) {
+  const output = update.rawOutput;
+  const result = Array.isArray(output) ? output : fields(fields(output).result).content;
+  const images: unknown[] = (update.content ?? []).flatMap((c) => (c.type === "content" ? [c.content] : []));
+  if (Array.isArray(result)) images.push(...(result as unknown[]));
+  for (const value of images.reverse()) {
+    const image = fields(value);
+    if (image.type !== "image") continue;
+    const source = fields(image.source);
+    const data = image.data ?? (source.type === "base64" ? source.data : null);
+    if (typeof data === "string" && data.length <= encodedLimit) return data;
+  }
+  return undefined;
+}
 export function toolSnapshot(update: ToolCallUpdate, previous?: ToolCall): ToolCall {
   const input = fields(update.rawInput);
   const output = fields(update.rawOutput);
   const kind = update.kind ?? previous?.kind;
   const status = update.status ?? previous?.status;
+  const name = update.name ?? fields(update._meta?.claudeCode).toolName;
+  const mcp = typeof name === "string" && /^mcp__(.+)__(.+)$/.exec(name);
+  const browser =
+    (mcp
+      ? browserAction(mcp[1]!, mcp[2]!, input)
+      : typeof input.server === "string" && typeof input.tool === "string" && !input.command
+        ? browserAction(input.server, input.tool, fields(input.arguments))
+        : typeof name === "string" && name.startsWith("browser_")
+          ? browserAction("", name, input)
+          : undefined) ?? previous?.browser;
+  if (browser)
+    return {
+      id: update.toolCallId,
+      kind: "other",
+      title: "Browser",
+      browser,
+      screenshot: screenshot(update),
+      status: status === "completed" || status === "failed" ? status : "running",
+      paths: [],
+      diffs: [],
+      command: null
+    };
   const content = update.content ?? [];
   const diffs = content.flatMap((c) =>
     c.type === "diff" ? [{ path: c.path, old_text: c.oldText ?? null, new_text: c.newText }] : []
@@ -88,7 +147,18 @@ export class TurnEvents {
     return this.sources.get(call.toolCallId);
   }
   snapshot(call: ToolCallUpdate) {
-    return toolSnapshot(call, this.tools.get(call.toolCallId));
+    const source = this.source(call);
+    if (!source || !this.tools.get(call.toolCallId)?.browser)
+      return toolSnapshot(call, this.tools.get(call.toolCallId));
+    return toolSnapshot(
+      {
+        ...call,
+        name: call.name ?? source.name,
+        _meta: call._meta ?? source._meta,
+        rawInput: call.rawInput ?? source.rawInput
+      },
+      this.tools.get(call.toolCallId)
+    );
   }
   update(u: SessionUpdate): EngineEvent | null {
     if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text") {
@@ -96,10 +166,19 @@ export class TurnEvents {
       return { type: "text", message_id: this.message, text: u.content.text };
     }
     if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") {
+      if (u.toolCallId.startsWith("mcp_startup.")) return null;
       this.message = null;
       const tool = this.snapshot(u);
-      this.tools.set(tool.id, tool);
-      if (u.rawInput != null || !this.sources.has(tool.id)) this.sources.set(tool.id, u);
+      // 画像は通知だけに載せ、次の更新や確認のために抱え込まない。
+      this.tools.set(tool.id, tool.screenshot ? { ...tool, screenshot: undefined } : tool);
+      if (u.rawInput != null || !this.sources.has(tool.id))
+        this.sources.set(tool.id, {
+          toolCallId: tool.id,
+          name: u.name ?? this.source(u)?.name,
+          kind: u.kind ?? this.source(u)?.kind,
+          rawInput: u.rawInput,
+          _meta: u._meta ?? this.source(u)?._meta
+        });
       if (this.quiet(tool.id)) return null;
       return { type: "tool", tool };
     }

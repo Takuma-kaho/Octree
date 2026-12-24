@@ -80,8 +80,10 @@ export const Message = z.object({
   command: z
     .object({ line: z.string(), summary: z.string(), output: z.string(), exit_code: z.number().nullable() })
     .nullable(),
-  work: z.object({ kind: C.WorkKind, count: z.number().int().nullable() }).nullable(),
-  // 作っている画像（work は made_image）。src が null のあいだは、まだ描いている。できたら同じ id の1通が入れ替わる
+  work: z
+    .object({ kind: C.WorkKind, count: z.number().int().nullable(), steps: z.array(z.string()).optional() })
+    .nullable(),
+  // ブラウザの最後の画面、または作っている画像（work は made_image）。src が null のあいだは、まだ描いている。できたら同じ id の1通が入れ替わる
   image: z.object({ name: z.string(), src: z.string().nullable() }).nullable(),
   // 頼んだとき、返信したときに付けたもの
   attachments: z.array(AttachmentView),
@@ -195,7 +197,11 @@ export const AskTurn = z.object({
 export type AskTurn = z.infer<typeof AskTurn>;
 
 // いま何をしているか。text は、対象（ファイルの名前、コマンド、探している言葉）。note なら、エンジンが書いた一文
-export const Doing = z.object({ kind: C.DoingKind, text: z.string().nullable() });
+export const Doing = z.object({
+  kind: C.DoingKind,
+  text: z.string().nullable(),
+  browser_id: z.string().optional()
+});
 export type Doing = z.infer<typeof Doing>;
 
 export const Run = z.object({
