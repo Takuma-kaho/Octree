@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Priority, type Engine } from "@shared/codes";
+import { expand } from "../git";
 import { OPS } from "@shared/ops";
 import type { Incoming, Sorted } from "../connectors/types";
 import { all, id, insert, one, run, update, type Db } from "../db";
@@ -111,6 +114,19 @@ export function prepareReply(
   return drafted;
 }
 
+// 同じリポジトリのフォルダを持つか。自分で選んだフォルダは、Git の設定を見る
+function holdsRepo(folder: { path: string; github_repo: string | null }, repo: string | null) {
+  if (!repo) return false;
+  const name = repo.toLowerCase();
+  if (folder.github_repo) return folder.github_repo.toLowerCase() === name;
+  try {
+    const config = readFileSync(join(expand(folder.path), ".git", "config"), "utf8").toLowerCase();
+    return [...config.matchAll(/github\.com[:/]([^\s]+?)(?:\.git)?\s*$/gm)].some((m) => m[1] === name);
+  } catch {
+    return false;
+  }
+}
+
 function delegate(ctx: Context, item_id: string, body: string, engine: Engine, model: string) {
   const { db, now } = ctx;
   const target = routineTarget(db, item_id);
@@ -181,6 +197,8 @@ export function applySorted(ctx: Context, item_id: string, incoming: Incoming, s
   if (!project_id && settings.auto_sort) {
     const active = projects(db).filter((p) => !p.archived);
     project_id =
+      active.find((p) => item.source === "github" && p.folders.some((f) => holdsRepo(f, incoming.scope)))
+        ?.id ??
       active.find((p) => p.id === sorted?.project_id)?.id ??
       automaticProject(
         db,

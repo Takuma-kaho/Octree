@@ -1,5 +1,6 @@
 import { SEND_UNDO_MS } from "@shared/model/connect";
 import { destination } from "../connectors/sender";
+import { conversation } from "../db/conversations";
 import { Priority } from "@shared/codes";
 import { replaceFolder } from "./projects";
 import { getSettings } from "../db/settings";
@@ -105,8 +106,12 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
         fail("invalid_request", "Comment on a line of a diff in this agent thread.");
       if (item.origin === "connector" && !item.connector_id)
         fail("not_connected", "Reconnect this account first.");
-      const status = "Sent to " + recipient(d);
-      if (item.connector_id)
+      // 返す相手がいないもの（失敗した CI など）への返信は、エージェントに頼む
+      const talk = conversation(db, item.id);
+      const agent = !!talk?.external_id && !talk.reply;
+      const engine = d.run?.choice.engine ?? getSettings(db).default_model.engine;
+      const status = "Sent to " + (agent ? sourceName({ ...item, source: engine }) : recipient(d));
+      if (item.connector_id && !agent)
         return {
           kind: "reply",
           body,

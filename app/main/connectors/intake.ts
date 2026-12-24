@@ -60,7 +60,7 @@ export function needsSort(db: Db, key: string, service: LiveService, x: Incoming
   return !x.messages.at(-1)?.mine && !matchRules(db, x, key, service).hide;
 }
 
-export function resolved(ctx: Context, key: string, remote: string, archived: boolean) {
+export function resolved(ctx: Context, key: string, remote: string, how: "replied" | "archived" | "closed") {
   const { db, now } = ctx;
   const row = one(
     db,
@@ -80,11 +80,11 @@ export function resolved(ctx: Context, key: string, remote: string, archived: bo
     state: "done",
     work_state: null,
     state_changed_at: now,
-    ai_line: (archived ? "Archived in " : "Replied in ") + label,
-    outcome: archived ? "marked_done" : "replied",
+    ai_line: { replied: "Replied in ", archived: "Archived in ", closed: "Closed in " }[how] + label,
+    outcome: how === "replied" ? "replied" : "marked_done",
     unread: false
   });
-  if (archived) run(db, "UPDATE conversations SET archived=1 WHERE item_id=?", item);
+  if (how === "archived") run(db, "UPDATE conversations SET archived=1 WHERE item_id=?", item);
   run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", item);
   changed(ctx, item, true);
 }
@@ -117,12 +117,13 @@ export function intake(ctx: Context, key: string, service: LiveService, x: Incom
   for (const m of x.messages) if (fresh(db, item, m)) added.push({ ...append(db, item, m), mine: m.mine });
   // はじめて入る長い会話は、本人が最後に書いたあとの、新しい3通までを開いておく（前のやり取りはたたむ）
   if (!old && added.length) {
-    const from = Math.max(added.findLastIndex((m) => m.mine) + 1, added.length - 3);
+    const shown = x.kind === "ci" ? 1 : 3;
+    const from = Math.max(added.findLastIndex((m) => m.mine) + 1, added.length - shown);
     update(db, "items", item, { current_from_seq: added[from]?.seq ?? 1 });
   }
   if (last.mine) {
     if (added.length) {
-      resolved(ctx, key, x.id, false);
+      resolved(ctx, key, x.id, "replied");
       changed(ctx, item, true);
     }
     return;
@@ -177,7 +178,9 @@ export function intake(ctx: Context, key: string, service: LiveService, x: Incom
     ai_line: null,
     prep: draft ? "drafted" : "none",
     state_changed_at: now,
-    ...(old?.state === "done" ? { current_from_seq: added[0]!.seq } : {})
+    ...(old?.state === "done" || (old && x.kind === "ci")
+      ? { current_from_seq: (x.kind === "ci" ? added.at(-1)! : added[0]!).seq }
+      : {})
   });
   if (!hidden) applySorted(ctx, item, x, sorted);
   changed(ctx, item, true);

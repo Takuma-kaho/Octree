@@ -170,7 +170,11 @@ export function createHub(options: {
               ctx,
               key,
               remote,
-              service === "gmail" && !page.items.some((x) => x.id === remote && x.messages.at(-1)?.mine)
+              service === "slack" || page.items.some((x) => x.id === remote && x.messages.at(-1)?.mine)
+                ? "replied"
+                : service === "gmail"
+                  ? "archived"
+                  : "closed"
             )
           );
         if (page.more && page.cursor === cursor) fail("busy");

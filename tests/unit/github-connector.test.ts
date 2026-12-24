@@ -107,7 +107,7 @@ it("polls conditionally, filters CI and parses just the first hunk", async () =>
   const request = { feed: "mine" as const, open: [], cursor: null, since: 0, scopes: null };
   const r = await api.fetch(a, request);
   expect(r.wait).toBe(90000);
-  expect(r.items.map((i) => i.id)).toEqual(["org/repo#5", "org/repo@2"]);
+  expect(r.items.map((i) => i.id)).toEqual(["org/repo#5", "org/repo@failed"]);
   expect(r.items[1]).toMatchObject({ reply: null, automatic: false, kind: "ci" });
   expect(ArtifactContent.parse(r.items[0]?.change)).toMatchObject({
     files: [{ hunk: { more: 1, context: "fn" } }, { hunk: null }]
@@ -208,4 +208,61 @@ it("checks open threads only now and then", async () => {
   const second = await api.fetch(a, { ...request, cursor: first.cursor });
   await api.fetch(a, { ...request, cursor: second.cursor });
   expect(checks).toBe(before);
+});
+it("puts failures of one branch together with the reason, and closes them once fixed", async () => {
+  const notice = (id: string, hour: string) => ({
+    id,
+    repository,
+    reason: "ci_activity",
+    updated_at: `2026-01-02T${hour}:00:30Z`,
+    subject: { type: "CheckSuite", title: "CI workflow run failed for main branch", url: null }
+  });
+  const run = (id: number, hour: string, conclusion = "failure") => ({
+    id,
+    name: "CI",
+    display_title: "feat: " + id,
+    html_url: "https://github.com/org/repo/actions/runs/" + id,
+    updated_at: `2026-01-02T${hour}:00:00Z`,
+    status: "completed",
+    conclusion
+  });
+  let passed = false;
+  const api = await mock(({ pathname, searchParams }) => {
+    if (pathname === "/notifications") return passed ? [] : [notice("2", "05"), notice("1", "03")];
+    if (pathname.endsWith("/actions/runs")) {
+      const failed = [run(20, "05"), run(10, "03")];
+      return {
+        workflow_runs: searchParams.get("status")
+          ? failed
+          : passed
+            ? [run(30, "06", "success"), ...failed]
+            : failed
+      };
+    }
+    if (pathname.endsWith("/jobs"))
+      return {
+        jobs: [
+          { id: 7, name: "check", conclusion: "failure", steps: [{ name: "Test", conclusion: "failure" }] }
+        ]
+      };
+    return [{ annotation_level: "failure", message: "Exit code 1" }];
+  });
+  const id = "org/repo@CI workflow run failed for main branch";
+  const request = { feed: "mine" as const, since: 0, scopes: null, cursor: null, open: [id] };
+  const first = await api.fetch(a, request);
+  expect(first.items).toMatchObject([
+    {
+      id,
+      kind: "ci",
+      reply: null,
+      url: "https://github.com/org/repo/actions/runs/20",
+      messages: [
+        { id: "1", from: { name: "repo" }, body: "feat: 10" },
+        { id: "2", body: "feat: 20\n\n✕ check › Test\n  Exit code 1" }
+      ]
+    }
+  ]);
+  expect(first.closed).toEqual([]);
+  passed = true;
+  expect((await api.fetch(a, request)).closed).toEqual([id]);
 });

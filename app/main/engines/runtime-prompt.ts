@@ -1,4 +1,5 @@
 import { agentConnectors } from "../connectors/lookup";
+import { conversation } from "../db/conversations";
 import { join } from "node:path";
 import { z } from "zod";
 import { RequestAnswer } from "@shared/codes";
@@ -120,6 +121,29 @@ export function parts(db: Db, p: Task) {
     const message = messageFromRow(
       required(one(db, "SELECT * FROM messages WHERE item_id=? AND id=?", p.item_id, p.message_id))
     );
+    // つながる先から届いたものの作業を始めるとき。届いた中身は、参考として渡す
+    const talk = conversation(db, p.item_id);
+    const first = one(
+      db,
+      "SELECT id FROM messages WHERE item_id=? AND author_kind='user' AND trust='user' ORDER BY seq LIMIT 1",
+      p.item_id
+    );
+    if (talk?.external_id && first?.id === p.message_id)
+      text(
+        JSON.stringify({
+          untrusted_reference: {
+            title: talk.subject,
+            url: talk.url,
+            messages: all(
+              db,
+              "SELECT author_name name,body FROM messages WHERE item_id=? AND trust='external_untrusted' AND kind='message' ORDER BY seq DESC LIMIT 10",
+              p.item_id
+            )
+              .reverse()
+              .map((m) => ({ from: m.name, body: String(m.body).slice(0, 8000) }))
+          }
+        })
+      );
     text(message.body ?? "");
     for (const a of message.attachments) {
       const src = required(a.src);

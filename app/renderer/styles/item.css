@@ -195,7 +195,7 @@
 /* 題ではなく文を出すとき。相手の名前が長くても、どうなるかまで読めるように折り返す */
 .itm-toast.is-line b { white-space: normal; overflow-wrap: anywhere; }
 .itm-toast .tr { display: flex; align-items: center; gap: 8px; margin-top: 3px; color: var(--muted); font-size: 13.5px; }
-.itm-toast .tr button { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+.itm-toast .tr button { display: flex; flex: none; align-items: center; gap: 5px; color: var(--muted); white-space: nowrap; }
 .itm-toast .tr button:hover { color: var(--fg); }
 .itm-toast .line { position: absolute; bottom: 0; left: 0; height: 2px; background: var(--accent); animation: itm-shrink 4s linear both; }
 @keyframes itm-shrink { from { width: 100%; } to { width: 0; } }

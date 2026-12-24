@@ -3,6 +3,10 @@
 import type { StringRow } from "./row";
 
 export const ITEM: readonly StringRow[] = [
+  // よそで片づいたもの
+  ["Replied in {x}", "{x} で返信ずみ", "已在 {x} 中回复", "已在 {x} 中回覆", "{x}에서 답장함", "Respondido en {x}", "Respondido no {x}", "Répondu dans {x}", "In {x} beantwortet"],
+  ["Archived in {x}", "{x} でアーカイブずみ", "已在 {x} 中归档", "已在 {x} 中封存", "{x}에서 보관함", "Archivado en {x}", "Arquivado no {x}", "Archivé dans {x}", "In {x} archiviert"],
+  ["Closed in {x}", "{x} で解決ずみ", "已在 {x} 中解决", "已在 {x} 中解決", "{x}에서 해결됨", "Resuelto en {x}", "Resolvido no {x}", "Résolu dans {x}", "In {x} erledigt"],
   ["CC:", "CC：", "抄送：", "副本：", "참조:", "Cc:", "Cc:", "Cc :", "Cc:"],
   ["Sending to {own}", "{own} に送ります", "即将发送给 {own}", "即將傳送給 {own}", "{own}에게 보냅니다", "Se enviará a {own}", "Será enviado para {own}", "Envoi à {own}", "Wird an {own} gesendet"],
   ["Sending to {own} and 1 other", "{own} ほか1人 に送ります", "即将发送给 {own} 和另外 1 人", "即將傳送給 {own} 和另外 1 人", "{own} 외 1명에게 보냅니다", "Se enviará a {own} y a otra persona", "Será enviado para {own} e mais uma pessoa", "Envoi à {own} et une autre personne", "Wird an {own} und eine weitere Person gesendet"],

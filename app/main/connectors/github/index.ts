@@ -2,6 +2,7 @@ import { command } from "../../git/command";
 import { fail, Failure } from "../../ops/context";
 import type { Account, Connected, Connector, Incoming, Outgoing } from "../types";
 import { githubApi, ghToken, type Api } from "./api";
+import { ciId, ciThread, fixed } from "./ci";
 import { notice, noticeId, parseId, reviewed, thread, type Issue, type Comment, type Notice } from "./thread";
 
 // 片づいたかを1件ずつ確かめる間隔。毎回だと、1時間に呼べる回数を使い切る
@@ -91,12 +92,17 @@ export function github(base = "https://api.github.com"): Connector {
       const items: Incoming[] = [],
         closed: string[] = [];
       const open = new Set(r.open);
+      const failures = new Map<string, Notice[]>();
       const selected = (repo: string) => !r.scopes || r.scopes.includes(repo);
       for (const n of notifications) {
         if (!selected(n.repository.full_name)) continue;
-        const id = noticeId(n);
+        const id = n.reason === "ci_activity" ? ciId(n) : noticeId(n);
         const include = r.feed === "all" || mine(n);
         if (!include && !open.has(id)) continue;
+        if (n.reason === "ci_activity" && include) {
+          failures.set(id, [...(failures.get(id) ?? []), n]);
+          continue;
+        }
         if (id.includes("@")) {
           if (include) items.push(notice(n));
           continue;
@@ -110,9 +116,17 @@ export function github(base = "https://api.github.com"): Connector {
         if (!done && include && (r.feed === "all" || !["comment", "author"].includes(n.reason) || owner))
           items.push(item);
       }
+      const groups = [...failures.values()];
+      for (let i = 0; i < groups.length; i += 5)
+        items.push(...(await Promise.all(groups.slice(i, i + 5).map((g) => ciThread(api, g)))));
       // 自分の操作は通知に出ないことがある。
       if (recheck)
         for (const id of open) {
+          if (id.includes("@")) {
+            if (/@\d+$/.test(id) || !selected(id.slice(0, id.indexOf("@")))) continue;
+            if (await fixed(api, id).catch(skipMissing)) closed.push(id);
+            continue;
+          }
           if (!id.includes("#")) continue;
           const { repo } = parseId(id);
           if (!selected(repo)) continue;
