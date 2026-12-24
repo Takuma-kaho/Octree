@@ -90,6 +90,7 @@ const work: Line[] = [
   { kind: "report", body: "変えたところを確かめています。終わったら、まとめて知らせます。" }
 ];
 interface Request {
+  context?: Context;
   runId: string;
   choice: ModelChoice;
   message: Message;
@@ -103,7 +104,7 @@ export interface EnginePort {
   ask(item: string, turn: AskTurn, choice: ModelChoice, now: number): void;
   stream(ctx: Context): void;
 }
-function setDoing({ db, events }: Context, runId: string, item_id: string, doing: Doing | null) {
+export function setDoing({ db, events }: Context, runId: string, item_id: string, doing: Doing | null) {
   const value = doing && JSON.stringify(doing);
   if (
     run(db, "UPDATE runs SET doing=? WHERE id=? AND state='working' AND doing IS NOT ?", value, runId, value)

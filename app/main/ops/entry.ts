@@ -86,6 +86,9 @@ function dispatch(ctx: Context, name: OpName, input: Record<string, unknown>): u
   return value;
 }
 
+type Backend<T> = Omit<ReturnType<typeof register>, "close"> & { close(): T };
+export function createBackend(options: Options & Required<Pick<Options, "live">>): Backend<Promise<void>>;
+export function createBackend(options?: Options & { live?: undefined }): Backend<void>;
 export function createBackend(options: Options = {}) {
   const { clock = Date.now, review, emit } = options;
   const db = openDatabase(options.path);

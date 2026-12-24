@@ -8,6 +8,7 @@ import type { Context } from "./context";
 export type Operations<N extends OpName> = { [K in N]: (ctx: Context, input: OpParsed<K>) => OpOutput<K> };
 export interface Services {
   engine: EnginePort;
+  live?: boolean;
   storage: Storage;
   dialogs: Dialogs;
   version: string;

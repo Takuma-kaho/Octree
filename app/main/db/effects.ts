@@ -20,17 +20,18 @@ export function enqueue(
     created_at: now
   });
 }
-export function claim(db: Db, now: number, owner: string) {
+export function claim(db: Db, now: number, owner: string, separateEngine = false) {
   return one(
     db,
     `UPDATE effect_outbox SET status='running', attempts=attempts+1, lease_owner=?,lease_expires_at=? WHERE id=(
-SELECT id FROM effect_outbox WHERE available_at<=? AND (status='pending' OR (status='running' AND lease_expires_at<=?))
+SELECT id FROM effect_outbox WHERE (?=0 OR kind NOT IN ('answer_request','prompt_engine')) AND available_at<=? AND (status='pending' OR (status='running' AND lease_expires_at<=?))
   AND (kind NOT IN ('answer_request','prompt_engine') OR NOT EXISTS
     (SELECT 1 FROM runs WHERE id=effect_outbox.run_id AND state='stopped'))
   ORDER BY available_at,rowid LIMIT 1
 ) RETURNING *`,
     owner,
     now + 30000,
+    Number(separateEngine),
     now,
     now
   );
