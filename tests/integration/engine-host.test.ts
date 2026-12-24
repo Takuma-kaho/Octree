@@ -234,3 +234,36 @@ it("部品の通知と同じ文を本文に引用しても残す", async () => {
     { type: "ended" }
   ]);
 });
+it("ブラウザの作業内許可は同じサーバーで共有し、別のサイトでは聞き直す", async () => {
+  await host.open(start);
+  await prompt("browser:playwright:browser_navigate:example.com/private");
+  await until("permission");
+  expect(events[0]).toMatchObject({ tool: { browser: { action: "open", host: "example.com" } } });
+  await answer();
+  await until("ended");
+  await prompt("browser:playwright:browser_click");
+  await until("ended", 2);
+  await prompt("browser:playwright:browser_navigate:example.com/next");
+  await until("ended", 3);
+  await prompt("browser:playwright:browser_navigate:other.example");
+  await until("permission", 2);
+  await answer();
+  await until("ended", 4);
+  await prompt("browser:chrome:click");
+  await until("permission", 3);
+});
+it.each([
+  ["work", true, { claudeCode: { options: { extraArgs: { chrome: null } } } }],
+  ["work", false, {}],
+  ["ask", true, { claudeCode: { options: { tools: ["Read", "Glob", "Grep"], strictMcpConfig: true } } }]
+] as const)("Chrome の接続を使う範囲 %s %s", async (purpose, connected, expected) => {
+  await host.dispose();
+  const chromeConnected = vi.fn(() => connected);
+  host = createEngineHost({ adapter, chromeConnected });
+  host.listen((_, event) => events.push(event));
+  await host.open({ ...start, engine: "claude_code", purpose });
+  await prompt("meta");
+  await until("ended");
+  expect(events[0]).toMatchObject({ text: JSON.stringify(expected) });
+  expect(chromeConnected).toHaveBeenCalledTimes(purpose === "work" ? 1 : 0);
+});

@@ -8,13 +8,16 @@ import { reindex } from "../db/search";
 import { setDoing } from "../demo/engine";
 import { writeMessage } from "../ops/messages";
 import { required, type Context } from "../ops/context";
-import type { EngineEvent, ToolCall } from "./types";
+import { encodedLimit, screenshotLimit } from "./events";
+import { imageType } from "../files/storage";
+import { services } from "../ops/services";
+import type { BrowserAction, EngineEvent, ToolCall } from "./types";
 
 type Change = Extract<ArtifactContent, { kind: "code_change" }>;
 type FileChange = Change["files"][number];
 type Line = NonNullable<FileChange["hunk"]>["lines"][number];
 type Fields = Pick<Message, "kind" | "body"> &
-  Partial<Pick<Message, "work" | "command" | "headline" | "failed" | "label">>;
+  Partial<Pick<Message, "image" | "work" | "command" | "headline" | "failed" | "label">>;
 
 export function display(cwd: string, value: string) {
   return value
@@ -51,7 +54,27 @@ function fileChange(path: string, before: string[], after: string[]): FileChange
     }
   };
 }
+function browserWords({ action, host }: BrowserAction) {
+  if (action === "open" && host) return [`Opening ${host}`, `Opened ${host}`] as const;
+  return (
+    {
+      open: ["Opening a page", "Opened a page"],
+      click: ["Clicking", "Clicked"],
+      type: ["Typing", "Typed"],
+      look: ["Looking at the screen", "Viewed the screen"],
+      use: ["Using the browser", "Used the browser"]
+    } as const
+  )[action];
+}
+interface BrowserGroup {
+  id: string;
+  steps: Map<string, string>;
+  latest: string;
+}
 export class Stream {
+  private browser?: BrowserGroup;
+  private browsers = new Map<string, BrowserGroup>();
+  private shots = new Map<string, { ext: string; bytes: Buffer }>();
   private textId?: string;
   // いまの文の1通
   report?: string;
@@ -78,7 +101,8 @@ export class Stream {
   write(ctx: Context, fields: Fields, key = id("msg")) {
     const { db, events } = ctx;
     if (one(db, "SELECT 1 FROM messages WHERE id=?", key)) {
-      update(db, "messages", key, fields);
+      // 許可をまたいだ操作も、判断後のスレッドに残す。
+      update(db, "messages", key, fields.work?.kind === "used_browser" ? { ...fields, at: ctx.now } : fields);
       const message = messageFromRow(required(one(db, "SELECT * FROM messages WHERE id=?", key)));
       events.push({ type: "thread.message", item_id: this.item, message });
       return key;
@@ -86,7 +110,7 @@ export class Stream {
     writeMessage(ctx, this.item, {
       id: key,
       author_kind: "agent",
-      trust: this.trust(db),
+      trust: fields.work?.kind === "used_browser" ? "external_untrusted" : this.trust(db),
       engine: this.choice.engine,
       model: this.choice.model,
       ...fields
@@ -109,7 +133,33 @@ export class Stream {
       });
     ctx.events.push({ type: "item.detail_changed", item_id: this.item });
   }
+  private browse(t: ToolCall, action: BrowserAction) {
+    let group = this.browsers.get(t.id);
+    if (!group) {
+      this.group = undefined;
+      group = this.browser ??= { id: id("msg"), steps: new Map(), latest: t.id };
+      group.latest = t.id;
+      this.browsers.set(t.id, group);
+    }
+    const [now, step] = browserWords(action);
+    group.steps.set(t.id, step);
+    const count = group.steps.size;
+    this.dirty.set(group.id, {
+      kind: "work_log",
+      body: count === 1 ? "Used the browser once" : `Used the browser ${count} times`,
+      work: { kind: "used_browser", count, steps: [...group.steps.values()] }
+    });
+    if (group === this.browser && group.latest === t.id)
+      this.doing = { kind: "note", text: now, browser_id: group.id };
+    if (t.screenshot && t.screenshot.length <= encodedLimit) {
+      const bytes = Buffer.from(t.screenshot, "base64");
+      const ext = imageType(bytes);
+      if (ext && bytes.length <= screenshotLimit) this.shots.set(group.id, { ext, bytes });
+    }
+  }
   add(db: Db, event: Extract<EngineEvent, { type: "text" | "tool" | "plan" }>) {
+    if (event.type === "tool" && event.tool.browser) return this.browse(event.tool, event.tool.browser);
+    this.browser = undefined;
     const show = (s: string) => display(this.cwd, s);
     if (event.type === "text") {
       if (this.textId !== event.message_id) {
@@ -124,6 +174,7 @@ export class Stream {
       return;
     }
     if (event.type === "plan") {
+      if (this.doing?.browser_id) this.doing = null;
       this.group = undefined;
       this.plan = {
         kind: "report",
@@ -209,7 +260,18 @@ export class Stream {
     }
   }
   flush(ctx: Context, finished = false) {
-    for (const [key, fields] of this.dirty) this.write(ctx, fields, key);
+    for (const [key, fields] of this.dirty) {
+      const shot = this.shots.get(key);
+      if (shot) {
+        const storage = services(ctx.db).storage;
+        const old = one(ctx.db, "SELECT json_extract(image,'$.src') src FROM messages WHERE id=?", key)?.src;
+        const path = storage.write(this.item, id("art"), shot.ext, shot.bytes);
+        fields.image = { name: "Browser." + shot.ext, src: "file:" + path };
+        if (typeof old === "string" && old.startsWith("file:")) storage.remove(old.slice(5));
+      }
+      this.write(ctx, fields, key);
+    }
+    this.shots.clear();
     if (this.changes) this.save(ctx, this.changes);
     if (this.plan) this.save(ctx, this.plan);
     if (this.dirty.size || this.changes || this.plan) reindex(ctx.db, this.item);
