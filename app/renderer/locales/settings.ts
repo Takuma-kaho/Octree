@@ -3,6 +3,12 @@
 import type { StringRow } from "./row";
 
 export const SETTINGS: readonly StringRow[] = [
+  ["No matches", "見つかりません", "没有匹配项", "沒有相符項目", "일치하는 항목 없음", "Sin coincidencias", "Nenhum resultado", "Aucun résultat", "Keine Treffer"],
+  ["Search channels", "チャンネルを探す", "搜索频道", "搜尋頻道", "채널 검색", "Buscar canales", "Buscar canais", "Rechercher des canaux", "Kanäle suchen"],
+  ["Search labels", "ラベルを探す", "搜索标签", "搜尋標籤", "라벨 검색", "Buscar etiquetas", "Buscar marcadores", "Rechercher des libellés", "Labels suchen"],
+  ["Search calendars", "カレンダーを探す", "搜索日历", "搜尋日曆", "캘린더 검색", "Buscar calendarios", "Buscar agendas", "Rechercher des calendriers", "Kalender suchen"],
+  ["Also archive in Gmail when marked done", "完了にしたら Gmail でもアーカイブ", "完成时也在 Gmail 中归档", "完成時也在 Gmail 中封存", "완료하면 Gmail에서도 보관", "Archivar también en Gmail al completar", "Arquivar também no Gmail ao concluir", "Archiver aussi dans Gmail une fois terminé", "Bei Abschluss auch in Gmail archivieren"],
+  ["Undo to move it back to the inbox", "元に戻すと、受信トレイに戻る", "撤销后移回收件箱", "復原後移回收件匣", "실행 취소하면 받은편지함으로 돌아갑니다", "Al deshacer, vuelve a la bandeja de entrada", "Ao desfazer, volta à caixa de entrada", "Annuler remet le message dans la boîte de réception", "Beim Rückgängigmachen zurück in den Posteingang"],
   ["Create a Slack app", "Slack アプリを作る", "创建 Slack 应用", "建立 Slack 應用程式", "Slack 앱 만들기", "Crear una aplicación de Slack", "Criar um app do Slack", "Créer une application Slack", "Slack-App erstellen"],
   ["Click “Create”, then “Install”", "「作成」のあと「インストール」を押す", "点击“创建”，然后点击“安装”", "按一下「建立」，再按「安裝」", "‘만들기’를 누른 다음 ‘설치’를 누르세요", "Pulsa «Crear» y luego «Instalar»", "Clique em “Criar” e depois em “Instalar”", "Cliquez sur « Créer », puis sur « Installer »", "Klicke auf „Erstellen“, dann auf „Installieren“"],
   ["Open Slack", "Slack を開く", "打开 Slack", "開啟 Slack", "Slack 열기", "Abrir Slack", "Abrir Slack", "Ouvrir Slack", "Slack öffnen"],

@@ -406,3 +406,13 @@
 .st-step .st-inp { width: 100%; }
 .st-login-code { padding: 18px 0 14px; font: 600 30px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-align: center; }
 .st-btn[data-st-github] { align-self: center; white-space: normal; height: auto; min-height: 32px; }
+
+.st-scope-menu { display: flex; flex-direction: column; width: 236px; }
+.st-find { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; padding: 5px 9px 8px; border-bottom: 1px solid var(--hair); color: var(--muted); }
+.st-find .ak-ic { width: 14px; height: 14px; }
+.st-find input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--fg); font-size: 14px; }
+.st-scopes { max-height: 212px; overflow: auto; }
+.st-scopes .ak-ic { width: 15px; height: 15px; }
+.st-scopes .ak-mi[hidden] { display: none; }
+.st-scopes .ak-mi.is-active { background: var(--selected); }
+.st-empty-scope { padding: 9px; color: var(--muted); font-size: 13px; }

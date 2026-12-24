@@ -7,6 +7,7 @@
 // - 外のアプリから Octree を使う設定は、Providers の一覧のいちばん下
 // - メニュー・考え中・モデルのポップアップ・切り替えの下じきは shell/agent-ui.ts と seg.ts（右パネルと共通）
 // - 値はどれも裏が持つ。ここが持つのは、開いているページやメニューと、書きかけだけ
+import { fold } from "../shell/search";
 import { OpError } from "../api";
 import { dictate, type Dictation } from "../shell/voice";
 import type { AppLevel, Mode, Priority, Service, Source } from "@shared/codes";
@@ -592,7 +593,54 @@ export function initSettings({
         : !sel.length
           ? "None"
           : sel.slice(0, 2).join(", ") + (sel.length > 2 ? ` +${sel.length - 2}` : "");
-    return `<span class="st-anc"><button type="button" class="st-dd${open ? " is-on" : ""}" data-st-menu="${esc(id)}" aria-expanded="${open}"><span class="v">${esc(txt)}</span>${IC.chev}</button>${open ? `<div class="ak-menu is-right${anim ? " is-new" : ""}" role="menu" style="min-width:210px"><h5>${label}</h5>${items.map((x) => `<button type="button" class="ak-mi" role="menuitemcheckbox" aria-checked="${sel.includes(x)}" data-st-multi="${esc(`${id}|${x}`)}"><span class="st-check${sel.includes(x) ? " is-on" : ""}">${IC.ok}</span><span class="tx">${esc(x)}</span></button>`).join("")}</div>` : ""}</span>`;
+    const search = items.length > 8;
+    const selected = new Set(sel);
+    const rows = open
+      ? items
+          .map((x, i) => {
+            const on = selected.has(x);
+            return `<button type="button" id="st-scope-${i}" class="ak-mi" role="menuitemcheckbox" aria-checked="${on}" data-st-multi="${esc(x)}">${search ? "" : `<span class="st-check${on ? " is-on" : ""}">${IC.ok}</span>`}<span class="tx" translate="no">${esc(x)}</span>${search && on ? IC.ok : ""}</button>`;
+          })
+          .join("")
+      : "";
+    const list = search
+      ? `<label class="st-find">${IC.search}<input data-st-find="${esc(id)}" placeholder="Search ${label.toLowerCase()}" aria-label="Search ${label.toLowerCase()}" autocomplete="off" spellcheck="false"></label>
+      <div class="st-scopes">${rows}<div class="st-empty-scope" hidden>No matches</div></div>`
+      : `<h5>${label}</h5>${rows}`;
+    return `<span class="st-anc"><button type="button" class="st-dd${open ? " is-on" : ""}" data-st-menu="${esc(id)}" aria-expanded="${open}"><span class="v">${esc(txt)}</span>${IC.chev}</button>${open ? `<div class="ak-menu ${search ? "st-scope-menu" : "is-right"}${anim ? " is-new" : ""}" role="menu" style="min-width:210px">${list}</div>` : ""}</span>`;
+  }
+  function filterScopes(input: HTMLInputElement, active?: string): void {
+    const needle = fold(input.value.trim());
+    let count = 0;
+    root.querySelectorAll<HTMLElement>("[data-st-multi]").forEach((row) => {
+      row.hidden = !fold(row.dataset.stMulti ?? "").includes(needle);
+      row.classList.toggle("is-active", row.id === active && !row.hidden);
+      if (!row.hidden) count++;
+    });
+    need(root, ".st-empty-scope").hidden = count !== 0;
+    if (!active) need(root, ".st-scopes").scrollTop = 0;
+  }
+  function scopeKey(e: KeyboardEvent, field: HTMLInputElement): boolean {
+    if (e.isComposing) return true;
+    if (e.key === "Escape" && field.value) {
+      e.preventDefault();
+      field.value = "";
+      filterScopes(field);
+      return true;
+    }
+    if (!["ArrowUp", "ArrowDown", "Enter"].includes(e.key)) return false;
+    e.preventDefault();
+    const rows = [...root.querySelectorAll<HTMLElement>("[data-st-multi]:not([hidden])")];
+    if (!rows.length) return true;
+    const at = rows.findIndex((r) => r.classList.contains("is-active"));
+    if (e.key === "Enter") rows[Math.max(0, at)]?.click();
+    else {
+      const next = e.key === "ArrowUp" ? (at <= 0 ? rows.length - 1 : at - 1) : (at + 1) % rows.length;
+      rows[at]?.classList.remove("is-active");
+      rows[next]?.classList.add("is-active");
+      rows[next]?.scrollIntoView({ block: "nearest" });
+    }
+    return true;
   }
   function more(id: string, items: MoreItem[], anim: boolean): string {
     const open = menu === id;
@@ -1469,6 +1517,7 @@ export function initSettings({
               )}</div></div>`
             : ""
         }
+        ${c.archive_done === null ? "" : `<div class="st-drow"><div class="tx"><div class="st-tt">Also archive in Gmail when marked done</div><div class="st-ds">Undo to move it back to the inbox</div></div><div class="ctl">${sw("archive-" + c.id, c.archive_done, "Also archive in Gmail when marked done")}</div></div>`}
       </div>
       <div class="st-dsec"><h3>Agents</h3><div class="st-drow"><div class="tx"><div class="st-tt">Agents can use it</div><div class="st-ds">${esc(A.can)}</div>${usedBy()}</div><div class="ctl">${sw("ag-" + c.id, c.agents_allowed, "Agents can use it")}</div></div></div>
       <div class="st-dsec"><h3>Sending</h3>
@@ -1861,7 +1910,21 @@ export function initSettings({
     const body = PAGES[page](anim),
       dialog = dlgHtml(dlg === shownDlg);
     const oldHeight = doc.querySelector<HTMLElement>(".st-notifications")?.offsetHeight;
+    // 選び直したときも検索欄と一覧の位置を保つ
+    const oldFind = doc.querySelector<HTMLInputElement>("[data-st-find]");
+    const active = doc.querySelector(".st-scopes .is-active")?.id;
+    const listTop = doc.querySelector(".st-scopes")?.scrollTop ?? 0;
     draw(doc, body);
+    const find = doc.querySelector<HTMLInputElement>("[data-st-find]");
+    if (find) {
+      if (oldFind && oldFind.dataset.stFind === find.dataset.stFind && oldFind !== find) {
+        find.replaceWith(oldFind);
+      }
+      const field = doc.querySelector<HTMLInputElement>("[data-st-find]")!;
+      filterScopes(field, active);
+      need(doc, ".st-scopes").scrollTop = listTop;
+      if (field !== find || !oldFind) field.focus({ preventScroll: true });
+    }
     const card = doc.querySelector<HTMLElement>(".st-notifications");
     if (card && oldHeight && !entering && prevSw.get("notify") !== (v().notify !== "off")) {
       card.style.setProperty("--from", oldHeight + "px");
@@ -2654,8 +2717,9 @@ export function initSettings({
     }
     const mu = at("[data-st-multi]");
     if (mu) {
-      const [id = "", val = ""] = (mu.dataset.stMulti ?? "").split("|");
-      const c = connBy(id.slice(6));
+      const val = mu.dataset.stMulti;
+      const c = connBy(menu?.slice(6));
+      root.querySelector<HTMLInputElement>("[data-st-find]")?.focus({ preventScroll: true });
       if (c)
         saveConn(c, {
           scopes: c.scopes.filter((x) => x.selected !== (x.name === val)).map((x) => x.name)
@@ -2676,6 +2740,7 @@ export function initSettings({
         gm = engineBy(engine),
         on = connBy(of("on-")),
         ag = connBy(of("ag-")),
+        archive = connBy(of("archive-")),
         a = autoBy(of("auto")),
         r = ruleBy(of("rule")),
         c = store.data.client_apps.find((x) => x.id === of("cl-")),
@@ -2687,6 +2752,8 @@ export function initSettings({
           hidden_models: gm.models.filter((x) => x.hidden !== (x.name === model)).map((x) => x.name)
         });
       if (on) saveConn(on, { enabled: !on.enabled });
+      if (archive && archive.archive_done !== null)
+        saveConn(archive, { archive_done: !archive.archive_done });
       if (ag) saveConn(ag, { agents_allowed: !ag.agents_allowed });
       if (a) changeAuto(a, { enabled: !a.enabled });
       if (r)
@@ -2985,6 +3052,7 @@ export function initSettings({
   root.addEventListener("input", (e) => {
     const t = fieldAt(e, "input, textarea");
     if (!t) return;
+    if (t instanceof HTMLInputElement && t.matches("[data-st-find]")) return filterScopes(t);
     if (t.matches("[data-st-q]")) {
       if (e instanceof InputEvent && e.isComposing) return;
       q = t.value;
@@ -3077,6 +3145,8 @@ export function initSettings({
   // 開いているあいだのキーは、全部ここで受ける
   onKeys("settings", (e) => {
     if (closing) return;
+    const find = inputAt(e, "[data-st-find]");
+    if (find && scopeKey(e, find)) return;
     // 時刻の一覧を開いているとき：数字を打つと、その時刻へ（9 → 9:00、930 → 9:30）
     if (menu && TIME_MENUS.has(menu) && /^\d$/.test(e.key) && !hits(e, "input, textarea")) {
       const tm = timeFromKeys(e.key),
