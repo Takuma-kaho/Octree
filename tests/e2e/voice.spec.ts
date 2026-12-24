@@ -42,15 +42,15 @@ test("人への返事は送らず、返信欄へ。欄では Esc で戻し、打
   expect(await called(app, "reply_by_voice")).toBe(0);
   await field.fill("先に");
   await mic.click();
-  await expect(field).toHaveValue(/^先に あと/);
+  await expect(field).toHaveValue(/^先にあと/);
   await page.keyboard.press("Escape");
   await expect(field).toHaveValue("先に");
   await mic.click();
-  await expect(field).toHaveValue(/^先に あと/);
+  await expect(field).toHaveValue(/^先にあと/);
   await field.evaluate((e: HTMLTextAreaElement) => e.setSelectionRange(0, 0));
   await page.keyboard.insertText("X");
   await expect(mic).not.toHaveClass(/is-rec/);
-  await expect(field).toHaveValue(/^X先に あと/);
+  await expect(field).toHaveValue(/^X先にあと/);
   expect(await field.evaluate((e: HTMLTextAreaElement) => e.selectionStart)).toBe(1);
 });
 
@@ -92,7 +92,7 @@ test("新しいスレッドと自動の作業で、書きかけに足す", async
   const auto = page.locator("[data-st-autoin]");
   await auto.fill("朝");
   await mic.click();
-  await expect(auto).toHaveValue(/^朝 終/);
+  await expect(auto).toHaveValue(/^朝終/);
   await page.keyboard.press("Escape");
   await expect(auto).toHaveValue("朝");
 });

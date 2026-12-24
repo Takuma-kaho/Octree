@@ -59,7 +59,7 @@ test("写しを触り、部品にピンを付け、ページを切り替える",
     dataDir,
     "itm_D11",
     sample,
-    'document.querySelector("button").onclick=e=>e.target.textContent="確認しました"'
+    'document.querySelector("button").onclick=e=>e.target.textContent="確認しました";document.body.dataset.ready=""'
   );
   await row(page, "itm_D11").click();
   const shot = async (name: string) => {
@@ -93,7 +93,15 @@ test("写しを触り、部品にピンを付け、ページを切り替える",
   const button = frame.locator("button");
   await expect(frame.locator("body")).toHaveCSS("color", "rgb(45, 60, 51)");
   await shot("panel");
+  // 色は先に付く。ボタンの動きが入るのを待ってから押す
+  await expect(frame.locator("body[data-ready]")).toHaveCount(1);
   await button.click();
+  await expect(button).toHaveText("確認しました");
+  // 触っている途中で案件が新しくなっても、枠は作り直さない
+  for (const priority of ["high", "low", "medium"])
+    await call(page, "set_priority", { item_id: "itm_D11", priority });
+  await call(page, "set_setting", { changes: { sound: false } });
+  await page.waitForTimeout(300);
   await expect(button).toHaveText("確認しました");
   await page.locator('.pane-foot [data-comment="1"]').click();
   const rect = await button.boundingBox();
