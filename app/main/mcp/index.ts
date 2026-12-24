@@ -13,14 +13,28 @@ import {
 import { z } from "zod";
 import { AppLevel } from "@shared/codes";
 import { OPS, isOpName, type OpReply, type OpName } from "@shared/ops";
-import { one, type Db } from "../db";
-import type { Identity } from "../db/access";
+import type { OctreeEvent } from "@shared/events";
+import { clientApps } from "../db/world";
+import { all, run as execute, one, type Db } from "../db";
+import { identify, type Identity } from "../db/access";
 import type { Gateway } from "../engines/types";
 import { error, MAX_BYTES, present, result } from "./results";
 
+// 同じ番号で受ける、MCP のほかの道（ログイン、MCP サーバーの中継）。Host の確認は済んでいる
+export interface Route {
+  matches(path: string): boolean;
+  handle(
+    req: IncomingMessage,
+    res: ServerResponse,
+    at: { origin: string; caller: Identity | null }
+  ): Promise<void>;
+}
 interface Options {
+  routes?: Route[];
   db: Db;
   call: (name: string, raw: unknown, identity: Identity) => OpReply | Promise<OpReply>;
+  clock?: () => number;
+  emit?: (event: OctreeEvent) => void;
   port?: number;
 }
 const hash = (key: string) => createHash("sha256").update(key).digest();
@@ -37,26 +51,56 @@ export function toolsFor(level: AppLevel): Tool[] {
     return [ToolSchema.parse({ name, description: def.about, inputSchema: schema })];
   });
 }
+const Content = z.object({ kind: z.string(), path: z.unknown(), pages: z.unknown() }).partial();
+const byPath = (args: Record<string, unknown>) =>
+  [args, ...(Array.isArray(args.artifacts) ? (args.artifacts as unknown[]) : [])].some((a) => {
+    const content = z.object({ content: Content }).safeParse(a).data?.content;
+    return content?.path !== undefined || content?.pages !== undefined;
+  });
 interface Grant {
   digest: Buffer;
   times: number[];
   stop: AbortController;
 }
-export async function openGateway({ call, db, port = 7425 }: Options): Promise<Gateway> {
+export async function openGateway({
+  call,
+  db,
+  clock = Date.now,
+  emit,
+  port = 7425,
+  routes = []
+}: Options): Promise<Gateway> {
   const keys = new Map<string, Grant>();
-  const tools = toolsFor("work");
+  const apps = new Map<string, Grant>();
+  const lists = { view: toolsFor("view"), suggest: toolsFor("suggest"), work: toolsFor("work") };
+  const tools = lists.work;
   const available = new Set(tools.map((t) => t.name));
   function revoke(id: string) {
     keys.get(id)?.stop.abort();
     keys.delete(id);
   }
-  async function invoke(name: OpName, args: Record<string, unknown>, id: string, signal: AbortSignal) {
-    const actor = { actor: "agent", id } as const;
-    const item = one(db, "SELECT item_id FROM runs WHERE id=? AND state IN ('working','waiting_user')", id);
-    if (!item) return result(error("not_allowed"), true);
+  async function invoke(
+    name: OpName,
+    args: Record<string, unknown>,
+    id: string,
+    signal: AbortSignal,
+    app: boolean
+  ) {
+    const actor: Identity = { actor: app ? "other_app" : "agent", id };
+    // ほかのアプリには作業のフォルダがない。差分のファイル名（files[].path）は、ただの文なので通す
+    if (app && byPath(args))
+      return result(
+        error("invalid_request", "Use base64 for images. External apps cannot supply paths."),
+        true
+      );
+    const item = app
+      ? null
+      : one(db, "SELECT item_id FROM runs WHERE id=? AND state IN ('working','waiting_user')", id);
+    if (!app && !item) return result(error("not_allowed"), true);
     const input = { ...args };
     delete input.op_id;
-    if ("item_id" in OPS[name].input.shape && input.item_id === undefined) input.item_id = item.item_id;
+    if (item && "item_id" in OPS[name].input.shape && input.item_id === undefined)
+      input.item_id = item.item_id;
     const offset = paged.has(name) ? Number(input.cursor ?? 0) : 0;
     if (!Number.isSafeInteger(offset) || offset < 0) return result(error("invalid_request"), true);
     const parsed = OPS[name].input.safeParse(input);
@@ -72,10 +116,10 @@ export async function openGateway({ call, db, port = 7425 }: Options): Promise<G
       Date.now() +
       (name === "wait_for_decision" ? OPS.wait_for_decision.input.parse(input).timeout_seconds * 1000 : 0);
     for (;;) {
-      if (signal.aborted) return result(error("paused"), true);
+      if (signal.aborted || (app && !identify(db, actor))) return result(error("paused"), true);
       const reply = await call(name, parsed.data, actor);
       if (!reply.ok) return result(error(reply.error.code), true);
-      const data = present(db, id, name, reply.value, offset, input);
+      const data = present(db, id, name, reply.value, offset, input, actor, clock());
       const left = until - Date.now();
       if (name !== "wait_for_decision" || !("state" in data) || data.state !== "waiting" || left <= 0)
         return result(data);
@@ -85,19 +129,55 @@ export async function openGateway({ call, db, port = 7425 }: Options): Promise<G
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const { host, origin, authorization } = req.headers;
     if (
-      req.url !== "/mcp" ||
-      origin !== undefined ||
       req.headersDistinct.host?.length !== 1 ||
       !(host === local + ":" + port || host === "localhost:" + port)
     )
       return res.writeHead(403).end();
     const token = authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
-    if (!token || req.headersDistinct.authorization?.length !== 1) return res.writeHead(401).end();
+    const path = new URL(req.url ?? "/", "http://" + host).pathname;
+    const route = routes.find((r) => r.matches(path));
+    if (route) {
+      const digest = token ? hash(token) : null;
+      const run = digest && [...keys].find(([, grant]) => timingSafeEqual(grant.digest, digest));
+      return route.handle(req, res, {
+        origin: "http://" + host,
+        caller: run ? { actor: "agent", id: run[0] } : null
+      });
+    }
+    if (req.url !== "/mcp" || origin !== undefined) return res.writeHead(403).end();
+    res.setHeader("Cache-Control", "no-store");
+    const unauthorized = () =>
+      res
+        .writeHead(401, {
+          "WWW-Authenticate":
+            'Bearer resource_metadata="http://' + host + '/.well-known/oauth-protected-resource/mcp"'
+        })
+        .end();
+    if (!token || req.headersDistinct.authorization?.length !== 1) return unauthorized();
     const digest = hash(token);
     const match = [...keys].find(([, grant]) => timingSafeEqual(grant.digest, digest));
-    if (!match) return res.writeHead(401).end();
-    const [id, grant] = match;
-    const now = Date.now();
+    let active = match;
+    if (!active) {
+      const row = all(
+        db,
+        "SELECT id,token_hash FROM client_apps WHERE token_hash IS NOT NULL AND deleted_at IS NULL"
+      ).find((r) => {
+        const saved = Buffer.from(String(r.token_hash), "hex");
+        return saved.length === digest.length && timingSafeEqual(saved, digest);
+      });
+      if (!row) return unauthorized();
+      const id = String(row.id);
+      const prior = apps.get(id);
+      if (prior && !timingSafeEqual(prior.digest, digest)) prior.stop.abort();
+      const grant =
+        prior && !prior.stop.signal.aborted
+          ? prior
+          : { digest, times: prior?.times ?? [], stop: new AbortController() };
+      apps.set(id, grant);
+      active = [id, grant];
+    }
+    const [id, grant] = active;
+    const now = clock();
     grant.times = grant.times.filter((t) => now - t < 60000);
     if (grant.times.length >= 120)
       return res
@@ -120,7 +200,26 @@ export async function openGateway({ call, db, port = 7425 }: Options): Promise<G
       if (size > MAX_BYTES) return tooLarge();
       chunks.push(bytes);
     }
-    if (grant.stop.signal.aborted) return res.writeHead(401).end();
+    if (grant.stop.signal.aborted) return unauthorized();
+    if (!match) {
+      const row = one(db, "SELECT token_hash FROM client_apps WHERE id=? AND deleted_at IS NULL", id);
+      const saved = Buffer.from(String(row?.token_hash), "hex");
+      if (saved.length !== digest.length || !timingSafeEqual(saved, digest)) return unauthorized();
+    }
+    const caller = match ? null : identify(db, { actor: "other_app", id });
+    if (caller?.actor === "other_app") {
+      const used = clock();
+      if (
+        execute(
+          db,
+          "UPDATE client_apps SET last_used_at=? WHERE id=? AND (last_used_at IS NULL OR last_used_at<=?)",
+          used,
+          id,
+          used - 60000
+        ).changes
+      )
+        emit?.({ type: "world.changed", lists: { client_apps: clientApps(db) } });
+    }
     const body: unknown = JSON.parse(Buffer.concat(chunks).toString());
     if (!body || typeof body !== "object" || Array.isArray(body) || JSON.stringify(body).includes(token))
       return res.writeHead(400).end();
@@ -135,8 +234,11 @@ export async function openGateway({ call, db, port = 7425 }: Options): Promise<G
       disconnected.abort();
       void server.close().catch(() => undefined);
     });
-    server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
+    server.setRequestHandler(ListToolsRequestSchema, () => ({
+      tools: match ? tools : caller?.actor === "other_app" ? lists[caller.level] : []
+    }));
     server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+      if (!match && !caller) return result(error("paused"), true);
       if (!isOpName(params.name)) return result(error("invalid_request"), true);
       if (!available.has(params.name)) return result(error("human_only"), true);
       try {
@@ -144,7 +246,8 @@ export async function openGateway({ call, db, port = 7425 }: Options): Promise<G
           params.name,
           params.arguments ?? {},
           id,
-          AbortSignal.any([grant.stop.signal, disconnected.signal])
+          AbortSignal.any([grant.stop.signal, disconnected.signal]),
+          !match
         );
       } catch {
         return result(error("busy"), true);

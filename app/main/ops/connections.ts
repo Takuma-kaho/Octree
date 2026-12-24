@@ -244,16 +244,30 @@ export const mcpOps: Operations<"save_mcp" | "sign_in_mcp" | "delete_mcp"> = {
       local,
       enabled,
       found_in: null,
-      state: local ? "local" : signed ? "signed_in" : "needs_sign_in"
+      state: local ? "local" : (ctx.mcp?.state ?? (signed ? "signed_in" : "needs_sign_in"))
     };
     if (same || old) update(db, "mcp_servers", key, values);
     else insert(db, "mcp_servers", { id: key, ...values });
+    services(db).servers?.cancel(key);
     const result = servers(ctx, key);
     return { server: required(result.server), found: result.found };
   },
   sign_in_mcp(ctx, { mcp_id }) {
     const m = required(mcpLists(ctx.db).mcp_servers.find((s) => s.id === mcp_id));
-    update(ctx.db, "mcp_servers", mcp_id, { state: m.local ? "local" : "signed_in" });
+    const { secrets, servers: shared } = services(ctx.db);
+    if (shared && !m.local) {
+      const login = ctx.mcp;
+      if (
+        !login?.credentials ||
+        login.address !== m.address ||
+        login.ref !== one(ctx.db, "SELECT secret_ref FROM mcp_servers WHERE id=?", mcp_id)?.secret_ref
+      )
+        fail("not_connected");
+      update(ctx.db, "mcp_servers", mcp_id, {
+        ...configureMcp(ctx.db, secrets, mcp_id, m.address, false, login.credentials, "oauth"),
+        state: "signed_in"
+      });
+    } else update(ctx.db, "mcp_servers", mcp_id, { state: m.local ? "local" : "signed_in" });
     return { server: required(servers(ctx, mcp_id).server) };
   },
   delete_mcp(ctx, { mcp_id }) {
@@ -261,6 +275,7 @@ export const mcpOps: Operations<"save_mcp" | "sign_in_mcp" | "delete_mcp"> = {
     if (typeof ref === "string") forget(ctx.db, services(ctx.db).secrets, ref);
     if (!run(ctx.db, "DELETE FROM mcp_servers WHERE id=? AND found_in IS NULL", mcp_id).changes)
       fail("not_found");
+    services(ctx.db).servers?.cancel(mcp_id);
     servers(ctx);
     return {};
   }

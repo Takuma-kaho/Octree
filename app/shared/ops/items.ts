@@ -91,7 +91,7 @@ export const itemOps = {
   }),
   reply: defineOp({
     about:
-      "Reply to an item in your own words. To a person it is sent through the connected service; to an agent it continues the work. Comments on lines of a diff can go with a reply to an agent.",
+      "Reply to an item in your own words. To a person it is sent through the connected service; to an agent it continues the work. For an external app question, the text is the answer. Comments on lines of a diff can go with a reply to an agent.",
     input: ItemId.extend({
       body: z.string(),
       attachments: z.array(Attachment),
@@ -114,7 +114,8 @@ export const itemOps = {
     errors: ["not_found", "duplicate", "not_connected", "agent_unavailable"]
   }),
   save_draft: defineOp({
-    about: "Write or replace the reply draft of an item. Nothing is sent.",
+    about:
+      "Write or replace a draft. External apps can only save drafts on their own items. Nothing is sent.",
     input: ItemId.extend({ body: z.string() }),
     output: z.object({ item: ItemSummary }),
     callers: { human: true, ai: "suggest", auto: true },

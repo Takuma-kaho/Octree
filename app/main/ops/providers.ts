@@ -1,6 +1,6 @@
 import type { Engine } from "@shared/codes";
 import type { EngineInfo } from "@shared/model/world";
-import { id, insert, one, run, update, type Db } from "../db";
+import { afterTransaction, id, insert, one, run, update, type Db } from "../db";
 import { clientApps, engines } from "../db/world";
 import { fail, required, type Context } from "./context";
 import { services, type Operations } from "./services";
@@ -87,44 +87,80 @@ function edit(ctx: Context, key: string, changes: Record<string, unknown>) {
   reviewWaiting(ctx);
   return clients(ctx).find((c) => c.id === key);
 }
-// 受け付け口は段階5で開く。番号が使われていたら、開いた番号に変える（外部インターフェース設計 4章）
+function waiting(ctx: Context, key: string) {
+  const row = required(
+    one(
+      ctx.db,
+      "SELECT * FROM client_apps WHERE id=? AND enabled AND connected_at IS NULL AND deleted_at IS NULL",
+      key
+    )
+  );
+  if (Number(row.key_expires_at) <= ctx.now) fail("timeout");
+  if (row.asked_at !== null) fail("not_found");
+  return row;
+}
 const ENDPOINT = "http://127.0.0.1:7425/mcp";
-export const appOps: Operations<"connect_app" | "allow_app" | "pause_app" | "remove_app" | "set_app_level"> =
-  {
-    // 許すかを聞くのは、ここで待ちはじめたアプリだけ（セキュリティ設計 5-2）
-    connect_app(ctx, { kind }) {
-      const appId = id("cli"),
-        expires_at = ctx.now + 600000;
-      insert(ctx.db, "client_apps", {
-        id: appId,
-        kind,
-        level: "suggest",
-        name: names[kind],
-        key_expires_at: expires_at,
-        enabled: true,
-        sort: one(ctx.db, "SELECT coalesce(min(sort),0)-1 n FROM client_apps")!.n
-      });
-      return { app: required(clients(ctx).find((c) => c.id === appId)), expires_at, endpoint: ENDPOINT };
-    },
-    allow_app(ctx, { app_id, level }) {
-      const app = required(clientApps(ctx.db).find((c) => c.id === app_id));
-      if (app.state !== "asking") fail("not_found");
-      const until = one(ctx.db, "SELECT key_expires_at FROM client_apps WHERE id=?", app_id)?.key_expires_at;
-      if (Number(until) <= ctx.now) fail("timeout", "Connect the app again.");
-      return {
-        app: required(
-          edit(ctx, app_id, { level, connected_at: ctx.now, last_used_at: ctx.now, key_expires_at: null })
-        )
-      };
-    },
-    set_app_level(ctx, { app_id, level }) {
-      return { app: required(edit(ctx, app_id, { level })) };
-    },
-    pause_app(ctx, { app_id, paused }) {
-      return { app: required(edit(ctx, app_id, { enabled: !paused })) };
-    },
-    remove_app(ctx, { app_id }) {
-      edit(ctx, app_id, { enabled: false, token_hash: null, key_expires_at: null, deleted_at: ctx.now });
+export const appOps: Operations<
+  "connect_app" | "open_app_setup" | "app_asked" | "allow_app" | "pause_app" | "remove_app" | "set_app_level"
+> = {
+  open_app_setup(ctx, { app_id }) {
+    const { live, endpoint, dialogs } = services(ctx.db);
+    if (!live) {
+      required(clientApps(ctx.db).find((c) => c.id === app_id));
       return {};
     }
-  };
+    if (waiting(ctx, app_id).kind !== "cursor" || !endpoint) fail("not_found");
+    const config = Buffer.from(JSON.stringify({ url: endpoint })).toString("base64");
+    dialogs.openExternal?.(
+      "cursor://anysphere.cursor-deeplink/mcp/install?name=octree&config=" + encodeURIComponent(config)
+    );
+    return {};
+  },
+  app_asked(ctx, { app_id }) {
+    waiting(ctx, app_id);
+    afterTransaction(ctx.db, (ok) => {
+      if (ok) services(ctx.db).dialogs.focus?.();
+    });
+    return { app: required(edit(ctx, app_id, { asked_at: ctx.now })) };
+  },
+  // 許すかを聞くのは、ここで待ちはじめたアプリだけ（セキュリティ設計 5-2）
+  connect_app(ctx, { kind }) {
+    const appId = id("cli"),
+      expires_at = ctx.now + 600000;
+    insert(ctx.db, "client_apps", {
+      id: appId,
+      kind,
+      level: "suggest",
+      name: names[kind],
+      key_expires_at: expires_at,
+      enabled: true,
+      sort: one(ctx.db, "SELECT coalesce(min(sort),0)-1 n FROM client_apps")!.n
+    });
+    return {
+      app: required(clients(ctx).find((c) => c.id === appId)),
+      expires_at,
+      endpoint: services(ctx.db).endpoint ?? ENDPOINT
+    };
+  },
+  allow_app(ctx, { app_id, level }) {
+    const app = required(clientApps(ctx.db).find((c) => c.id === app_id));
+    if (app.state !== "asking") fail("not_found");
+    const until = one(ctx.db, "SELECT key_expires_at FROM client_apps WHERE id=?", app_id)?.key_expires_at;
+    if (Number(until) <= ctx.now) fail("timeout", "Connect the app again.");
+    return {
+      app: required(
+        edit(ctx, app_id, { level, connected_at: ctx.now, last_used_at: ctx.now, key_expires_at: null })
+      )
+    };
+  },
+  set_app_level(ctx, { app_id, level }) {
+    return { app: required(edit(ctx, app_id, { level })) };
+  },
+  pause_app(ctx, { app_id, paused }) {
+    return { app: required(edit(ctx, app_id, { enabled: !paused })) };
+  },
+  remove_app(ctx, { app_id }) {
+    edit(ctx, app_id, { enabled: false, token_hash: null, key_expires_at: null, deleted_at: ctx.now });
+    return {};
+  }
+};

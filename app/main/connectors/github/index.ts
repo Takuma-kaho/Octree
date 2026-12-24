@@ -98,13 +98,14 @@ export function github(base = "https://api.github.com"): Connector {
         if (!selected(n.repository.full_name)) continue;
         const id = n.reason === "ci_activity" ? ciId(n) : noticeId(n);
         const include = r.feed === "all" || mine(n);
-        if (!include && !open.has(id)) continue;
+        if (!include && !r.every && !open.has(id)) continue;
         if (n.reason === "ci_activity" && include) {
           failures.set(id, [...(failures.get(id) ?? []), n]);
           continue;
         }
         if (id.includes("@")) {
           if (include) items.push(notice(n));
+          else if (r.every) items.push({ ...notice(n), aside: true });
           continue;
         }
         const result = await thread(api, a.account, id, n.subject.type === "PullRequest", n.reason).catch(
@@ -115,6 +116,7 @@ export function github(base = "https://api.github.com"): Connector {
         if (open.delete(id) && done) closed.push(id);
         if (!done && include && (r.feed === "all" || !["comment", "author"].includes(n.reason) || owner))
           items.push(item);
+        else if (!done && r.every) items.push({ ...item, aside: true });
       }
       const groups = [...failures.values()];
       for (let i = 0; i < groups.length; i += 5)

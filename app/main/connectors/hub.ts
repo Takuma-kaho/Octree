@@ -76,6 +76,17 @@ export function createHub(options: {
     expire(ctx, key);
     reviewWaiting(ctx);
   }
+  function conditions(key: string) {
+    return all(
+      db,
+      `SELECT a.id,coalesce(nullif(json_extract(a.match,'$.text'),''),a.text) condition
+      FROM automations a JOIN connectors c ON c.id=? WHERE c.agents_allowed AND a.enabled AND a.trigger='similar'
+      ORDER BY a.sort,a.rowid`,
+      key
+    )
+      .map((a) => ({ id: String(a.id), condition: String(a.condition) }))
+      .filter((a) => a.condition.trim());
+  }
   async function sync(key: string) {
     const version = versions.get(key);
     const c = required(
@@ -105,6 +116,9 @@ export function createHub(options: {
       // 長く止めていたあとは、たまった分を全部は入れず、つないだ直後と同じにする
       const recent = Number(c.checked_at) > clock() - 7 * 86400000;
       let cursor = recent && typeof c.cursor === "string" ? c.cursor : null;
+      const initial = !cursor;
+      const jobs = initial ? [] : conditions(key);
+      const every = jobs.length > 0;
       let wait = 0;
       const feed = Feed.parse(c.feed);
       while (feed !== "off") {
@@ -116,6 +130,7 @@ export function createHub(options: {
         ).map((r) => String(r.external_id));
         const page = await connector.fetch(auth, {
           cursor,
+          ...(every ? { every: true } : {}),
           feed,
           scopes: selected.length === scopes.length ? null : selected,
           since: clock() - 3 * 86400000,
@@ -124,20 +139,38 @@ export function createHub(options: {
         valid();
         wait = Math.max(wait, page.wait ?? 0);
         const items = page.items.filter(
-          (x) => x.messages.length && (x.messages.at(-1)?.mine || feed === "all" || !x.automatic)
+          (x) => x.messages.length && (every || x.messages.at(-1)?.mine || feed === "all" || !x.automatic)
         );
         for (let i = 0; i < items.length; i += 10) {
           valid();
           const batch = items.slice(i, i + 10);
           const requests = batch
-            .filter((x) => !x.automatic && c.agents_allowed && needsSort(db, key, service, x))
-            .map((incoming) => ({ key: incoming.id, connector_id: key, service, incoming }));
+            .filter(
+              (x) => (every || !x.automatic) && c.agents_allowed && needsSort(db, key, service, x, every)
+            )
+            .map((incoming) => ({
+              key: incoming.id,
+              connector_id: key,
+              service,
+              incoming,
+              automations: jobs
+            }));
           const results = requests.length
             ? await sorter.sort(requests).catch(() => new Map<string, Sorted>())
             : new Map<string, Sorted>();
+          // 仕分け中に止めたり条件を変えたりした作業には渡さない。
+          const currentJobs = every ? conditions(key) : [];
+          const allowed = new Set(
+            jobs
+              .filter((a) => currentJobs.some((b) => a.id === b.id && a.condition === b.condition))
+              .map((a) => a.id)
+          );
           for (const x of batch) {
             valid();
             let result = results.get(x.id) ?? null;
+            const matches = result?.automation_ids?.filter((id) => allowed.has(id)) ?? [];
+            if ((x.aside || (x.automatic && feed !== "all")) && !matches.length && !x.messages.at(-1)?.mine)
+              continue;
             // もう判断待ちに出ている会話には、返事の要らない1通も足す（下書きも作り直す）
             const listed = one(
               db,
@@ -145,10 +178,23 @@ export function createHub(options: {
               key,
               x.id
             );
-            if (listed && result?.need === "none") result = { ...result, need: "reply" };
+            if (
+              listed &&
+              result?.need === "none" &&
+              (!every || !matchRules(db, x, key, service, result).hide)
+            )
+              result = { ...result, need: "reply" };
             // 決まりで隠すものは、隠したものの一覧に残す
             const ruled = matchRules(db, x, key, service, result).hide;
-            if (!x.messages.at(-1)?.mine && !listed && !ruled && (x.automatic || result?.need === "none")) {
+            const handoff =
+              matches.length > 0 && !listed && !ruled && (x.aside || x.automatic || result?.need === "none");
+            if (
+              !handoff &&
+              !x.messages.at(-1)?.mine &&
+              !listed &&
+              !ruled &&
+              (x.automatic || result?.need === "none")
+            ) {
               if (feed !== "all") continue;
               result = {
                 need: "fyi",
@@ -160,7 +206,7 @@ export function createHub(options: {
                 rule_ids: result?.rule_ids ?? []
               };
             }
-            write((ctx) => intake(ctx, key, service, x, result));
+            write((ctx) => intake(ctx, key, service, x, result, matches, !!handoff));
           }
         }
         valid();
@@ -179,7 +225,8 @@ export function createHub(options: {
           );
         if (page.more && page.cursor === cursor) fail("busy");
         cursor = page.cursor;
-        write(() => run(db, "UPDATE sync_state SET cursor=? WHERE connector_id=?", cursor, key));
+        if (!initial || !page.more)
+          write(() => run(db, "UPDATE sync_state SET cursor=? WHERE connector_id=?", cursor, key));
         if (!page.more) break;
       }
       valid();
@@ -280,6 +327,7 @@ export function createHub(options: {
       `SELECT t.*,i.state FROM conversations t JOIN items i ON i.id=t.item_id JOIN connectors c ON c.id=t.connector_id
     WHERE c.service='gmail' AND c.state='connected' AND c.enabled AND c.archive_since IS NOT NULL AND t.external_id IS NOT NULL AND t.retry_at<=? AND i.deleted_at IS NULL
     AND ((i.state='done' AND i.state_changed_at>=c.archive_since AND i.state_changed_at<=? AND NOT t.archived) OR (i.state='needs_decision' AND t.archived))
+    AND (i.outcome IS NOT NULL OR i.state!='done' OR NOT EXISTS(SELECT 1 FROM arrivals WHERE item_id=i.id AND at=i.arrived_at))
     AND (t.archived OR EXISTS(SELECT 1 FROM decisions WHERE item_id=i.id AND undone_at IS NULL AND at>=i.arrived_at))
     AND NOT EXISTS(SELECT 1 FROM outbound WHERE item_id=i.id AND state IN ('waiting','sending'))`,
       now,

@@ -1,6 +1,7 @@
 // 試作品との既知の差分（アプリ側で意図して直す障害と、試作品にも共通する見回り課題）
 
 export type KnownDifferenceId =
+  | "outside-apps-and-arrivals"
   | "account-login-and-replies"
   | "live-voice"
   | "resume-after-limit"
@@ -39,6 +40,15 @@ export type KnownDifference = {
 };
 
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
+  {
+    id: "outside-apps-and-arrivals",
+    summary: "外のアプリの接続と依頼、メールや通知で始まる作業",
+    prototypeBehavior: "Cursor も設定を写す。似たものが来たときのタグを表示",
+    intendedAppBehavior:
+      "Cursor はボタンで開く。許可を直接聞き、依頼にアプリの印を出す。届いたメールや通知はタグの代わりにきっかけを1行で出す",
+    affectedScenes: ["settings-page-automations", "new-thread-menu-repeat"],
+    allowedSelectors: [".st-autorows .st-ds", ".nt-rep-menu [data-ntrepf='similar']"]
+  },
   {
     id: "account-login-and-replies",
     summary: "アプリの接続と対象の検索、Gmail のアーカイブ、返信先と取り消し期限を表示",

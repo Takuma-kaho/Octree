@@ -1,9 +1,8 @@
 import { createStatus } from "../engines/status";
-import { engines } from "../db/world";
+import { clientApps, engines } from "../db/world";
 import { refreshTimeZone } from "./automations";
 import { inputHash, receipt, record } from "../db/receipts";
 import type { OctreeEvent } from "@shared/events";
-import type { Prepared } from "../connectors/hub";
 import type { Language } from "@shared/model/settings";
 import { OPS, isOpName, type OpReply, type OpName } from "@shared/ops";
 import { openDatabase, id, json, one, transaction, run } from "../db";
@@ -13,7 +12,7 @@ import { reserveJob } from "./projects";
 import { seed } from "../demo/seed";
 import { publish } from "../events";
 import type { Review } from "../policy";
-import { services } from "./services";
+import { services, type Prepared } from "./services";
 import { handlers, register, type RuntimeOptions, type ImmediateOp, type DemoImmediateOp } from "./registry";
 import { changed, fail, Failure, getItem, touchRecent, type Context } from "./context";
 import { fakeSender, processOne, restartGrace, type Sender } from "./outbox";
@@ -237,13 +236,26 @@ export function createBackend(options: Options = {}) {
           .finally(() => result.cleanup())
           .catch(operationError);
       }
-      const { hub } = services(db);
-      if (hub) {
+      const { hub, servers } = services(db);
+      if (hub || servers) {
         const checked = check();
         if ("cached" in checked) return { ok: true, value: checked.cached };
-        const waiting = hub.prepare(name, input);
+        const waiting = hub?.prepare(name, input) ?? servers?.prepare(name, input);
         // 待つあいだに変わっていることがあるので、書く前に権限と重複をもう一度確かめる
-        if (waiting) return waiting.then((prepared) => execute(prepared)).catch(operationError);
+        if (waiting)
+          return waiting
+            .then((prepared: Prepared) => {
+              // 鍵の保存まで終わってからブラウザに結果を返す。
+              let ok = false;
+              try {
+                const reply = execute(prepared);
+                ok = reply.ok;
+                return reply;
+              } finally {
+                prepared.mcp?.finish?.(ok);
+              }
+            })
+            .catch(operationError);
       }
       if (name !== "choose_folder" && name !== "export_data") return execute();
       // 選択を待つ間も送信と取り消しを進める。選択後は権限と重複をもう一度確かめる。
@@ -264,6 +276,17 @@ export function createBackend(options: Options = {}) {
     }
   }
   function tick() {
+    const now = clock();
+    if (
+      services(db).live &&
+      run(
+        db,
+        "UPDATE client_apps SET deleted_at=?,enabled=0,key_expires_at=NULL WHERE deleted_at IS NULL AND connected_at IS NULL AND key_expires_at<=?",
+        now,
+        now
+      ).changes
+    )
+      publish([{ type: "world.changed", lists: { client_apps: clientApps(db) } }], emit);
     if (status && clock() >= nextReleaseCheck) {
       nextReleaseCheck = clock() + 86400000;
       void status.check().catch(() => {});

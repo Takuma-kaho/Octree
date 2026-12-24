@@ -5,7 +5,7 @@
 import type { Source } from "@shared/codes";
 import { blurActive, near, need, targetOf } from "../shell/dom";
 import { onKeys } from "../shell/front";
-import { sourceMark } from "../shell/sidebar-nav";
+import { sourceMark } from "../shell/item-source";
 import { appMark, APP_NAME } from "../shell/app-mark";
 import { esc, ic, IC, av, haltBtn } from "../shell/agent-ui";
 import { priBars, priMenu, PRI_NAME, type PriChoice } from "../shell/pri-menu";

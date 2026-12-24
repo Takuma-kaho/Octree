@@ -156,6 +156,11 @@ it("初回の期限、ラベル、分類、本人の別名の返信、アーカ�
   expect(first.items.map((i) => i.id)).toEqual(["15", "16", "17"]);
   expect(first.items[2]?.automatic).toBe(true);
   expect(first.closed).toEqual(["18"]);
+  const every = await connector.fetch(a, { ...request, every: true });
+  expect(every.items.map((x) => [x.id, x.aside])).toEqual([
+    ["15", undefined],
+    ["17", true]
+  ]);
   rows.push(row(6, "15", ["\\Sent"], "alias@example.org"));
   rows[3]!.labels.clear();
   const next = await connector.fetch(a, {

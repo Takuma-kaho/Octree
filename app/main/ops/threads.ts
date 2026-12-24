@@ -64,19 +64,39 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
   const files = job?.attachments ?? input.attachments;
   const first = files[0];
   const subject = text || (first && "name" in first ? (first.name.split(/[/\\]/).at(-1) ?? "") : "");
-  const title = live ? titleFrom(subject) : titleOf(subject);
+  const arrival =
+    job && caller.actor === "system" && live && job.repeat.kind === "similar"
+      ? required(
+          one(
+            db,
+            `SELECT q.item_id,m.author_name,i.title FROM arrivals q JOIN messages m ON m.id=q.message_id
+       JOIN items i ON i.id=q.item_id JOIN connectors c ON c.id=i.connector_id
+       WHERE q.id=? AND q.automation_id=? AND q.started_at IS NULL AND i.deleted_at IS NULL
+       AND c.enabled AND c.agents_allowed AND c.state='connected'`,
+            ctx.opId,
+            job.id
+          )
+        )
+      : null;
+  const title = arrival
+    ? titleFrom([arrival.author_name, arrival.title].filter(Boolean).join("："))
+    : live
+      ? titleFrom(subject)
+      : titleOf(subject);
   const match =
-    job && caller.actor === "system"
+    job && !live && caller.actor === "system"
       ? one(db, "SELECT item_id FROM demo_matches WHERE id=? AND automation_id=?", ctx.opId, job.id)
       : null;
-  const trust = match
-    ? "external_untrusted"
-    : weakest(callerTrust(caller), job?.first_item_id ? itemTrust(db, job.first_item_id) : "user");
+  if (arrival) update(db, "arrivals", ctx.opId, { started_at: now });
+  const trust =
+    arrival || match
+      ? "external_untrusted"
+      : weakest(callerTrust(caller), job?.first_item_id ? itemTrust(db, job.first_item_id) : "user");
   if (match) run(db, "DELETE FROM demo_matches WHERE id=?", ctx.opId);
   insert(db, "items", {
     id: key,
     origin: caller.actor === "other_app" ? "other_app" : caller.actor === "agent" ? "agent" : "user",
-    parent_item_id: match?.item_id ?? null,
+    parent_item_id: arrival?.item_id ?? match?.item_id ?? null,
     client_app_id: caller.actor === "other_app" ? caller.id : null,
     source: choice.engine,
     agent_id: config.agent_id,

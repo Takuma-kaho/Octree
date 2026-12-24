@@ -166,6 +166,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | MCPサーバーの状態 | `signed_in` / `needs_sign_in` / `local` / `off` | Signed in / Needs sign-in / Runs on this Mac / Turned off | サインイン中 / サインインが必要 / この Mac で動きます / 止めている |
 | ほかのアプリから使えるか（全体のスイッチ） | `true` / `false` | Let other apps use {本プロダクトの名前} | ほかのアプリから使う |
 | ほかのアプリの上限 | `view` / `suggest` / `work` | View only / Can suggest / Can work | 見るだけ / 提案まで / 作業まで |
+| 頼みごとの状態 | `waiting` / `decided` / `dismissed` / `expired` | （アプリに返す） | 判断待ち・取り消し期間中 / 選択・返信済み / 手動で完了・非表示 / 置き換え済み |
 | ほかのアプリの状態 | `waiting` / `asking` / `connected` / `paused` / `removed` | Waiting for {x}… / Wants to connect / Last used {x} / Paused / （一覧から消える） | ログインしに来るのを待っている / 許すのを待っている / つながっている / 止めている / 外した |
 | つなぎ方 | `cli_login` / `browser_login` / `app_password` / `api_key` | Use your {x} sign-in / Sign in with browser / App password / Your API key | 手元のログインを使う / ブラウザでログイン / アプリパスワード / 自分の API キー |
 
@@ -185,14 +186,14 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 
 | コード | 値 | 画面（英語） | 日本語 |
 |---|---|---|---|
-| きっかけ | `schedule` / `similar` | （時刻で出す）/ When something like it comes in | 決まった時刻 / 似たものが来たとき |
-| くり返し | `daily` / `weekdays` / `weekly` / `monthly` / `hourly` / `similar` | Every day / Weekdays / Every week / Every month / Every few hours / When something like it comes in | 毎日 / 平日 / 毎週 / 毎月 / 数時間おき / 似たものが来たとき |
+| きっかけ | `schedule` / `similar` | （時刻で出す）/ When mail or a notification arrives | 決まった時刻 / メールや通知が届いたとき |
+| くり返し | `daily` / `weekdays` / `weekly` / `monthly` / `hourly` / `similar` | Every day / Weekdays / Every week / Every month / Every few hours / When mail or a notification arrives | 毎日 / 平日 / 毎週 / 毎月 / 数時間おき / メールや通知が届いたとき |
 | 曜日（毎週のとき。いくつでも） | `mon` 〜 `sun` | Mon 〜 Sun | 月 〜 日 |
 | 日にち（毎月のとき） | `1` 〜 `28` / `last` | Day 1 〜 Day 28 / Last day | 1日 〜 28日 / 末日 |
 | 間隔（数時間おきのとき） | `1` / `2` / `3` / `6` / `12` | Every hour / Every {n} hours | 1時間おき / {n}時間おき |
 | 状態 | `on` / `off` | （スイッチ） | 動かす / 止める |
 
-- 時刻は 0:00〜23:30 の30分刻みで選ぶ（数時間おきと、似たものが来たときは時刻なし）。知らせない時間と朝のまとめも同じ
+- 時刻は 0:00〜23:30 の30分刻みで選ぶ（数時間おきと、メールや通知が届いたときは時刻なし）。知らせない時間と朝のまとめも同じ
 - 毎週の曜日は、最後の1つは外せない。7日すべてなら「毎日」、月〜金なら「平日」と出す
 - 動くと、新しいスレッドとして始まる。任せ方は自動の作業ごとに選ぶ
 - 新しいスレッドで「くり返す」を選んで送ると、すぐ1回目が動き、自動の作業に入る
@@ -292,13 +293,13 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 取り込みの状態 | `idle` | 待っている |
 | | `syncing` | 取り込んでいる |
 | | `backoff` | 失敗したので、間を空けてやり直す |
-| エラー | `not_connected` | つながっていない |
-| | `auth_expired` | 鍵の期限が切れた。接続を期限切れにして知らせる |
+| エラー | `not_connected` | つながっていない。MCP サーバーが動的登録に対応していない場合を含む |
+| | `auth_expired` | 鍵の期限が切れた。接続を期限切れにして知らせる。MCP サーバーへのサインインを断った場合も含む |
 | | `rate_limited` | 呼び出しの回数の上限を超えた。指定時刻まで待つ。指定がなければ30秒から倍にし、最大30分待つ |
 | | `agent_unavailable` | エージェントが使えない（入っていない、ログインしていない） |
 | | `usage_exhausted` | エンジンの契約の使える量を使い切った |
 | | `send_failed` | 相手のサービスが受け取らなかった。判断待ちに戻す |
-| | `timeout` | 時間内に答えが返ってこなかった |
+| | `timeout` | 時間内に答えが返ってこなかった。MCP サーバーへのサインインは10分で打ち切る |
 | | `duplicate` | 同じ操作がもう実行されている（二重に実行しない） |
 | | `not_allowed` | 受け付け口の鍵がない、無効、期限切れ |
 | | `paused` | そのアプリは止められている |

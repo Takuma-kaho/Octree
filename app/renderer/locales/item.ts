@@ -3,6 +3,7 @@
 import type { StringRow } from "./row";
 
 export const ITEM: readonly StringRow[] = [
+  ["Handed to an automation", "自動の作業に渡しました", "已交给自动化任务", "已交給自動化工作", "자동화 작업에 전달됨", "Se pasó a una automatización", "Encaminhado para uma automação", "Transmis à une automatisation", "An eine Automatisierung übergeben"],
   // よそで片づいたもの
   ["Replied in {x}", "{x} で返信ずみ", "已在 {x} 中回复", "已在 {x} 中回覆", "{x}에서 답장함", "Respondido en {x}", "Respondido no {x}", "Répondu dans {x}", "In {x} beantwortet"],
   ["Archived in {x}", "{x} でアーカイブずみ", "已在 {x} 中归档", "已在 {x} 中封存", "{x}에서 보관함", "Archivado en {x}", "Arquivado no {x}", "Archivé dans {x}", "In {x} archiviert"],
@@ -59,6 +60,7 @@ export const ITEM: readonly StringRow[] = [
   ["Chosen", "選択中", "已选择", "已選擇", "선택됨", "Elegido", "Escolhido", "Choisi", "Gewählt"],
   ["✓ Chosen", "✓ 選択中", "✓ 已选择", "✓ 已選擇", "✓ 선택됨", "✓ Elegido", "✓ Escolhido", "✓ Choisi", "✓ Gewählt"],
   ["Reply to {x}…", "{x} に返信…", "回复 {x}…", "回覆 {x}…", "{x}에게 답장…", "Responder a {x}…", "Responder a {x}…", "Répondre à {x}…", "{x} antworten …"],
+  ["Answered {x}", "{x} に答えました", "已回复 {x}", "已回覆 {x}", "{x}에 답했습니다", "Se respondió a {x}", "Resposta enviada a {x}", "Réponse envoyée à {x}", "Antwort an {x} gesendet"],
   ["Uses {x}", "参照：{x}", "参考：{x}", "參考：{x}", "참고: {x}", "Usa: {x}", "Usa: {x}", "Utilise : {x}", "Nutzt: {x}"],
   ["To {x}", "宛先：{x}", "收件人：{x}", "收件人：{x}", "받는 사람: {x}", "Para {x}", "Para {x}", "À {x}", "An {x}"],
   ["Drafted by {x}", "{x} が下書き", "由 {x} 起草", "由 {x} 草擬", "{x}가 작성한 초안", "Borrador de {x}", "Rascunho de {x}", "Brouillon de {x}", "Entwurf von {x}"],

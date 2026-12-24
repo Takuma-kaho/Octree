@@ -305,7 +305,8 @@ export async function launchAppSide({ moving = false }: SideOptions = {}): Promi
     }
   });
   // OS の選ぶ窓は、テストからは押せない。いつも同じ場所を選んだことにする
-  await electron.evaluate(({ dialog }, dir) => {
+  await electron.evaluate(({ clipboard, dialog }, dir) => {
+    clipboard.writeText = () => Promise.resolve();
     dialog.showOpenDialog = () =>
       Promise.resolve({ canceled: false, filePaths: ["/Users/demo/Developer/notes"] });
     dialog.showSaveDialog = () => Promise.resolve({ canceled: false, filePath: `${dir}/export.zip` });

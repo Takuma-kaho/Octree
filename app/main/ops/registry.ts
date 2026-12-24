@@ -5,10 +5,10 @@ import { demoEngine, type EnginePort } from "../demo/engine";
 import { askHandlers } from "./ask";
 import type { OctreeEvent } from "@shared/events";
 import type { OpReply, OpName } from "@shared/ops";
-import { all, update, type Db } from "../db";
+import { all, run, update, type Db } from "../db";
 import type { Identity } from "../db/access";
 import { githubDialogs } from "../git/dialogs";
-import { connectedGithub } from "../connectors/accounts";
+import { connectedGithub, delay } from "../connectors/accounts";
 import { demoDialogs, Storage, type Dialogs } from "../files/storage";
 import { install, type Operations } from "./services";
 import { handlers as inbox } from "./items";
@@ -22,6 +22,7 @@ import { publish } from "../events";
 import { createRuntime, type LiveOptions } from "../engines/runtime";
 import { deliver } from "../demo/driver";
 import { createHub } from "../connectors/hub";
+import { createServers } from "../mcp-servers";
 import { createSorter } from "../engines/sorter";
 
 export const handlers: Readonly<Record<string, Operations<OpName>[OpName]>> = {
@@ -53,6 +54,8 @@ export type DemoImmediateOp = Exclude<
 >;
 export type ImmediateOp = Exclude<
   DemoImmediateOp,
+  | "save_mcp"
+  | "sign_in_mcp"
   | "connect"
   | "reconnect"
   | "check_connector"
@@ -98,8 +101,12 @@ export function register(
           ...(options.emit ? { emit: options.emit } : {})
         })
       : null;
+  const servers = options.live
+    ? createServers({ db: core.db, clock, gateway: options.live.gateway, emit: options.emit })
+    : null;
   install(core.db, {
     hub,
+    servers,
     live: !!live || options.mode === "live",
     storage,
     secrets: options.live?.secrets,
@@ -115,11 +122,54 @@ export function register(
   });
   live?.recover();
   hub?.tick();
+  function startArrivals(now: number) {
+    const db = core.db;
+    run(
+      db,
+      `DELETE FROM arrivals WHERE started_at IS NULL AND EXISTS
+      (SELECT 1 FROM items i WHERE i.id=arrivals.item_id AND i.deleted_at IS NOT NULL)`
+    );
+    const waiting = all(
+      db,
+      `SELECT q.* FROM arrivals q JOIN automations a ON a.id=q.automation_id
+      JOIN items i ON i.id=q.item_id JOIN connectors c ON c.id=i.connector_id
+      WHERE q.started_at IS NULL AND q.retry_at<=? AND a.enabled AND a.trigger='similar'
+      AND c.enabled AND c.agents_allowed AND c.state='connected'
+      ORDER BY q.at,q.rowid`,
+      now
+    );
+    if (!waiting.length) return;
+    const counts = new Map<string, number>();
+    let total = 0;
+    for (const row of all(
+      db,
+      "SELECT automation_id,count(*) n FROM arrivals WHERE started_at>? GROUP BY automation_id",
+      now - 3600000
+    )) {
+      counts.set(String(row.automation_id), Number(row.n));
+      total += Number(row.n);
+    }
+    for (const row of waiting) {
+      if (total >= 30) break;
+      const automation_id = String(row.automation_id);
+      const count = counts.get(automation_id) ?? 0;
+      if (count >= 10) continue;
+      const reply = api.call("run_automation", { automation_id }, { actor: "system" }, String(row.id));
+      if (reply.ok) {
+        counts.set(automation_id, count + 1);
+        total++;
+      } else {
+        const attempts = Number(row.attempts);
+        update(db, "arrivals", String(row.id), { attempts: attempts + 1, retry_at: now + delay(attempts) });
+      }
+    }
+  }
   let checkAt = 0;
   const tick = () => {
     core.tick();
     const now = clock();
     if (live) {
+      startArrivals(now);
       live.tick();
       hub?.tick();
     } else deliver(core.db, now, options.emit);
@@ -146,6 +196,7 @@ export function register(
       }
     if (now < checkAt) return;
     checkAt = now + 60000;
+    servers?.check(true);
     if (refreshTimeZone(core.db, now))
       publish([{ type: "world.changed", lists: { automations: automations(core.db) } }], options.emit);
     for (const row of all(core.db, "SELECT id FROM automations WHERE enabled AND next_run_at<=?", now)) {
@@ -164,7 +215,7 @@ export function register(
       if (live)
         return core
           .drain()
-          .then(() => hub?.close())
+          .then(() => Promise.allSettled([hub?.close(), servers?.close()]))
           .then(() => live.close())
           .finally(finish);
       finish();

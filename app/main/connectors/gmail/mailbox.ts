@@ -93,7 +93,7 @@ export async function mailbox(client: Client, email: string) {
       ])
     );
   }
-  async function load(groups: Map<string, Row[]>, selected: string[], filter: boolean) {
+  async function load(groups: Map<string, Row[]>, selected: string[], filter: boolean, every = false) {
     const wanted = [...groups]
       .map(([id, rows]) => ({ id, scope: scopeOf(rows, selected), rows: rows.slice(-30) }))
       .filter((g) => !filter || g.scope);
@@ -129,8 +129,12 @@ export async function mailbox(client: Client, email: string) {
       }
     }
     const items: Incoming[] = [];
-    for (const g of wanted)
-      items.push(await conversation(email, g.id, g.scope, g.rows, categories.has(g.id)));
+    for (const g of wanted) {
+      const category = categories.has(g.id);
+      const item = await conversation(email, g.id, g.scope, g.rows, category);
+      if (every && category) item.aside = true;
+      items.push(item);
+    }
     return items;
   }
   const allScopes = scopes.map((s) => s.id);
@@ -179,7 +183,12 @@ export async function mailbox(client: Client, email: string) {
         delete mark.since;
       }
       const groups = await threads([...new Set([...ids, ...request.open])]);
-      const items = await load(new Map([...groups].filter(([id]) => ids.has(id))), selected, true);
+      const items = await load(
+        new Map([...groups].filter(([id]) => ids.has(id))),
+        selected,
+        true,
+        request.every
+      );
       const closed = request.open.filter((id) => {
         const rows = groups.get(id) ?? [];
         const last = rows.at(-1);

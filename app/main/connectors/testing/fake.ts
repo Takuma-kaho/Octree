@@ -17,11 +17,11 @@ export function fakeConnector(account = "me@example.com", scopes: Scope[] = []) 
   const connector: Connector = {
     connect: (fields) => reply(() => ({ account, credential: fields, scopes })),
     scopes: () => reply(() => scopes),
-    fetch: (_account, { cursor, since, open }) =>
+    fetch: (_account, { cursor, since, open, every }) =>
       reply((): Fetched => {
         const items = waiting.splice(0, 50).filter((x) => cursor || x.messages.some((m) => m.at >= since));
         return {
-          items,
+          items: items.filter((x) => every || !x.aside),
           cursor: String(Number(cursor ?? 0) + items.length),
           more: waiting.length > 0,
           closed: closed.splice(0).filter((id) => open.includes(id)),

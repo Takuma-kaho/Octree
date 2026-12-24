@@ -52,6 +52,7 @@ it("reads selected threads and DMs without search and skips foreign files", asyn
     text: "hello",
     files: [{ url_private: "https://files.slack.com.example.org/foo", size: 1 }]
   };
+  const other = { ts: "4.1", user: "U2", text: "news" };
   const first = { ts: "1.1", user: "U2", text: "<@U1> <#C1|release> &amp; <https://test.org|go>。next" };
   const calls: string[] = [];
   const api = slack(
@@ -74,8 +75,9 @@ it("reads selected threads and DMs without search and skips foreign files", asyn
         case "search.messages":
           return { ok: false, error: "missing_scope" };
         case "conversations.history":
-          return { ok: true, messages: q.get("channel") === "D1" ? [dm] : [first] };
+          return { ok: true, messages: q.get("channel") === "D1" ? [dm] : [first, other] };
         case "conversations.replies":
+          if (q.get("ts") === other.ts) return { ok: true, messages: [other] };
           return { ok: true, messages: [first, { ts: "2", user: "U1", text: "ok" }] };
       }
     })
@@ -94,6 +96,15 @@ it("reads selected threads and DMs without search and skips foreign files", asyn
   expect(r.items.map((i) => i.id)).toEqual(["C1:1.1", "D1:dm"]);
   expect(r.items[0]?.title).toBe("@me #release & go (https://test.org)。");
   expect(r.items[1]?.reply?.to).toEqual([{ address: "U2", name: "you" }]);
+  const every = await api.fetch(account, {
+    feed: "mentions",
+    scopes: ["C1"],
+    since: 0,
+    cursor: null,
+    open: [],
+    every: true
+  });
+  expect(every.items.filter((x) => x.aside).map((x) => x.id)).toEqual(["C1:4.1"]);
   expect(calls).not.toContain("conversations.history:C2");
   expect(calls.filter((x) => x.startsWith("users.info"))).toHaveLength(2);
 });

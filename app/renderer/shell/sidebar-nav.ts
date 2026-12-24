@@ -1,10 +1,8 @@
 // サイドバーの並び：Inbox → Projects → Recent → Settings
 // 件数・プロジェクト・最近の案件は store から出す
-import type { Source } from "@shared/codes";
-import { SOURCES } from "../data/labels";
+import { itemSource } from "./item-source";
 import { store } from "../store";
 import { projMark } from "./project-mark";
-import { logo } from "./brand";
 import { esc, near, need, oneOf } from "./dom";
 import { repaint } from "./paint";
 
@@ -26,9 +24,6 @@ function writeFolded(set: Set<string>): void {
     // 保存できなくても、いまの画面の操作は続ける
   }
 }
-
-export const sourceMark = (key: Source): string =>
-  `<span class="src src-${key}" role="img" aria-label="${esc(SOURCES[key].name)}">${logo(key)}</span>`;
 
 // onSelect({ type: "inbox" | "project" | "item" | "settings", id })
 // onAddProject()：Projects の + で足す
@@ -86,7 +81,7 @@ export function initSidebarNav({
         .filter((x) => x.state !== "hidden")
         .map(
           (x) =>
-            `<button type="button" class="side-row" data-nav="item" data-id="${esc(x.id)}">${sourceMark(x.source)}<span class="side-name" translate="no">${esc(x.title)}</span></button>`
+            `<button type="button" class="side-row" data-nav="item" data-id="${esc(x.id)}">${itemSource(x).mark}<span class="side-name" translate="no">${esc(x.title)}</span></button>`
         )
         .join("")
     );

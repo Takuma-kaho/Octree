@@ -60,23 +60,39 @@ export function commandLine(line: string) {
   if (quote || !args[0]) fail("invalid_request");
   return args;
 }
+export function safeUrl(address: string) {
+  if (!URL.canParse(address)) fail("invalid_request");
+  const url = new URL(address);
+  if (
+    url.username ||
+    url.password ||
+    url.hash ||
+    (url.protocol !== "https:" &&
+      !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname)))
+  )
+    fail("invalid_request");
+  return url;
+}
+// 鍵を付けないなら、https でなくてもよい（家や会社の中のサーバー）。そのときは true
+export function plainUrl(address: string, secret: boolean) {
+  if (!URL.canParse(address)) fail("invalid_request");
+  const url = new URL(address);
+  if (url.search || url.username || url.password || url.hash) fail("invalid_request");
+  if (!secret && url.protocol === "http:" && !["localhost", "127.0.0.1"].includes(url.hostname)) return true;
+  safeUrl(address);
+  return false;
+}
 export function configureMcp(
   db: Db,
   store: Secrets | undefined,
   key: string,
   address: string,
   local: boolean,
-  secret: string | null
+  secret: string | null,
+  kind: "key" | "oauth" = "key"
 ) {
-  const old = one(db, "SELECT url,secret_ref FROM mcp_servers WHERE id=?", key);
-  if (!local) {
-    if (!URL.canParse(address)) fail("invalid_request");
-    const url = new URL(address);
-    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.search || url.hash)
-      fail("invalid_request");
-    if (secret && url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
-      fail("invalid_request");
-  }
+  const old = one(db, "SELECT url,secret_ref,auth FROM mcp_servers WHERE id=?", key);
+  if (!local) plainUrl(address, !!secret);
   const previous = typeof old?.secret_ref === "string" ? old.secret_ref : null;
   let ref = !local && old?.url === address ? previous : null;
   if (secret) {
@@ -89,7 +105,11 @@ export function configureMcp(
     ref = fresh;
   }
   if (previous && previous !== ref) forget(db, store, previous);
-  return { command: local ? commandLine(address) : null, secret_ref: ref };
+  return {
+    command: local ? commandLine(address) : null,
+    secret_ref: ref,
+    auth: secret ? kind : ref ? (old?.auth ?? "key") : null
+  };
 }
 export function forget(db: Db, store: Secrets | undefined, ref: string) {
   afterTransaction(db, (ok) => {

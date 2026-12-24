@@ -4,6 +4,8 @@ import { createEngineHost } from "./engines/host";
 import type { EngineHost, Gateway } from "./engines/types";
 import { createWorkspaces } from "./git";
 import { openGateway } from "./mcp";
+import { appRoutes } from "./mcp/apps";
+import { services } from "./ops/services";
 import { openOutside } from "./connectors";
 import type { Outside } from "./connectors/types";
 
@@ -39,8 +41,21 @@ export async function openLive(
   opened = await openGateway({
     db: backend.db,
     call: (name, raw, identity) => backend.call(name, raw, identity),
-    port
+    port,
+    clock: options.clock,
+    emit: options.emit,
+    routes: [
+      ...appRoutes({
+        db: backend.db,
+        secrets,
+        clock: options.clock ?? Date.now,
+        call: (name, raw, identity) => backend.call(name, raw, identity)
+      }),
+      ...(services(backend.db).servers?.routes ?? [])
+    ]
   });
+  services(backend.db).servers?.check();
+  services(backend.db).endpoint = opened.url;
   const check = async () => {
     await backend.call("check_engines", {});
   };

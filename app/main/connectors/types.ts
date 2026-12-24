@@ -66,6 +66,8 @@ export interface Incoming {
   messages: IncomingMessage[];
   // 返せないもの（失敗した CI など）は null
   reply: ReplyTo | null;
+  // 「入れるもの」の設定の外のもの（every で頼んだときだけ）。自動の作業のきっかけにだけ使う
+  aside?: boolean;
   // PR の差分
   change: Extract<ArtifactContent, { kind: "code_change" }> | null;
 }
@@ -76,6 +78,8 @@ export interface FetchRequest {
   // 前に返したもの。はじめは null で、そのときは since より新しいものだけ
   cursor: string | null;
   since: number;
+  // 設定の外のものも、aside を付けて返す
+  every?: boolean;
   // まだ片づいていない会話。よそで片づいたか（本人が返した、アーカイブした）を調べる
   open: string[];
 }
@@ -160,6 +164,7 @@ export class RateLimited extends Failure {
 
 // 仕分け（engines/sorter）。取り込んだ会話を、エンジンに読ませて分ける
 export interface SortRequest {
+  automations?: { id: string; condition: string }[];
   connector_id?: string;
   // 呼ぶ側が決めた目印。答えを結び付けるため
   key: string;
@@ -180,6 +185,8 @@ export interface Sorted {
   routine: boolean;
   // 当たった決まり
   rule_ids: string[];
+  // 条件に当てはまった自動の作業
+  automation_ids?: string[];
 }
 export interface Sorter {
   // 答えが出なかったものは入れない。呼ぶ側は、仕分けなしで並べる

@@ -107,6 +107,8 @@ it("polls conditionally, filters CI and parses just the first hunk", async () =>
   const request = { feed: "mine" as const, open: [], cursor: null, since: 0, scopes: null };
   const r = await api.fetch(a, request);
   expect(r.wait).toBe(90000);
+  const every = await api.fetch(a, { ...request, every: true });
+  expect(every.items.filter((x) => x.aside).map((x) => x.title)).toEqual(["passed"]);
   expect(r.items.map((i) => i.id)).toEqual(["org/repo#5", "org/repo@failed"]);
   expect(r.items[1]).toMatchObject({ reply: null, automatic: false, kind: "ci" });
   expect(ArtifactContent.parse(r.items[0]?.change)).toMatchObject({

@@ -19,6 +19,8 @@ export const ItemSummary = z.object({
   state: C.ItemState,
   origin: C.ItemOrigin,
   source: C.Source,
+  // ほかのアプリの頼みごと。一覧と案件には、source ではなくこの印と名前を出す
+  app: z.object({ kind: C.AppKind, name: z.string() }).nullable().default(null),
   connector_id: z.string().nullable(),
   sender: z.string().nullable(),
   title: z.string(),
@@ -236,6 +238,17 @@ export const ItemDetail = z.object({
   run: Run.nullable(),
   // 自動の作業で始まったとき、または始めるときにくり返しを付けたとき
   automation_id: z.string().nullable(),
+  // 届いたものがきっかけで始まったとき、その案件
+  trigger: z
+    .object({
+      item_id: z.string(),
+      source: C.Source,
+      sender: z.string().nullable(),
+      title: z.string(),
+      at: Time
+    })
+    .nullable()
+    .default(null),
   pins: z.array(Pin),
   ask: z.object({
     // 相談役が読むものと、すぐ聞ける質問

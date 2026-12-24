@@ -1,4 +1,5 @@
 import { routine } from "./migrations/015-routine";
+import { outside } from "./migrations/016-outside";
 import { autoResume } from "./migrations/013-auto-resume";
 import { connections } from "./migrations/014-connections";
 import { consultation } from "./migrations/011-consultation";
@@ -83,7 +84,8 @@ export function openDatabase(
     scratch,
     autoResume,
     connections,
-    routine
+    routine,
+    outside
   ]
 ): Db {
   const existing = path !== ":memory:" && existsSync(path) && statSync(path).size > 0;

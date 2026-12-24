@@ -25,7 +25,12 @@ export async function launch(dataDir: string): Promise<ElectronApplication> {
   });
   await closeWithTests(app);
   // OS の選ぶ窓は、テストからは閉じられない。出さずに、やめたことにする（選ぶテストは、自分で差し替える）
-  await app.evaluate(({ dialog }) => {
+  await app.evaluate(({ clipboard, dialog }) => {
+    // 使っている人のクリップボードには触らない。写したものは copied で見る
+    clipboard.writeText = (text) => {
+      (globalThis as { octreeCopied?: string }).octreeCopied = text;
+      return Promise.resolve();
+    };
     dialog.showOpenDialog = () => Promise.resolve({ canceled: true, filePaths: [] });
     dialog.showSaveDialog = () => Promise.resolve({ canceled: true, filePath: "" });
   });
@@ -67,6 +72,10 @@ export const called = (app: ElectronApplication, op: string): Promise<number> =>
         .length,
     op
   );
+
+// 最後に写した文
+export const copied = (app: ElectronApplication): Promise<string | undefined> =>
+  app.evaluate(() => (globalThis as { octreeCopied?: string }).octreeCopied);
 
 export type Detail = {
   item: { id: string; state: string; connector_id: string | null; unread: boolean };

@@ -689,3 +689,11 @@ button.pane-chip svg { width: 13px; height: 13px; fill: none; stroke: currentCol
 .itm-cc button:enabled:hover { background: var(--hover); }
 .itm-cc button[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
 .itm-replywrap .itm-cc { max-height: 20vh; overflow: auto; padding: 0 0 6px; }
+.itm-av.app .src-cursor .logo { width: 18px; height: 18px; }
+
+.itm-trigger { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 12px; padding: 9px 12px; border-radius: 10px; background: var(--hover); color: var(--muted); font-size: 14px; text-align: left; }
+.itm-trigger:hover { background: var(--selected); }
+.itm-trigger b, .itm-trigger .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.itm-trigger b { flex: none; max-width: 32%; color: var(--fg); font-weight: 600; }
+.itm-trigger .tx { flex: 1; }
+.itm-trigger > :last-child { flex: none; white-space: nowrap; }

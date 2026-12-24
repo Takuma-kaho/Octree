@@ -196,6 +196,7 @@
 
 | 表 | 項目 |
 |---|---|
+| `arrivals` | `id`（開始操作のID）、`automation_id`・`message_id`（組で一意）、`item_id`（元の案件）、`at`（到着日時）、`started_at`（未開始は空、開始後は上限の集計に使う）、`attempts`、`retry_at` |
 | `automations` | `id`、`text`、`trigger`（`schedule`・`similar`）、`repeat`（コード定義書 10章）、`days`（json：曜日）、`date`（`1`〜`28`・`last`）、`every`（時間）、`time`（30分刻み）、`match`（json：似たものの条件）、`mode`、`model`・`effort`・`speed`・`permission`（`runs` と同じ）、`files`（json：付けたもの）、`project_id`、`no_project`（明示したプロジェクトなし）、`enabled`（bool）、`last_run_at`、`next_run_at`、`first_item_id` |
 | `rules` | `id`、`kind`、`source`、`text`（人が読む文）、`condition`（json：機械が読む条件）、`effect`（json：隠す、優先度、おすすめ）、`state`、`hits`、`last_hit_at`、`origin_item_id`、`created_at` |
 | `logs` | `id`、`actor`、`op`、`target_kind`、`target_id`、`diff`（json：要るものだけ）、`at` |
