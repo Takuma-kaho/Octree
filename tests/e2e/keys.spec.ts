@@ -441,7 +441,9 @@ test("相談の止めるボタンには、キーを出さない", async ({ page 
   await page.keyboard.press("a");
   await page.keyboard.type("どこが変わる？");
   await page.keyboard.press("Enter");
-  await expect(page.locator("[data-ak-halt]")).toHaveAttribute("title", "止める");
+  const halt = page.locator("[data-ak-halt]");
+  await expect(halt).toHaveAttribute("aria-label", "止める");
+  expect(await halt.getAttribute("data-tip")).toBeNull();
 });
 
 test("押したボタンが消えたら、続けて押した ↵ は後ろの画面に届かない", async ({ page, dataDir }) => {
