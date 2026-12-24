@@ -26,8 +26,10 @@ export const meadow: Scene = {
         const height = y / H,
           i = y * W + x,
           distance = Math.hypot(((side + 0.29) * scale) / H, height - 0.15);
-        let tone = sky(height * 11 + 0.9 - 0.65 * side + 1.4 * Math.exp(-distance * 13));
-        if (distance < 0.034) tone = 38;
+        // 日と月は、ふちを空に溶かし、まわりを明るくにじませる
+        const halo = 1.4 * Math.exp(-distance * 13) + 3.4 * Math.exp(-Math.max(0, distance - 0.028) * 34);
+        let tone = sky(height * 11 + 0.9 - 0.65 * side + halo);
+        if (distance < 0.031 + 0.003 * rand()) tone = 38;
         if (height >= peak)
           tone = mountain(2.45 + (height - peak) * 12 + fbm(side * 24 + height * 15, height * 12) * 1.45);
         if (height >= spur)
