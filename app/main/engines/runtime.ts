@@ -1,3 +1,4 @@
+import { copyCleanup } from "./copies";
 import { checkScratch } from "../files/scratch";
 import { consultations } from "./runtime-ask";
 import { isAbsolute, basename } from "node:path";
@@ -116,7 +117,14 @@ export function createRuntime(
     const e = t.permissions.shift();
     if (e) t.waiting = { key: permission(ctx, t.stream, e), token: e.permission_id };
   }
-  const asks = consultations(db, host, workspaces, write, reason);
+  const cleanup = copyCleanup(
+    db,
+    workspaces,
+    clock,
+    (key) =>
+      closed || sessions.has(key) || jobs.has(key) || turns.has(key) || stopping.has(key) || asks.busy()
+  );
+  const asks = consultations(db, host, workspaces, write, reason, (path) => cleanup.wait(path));
   function receive(key: string, e: EngineEvent) {
     if (closed || asks.receive(key, e)) return;
     const row = one(db, "SELECT state FROM runs WHERE id=?", key);
@@ -307,6 +315,9 @@ export function createRuntime(
             changed(ctx, p.item_id, true);
           });
         }
+        const waiting = cleanup.wait(one(db, "SELECT copy_path FROM runs WHERE id=?", key)?.copy_path);
+        if (waiting) await waiting;
+        if (!valid()) return;
         const saved = required(
           one(
             db,
@@ -322,19 +333,29 @@ export function createRuntime(
         if (!saved.folder) throw Error();
         let cwd = await workspaces.resolve(String(saved.folder));
         if (!valid()) return;
+        let rebuilt = false;
         if (typeof saved.copy_path === "string") {
           if (isAbsolute(saved.copy_path)) {
             folder = saved.copy_path;
             projectFolder = false;
-            cwd = await workspaces.resolve(saved.copy_path);
-          } else {
+            try {
+              cwd = await workspaces.resolve(saved.copy_path);
+            } catch (error) {
+              if (!(await workspaces.copyMissing?.(saved.copy_path))) throw error;
+              rebuilt = true;
+            }
+          }
+          if (rebuilt || !isAbsolute(saved.copy_path)) {
+            rebuilt ||= saved.copy_path.startsWith("rebuild/");
+            const copyKey = rebuilt ? id("copy") : basename(saved.copy_path);
             let copy = null;
             try {
-              copy = await workspaces.createCopy(cwd, basename(saved.copy_path));
+              copy = await workspaces.createCopy(cwd, copyKey);
             } catch {
               /* コピーを作れないときは元のフォルダを使う。 */
             }
             if (!valid()) return;
+            if (rebuilt && !copy) throw Error("folder");
             update(db, "runs", key, { copy_path: copy?.path ?? null });
             if (copy) cwd = copy.path;
             write((ctx) => changed(ctx, p.item_id, true));
@@ -368,6 +389,11 @@ export function createRuntime(
         if (!permitted(db, p, choice)) throw Error();
 
         const input = parts(db, p);
+        if (rebuilt)
+          input.unshift({
+            type: "text",
+            text: "The working copy was recreated from the current project folder, so recheck its contents before continuing."
+          });
         const stream = new Stream(key, p.item_id, choice, cwd);
         stream.since = Number(one(db, "SELECT coalesce(max(seq),0) n FROM run_events")?.n);
         turns.set(key, { stream, permissions: [], records: [], flushed: clock() });
@@ -481,6 +507,7 @@ export function createRuntime(
         if (!one(db, "SELECT 1 FROM runs WHERE id=?", key)) void stop(key);
         else if (!turns.has(key) && !jobs.has(key) && clock() - session.idle >= 600000) void stop(key, false);
       }
+      cleanup.tick();
       for (const row of transaction(db, claim)) {
         const key = String(row.run_id);
         jobs.set(
@@ -492,6 +519,7 @@ export function createRuntime(
     async close() {
       closed = true;
       unlisten();
+      await cleanup.close();
       await asks.close();
       write((ctx) => {
         for (const t of turns.values()) flush(ctx, t, true);

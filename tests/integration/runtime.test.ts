@@ -891,3 +891,28 @@ it("本人が変更したら次の判断依頼でも上書きしない", async (
   expect(ask("b").ok).toBe(true);
   expect(t.detail().item.priority).toBe("low");
 });
+
+it("完了から10分と会話の終了を待ち、返信時は最新の場所から作り直す", async () => {
+  const b = fixture(),
+    t = b.start({ mode: "background" });
+  const removed: string[] = [];
+  b.live.workspaces.removeCopy = (path, unused) => {
+    expect(unused?.()).toBe(true);
+    removed.push(path);
+    return Promise.resolve(true);
+  };
+  await b.tick();
+  t.emit(done);
+  await b.tick(599999);
+  expect(removed).toEqual([]);
+  await b.tick(1);
+  expect(b.closed).toContain(t.id);
+  await b.tick(60000);
+  expect(removed).toEqual(["/copy"]);
+  b.live.workspaces.createCopy = (folder) => Promise.resolve({ path: folder + "/fresh", branch: "tmp" });
+  b.call("reply_thread", { ...t.key, body: "続き", choice, attachments: [] });
+  await b.tick();
+  expect(b.opens.at(-1)?.cwd).toBe("~/Developer/kissa-minato/fresh");
+  const first = b.prompts.at(-1)?.[0];
+  expect(first?.type === "text" && first.text).toContain("recreated");
+});
