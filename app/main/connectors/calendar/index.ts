@@ -10,6 +10,7 @@ import {
   invited,
   link,
   midnight,
+  plain,
   schedule,
   self,
   slot,
@@ -120,7 +121,7 @@ export function calendar(screen: Screen, base?: string, clock = Date.now): Conne
         id: s.raw.id,
         title: title(s),
         from: s.raw.organizer?.displayName || s.raw.organizer?.email || s.calendar.name,
-        excerpt: [range(s), s.raw.location, s.raw.description].filter(Boolean).join("\n"),
+        excerpt: [range(s), s.raw.location, plain(s.raw.description)].filter(Boolean).join("\n"),
         at: s.start,
         url: link(s.raw)
       }));

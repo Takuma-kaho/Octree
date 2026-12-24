@@ -73,6 +73,18 @@ export async function schedule(
   }
   return rows.sort((a, b) => a.start - b.start);
 }
+// 説明は、HTML で書かれていることがある
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", nbsp: " " };
+export function plain(text = "") {
+  return text
+    .replace(/<br\s*\/?>|<\/(?:p|div|li|ul|ol|h\d)>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "・")
+    .replace(/<\/?[a-z][^>]*>/gi, "")
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (all, name: string) => ENTITIES[name] ?? all)
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
 const intersects = (a: Span, b: Span) => a.start < b.end && a.end > b.start;
 const busy = (s: Slot) => self(s.raw)?.responseStatus !== "declined" && s.raw.transparency !== "transparent";
 export function day(s: Slot, rows: Slot[]) {
@@ -122,7 +134,7 @@ export function incoming(
   const address = e.organizer?.email ?? "";
   const from = { address, name: e.organizer?.displayName || address || calendar.name };
   const location = place(e);
-  const body = [location, e.description].filter(Boolean).join("\n");
+  const body = [location, plain(e.description)].filter(Boolean).join("\n");
   return {
     id,
     scope: calendar.id,

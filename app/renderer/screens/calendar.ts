@@ -32,7 +32,13 @@ function columns(blocks: Block[], from: number, to: number) {
   });
 }
 
-export function calendarHtml(e: EventInfo, title: string, body: string): string {
+// about：説明の見せ方（長いものは、たたむ）
+export function calendarHtml(
+  e: EventInfo,
+  title: string,
+  body: string,
+  about = (text: string) => `<p class="itm-p" translate="no">${esc(text)}</p>`
+): string {
   const lang = currentLang();
   const date = new Intl.DateTimeFormat(lang, { month: "short", day: "numeric", weekday: "short" });
   const clock = new Intl.DateTimeFormat(lang, { hour: "numeric", minute: "2-digit" });
@@ -100,7 +106,7 @@ export function calendarHtml(e: EventInfo, title: string, body: string): string 
     .join("\n")
     .trim();
   const guests = t(e.guests === 1 ? "1 other" : e.guests + " others");
-  return `<p class="itm-p" translate="no">${e.place ? esc(e.place) + " · " : ""}${esc(guests)}</p>${description ? `<p class="itm-p" translate="no">${esc(description)}</p>` : ""}
+  return `<p class="itm-p" translate="no">${e.place ? esc(e.place) + " · " : ""}${esc(guests)}</p>
  <div class="itm-art itm-calendar" translate="no"><div class="itm-art-h"><b>${esc(day(e.start))}</b><span class="r">${e.cancelled ? "" : change}${notes.map((note) => `<span>${esc(note)}</span>`).join(" · ")}</span></div>
- <div role="img" aria-label="${esc(label || title + " " + notes.join(" · "))}">${all ? `<div class="itm-allday">${all}</div>` : ""}<div class="itm-hours" style="height:${height}px">${ticks}${slots}</div></div></div>`;
+ <div role="img" aria-label="${esc(label || title + " " + notes.join(" · "))}">${all ? `<div class="itm-allday">${all}</div>` : ""}<div class="itm-hours" style="height:${height}px">${ticks}${slots}</div></div></div>${description ? about(description) : ""}`;
 }
