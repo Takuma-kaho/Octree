@@ -75,7 +75,7 @@ export function composerHtml(o: ComposerOptions): string {
       ${o.tray}
       <div class="ak-comp${o.rec ? " is-rec" : ""}" data-ak-comp>
         ${refs.length ? `<div class="ak-attrow">${refs.map((r, i) => refHtml(r, i, o.unrefAttr)).join("")}</div>` : ""}
-        <textarea ${o.input} rows="1" placeholder="${esc(o.rec ? "Listening…" : o.placeholder)}"${o.aria ? ` aria-label="${esc(o.aria)}"` : ""}>${esc(text)}</textarea>
+        <textarea translate="no" ${o.input} rows="1" placeholder="${esc(o.rec ? "Listening…" : o.placeholder)}"${o.aria ? ` aria-label="${esc(o.aria)}"` : ""}>${esc(text)}</textarea>
         <div class="ak-tool">
           <button type="button" class="ak-tb${o.trayOn ? " is-on" : ""}" data-ak-attach aria-label="Add" title="Add">${IC.plus}</button>
           ${o.picker ? o.picker.trigHtml(o.modelOn) : ""}

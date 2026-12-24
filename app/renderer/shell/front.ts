@@ -63,11 +63,16 @@ export const front = (): Front => look().name;
 export const covered = (): boolean => OVER.some(([name]) => name === front());
 
 // 何かが手前に出たら、その場で1回だけ呼ぶ（話しているあいだだけ使う）。返ったものを呼ぶと、見張るのをやめる。
-// menus：画面の中のメニューも数えるか
-export function whenCovered(then: () => void, menus = true): () => void {
+// 設定内の録音は、その上にメニューや小窓が出たときに止める
+export function whenCovered(then: () => void, button: () => HTMLElement | null): () => void {
   const watch = new MutationObserver(() => {
-    const at = front();
-    if (at === "screen" || (at === "menu" && !menus)) return;
+    const { name, el } = look();
+    const mic = button();
+    if (
+      mic?.checkVisibility() &&
+      (name === "screen" || (name === "settings" && el?.id === "settings" && el.contains(mic)))
+    )
+      return;
     watch.disconnect();
     then();
   });

@@ -12,7 +12,7 @@
 import type { AskTurn, ItemDetail, ItemSummary } from "@shared/model/item";
 import { isRunning as isBusy, once, store } from "../store";
 import { captureSegs, playSegs } from "../shell/seg";
-import { HEARD } from "../data/labels";
+import { dictate, type Dictation } from "../shell/voice";
 import {
   modelLabel,
   ic,
@@ -33,7 +33,7 @@ import { attachTo } from "../shell/attach";
 import { draftBox, draftOf, setDraft } from "../shell/drafts";
 import { copyText, esc, fieldAt, hits, inputAt, near, need, targetOf } from "../shell/dom";
 import { failed } from "../shell/failure";
-import { frontOf, onKeys, whenCovered } from "../shell/front";
+import { frontOf, onKeys } from "../shell/front";
 import { fillField, keepFocus, paint, repaint, typed, whenTyped } from "../shell/paint";
 import { isSendKey } from "../shell/prefs";
 import { hold, isReading, press, type Box } from "../shell/send";
@@ -134,7 +134,7 @@ export function initAsk({
   let shownMenu: MenuKey = null;
   let opts: (PinRef | ArtRef)[] = [];
   const picker = createModelPicker(); // モデル・速さ・許可（新しいスレッドと同じ部品）
-  let rec: { hold: boolean; unwatch: () => void } | null = null; // 聞き取り中：{ hold }（スペースを押している間だけなら hold）
+  let rec: { hold: boolean; session: Dictation } | null = null; // 聞き取り中：{ hold }（スペースを押している間だけなら hold）
   let popin = false; // 聞き取った文が入った直後だけ、入力欄をふわっとさせる
   let thinkTimer = 0;
 
@@ -509,7 +509,7 @@ export function initAsk({
     // メニューと聞き取りは、押したときに閉じる。待ったあとに開いているものは、あとから開いたもの
     if (menu || rec) {
       menu = null;
-      dropRec();
+      rec?.session.keep();
       render();
     }
     const stay = here(look);
@@ -588,29 +588,29 @@ export function initAsk({
 
   // ---------- 聞き取り（入力欄の形は変えない） ----------
   function startRec({ hold = false }: { hold?: boolean } = {}): void {
-    if (rec || !item()) return;
-    // 検索などを重ねたら、その場でやめる。押しているあいだだけの録音は、メニューでもやめる
-    rec = { hold, unwatch: whenCovered(() => stopRec(false, false), hold) };
+    const x = item();
+    if (rec || !x) return;
     menu = null;
+    const session = dictate({ place: "ask", item_id: x.id }, field, (reason) => {
+      rec = null;
+      if (item()?.id !== x.id || !isShown()) return;
+      popin = reason === "done";
+      whenTyped(() => render(reason !== "done"));
+      if (reason === "done") focus();
+    });
+    rec = { hold, session };
     render();
   }
   function dropRec(): void {
-    rec?.unwatch();
-    rec = null;
+    rec?.session.cancel();
   }
-  // back：カーソルを欄に戻す（何かが手前に出てやめたときは、戻さない）
   function stopRec(insert = true, back = true): void {
     if (!rec) return;
-    dropRec();
-    const x = item();
-    if (insert && x) {
-      const heard = ask(x)?.suggestions[0] || HEARD.reply,
-        d = textOf(x);
-      setDraft(key(x), { text: d ? `${d.trimEnd()} ${heard}` : heard });
-      popin = true;
+    if (insert) rec.session.stop();
+    else {
+      dropRec();
+      if (back) focus();
     }
-    render(!back);
-    if (back) focus();
   }
 
   // ---------- 操作 ----------

@@ -10,7 +10,8 @@ import { markdown, rich } from "../shell/markdown";
 // - スレッドの中身（1通ずつ）は裏が持つ。ここが持つのは、書きかけと、箱の下で選んでいる途中のものだけ
 import type { Engine, Mode, Priority, Source } from "@shared/codes";
 import type { DiffComment, Doing, ItemDetail, ItemSummary, Message } from "@shared/model/item";
-import { DOING, HEARD, SUGGESTIONS, THINK_STATES } from "../data/labels";
+import { dictate, type Dictation } from "../shell/voice";
+import { DOING, SUGGESTIONS, THINK_STATES } from "../data/labels";
 import { once, store } from "../store";
 import { sourceMark } from "../shell/sidebar-nav";
 import { captureSegs, playSegs } from "../shell/seg";
@@ -28,7 +29,7 @@ import {
 import { attachTo } from "../shell/attach";
 import { draftBox, draftOf, setDraft } from "../shell/drafts";
 import { failed } from "../shell/failure";
-import { onKeys, whenCovered } from "../shell/front";
+import { onKeys } from "../shell/front";
 import { fillField, keepFocus, paint, repaint, whenTyped } from "../shell/paint";
 import { mountScene } from "../shell/pixel-scene";
 import { COLS } from "../locales/strings";
@@ -340,19 +341,7 @@ export function initNewThread({
     if (view === "new" && (text || refs.length || isReading(NEW)))
       setDraft(NEW, { choices: { set: { ...set }, choice: picker.choice() } });
   }
-  let rec = false;
-  let unwatch: (() => void) | null = null;
-  // 聞き取りは、検索などを重ねたら、その場でやめる
-  function setRec(on: boolean): void {
-    unwatch?.();
-    unwatch = null;
-    rec = on;
-    if (on)
-      unwatch = whenCovered(() => {
-        setRec(false);
-        quiet();
-      }, false);
-  }
+  let rec: Dictation | null = null;
   let menu: MenuKey | null = null;
   let shownMenu: MenuKey | null = null;
   let popin = false;
@@ -412,7 +401,7 @@ export function initNewThread({
       aria: kind === "hero" ? "What do you need done?" : "Reply",
       refs,
       unrefAttr: "data-ntunref",
-      rec,
+      rec: !!rec,
       tray: menu === "tray" ? trayHtml(anim) : "",
       trayOn: menu === "tray",
       picker,
@@ -886,7 +875,7 @@ ${esc(e.out)}</pre></details>`;
     // メニューと聞き取りは、押したときに閉じる。待ったあとに開いているものは、あとから開いたもの
     if (menu || rec) {
       menu = null;
-      setRec(false);
+      rec?.keep();
       render(true);
     }
     const choice = picker.choice(),
@@ -1037,7 +1026,6 @@ ${esc(e.out)}</pre></details>`;
     if (kept?.choice) picker.restore(kept.choice);
     else picker.start(prefs().default_model);
     if (proj) Object.assign(set, { proj, folder: null });
-    setRec(false);
     menu = null;
     dockOpen = false;
     entering = true;
@@ -1046,6 +1034,7 @@ ${esc(e.out)}</pre></details>`;
   }
   // 見ていたスレッドの中身を手放す
   function leave(): void {
+    rec?.cancel();
     if (cur !== null) store.release(cur);
     cur = null;
   }
@@ -1090,7 +1079,7 @@ ${esc(e.out)}</pre></details>`;
     // 続けて頼むときのモデルは、そのスレッドを動かしているもの
     const choice = thread()?.run?.choice;
     if (choice) picker.restore(choice);
-    setRec(false);
+    rec?.cancel();
     menu = null;
     dockOpen = false;
     entering = true;
@@ -1101,7 +1090,7 @@ ${esc(e.out)}</pre></details>`;
     const done = statusOf(id) === "done";
     newTurn();
     menu = null;
-    setRec(false);
+    rec?.cancel();
     // 隠れた欄にカーソルが残っていると、すぐ次に押したキーがそこへ入る
     if (root.contains(document.activeElement)) blurActive();
     root.hidden = true;
@@ -1247,17 +1236,15 @@ ${esc(e.out)}</pre></details>`;
     }
     if (t.closest("[data-ak-send]")) return void send();
     if (t.closest("[data-ak-mic]")) {
-      if (!rec) {
-        setRec(true);
-        menu = null;
-        return render();
-      }
-      setRec(false);
-      const heard = view === "new" ? HEARD.hero : HEARD.reply;
-      const { text } = box();
-      setBox({ text: text ? `${text.trimEnd()} ${heard}` : heard });
-      popin = true;
-      return render(true);
+      if (rec) return rec.stop();
+      menu = null;
+      rec = dictate({ place: "thread", item_id: cur }, field, (reason) => {
+        rec = null;
+        popin = reason === "done";
+        if (popin) render(true);
+        else quiet();
+      });
+      return render();
     }
     if (t.closest("[data-ak-attach]")) {
       menu = menu === "tray" ? null : "tray";
@@ -1396,7 +1383,7 @@ ${esc(e.out)}</pre></details>`;
     if (e.key === "Escape") {
       e.preventDefault();
       if (rec) {
-        setRec(false);
+        rec.cancel();
         render(true);
       } else if (dockOpen) {
         dockOpen = false;

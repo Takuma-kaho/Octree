@@ -118,6 +118,9 @@
 | E10 | Too late to undo | もう取り消せません | 案件を開いて見直す |
 | E12 | GitHub isn’t connected yet / GitHub is disconnected | GitHub は、まだつないでいません／GitHub の接続が切れています | ［GitHub をつなぐ］［つなぎ直す］で、設定の Apps へ |
 | E13 | Use an https:// or git@ URL without a name or password | 名前とパスワードの入っていない、https:// か git@ のURLを使ってください | 住所を直す |
+| E14 | Didn’t catch that | 聞き取れませんでした | もう一度話す |
+| E15 | Microphone is off | マイクがオフになっています | Open Settings（設定を開く）でマイクを許可する |
+| E16 | Voice needs macOS 26 | 音声入力は macOS 26 以降で使えます | 欄に打ち込む |
 | E11 | Files can be up to 10 MB | ファイルは 10 MB までです | 小さいファイルを選ぶ |
 
 - 断られた操作の理由は、右上（設定の中なら設定の右上）の知らせに、案件の題と一緒に出す。画面はそのまま。プロジェクトを足す小窓では、欄の下に出す

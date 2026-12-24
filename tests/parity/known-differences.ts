@@ -1,6 +1,7 @@
 // 試作品との既知の差分（アプリ側で意図して直す障害と、試作品にも共通する見回り課題）
 
 export type KnownDifferenceId =
+  | "live-voice"
   | "resume-after-limit"
   | "notification-switch"
   | "practice-summary-matches-choice"
@@ -37,6 +38,15 @@ export type KnownDifference = {
 };
 
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
+  {
+    id: "live-voice",
+    summary: "話した文とマイクの状態をその場で出す",
+    prototypeBehavior: "止めると決まった文が入る",
+    intendedAppBehavior: "途中の文を表示し、人宛ての返事は欄に残す",
+    // 既存の録音の場面は練習だけなので、見比べから外す部分はない
+    affectedScenes: [],
+    allowedSelectors: []
+  },
   {
     id: "practice-landscapes",
     summary: "はじめての練習と準備の画面の景色を、細かいドットの風景に替える",
