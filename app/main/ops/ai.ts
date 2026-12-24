@@ -1,3 +1,6 @@
+import { automaticProject } from "../db/search";
+import { projects } from "../db/world";
+import { firstSentence } from "./sentence";
 import { agentConnector } from "../connectors/lookup";
 import { prepareReply } from "./sorting";
 import { Engine } from "@shared/codes";
@@ -64,7 +67,67 @@ function owner({ db, caller }: Context, itemId?: string) {
     model: String(row.model)
   };
 }
-type Owner = ReturnType<typeof owner>;
+type Owner =
+  | ReturnType<typeof owner>
+  | { item: ReturnType<typeof getItem>; runId: null; trust: "external_untrusted"; engine: null; model: null };
+function appOwner(ctx: Context, itemId: string): Owner {
+  const { db, caller } = ctx;
+  if (
+    caller.actor !== "other_app" ||
+    !one(db, "SELECT 1 FROM items WHERE id=? AND client_app_id=?", itemId, caller.id)
+  )
+    fail("not_allowed");
+  return { item: getItem(db, itemId), runId: null, trust: "external_untrusted", engine: null, model: null };
+}
+function newItem(ctx: Context, input: Ask | OpParsed<"post_update">): Owner {
+  const { db, caller, now } = ctx;
+  if (caller.actor !== "other_app") return owner(ctx, input.item_id);
+  const app = required(one(db, "SELECT kind FROM client_apps WHERE id=?", caller.id));
+  const ask = "question" in input;
+  const text = ask ? input.question : input.body;
+  const project = automaticProject(
+    db,
+    projects(db).filter((p) => !p.archived),
+    ask ? text + "\n" + input.explanation : text
+  );
+  const key = id("itm");
+  insert(db, "items", {
+    id: key,
+    origin: "other_app",
+    client_app_id: caller.id,
+    source: app.kind === "codex" || app.kind === "opencode" ? app.kind : "claude_code",
+    title: firstSentence(text),
+    project_id: project?.id ?? null,
+    state: "needs_decision",
+    reason: ask ? "decision_needed" : "fyi",
+    prep: "none",
+    priority: input.priority ?? (ask ? (input.urgent ? "urgent" : "medium") : "low"),
+    priority_source: "ai",
+    unread: true,
+    arrived_at: now,
+    state_changed_at: now
+  });
+  return appOwner(ctx, key);
+}
+function recordOutput(
+  ctx: Context,
+  work: Owner,
+  op: "ask_decision" | "post_update" | "add_artifact",
+  payload: Record<string, unknown>
+) {
+  const { db, caller, now } = ctx;
+  if (caller.actor === "other_app")
+    insert(db, "app_requests", {
+      id: payload.request_id ?? id("apr"),
+      client_app_id: caller.id,
+      item_id: work.item.id,
+      op,
+      hash: payload.hash ?? null,
+      payload,
+      at: now
+    });
+  else insert(db, "run_events", { run_id: work.runId, event_type: op, payload, at: now });
+}
 type Ask = OpParsed<"ask_decision">;
 function store(ctx: Context, work: Owner, files: Ask["artifacts"], message_id: string | null) {
   if (
@@ -73,7 +136,11 @@ function store(ctx: Context, work: Owner, files: Ask["artifacts"], message_id: s
   )
     fail("too_large");
   const item_id = work.item.id;
-  const source = artifactImports(ctx.db, work.runId, services(ctx.db).storage, item_id);
+  const imports = work.runId ? artifactImports(ctx.db, work.runId, services(ctx.db).storage, item_id) : null;
+  const source = () => {
+    if (!imports) fail("invalid_request", "Use base64 for images.");
+    return imports;
+  };
   return files.map(({ name, content }) => {
     const key = id("art");
     let pages: PageFile[] | null = null;
@@ -81,7 +148,7 @@ function store(ctx: Context, work: Owner, files: Ask["artifacts"], message_id: s
       file_path = null;
     // 試作品からほかの案件や任意のファイルを指せないようにする。
     if (content.kind === "prototype" && "pages" in content) {
-      const snapshot = source.prototype(content.pages);
+      const snapshot = source().prototype(content.pages);
       pages = snapshot.files;
       data = { kind: "prototype", demo: null, html_pages: snapshot.html_pages };
     } else if (content.kind === "prototype") {
@@ -103,7 +170,7 @@ function store(ctx: Context, work: Owner, files: Ask["artifacts"], message_id: s
             if (f.page === saved.key) pages.push({ ...f, page: index });
       }
     } else if (content.kind === "image") {
-      const bytes = "path" in content ? source.image(content.path) : Buffer.from(content.data, "base64");
+      const bytes = "path" in content ? source().image(content.path) : Buffer.from(content.data, "base64");
       const type = imageType(bytes);
       if (
         !type ||
@@ -174,7 +241,7 @@ function publish(ctx: Context, work: Owner, input: Ask | OpParsed<"post_update">
   )
     fail("not_allowed");
   const message = appendMessage(db, item_id, {
-    kind: ask ? "proposal" : "report",
+    kind: ask ? (work.runId ? "proposal" : "question") : "report",
     author_kind: "agent",
     engine,
     model,
@@ -182,7 +249,7 @@ function publish(ctx: Context, work: Owner, input: Ask | OpParsed<"post_update">
     at: now,
     headline: ask ? input.question : null,
     body: ask ? input.explanation : input.body,
-    author_name: null,
+    author_name: work.runId ? null : (item.app?.name ?? null),
     author_address: null,
     author_color: null,
     label: null,
@@ -191,12 +258,13 @@ function publish(ctx: Context, work: Owner, input: Ask | OpParsed<"post_update">
     work: null,
     command: null
   });
-  attachLoose(
-    db,
-    work.runId,
-    message.id,
-    input.artifacts.map(({ name, content }) => ({ name, kind: content.kind }))
-  );
+  if (work.runId)
+    attachLoose(
+      db,
+      work.runId,
+      message.id,
+      input.artifacts.map(({ name, content }) => ({ name, kind: content.kind }))
+    );
   const artifact_ids = store(ctx, work, input.artifacts, message.id);
   ctx.events.push({ type: "thread.message", item_id, message });
   const pending = one(db, "SELECT 1 FROM proposals WHERE item_id=? AND state='open'", item_id);
@@ -211,7 +279,7 @@ function publish(ctx: Context, work: Owner, input: Ask | OpParsed<"post_update">
       unread: true,
       state_changed_at: now,
       outcome: null,
-      ...(services(db).live
+      ...(!work.runId || services(db).live
         ? item.priority_source === "ai"
           ? { priority: input.priority ?? (!ask ? "low" : input.urgent ? "urgent" : "medium") }
           : {}
@@ -224,6 +292,35 @@ function publish(ctx: Context, work: Owner, input: Ask | OpParsed<"post_update">
 }
 
 function decision(ctx: Context, { request_id }: OpParsed<"get_decision">) {
+  if (ctx.caller.actor === "other_app") {
+    const row = required(
+      one(
+        ctx.db,
+        `SELECT p.state,d.kind,d.commit_at,d.option_id,o.label,d.reply_text
+ FROM app_requests a JOIN proposals p ON p.id=a.id LEFT JOIN decisions d ON d.proposal_id=p.id AND d.undone_at IS NULL
+ LEFT JOIN options o ON o.id=d.option_id WHERE a.id=? AND a.client_app_id=? AND a.op='ask_decision'`,
+        request_id,
+        ctx.caller.id
+      )
+    );
+    const state =
+      row.state === "open" || Number(row.commit_at) > ctx.now
+        ? "waiting"
+        : row.state === "replaced"
+          ? "expired"
+          : row.kind === "hide" || row.kind === "done"
+            ? "dismissed"
+            : "decided";
+    const answered = state === "decided";
+    return aiOps.get_decision.output.parse({
+      request_id,
+      state,
+      option_id: answered ? row.option_id : null,
+      chosen_label: answered ? row.label : null,
+      reply_text: answered ? row.reply_text : null,
+      trust: "external_untrusted"
+    });
+  }
   const { item, runId } = owner(ctx);
   const row = required(
     one(
@@ -294,7 +391,8 @@ export const aiHandlers: Operations<keyof typeof aiOps> = {
     const engine = caller.actor === "agent" ? owner(ctx).engine : null;
     insert(db, "items", {
       id: item_id,
-      origin: "agent",
+      origin: caller.actor === "other_app" ? "other_app" : "agent",
+      client_app_id: caller.actor === "other_app" ? caller.id : null,
       source: service,
       connector_id,
       sender_name: to,
@@ -321,25 +419,28 @@ export const aiHandlers: Operations<keyof typeof aiOps> = {
   },
   ask_decision(ctx, input) {
     const { db, now } = ctx;
-    const work = owner(ctx, input.item_id);
-    const run_id = work.runId;
+    const app = ctx.caller.actor === "other_app" ? ctx.caller.id : null;
+    const work = app ? null : owner(ctx, input.item_id);
     const hash = inputHash({ key: input.request_key });
-    const prior = one(
-      db,
-      "SELECT payload FROM run_events WHERE run_id=? AND event_type='ask_decision' AND json_extract(payload,'$.hash')=?",
-      run_id,
-      hash
-    );
+    const prior = work
+      ? one(
+          db,
+          "SELECT payload FROM run_events WHERE run_id=? AND event_type='ask_decision' AND json_extract(payload,'$.hash')=?",
+          work.runId,
+          hash
+        )
+      : one(db, "SELECT payload FROM app_requests WHERE client_app_id=? AND hash=?", app, hash);
     if (prior) return aiOps.ask_decision.output.parse(json(prior.payload));
     if (
       new Set(input.options.map((o) => o.label)).size !== input.options.length ||
       input.options.filter((o) => o.recommended).length > 1
     )
       fail("invalid_request");
-    const result = publish(ctx, work, input);
+    const target = work ?? newItem(ctx, input);
+    const result = publish(ctx, target, input);
     const { item_id } = result;
     const request_id = id("prp");
-    const { option, reason } = recommend(db, work, input);
+    const { option, reason } = recommend(db, target, input);
     run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", item_id);
     insert(db, "proposals", {
       id: request_id,
@@ -363,46 +464,40 @@ export const aiHandlers: Operations<keyof typeof aiOps> = {
       })
     );
     const payload = { ...result, request_id, hash };
-    insert(db, "run_events", { run_id, event_type: "ask_decision", payload, at: now });
+    recordOutput(ctx, target, "ask_decision", payload);
     changed(ctx, item_id, true);
     return payload;
   },
   post_update(ctx, input) {
-    const work = owner(ctx, input.item_id);
+    const work = newItem(ctx, input);
     const result = publish(ctx, work, input);
-    insert(ctx.db, "run_events", {
-      run_id: work.runId,
-      event_type: "post_update",
-      payload: result,
-      at: ctx.now
-    });
+    recordOutput(ctx, work, "post_update", result);
     changed(ctx, result.item_id, true);
     return result;
   },
   add_artifact(ctx, input) {
-    const work = owner(ctx, input.item_id);
+    const work =
+      ctx.caller.actor === "other_app" ? appOwner(ctx, required(input.item_id)) : owner(ctx, input.item_id);
     const artifact_id = required(store(ctx, work, [input], null)[0]);
-    insert(ctx.db, "run_events", {
-      run_id: work.runId,
-      event_type: "add_artifact",
-      payload: { artifact_id },
-      at: ctx.now
-    });
+    recordOutput(ctx, work, "add_artifact", { artifact_id });
     changed(ctx, work.item.id, true);
     return { item_id: work.item.id, artifact_id };
   },
   get_decision: decision,
   // 待ち時間は書き込みの外（MCP）で扱う。
   wait_for_decision: decision,
-  search_decisions({ db, caller }, { query, cursor }) {
+  search_decisions({ db, caller, now }, { query, cursor }) {
     const offset = Number(cursor ?? 0);
     const rows = all(
       db,
       `SELECT d.id,d.item_id,d.at,d.kind,d.reply_text,p.question,o.label chosen_label FROM decisions d JOIN items i ON d.item_id=i.id
  LEFT JOIN proposals p ON d.proposal_id=p.id LEFT JOIN options o ON d.option_id=o.id
- WHERE d.undone_at IS NULL AND i.deleted_at IS NULL AND (i.connector_id IS NULL OR i.connector_id IN (SELECT id FROM connectors WHERE enabled AND agents_allowed AND state='connected'))
+ WHERE (? IS NULL OR ((i.client_app_id IS NULL OR i.client_app_id=?) AND d.commit_at<=?)) AND d.undone_at IS NULL AND i.deleted_at IS NULL AND (i.connector_id IS NULL OR i.connector_id IN (SELECT id FROM connectors WHERE enabled AND agents_allowed AND state='connected'))
  AND instr(lower(coalesce(p.question,i.title)||' '||coalesce(o.label,'')||' '||coalesce(d.reply_text,'')),lower(?))>0
  ORDER BY d.at DESC,d.rowid DESC LIMIT 21 OFFSET ?`,
+      caller.actor === "other_app" ? caller.id : null,
+      caller.actor === "other_app" ? caller.id : null,
+      now,
       query,
       offset
     );

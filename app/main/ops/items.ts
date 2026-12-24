@@ -1,7 +1,8 @@
+import { appCanRead } from "../db/access";
 import type { OpParsed, OpOutput } from "@shared/ops";
 import type { itemOps } from "@shared/ops/items";
 import { all, one, run, update, type Db } from "../db";
-import { artifact, detail, itemColumns, itemRow, summary } from "../db/items";
+import { saveDraft, artifact, detail, itemColumns, itemRow, summary } from "../db/items";
 import { notices, overview, projects, rules } from "../db/world";
 import { policies, setPolicy } from "../db/policies";
 import { search } from "../db/search";
@@ -38,13 +39,16 @@ export const handlers: Handlers = {
   get_overview: ({ db, now }) => overview(db, now),
   list_projects: ({ db }) => ({ projects: projects(db) }),
   list_rules: ({ db }) => ({ rules: rules(db) }),
-  list_items({ db, caller }, { state, project_id, cursor }) {
+  list_items({ db, caller, now }, { state, project_id, cursor }) {
     if (cursor !== null && !/^(0|[1-9]\d{0,8})$/.test(cursor))
       fail("invalid_request", "Use next_cursor from the previous page.");
     const offset = Number(cursor ?? 0);
     const page = all(
       db,
-      `SELECT ${itemColumns} FROM items WHERE deleted_at IS NULL AND (? OR connector_id IS NULL OR connector_id IN (SELECT id FROM connectors WHERE enabled AND agents_allowed AND state='connected')) AND (? IS NULL OR state=?) AND (? IS NULL OR project_id=?) ORDER BY arrived_at DESC,rowid LIMIT 21 OFFSET ?`,
+      `SELECT ${itemColumns} FROM items WHERE deleted_at IS NULL AND (? IS NULL OR client_app_id IS NULL OR (client_app_id=? AND NOT EXISTS(SELECT 1 FROM decisions d WHERE d.item_id=items.id AND d.undone_at IS NULL AND d.commit_at>?))) AND (? OR connector_id IS NULL OR connector_id IN (SELECT id FROM connectors WHERE enabled AND agents_allowed AND state='connected')) AND (? IS NULL OR state=?) AND (? IS NULL OR project_id=?) ORDER BY arrived_at DESC,rowid LIMIT 21 OFFSET ?`,
+      caller.actor === "other_app" ? caller.id : null,
+      caller.actor === "other_app" ? caller.id : null,
+      now,
       Number(caller.actor === "user"),
       state,
       state,
@@ -57,9 +61,12 @@ export const handlers: Handlers = {
       next_cursor: page.length > 20 ? String(offset + 20) : null
     };
   },
-  get_item: ({ db }, { item_id }) => detail(db, required(itemRow(db, item_id))),
-  get_artifact: ({ db }, { artifact_id }) =>
-    artifact(
+  get_item({ db, caller, now }, { item_id }) {
+    if (caller.actor === "other_app" && !appCanRead(db, caller.id, item_id, now)) fail("not_found");
+    return detail(db, required(itemRow(db, item_id)));
+  },
+  get_artifact({ db, caller, now }, { artifact_id }) {
+    const found = artifact(
       required(
         one(
           db,
@@ -67,8 +74,11 @@ export const handlers: Handlers = {
           artifact_id
         )
       )
-    ),
-  search({ db, caller }, { query }) {
+    );
+    if (caller.actor === "other_app" && !appCanRead(db, caller.id, found.item_id, now)) fail("not_found");
+    return found;
+  },
+  search({ db, caller, now }, { query }) {
     if (query.includes("\0")) fail("invalid_request", "Remove the null character from the search text.");
     const result = search(db, query);
     if (caller.actor !== "user") {
@@ -78,7 +88,11 @@ export const handlers: Handlers = {
         )
       );
       result.items = result.items
-        .filter(({ item }) => !item.connector_id || allowed.has(item.connector_id))
+        .filter(
+          ({ item }) =>
+            (!item.connector_id || allowed.has(item.connector_id)) &&
+            (caller.actor !== "other_app" || appCanRead(db, caller.id, item.id, now))
+        )
         .slice(0, 20);
     }
     return result;
@@ -156,7 +170,12 @@ export const handlers: Handlers = {
       one(ctx.db, "SELECT id FROM outbound WHERE item_id=? AND state='waiting'", item_id)
     )
       fail("invalid_request");
-    saveReplyDraft(ctx, item, body);
+    if (ctx.caller.actor === "other_app" && (services(ctx.db).live || item.app)) {
+      if (!one(ctx.db, "SELECT 1 FROM items WHERE id=? AND client_app_id=?", item_id, ctx.caller.id))
+        fail("not_allowed");
+      if (!saveDraft(ctx.db, item, body, ctx.now, ctx.caller))
+        fail("not_allowed", "The user edited this draft.");
+    } else saveReplyDraft(ctx, item, body);
     return { item: changed(ctx, item_id, true) };
   },
   move_to_project: move,

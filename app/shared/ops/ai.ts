@@ -113,7 +113,7 @@ export const aiOps = {
   ask_decision: defineOp({
     ...write,
     about:
-      "Ask the user when work needs a decision. Give at least two distinct labels, recommend at most one, and use in_progress to continue or done to finish. Reuse request_key only for retries. Attach visual work as local image or HTML prototype files, never server URLs. End your turn after asking." +
+      "Ask the user when work needs a decision. Give at least two distinct labels, recommend at most one, and use in_progress to continue or done to finish. Reuse request_key only for retries. In Octree, end your turn after asking. External apps can use wait_for_decision to continue and must send images as base64." +
       guidance,
     input: report.extend({
       request_key: text.max(128),
@@ -148,7 +148,7 @@ export const aiOps = {
   post_update: defineOp({
     ...write,
     about:
-      "Post an FYI when work is ready and no choice is needed. Include supporting artifacts using workspace paths for images and HTML pages." +
+      "Post an FYI when work is ready and no choice is needed. Use workspace paths for images and HTML in Octree. External apps must send images as base64." +
       guidance,
     input: report.extend({ body: text }),
     output: saved
@@ -156,7 +156,7 @@ export const aiOps = {
   add_artifact: defineOp({
     ...write,
     about:
-      "Attach a report, table, code change, PNG/JPEG/WebP (path or base64), or HTML prototype (1-5 pages with name and path) before asking. Use workspace files, never a server URL.",
+      "Attach a report, table, code change, PNG/JPEG/WebP (path or base64), or HTML prototype (1-5 pages with name and path) before asking. External apps must specify their own item_id and use base64 instead of paths.",
     input: target.extend(artifact.shape),
     output: z.object({ item_id: text, artifact_id: text })
   }),

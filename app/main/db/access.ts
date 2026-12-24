@@ -34,6 +34,17 @@ export function identify(db: Db, identity: Identity): Caller | null {
   }
   return identity.actor === "user" || identity.actor === "system" ? { actor: identity.actor } : null;
 }
+// 取り消し中の答えを検索や履歴から先に読ませない。
+export function appCanRead(db: Db, app: string, item: string, now: number) {
+  return !!one(
+    db,
+    `SELECT 1 FROM items i WHERE i.id=? AND (i.client_app_id IS NULL OR
+ (i.client_app_id=? AND NOT EXISTS(SELECT 1 FROM decisions d WHERE d.item_id=i.id AND d.undone_at IS NULL AND d.commit_at>?)))`,
+    item,
+    app,
+    now
+  );
+}
 function activeRules(db: Db, op: string, address: unknown) {
   const parsed = z.array(Rule).safeParse(
     all(db, "SELECT * FROM policies WHERE state='active' AND op=?", op).map((p) => ({

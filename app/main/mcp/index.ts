@@ -112,7 +112,7 @@ export async function openGateway({
       if (signal.aborted || (app && !identify(db, actor))) return result(error("paused"), true);
       const reply = await call(name, parsed.data, actor);
       if (!reply.ok) return result(error(reply.error.code), true);
-      const data = present(db, id, name, reply.value, offset, input, actor);
+      const data = present(db, id, name, reply.value, offset, input, actor, clock());
       const left = until - Date.now();
       if (name !== "wait_for_decision" || !("state" in data) || data.state !== "waiting" || left <= 0)
         return result(data);
@@ -161,12 +161,16 @@ export async function openGateway({
       if (!row) return unauthorized();
       const id = String(row.id);
       const prior = apps.get(id);
-      const grant = prior ?? { digest, times: [], stop: new AbortController() };
+      if (prior && !timingSafeEqual(prior.digest, digest)) prior.stop.abort();
+      const grant =
+        prior && !prior.stop.signal.aborted
+          ? prior
+          : { digest, times: prior?.times ?? [], stop: new AbortController() };
       apps.set(id, grant);
       active = [id, grant];
     }
     const [id, grant] = active;
-    const now = Date.now();
+    const now = clock();
     grant.times = grant.times.filter((t) => now - t < 60000);
     if (grant.times.length >= 120)
       return res
@@ -190,6 +194,11 @@ export async function openGateway({
       chunks.push(bytes);
     }
     if (grant.stop.signal.aborted) return unauthorized();
+    if (!match) {
+      const row = one(db, "SELECT token_hash FROM client_apps WHERE id=? AND deleted_at IS NULL", id);
+      const saved = Buffer.from(String(row?.token_hash), "hex");
+      if (saved.length !== digest.length || !timingSafeEqual(saved, digest)) return unauthorized();
+    }
     const caller = match ? null : identify(db, { actor: "other_app", id });
     if (caller?.actor === "other_app") {
       const used = clock();

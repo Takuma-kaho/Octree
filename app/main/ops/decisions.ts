@@ -91,6 +91,12 @@ const onDiff = (d: ItemDetail) => (c: DiffComment) => {
 function plan(db: Db, d: ItemDetail, op: Input): Plan {
   const { item, proposal, request, draft } = d;
   if (item.state !== "needs_decision") fail("duplicate");
+  // アプリからの問いは、続きの作業もアプリが受け持つ。
+  const app =
+    item.app &&
+    one(db, "SELECT 1 FROM app_requests WHERE item_id=? AND op IN ('ask_decision','post_update')", item.id)
+      ? item.app
+      : null;
   switch (op.name) {
     case "hide":
       return { kind: "hide", status: "Hidden", body: op.input.reason?.trim(), state: "hidden" };
@@ -99,6 +105,11 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
     case "reply":
     case "reply_by_voice": {
       const body = op.input.body.trim();
+      if (app) {
+        if (!body || (op.name === "reply" && (op.input.comments.length || op.input.attachments.length)))
+          fail("invalid_request");
+        return { kind: "reply", body, status: "Answered " + app.name, state: "done", outcome: "replied" };
+      }
       const comments = op.name === "reply" ? op.input.comments : [];
       if (!body && !comments.length && (op.name !== "reply" || !op.input.attachments.length))
         fail("invalid_request");
@@ -139,6 +150,8 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
       const option = required(proposal?.options.find((o) => o.id === optionId));
       if (option.next_state === "needs_decision" || !option.result_text)
         fail("invalid_request", "Write a reply first.");
+      if (app && op.name === "decide")
+        return { kind: "approve", option, state: "done", status: "Answered " + app.name };
       const p: Plan = { kind: "approve", status: option.result_text, state: option.next_state, option };
       if (op.name === "answer_request") {
         if (!request || request.id !== op.input.request_id || option.next_kind !== "answer_request")
@@ -522,7 +535,7 @@ export function decide(ctx: Context, op: Input) {
   else if (p.state === "in_progress" || replyRoute === "new_thread_with_summary")
     startWork(ctx, d, p, previous, until, op);
   // 音声の表示は送信後の結果と分ける（処理ロジック5-3）。
-  if (op.name === "reply_by_voice") {
+  if (op.name === "reply_by_voice" && !(item.app && p.kind === "reply" && !p.external)) {
     p.state = "in_progress";
     p.status = "Transcribing reply";
     p.outcome = undefined;

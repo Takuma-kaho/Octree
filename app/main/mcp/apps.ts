@@ -93,7 +93,7 @@ export function appRoutes({ db, clock, call, secrets }: AppRoutes): Route[] {
   }
   function registered(client: string, redirect: string) {
     const [data, signature, ...extra] = client.split(".");
-    if (!data || !signature || extra.length || !equal(sign(data), signature)) return;
+    if (!data || data.length > 4096 || !signature || extra.length || !equal(sign(data), signature)) return;
     const info = registration.parse(JSON.parse(Buffer.from(data, "base64url").toString()));
     const local = loopback(redirect);
     if (info.redirect_uris.some((s) => (local ? loopback(s) === local : s === cursor && redirect === cursor)))
@@ -119,7 +119,11 @@ export function appRoutes({ db, clock, call, secrets }: AppRoutes): Route[] {
         };
         const now = clock();
         for (const map of [waiting, codes]) for (const [id, l] of map) if (l.until <= now) map.delete(id);
-        if (metadata.test(path) && req.method === "GET") {
+        if (metadata.test(path)) {
+          if (req.method !== "GET") {
+            res.writeHead(405, { Allow: "GET" }).end();
+            return;
+          }
           if (path.includes("protected-resource"))
             return json({ resource, authorization_servers: [origin], bearer_methods_supported: ["header"] });
           return json({
@@ -143,7 +147,9 @@ export function appRoutes({ db, clock, call, secrets }: AppRoutes): Route[] {
             res.writeHead(403).end();
             return;
           }
-          const id = String(await body(req));
+          const ticket = await body(req);
+          const id = [...waiting.keys()].find((key) => equal(key, ticket));
+          if (!id) return json({ refused: true });
           const l = waiting.get(id);
           if (!l || l.origin !== origin || l.until <= clock()) return json({ refused: true });
           const row = one(
@@ -153,7 +159,7 @@ export function appRoutes({ db, clock, call, secrets }: AppRoutes): Route[] {
           );
           if (row?.connected_at === null) return json({ waiting: true });
           waiting.delete(id);
-          if (!row) return json({ refused: true });
+          if (!row || !getSettings(db).allow_other_apps) return json({ refused: true });
           const code = random();
           codes.set(code, { ...l, until: clock() + 60000 });
           const next = new URL(l.redirect);

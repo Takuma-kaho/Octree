@@ -6,7 +6,7 @@ import { all, one, update, type Db } from "../db";
 import { readAttachment, imageType } from "../files/storage";
 import { services } from "../ops/services";
 import { search } from "../db/search";
-import { type Identity, authorize, identify, itemTrust } from "../db/access";
+import { type Identity, appCanRead, authorize, identify, itemTrust } from "../db/access";
 
 export const MAX_BYTES = 5 * 1024 * 1024;
 const messages: Partial<Record<ErrorCode, string>> = {
@@ -52,7 +52,8 @@ export function present(
   value: unknown,
   offset: number,
   input: Record<string, unknown>,
-  identity: Identity = { actor: "agent", id: runId }
+  identity: Identity = { actor: "agent", id: runId },
+  now = Date.now()
 ) {
   function source(key: string) {
     const trust = itemTrust(db, key);
@@ -118,7 +119,9 @@ export function present(
       const caller = identify(db, identity);
       if (!caller) return { items: [], next_cursor: null };
       hits = search(db, OPS.search.input.parse(input).query).items.filter(
-        ({ item }) => authorize(db, caller, "get_item", { item_id: item.id }).result === "allow"
+        ({ item }) =>
+          (caller.actor !== "other_app" || appCanRead(db, caller.id, item.id, now)) &&
+          authorize(db, caller, "get_item", { item_id: item.id }).result === "allow"
       );
     }
     const { rows, next_cursor } = page(hits, offset);
