@@ -75,9 +75,9 @@ it("S1 資料は一つのJSON。形が違えば一度だけ頼み直し、知ら
     purpose: "ask",
     mcp: [],
     model: "Sonnet 5.5",
-    effort: "low",
-    run_id: expect.stringMatching(/^sort_/)
+    effort: "low"
   });
+  expect(start.run_id).toMatch(/^sort_/);
   expect(existsSync(start.cwd)).toBe(false);
   expect(close).toHaveBeenCalledWith(start.run_id);
   expect(prompt).toHaveBeenCalledTimes(2);

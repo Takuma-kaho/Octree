@@ -1,3 +1,4 @@
+import { routineReview } from "../policy/routine";
 import { z } from "zod";
 import { Trust } from "@shared/codes";
 import { all, one, id, insert, json, update, transaction, type Db, type Row } from "../db";
@@ -61,7 +62,12 @@ function allowed(ctx: Context, send: Row) {
       caller,
       meta.op,
       { ...meta, item_id: send.item_id },
-      ctx.review ?? (demo ? demoReview : undefined),
+      ctx.review ??
+        (demo
+          ? one(db, "SELECT 1 FROM conversations WHERE item_id=?", send.item_id!)
+            ? routineReview(db, String(send.item_id), meta.caller_id)
+            : demoReview
+          : undefined),
       Trust.parse(send.trust)
     );
     if (route.result !== "direct" && route.result !== "grace") return false;
