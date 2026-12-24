@@ -1,4 +1,5 @@
 import type { Hub, Prepared } from "../connectors/hub";
+import type { Servers } from "../mcp-servers";
 import type { Language } from "@shared/model/settings";
 import type { EnginePort } from "../demo/engine";
 import type { OpName, OpOutput, OpParsed } from "@shared/ops";
@@ -15,6 +16,8 @@ export interface Services {
   live: boolean;
   // 本物のつながる先。見本と、つながる先を渡さないテストでは null
   hub: Hub | null;
+  // 本物の MCP サーバーの共有。見本では null
+  servers: Servers | null;
   secrets: import("../engines/mcp-config").Secrets | undefined;
   developerDir: string;
 

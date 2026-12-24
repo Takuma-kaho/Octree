@@ -18,7 +18,17 @@ import type { Identity } from "../db/access";
 import type { Gateway } from "../engines/types";
 import { error, MAX_BYTES, present, result } from "./results";
 
+// 同じ番号で受ける、MCP のほかの道（ログイン、MCP サーバーの中継）。Host の確認は済んでいる
+export interface Route {
+  matches(path: string): boolean;
+  handle(
+    req: IncomingMessage,
+    res: ServerResponse,
+    at: { origin: string; caller: Identity | null }
+  ): Promise<void>;
+}
 interface Options {
+  routes?: Route[];
   db: Db;
   call: (name: string, raw: unknown, identity: Identity) => OpReply | Promise<OpReply>;
   port?: number;
@@ -42,7 +52,7 @@ interface Grant {
   times: number[];
   stop: AbortController;
 }
-export async function openGateway({ call, db, port = 7425 }: Options): Promise<Gateway> {
+export async function openGateway({ call, db, port = 7425, routes = [] }: Options): Promise<Gateway> {
   const keys = new Map<string, Grant>();
   const tools = toolsFor("work");
   const available = new Set(tools.map((t) => t.name));
@@ -85,13 +95,22 @@ export async function openGateway({ call, db, port = 7425 }: Options): Promise<G
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const { host, origin, authorization } = req.headers;
     if (
-      req.url !== "/mcp" ||
-      origin !== undefined ||
       req.headersDistinct.host?.length !== 1 ||
       !(host === local + ":" + port || host === "localhost:" + port)
     )
       return res.writeHead(403).end();
     const token = authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
+    const path = new URL(req.url ?? "/", "http://" + host).pathname;
+    const route = routes.find((r) => r.matches(path));
+    if (route) {
+      const digest = token ? hash(token) : null;
+      const run = digest && [...keys].find(([, grant]) => timingSafeEqual(grant.digest, digest));
+      return route.handle(req, res, {
+        origin: "http://" + host,
+        caller: run ? { actor: "agent", id: run[0] } : null
+      });
+    }
+    if (req.url !== "/mcp" || origin !== undefined) return res.writeHead(403).end();
     if (!token || req.headersDistinct.authorization?.length !== 1) return res.writeHead(401).end();
     const digest = hash(token);
     const match = [...keys].find(([, grant]) => timingSafeEqual(grant.digest, digest));

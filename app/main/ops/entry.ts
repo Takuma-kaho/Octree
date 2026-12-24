@@ -237,11 +237,11 @@ export function createBackend(options: Options = {}) {
           .finally(() => result.cleanup())
           .catch(operationError);
       }
-      const { hub } = services(db);
-      if (hub) {
+      const { hub, servers } = services(db);
+      if (hub || servers) {
         const checked = check();
         if ("cached" in checked) return { ok: true, value: checked.cached };
-        const waiting = hub.prepare(name, input);
+        const waiting = hub?.prepare(name, input) ?? servers?.prepare(name, input);
         // 待つあいだに変わっていることがあるので、書く前に権限と重複をもう一度確かめる
         if (waiting) return waiting.then((prepared) => execute(prepared)).catch(operationError);
       }

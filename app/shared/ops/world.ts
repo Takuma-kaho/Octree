@@ -243,7 +243,7 @@ export const worldOps = {
     output: McpOut,
     callers: HUMAN,
     effect: "root",
-    errors: ["not_found", "timeout"]
+    errors: ["not_found", "timeout", "not_connected", "auth_expired"]
   }),
   delete_mcp: defineOp({
     about: "Remove an MCP server.",
@@ -263,6 +263,22 @@ export const worldOps = {
     callers: HUMAN,
     effect: "root",
     errors: ["busy"]
+  }),
+  open_app_setup: defineOp({
+    about: "Open the app the user chose, so it can add Octree. Only for apps that support it.",
+    input: AppId,
+    output: Empty,
+    callers: HUMAN,
+    effect: "root",
+    errors: ["not_found", "timeout"]
+  }),
+  app_asked: defineOp({
+    about: "Note that an app the user is waiting for came to sign in.",
+    input: AppId,
+    output: AppOut,
+    callers: { human: false, ai: false, auto: true },
+    effect: "reversible",
+    errors: ["not_found", "timeout"]
   }),
   allow_app: defineOp({
     about: "Let an app that is asking use Octree, up to the level the user chose.",

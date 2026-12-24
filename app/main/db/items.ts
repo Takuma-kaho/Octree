@@ -6,14 +6,25 @@ import { callerTrust, weakest, type Caller } from "../policy";
 import { sendingChoice } from "./policies";
 import { copies } from "./conversations";
 
+function clientApp(value: unknown) {
+  const app = json(value) as { kind: string; name: string } | null;
+  return app?.kind ? app : null;
+}
 export function summary(r: Row) {
   // 許可待ちの間だけ高く見せる。取り消し・中断でも元の値は失わない。
   const priority = r.temporary_high && r.priority !== "urgent" ? "high" : r.priority;
-  return ItemSummary.parse({ ...r, priority, sender: r.sender_name, unread: !!r.unread });
+  return ItemSummary.parse({
+    ...r,
+    priority,
+    sender: r.sender_name,
+    unread: !!r.unread,
+    app: clientApp(r.app)
+  });
 }
 // 一覧と変更のお知らせには、いまの作業の予約だけを載せる。
 export const itemColumns = `items.*, EXISTS(SELECT 1 FROM requests WHERE item_id=items.id AND state='pending'
- AND json_extract(detail,'$.temporary_high')=1) AS temporary_high, CASE WHEN work_state='stopped' THEN
+ AND json_extract(detail,'$.temporary_high')=1) AS temporary_high,
+ (SELECT json_object('kind',kind,'name',name) FROM client_apps WHERE id=items.client_app_id AND items.origin='other_app') AS app, CASE WHEN work_state='stopped' THEN
   (SELECT resume_at FROM runs WHERE item_id=items.id ORDER BY rowid DESC LIMIT 1) END AS resume_at`;
 export function itemRow(db: Db, key: string) {
   return one(db, `SELECT ${itemColumns} FROM items WHERE id=? AND deleted_at IS NULL`, key);
@@ -150,6 +161,13 @@ export function detail(db: Db, row: Row) {
       ) ?? null,
     run: currentRun(db, key),
     automation_id: row.automation_id ?? null,
+    trigger:
+      one(
+        db,
+        "SELECT i.id item_id,i.source,i.sender_name sender,i.title,i.arrived_at at FROM items i WHERE i.id=? AND i.deleted_at IS NULL AND i.origin='connector' AND ? IS NOT NULL",
+        row.parent_item_id ?? null,
+        row.automation_id ?? null
+      ) ?? null,
     pins: all(db, "SELECT * FROM pins WHERE item_id=? ORDER BY n", key).map((p) => ({
       ...p,
       sent: !!p.sent

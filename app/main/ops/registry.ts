@@ -22,6 +22,7 @@ import { publish } from "../events";
 import { createRuntime, type LiveOptions } from "../engines/runtime";
 import { deliver } from "../demo/driver";
 import { createHub } from "../connectors/hub";
+import { createServers } from "../mcp-servers";
 import { createSorter } from "../engines/sorter";
 
 export const handlers: Readonly<Record<string, Operations<OpName>[OpName]>> = {
@@ -98,8 +99,10 @@ export function register(
           ...(options.emit ? { emit: options.emit } : {})
         })
       : null;
+  const servers = options.live ? createServers({ db: core.db, clock }) : null;
   install(core.db, {
     hub,
+    servers,
     live: !!live || options.mode === "live",
     storage,
     secrets: options.live?.secrets,
@@ -164,7 +167,7 @@ export function register(
       if (live)
         return core
           .drain()
-          .then(() => hub?.close())
+          .then(() => Promise.allSettled([hub?.close(), servers?.close()]))
           .then(() => live.close())
           .finally(finish);
       finish();
