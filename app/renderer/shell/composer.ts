@@ -50,6 +50,7 @@ export const toComments = (refs: Ref[]): DiffComment[] =>
 // - picker：モデルの部品。null ならモデルを出さない
 // - noSend：送る（↑）を出さない（決めるボタンが別にあるとき。自動の作業を作る画面）
 export interface ComposerOptions {
+  recipients?: string;
   input: string;
   text: string;
   placeholder: string;
@@ -74,6 +75,7 @@ export function composerHtml(o: ComposerOptions): string {
   return `<div class="ak-cwrap${o.cls ? ` ${o.cls}` : ""}">
       ${o.tray}
       <div class="ak-comp${o.rec ? " is-rec" : ""}" data-ak-comp>
+        ${o.recipients ?? ""}
         ${refs.length ? `<div class="ak-attrow">${refs.map((r, i) => refHtml(r, i, o.unrefAttr)).join("")}</div>` : ""}
         <textarea translate="no" ${o.input} rows="1" placeholder="${esc(o.rec ? "Listening…" : o.placeholder)}"${o.aria ? ` aria-label="${esc(o.aria)}"` : ""}>${esc(text)}</textarea>
         <div class="ak-tool">

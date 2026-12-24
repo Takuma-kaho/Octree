@@ -52,7 +52,7 @@ import { covered, FIELD, onKeys } from "../shell/front";
 import { fillField, keepFocus, paint, repaint, typed, whenTyped } from "../shell/paint";
 import { onePress } from "../shell/press";
 import { isReading, press, type Box, type Press, type Written } from "../shell/send";
-import { toast as notify } from "../shell/toast";
+import { toast as notify, TOAST_MS } from "../shell/toast";
 import { tries } from "../shell/tries";
 import { here, newTurn } from "../shell/turn";
 import { askWhy, closeWhy } from "../shell/why";
@@ -657,13 +657,57 @@ export function initItem({
     // 非表示のものは、はじめの一覧に入っていない。戻したときのために残す
     else if (store.item(id)) edits.drop(id);
 
+  // CC の変更が断られたときは、元の宛先で送ってしまわないよう送信も止める
+  const changing = new Map<string, { item: string; included: boolean; saved: Promise<boolean> }>();
+  const ccKey = (id: string, address: string): string => JSON.stringify([id, address]);
+  function copies(d: ItemDetail) {
+    return d.cc.map((p) => ({
+      ...p,
+      included: changing.get(ccKey(d.item.id, p.address))?.included ?? p.included
+    }));
+  }
+  function ccHtml(d: ItemDetail): string {
+    if (!d.cc.length) return "";
+    const disabled = !waits(d.item) || acting === d.item.id;
+    return `<div class="itm-cc">CC: ${copies(d)
+      .map(
+        ({ name, address, included }) =>
+          `<button type="button" data-cc="${esc(address)}" aria-pressed="${included}" aria-label="${esc(name ? name + " <" + address + ">" : address)}" translate="no"${disabled ? " disabled" : ""}>${esc(name || address)}</button>`
+      )
+      .join("")}</div>`;
+  }
+  function toggleCc(x: ItemSummary, address: string): void {
+    const person = copies(detail(x)).find((p) => p.address === address);
+    if (!person || !canAct(x)) return;
+    const key = ccKey(x.id, address),
+      included = !person.included;
+    const previous = changing.get(key);
+    const saved = (async () => {
+      if (previous) await previous.saved;
+      try {
+        await store.call("set_cc", { item_id: x.id, address, included });
+        if (store.detail(x.id)) await store.load(x.id);
+        return true;
+      } catch (error) {
+        failed(x.title)(error);
+        return false;
+      }
+    })();
+    changing.set(key, { item: x.id, included, saved });
+    update();
+    void saved.then(() => {
+      if (changing.get(key)?.saved !== saved) return;
+      changing.delete(key);
+      if (item()?.id === x.id) update();
+    });
+  }
   function draftHtml(x: ItemSummary, d: ItemDetail): string {
     drawnDraft = null;
     if (!d.draft) return "";
     const { to, body, engine, send_label } = d.draft;
     drawnDraft = body;
     const open = waits(x);
-    return `<div class="itm-draft"><div class="to">To ${esc(to)}</div><div class="tx" ${open ? 'contenteditable="true" ' : ""}spellcheck="false" translate="no" data-draft>${esc(edits.get(x.id) ?? body)}</div><div class="df">${engine ? `${sourceMark(engine)}<span>Drafted by ${engineName(engine)}</span>` : ""}<span class="grow"></span>${open ? `<span class="sendgrp">${d.sending ? `<span class="snd-host">${sendChip(d.sending)}</span>` : ""}<button type="button" class="itm-sendb" data-opt="0">${esc(send_label)} <kbd>⌘↵</kbd></button></span>` : ""}</div></div>`;
+    return `<div class="itm-draft"><div class="to">To ${esc(to)}</div>${ccHtml(d)}<div class="tx" ${open ? 'contenteditable="true" ' : ""}spellcheck="false" translate="no" data-draft>${esc(edits.get(x.id) ?? body)}</div><div class="df">${engine ? `${sourceMark(engine)}<span>Drafted by ${engineName(engine)}</span>` : ""}<span class="grow"></span>${open ? `<span class="sendgrp">${d.sending ? `<span class="snd-host">${sendChip(d.sending)}</span>` : ""}<button type="button" class="itm-sendb" data-opt="0">${esc(send_label)} <kbd>⌘↵</kbd></button></span>` : ""}</div></div>`;
   }
   function docHtml(x: ItemSummary): string {
     const d = detail(x);
@@ -916,6 +960,7 @@ export function initItem({
     // 入力欄は相談・新しいスレッドと同じ部品。人への返信ではモデルを出さない
     return composer({
       cls: "itm-replywrap",
+      recipients: detail(x).draft ? "" : ccHtml(detail(x)),
       input: "data-replyin",
       text: replyText(x),
       placeholder: `Reply to ${replyTo(x)}…`,
@@ -1569,20 +1614,26 @@ export function initItem({
     back?: () => void
   ): Promise<void> {
     if (!x || !canAct(x)) return;
+    const recipient = { to: replyTo(x), count: copies(detail(x)).filter((p) => p.included).length };
     acting = x.id;
+    root.querySelectorAll<HTMLButtonElement>("[data-cc]").forEach((button) => (button.disabled = true));
     const done = onePress();
     try {
+      const pending = [...changing.values()].filter((p) => p.item === x.id);
+      if (pending.length && !(await Promise.all(pending.map((p) => p.saved))).every(Boolean)) return;
       if (before) await new Promise((next) => setTimeout(next, before));
       await saveDraft(x.id).catch(() => {}); // 残せなくても、送る文は一緒に渡す
       const out = await work(x);
       if (out) {
         await typed();
-        await moveOn(x, out, untouched, back);
+        await moveOn(x, out, recipient, untouched, back);
       }
     } catch (error) {
       failed(x.title, aim)(error);
     } finally {
       acting = null;
+      if (item()?.id === x.id && canAct(x))
+        root.querySelectorAll<HTMLButtonElement>("[data-cc]").forEach((button) => (button.disabled = false));
       done();
       root
         .querySelectorAll(".itm-dock .is-flash, .pane-dock .is-flash")
@@ -1608,15 +1659,17 @@ export function initItem({
       t && textIn(t)
     ];
   };
+  type Recipient = { to: string; count: number };
   async function moveOn(
     x: ItemSummary,
     out: Settled,
+    recipient: Recipient,
     untouched: () => boolean,
     back?: () => void
   ): Promise<void> {
     const ids = order(),
       at = ids.indexOf(x.id);
-    const tell = (): void => toast(x, out.item.ai_line ?? "", out.undo?.id, ids, back);
+    const tell = (): void => toast(x, out.item.ai_line ?? "", out.undo, recipient, ids, back);
     // 待っているあいだにほかの案件へ移ったか、閉じたか、何かを始めていたら、そのまま
     if (wanted !== x.id || !isOpen() || !untouched()) return tell();
     list = ids.filter((id) => id !== x.id);
@@ -1771,11 +1824,15 @@ export function initItem({
   function toast(
     x: ItemSummary,
     status: string,
-    undo_id: string | undefined,
+    ticket: Settled["undo"],
+    recipient: Recipient,
     ids: string[],
     back?: () => void
   ): void {
-    if (undo_id === undefined) return void notify(x.title, status);
+    if (!ticket) return void notify(x.title, status);
+    const { id: undo_id, until } = ticket;
+    const remaining = until - Date.now();
+    if (remaining <= 0) return;
     const undo = (): void => {
       // 取り消せると分かるまで、動いている途中の移動はやめない。待つあいだにほかを選んだら、そちらを残す
       const stay = here(placeNow);
@@ -1786,13 +1843,33 @@ export function initItem({
         whenTyped(() => stay() && onReopen(x.id, ids));
       }, undoFailed(x.title));
     };
-    const shown = notify(x.title, status, {
-      button:
-        '<button type="button" data-undo><kbd>O</kbd>Open</button><button type="button" data-undo><kbd>Z</kbd>Undo</button>',
-      line: true,
-      undo,
-      open: undo
-    });
+    const { to, count } = recipient;
+    const shown =
+      remaining > TOAST_MS
+        ? notify(
+            count === 0
+              ? `Sending to ${to}`
+              : count === 1
+                ? `Sending to ${to} and 1 other`
+                : `Sending to ${to} and ${count} others`,
+            "",
+            {
+              button: '<button type="button" data-undo><kbd>Z</kbd>Undo</button>',
+              until,
+              countdown: true,
+              wrap: true,
+              line: true,
+              undo
+            }
+          )
+        : notify(x.title, status, {
+            until,
+            button:
+              '<button type="button" data-undo><kbd>O</kbd>Open</button><button type="button" data-undo><kbd>Z</kbd>Undo</button>',
+            line: true,
+            undo,
+            open: undo
+          });
   }
 
   function openWhy(): void {
@@ -2040,6 +2117,12 @@ export function initItem({
   root.addEventListener("click", (e) => {
     const t = targetOf(e);
     if (!t) return;
+    const cc = t.closest<HTMLElement>("[data-cc]")?.dataset.cc;
+    if (cc) {
+      const x = item();
+      if (x) toggleCc(x, cc);
+      return;
+    }
     if (t.closest("[data-primenu]")) {
       menu = menu === "metapri" ? null : "metapri";
       return renderMenu(true);
