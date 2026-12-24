@@ -1,3 +1,4 @@
+import { Priority } from "@shared/codes";
 import { replaceFolder } from "./projects";
 import { getSettings } from "../db/settings";
 import { scratchPath } from "../files/scratch";
@@ -35,7 +36,14 @@ function recipient({ item, draft }: ItemDetail) {
 
 export function priority(ctx: Context, { item_id, priority }: OpParsed<"set_priority">) {
   const item = getItem(ctx.db, item_id);
-  const previous: Change = { item: { priority: item.priority, priority_source: item.priority_source } };
+  if (services(ctx.db).live && item.priority_source === "user" && ctx.caller.actor !== "user")
+    fail("not_allowed");
+  const previous: Change = {
+    item: {
+      priority: Priority.parse(required(itemRow(ctx.db, item_id)).priority),
+      priority_source: item.priority_source
+    }
+  };
   const learned = learnPriority(ctx, item, previous, priority);
   update(ctx.db, "items", item_id, {
     priority,
@@ -192,7 +200,7 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
       title: item.title,
       reason: "decision_needed",
       prep: "none",
-      priority: item.priority,
+      priority: required(itemRow(db, item.id)).priority,
       priority_source: item.priority_source,
       project_id: item.project_id,
       mode: item.mode,

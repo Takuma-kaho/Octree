@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Trust, DecisionKind } from "../codes";
+import { Trust, DecisionKind, Priority } from "../codes";
 import { ArtifactContent } from "../model/artifact";
 import { defineOp } from "./define";
 
@@ -29,7 +29,9 @@ const artifact = z.object({
   ])
 });
 const target = z.object({ item_id: text.optional() });
-const report = target.extend({ artifacts: z.array(artifact).default([]) });
+const guidance =
+  " Set priority by how soon the user must act. Usually medium. Use urgent only for an active outage, a deadline today or similar urgency.";
+const report = target.extend({ priority: Priority.optional(), artifacts: z.array(artifact).default([]) });
 const saved = z.object({ item_id: text, artifact_ids: z.array(text) });
 const request = z.object({ request_id: text });
 const answer = request.extend({
@@ -49,7 +51,8 @@ export const aiOps = {
   ask_decision: defineOp({
     ...write,
     about:
-      "Ask the user when work needs a decision. Give at least two distinct labels, recommend at most one, and use in_progress to continue or done to finish. Reuse request_key only for retries. End your turn after asking.",
+      "Ask the user when work needs a decision. Give at least two distinct labels, recommend at most one, and use in_progress to continue or done to finish. Reuse request_key only for retries. End your turn after asking." +
+      guidance,
     input: report.extend({
       request_key: text.max(128),
       question: text.max(2000),
@@ -83,7 +86,7 @@ export const aiOps = {
   post_update: defineOp({
     ...write,
     about:
-      "Post a low-priority FYI when work is ready and no choice is needed. Include any supporting artifacts.",
+      "Post an FYI when work is ready and no choice is needed. Include any supporting artifacts." + guidance,
     input: report.extend({ body: text }),
     output: saved
   }),

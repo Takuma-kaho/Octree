@@ -167,7 +167,13 @@ function publish(ctx: Context, work: Owner, input: Ask | OpParsed<"post_update">
       unread: true,
       state_changed_at: now,
       outcome: null,
-      ...(!ask || input.urgent ? { priority: ask ? "urgent" : "low", priority_source: "ai" } : {})
+      ...(services(db).live
+        ? item.priority_source === "ai"
+          ? { priority: input.priority ?? (ask && input.urgent ? "urgent" : "medium") }
+          : {}
+        : !ask || input.urgent
+          ? { priority: ask ? "urgent" : "low", priority_source: "ai" }
+          : {})
     });
   }
   return { item_id, artifact_ids };

@@ -109,7 +109,7 @@ export function learnAnswer(
   if (!request?.answer) return null;
   const answers = all(
     ctx.db,
-    `SELECT answer FROM requests WHERE kind=? AND detail=? AND state='answered' AND answered_by='user' ORDER BY created_at DESC,rowid DESC LIMIT 6`,
+    `SELECT answer FROM requests WHERE kind=? AND json_remove(detail,'$.temporary_high')=json_remove(?,'$.temporary_high') AND state='answered' AND answered_by='user' ORDER BY created_at DESC,rowid DESC LIMIT 6`,
     request.kind!,
     request.detail!
   );

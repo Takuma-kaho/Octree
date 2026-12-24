@@ -76,7 +76,7 @@
 | `reason` | text | 必 | 呼ばれた理由 |
 | `prep` | text | 必 | 用意の状態 |
 | `priority` | text | 必 | `urgent`・`high`・`medium`・`low` |
-| `priority_source` | text | 必 | `ai`・`user`・`learned` |
+| `priority_source` | text | 必 | `ai`（任せる）・`user`（本人が指定。引き継ぎ後も固定）・`learned` |
 | `project_id` | text | | |
 | `mode` | text | | 任せ方（エンジンの案件） |
 | `work_state` | text | | `working`・`queued`・`stopped`（進行中のとき） |
