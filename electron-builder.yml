@@ -1,0 +1,33 @@
+# アプリの形にする（導入・運用設計書 2章）。自分の Mac に入れるだけなら pnpm app:install
+appId: app.octree.desktop
+productName: Octree
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+  # 動かすときに要らないもの
+  - "!**/*.map"
+  - "!**/*.{md,markdown,ts,mts,cts}"
+  - "!**/{test,tests,__tests__,example,examples}/**"
+# 子として動かすものは、まとめたファイルの中からは動かせない
+asarUnpack:
+  - out/native/**
+electronFuses:
+  # エンジンとのつなぎは、このアプリ自身を Node として動かす
+  runAsNode: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+mac:
+  icon: build/icon.icon
+  category: public.app-category.productivity
+  target: dir
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: Octree turns your voice into text on this Mac.
+    NSSpeechRecognitionUsageDescription: Octree turns your voice into text on this Mac.
