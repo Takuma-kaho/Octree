@@ -227,7 +227,7 @@ function notesHtml(key: string, { sent, mine, writing }: LineNotes): string {
   if (text !== undefined)
     return `${said}<div class="dif-cm" data-key="write:${esc(key)}" ${at}><textarea rows="1" data-difin="${esc(key)}" placeholder="How should this line change?" aria-label="Comment">${esc(text)}</textarea><div class="acts"><button type="button" data-difno>Cancel</button><button type="button" class="is-main" data-difok${text.trim() ? "" : " disabled"}>Add comment <kbd>↵</kbd></button></div></div>`;
   return own
-    ? `${said}<div class="dif-cmt is-mine" data-key="mine:${esc(key)}" ${at}>${ICON.chat}<button type="button" class="tx" data-difcm title="Edit comment" translate="no">${esc(own.body)}</button><button type="button" class="x" data-difrm aria-label="Delete comment" title="Delete comment">${trash}</button></div>`
+    ? `${said}<div class="dif-cmt is-mine" data-key="mine:${esc(key)}" ${at}>${ICON.chat}<button type="button" class="tx" data-difcm translate="no">${esc(own.body)}</button><button type="button" class="x" data-difrm aria-label="Delete comment">${trash}</button></div>`
     : said;
 }
 export function diffHtml(
@@ -255,7 +255,7 @@ export function diffHtml(
           return `<div class="dif-ln ${cls}" data-line="${esc(key)}">${notes.add ? '<button type="button" class="dif-add" data-difcm tabindex="-1" aria-label="Comment">+</button>' : ""}<span class="no">${was ?? ""}</span><span class="no">${now ?? ""}</span><span class="sg">${k === " " ? "" : k === "-" ? "−" : "+"}</span><code>${hl(s)}</code></div>${said}`;
         })
         .join("");
-      return `${head}${rows}${h.more ? `<button type="button" class="dif-more" data-difmore title="${h.more} more lines" aria-label="${h.more} more lines"><svg viewBox="0 0 16 16"><path d="M5 6.5 8 3.5l3 3M5 9.5l3 3 3-3"/></svg></button>` : ""}`;
+      return `${head}${rows}${h.more ? `<button type="button" class="dif-more" data-difmore aria-label="${h.more} more lines"><svg viewBox="0 0 16 16"><path d="M5 6.5 8 3.5l3 3M5 9.5l3 3 3-3"/></svg></button>` : ""}`;
     })
     .join("")}</div>`;
 }
@@ -269,7 +269,7 @@ export function barsHtml(title: string, note: string, a: Bars, view: ChartView =
   const top = Math.ceil(max / 20) * 20;
   const ticks = [0, top / 2, top];
   const avgPct = a.base ? (a.base / top) * 100 : null;
-  const seg = `<span class="ch-seg ch-icseg"><button type="button" class="${view === "chart" ? "is-on" : ""}" data-chartview="chart" title="Chart" aria-label="Chart"><svg viewBox="0 0 16 16"><path d="M3 13V8M8 13V3.5M13 13V6.5"/></svg></button><button type="button" class="${view === "table" ? "is-on" : ""}" data-chartview="table" title="Table" aria-label="Table"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6.5h12M2 9.8h12M6.5 6.5V13"/></svg></button></span>`;
+  const seg = `<span class="ch-seg ch-icseg"><button type="button" class="${view === "chart" ? "is-on" : ""}" data-chartview="chart" aria-label="Chart"><svg viewBox="0 0 16 16"><path d="M3 13V8M8 13V3.5M13 13V6.5"/></svg></button><button type="button" class="${view === "table" ? "is-on" : ""}" data-chartview="table" aria-label="Table"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6.5h12M2 9.8h12M6.5 6.5V13"/></svg></button></span>`;
   const head = `<div class="itm-art-h"><b>${esc(title)}</b><span class="r">${esc(note)}</span>${seg}</div>`;
   if (view === "table") {
     return `<div class="itm-art itm-chart">${head}<table class="ch-tbl"><thead><tr><th>Week</th><th>${esc(title)}</th><th>vs usual</th></tr></thead><tbody>${a.values

@@ -224,7 +224,7 @@ export function initAsk({
   // 途中で止めた答えは、返答の欄には入れない。まだ何も出ていなければ、コピーもない
   const actsHtml = (t: AskTurn): string => {
     const cut = t.state === "stopped";
-    return `<div class="ak-acts">${cut && !t.answer ? "" : `<button type="button" data-ak-copy="${esc(t.id)}" aria-label="Copy" title="Copy">${IC.copy}</button>`}<button type="button" data-ak-retry="${esc(t.id)}" aria-label="Retry" title="Retry">${IC.retry}</button>${cut ? "" : `<button type="button" data-ak-use="${esc(t.id)}" aria-label="Use as reply" title="Use as reply">${IC.reply}</button>`}</div>`;
+    return `<div class="ak-acts">${cut && !t.answer ? "" : `<button type="button" data-ak-copy="${esc(t.id)}" aria-label="Copy">${IC.copy}</button>`}<button type="button" data-ak-retry="${esc(t.id)}" aria-label="Retry">${IC.retry}</button>${cut ? "" : `<button type="button" data-ak-use="${esc(t.id)}" aria-label="Use as reply">${IC.reply}</button>`}</div>`;
   };
 
   // ---------- 止める・続ける ----------
@@ -358,7 +358,7 @@ export function initAsk({
     const atEnd = !box0 || box0.scrollHeight - box0.scrollTop - box0.clientHeight < 60;
     const top = box0?.scrollTop ?? 0;
     const html = `
-      <div class="ask-h">${headExtra()}<b>Ask</b><span class="grow"></span><button type="button" class="chrome-btn" data-ak-new aria-label="New conversation" title="New conversation">${IC.edit}</button><button type="button" class="chrome-btn" data-closeask aria-label="Close" title="Close  Esc">${IC.close}</button></div>
+      <div class="ask-h">${headExtra()}<b>Ask</b><span class="grow"></span><button type="button" class="chrome-btn" data-ak-new aria-label="New conversation">${IC.edit}</button><button type="button" class="chrome-btn" data-closeask aria-label="Close">${IC.close}</button></div>
       <div class="ak-msgs">${log.length ? log.map((t, i) => turnHtml(x, t, i === log.length - 1)).join("") : emptyHtml(x)}</div>
       ${composerHtml(x)}`;
     if (quiet)

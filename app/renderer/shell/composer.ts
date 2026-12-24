@@ -77,7 +77,7 @@ export function composerHtml(o: ComposerOptions): string {
         ${refs.length ? `<div class="ak-attrow">${refs.map((r, i) => refHtml(r, i, o.unrefAttr)).join("")}</div>` : ""}
         <textarea translate="no" ${o.input} rows="1" placeholder="${esc(o.rec ? "Listening…" : o.placeholder)}"${o.aria ? ` aria-label="${esc(o.aria)}"` : ""}>${esc(text)}</textarea>
         <div class="ak-tool">
-          <button type="button" class="ak-tb${o.trayOn ? " is-on" : ""}" data-ak-attach aria-label="Add" title="Add">${IC.plus}</button>
+          <button type="button" class="ak-tb${o.trayOn ? " is-on" : ""}" data-ak-attach aria-label="Add">${IC.plus}</button>
           ${o.picker ? o.picker.trigHtml(o.modelOn) : ""}
           <span class="grow"></span>
           ${micHtml(o.rec)}
@@ -95,9 +95,9 @@ export function imageUrl(src: string | null): string {
   return file?.[1] ? `app://octree/files/${file[1]}` : "";
 }
 const thumb = (url: string, name: string, rm = ""): string =>
-  `<span class="ak-thumb"${url ? ` style="background-image:url('${url}')"` : ""} title="${esc(name)}">${rm}</span>`;
+  `<span class="ak-thumb"${url ? ` style="background-image:url('${url}')"` : ""} role="img" aria-label="${esc(name)}">${rm}</span>`;
 const pinChip = (id: string, n: number, label: string, rm = ""): string =>
-  `<span class="ak-ref" data-ak-flash="${esc(id)}" title="Show Pin ${n}"><span class="pin">${n}</span>${esc(label)}${rm}</span>`;
+  `<span class="ak-ref" data-ak-flash="${esc(id)}"><span class="pin">${n}</span>${esc(label)}${rm}</span>`;
 const docChip = (name: string, rm = ""): string =>
   `<span class="ak-ref is-art">${IC.doc}${esc(name)}${rm}</span>`;
 const placeOf = (c: DiffComment): string => `${c.path.split("/").at(-1) ?? ""}:${c.line}`;
@@ -108,7 +108,7 @@ export function refHtml(r: Ref | KeptRef, i: number, unrefAttr = "data-ak-unref"
   if (r.kind === "image") return thumb("src" in r ? imageUrl(r.src) : preview(r), r.name, rm);
   if (r.kind === "pin") return pinChip(r.id, r.n, r.label, rm);
   if (r.kind === "comment")
-    return `<span class="ak-ref is-line" data-ak-line="${i}" title="${esc(`${r.path}:${r.line}`)}">${IC.chat}<span translate="no">${esc(placeOf(r))}</span>${rm}</span>`;
+    return `<span class="ak-ref is-line" data-ak-line="${i}">${IC.chat}<span translate="no" data-full="${esc(`${r.path}:${r.line}`)}">${esc(placeOf(r))}</span>${rm}</span>`;
   return docChip(r.kind === "artifact" ? r.label : r.name, rm);
 }
 // 送ったあとのチップ。名前だけでは分からないもの（ピンの場所など）は、label で補う
@@ -120,7 +120,7 @@ export function viewHtml(a: AttachmentView, label?: string): string {
 // 送ったあとのコメント。どの行に何を書いたかの一覧
 export const commentsHtml = (list: DiffComment[]): string =>
   list.length
-    ? `<ul class="ak-cmts">${list.map((c) => `<li><code title="${esc(`${c.path}:${c.line}`)}">${esc(placeOf(c))}</code><span translate="no">${esc(c.body)}</span></li>`).join("")}</ul>`
+    ? `<ul class="ak-cmts">${list.map((c) => `<li><code data-full="${esc(`${c.path}:${c.line}`)}">${esc(placeOf(c))}</code><span translate="no">${esc(c.body)}</span></li>`).join("")}</ul>`
     : "";
 
 // ＋ のトレイ（入力欄と同じ幅で、入力欄の後ろに重なる）

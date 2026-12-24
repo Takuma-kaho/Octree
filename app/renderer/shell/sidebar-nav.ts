@@ -28,7 +28,7 @@ function writeFolded(set: Set<string>): void {
 }
 
 export const sourceMark = (key: Source): string =>
-  `<span class="src src-${key}" title="${esc(SOURCES[key].name)}">${logo(key)}</span>`;
+  `<span class="src src-${key}" role="img" aria-label="${esc(SOURCES[key].name)}">${logo(key)}</span>`;
 
 // onSelect({ type: "inbox" | "project" | "item" | "settings", id })
 // onAddProject()：Projects の + で足す

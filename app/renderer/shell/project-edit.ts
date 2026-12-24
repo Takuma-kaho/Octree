@@ -41,7 +41,7 @@ export const refused =
 
 // 真ん中に出す小窓。周りか × を押すと閉じる
 export const dialogHtml = (title: string, body: string, { still = false, back = false } = {}): string =>
-  `<div class="pe-scrim${still ? " is-static" : ""}" data-pe-close><div class="pe-dlg" role="dialog" aria-modal="true" aria-label="${title}"><div class="st-dlg-h">${back ? `<button type="button" class="st-ib" data-pe-back aria-label="Back" title="Back">${ic('<path d="M10 3.5 5.5 8l4.5 4.5"/>')}</button>` : ""}<b>${title}</b><button type="button" class="st-ib" data-pe-close aria-label="Close" title="Close">${IC.x}</button></div>${body}</div></div>`;
+  `<div class="pe-scrim${still ? " is-static" : ""}" data-pe-close><div class="pe-dlg" role="dialog" aria-modal="true" aria-label="${title}"><div class="st-dlg-h">${back ? `<button type="button" class="st-ib" data-pe-back aria-label="Back">${ic('<path d="M10 3.5 5.5 8l4.5 4.5"/>')}</button>` : ""}<b>${title}</b><button type="button" class="st-ib" data-pe-close aria-label="Close">${IC.x}</button></div>${body}</div></div>`;
 export const closes = (e: Event): boolean =>
   !!targetOf(e)?.matches(".pe-scrim") || !!near(e, "button[data-pe-close]");
 
@@ -167,7 +167,7 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
     )
       .map(([k, svg]) => {
         const name = k === "dot" ? "No icon" : cap(k);
-        return `<button type="button" class="${k === icon ? "is-on" : ""}" aria-pressed="${k === icon}" style="--c:${safeColor(color)}" data-pe-icon="${k}" aria-label="${name}" title="${name}">${svg ? `<svg viewBox="0 0 16 16">${svg}</svg>` : "<i></i>"}</button>`;
+        return `<button type="button" class="${k === icon ? "is-on" : ""}" aria-pressed="${k === icon}" style="--c:${safeColor(color)}" data-pe-icon="${k}" aria-label="${name}">${svg ? `<svg viewBox="0 0 16 16">${svg}</svg>` : "<i></i>"}</button>`;
       })
       .join("")}</div></div>`;
   const folderDialog = ({ id }: Open): string =>
@@ -177,7 +177,7 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
         foldersOf(id)
           .map(
             (path) =>
-              `<div class="pe-folder" data-key="${esc(path)}">${IC.folder}${folderHtml(path)}<button type="button" class="st-ib" data-pe-rmf="${esc(path)}" aria-label="Remove" title="Remove">${IC.x}</button></div>`
+              `<div class="pe-folder" data-key="${esc(path)}">${IC.folder}${folderHtml(path)}<button type="button" class="st-ib" data-pe-rmf="${esc(path)}" aria-label="Remove">${IC.x}</button></div>`
           )
           .join("") || '<div class="pe-none">No folder yet</div>'
       }<button type="button" class="st-btn is-sm" data-pe-addf>${IC.plus}Add folder</button></div>`

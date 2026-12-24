@@ -403,3 +403,22 @@ test("選んだボタンの名前は、スレッドの中でも画面の言葉�
   await recent.first().click();
   await expect(page.locator(".nt-you p")).toHaveText("下書きを作る");
 });
+
+test("途中で切れた選択肢だけ、乗せると全体が出る。OS の吹き出しは、どこにも付いていない", async ({
+  page
+}) => {
+  await enterInbox(page);
+  await row(page, "itm_D08").click();
+  const [first, second] = [page.locator(".itm-op .nm").first(), page.locator(".itm-op .nm").nth(1)];
+  const tip = page.locator(".fp-tip");
+  const long = "とても長い選択肢の名前".repeat(12);
+  await first.evaluate((e, text) => void (e.textContent = text), long);
+  await first.hover();
+  await expect(tip).toHaveText(long);
+  // 全部見えているものには、出さない
+  await second.hover();
+  await expect(tip).toBeHidden();
+  await expect(page.locator("#app [title]")).toHaveCount(0);
+  await openSettings(page, "providers");
+  await expect(page.locator("#app [title]")).toHaveCount(0);
+});

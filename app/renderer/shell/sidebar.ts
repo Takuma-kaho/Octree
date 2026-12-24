@@ -70,7 +70,6 @@ export function initSidebar({ root, sidebar, handle, edge, toggle }: SidebarOpti
     const label = open ? "Close sidebar" : "Open sidebar";
     toggle.setAttribute("aria-expanded", String(open));
     toggle.setAttribute("aria-label", label);
-    toggle.title = label;
   }
 
   function setOpen(next: boolean): void {
