@@ -50,6 +50,10 @@ export interface Recording {
   cancel: () => void;
 }
 let active: Recording | null = null;
+// 一度マイクを使えたら、次からは裏の準備を待たずに録りはじめる。話しはじめの一言を落とさないため
+let usable = false;
+// 離したあとも少しだけ録る。語尾が切れないように
+const TAIL = 160;
 interface View {
   button: () => HTMLElement | null;
   text: (v: VoiceText) => void;
@@ -66,9 +70,19 @@ export function listen(at: VoicePlace, view: View): Recording {
     stopping = false;
   let stream: MediaStream | undefined, context: AudioContext | undefined, node: AudioWorkletNode | undefined;
   const buffer = new Int16Array(VOICE_RATE / 10);
-  let used = 0;
+  let used = 0,
+    tail = 0,
+    closed = false;
+  // 裏の準備ができる前に録った音
+  let early: Int16Array[] = [];
+  function push(samples: Int16Array) {
+    if (id) bridge.audio(id, samples);
+    else early.push(samples.slice());
+  }
   let heard = "";
   function release() {
+    closed = true;
+    clearTimeout(tail);
     stream?.getTracks().forEach((track) => track.stop());
     node?.port.close();
     node?.disconnect();
@@ -84,9 +98,10 @@ export function listen(at: VoicePlace, view: View): Recording {
       return;
     }
     stream = mic;
+    usable = true;
     const audio = (context = new AudioContext({ sampleRate: VOICE_RATE }));
     await audio.audioWorklet.addModule(worklet);
-    if (active !== mine || stopping) return;
+    if (active !== mine || closed) return;
     const input = (node = new AudioWorkletNode(audio, "octree-voice", {
       channelCount: 1,
       channelCountMode: "explicit",
@@ -100,11 +115,11 @@ export function listen(at: VoicePlace, view: View): Recording {
     input.onprocessorerror = interrupted;
     mic.getAudioTracks()[0]?.addEventListener("ended", interrupted);
     input.port.onmessage = ({ data }: MessageEvent<Int16Array>) => {
-      if (active !== mine || stopping) return;
+      if (active !== mine || closed) return;
       for (const sample of data) {
         buffer[used++] = sample;
         if (used === buffer.length) {
-          bridge.audio(id, buffer);
+          push(buffer);
           used = 0;
         }
       }
@@ -154,13 +169,17 @@ export function listen(at: VoicePlace, view: View): Recording {
   function stop() {
     if (active !== mine || stopping) return;
     stopping = true;
-    release();
     clearWait();
-    timer = window.setTimeout(wait, 200);
-    if (id) finalize();
+    timer = window.setTimeout(wait, 200 + TAIL);
+    const close = () => {
+      release();
+      if (id) finalize();
+    };
+    if (node) tail = window.setTimeout(close, TAIL);
+    else close();
   }
   function finalize() {
-    if (used) bridge.audio(id, buffer.slice(0, used));
+    if (used) push(buffer.subarray(0, used));
     void bridge
       .stop(id)
       .then((body) => finish(body))
@@ -175,6 +194,8 @@ export function listen(at: VoicePlace, view: View): Recording {
     view.text(v);
   });
   const unwatch = whenCovered(cancel, view.button);
+  const recording = usable ? capture() : undefined;
+  recording?.catch(() => {}); // 失敗は、下で裏の答えと一緒に受ける
   void bridge
     .start(at)
     .then(async (result) => {
@@ -184,8 +205,10 @@ export function listen(at: VoicePlace, view: View): Recording {
       }
       if (result.state !== "listening") return fail(result.state);
       id = result.id;
-      if (stopping) return finalize();
-      if (result.capture) await capture();
+      for (const samples of early) bridge.audio(id, samples);
+      early = [];
+      if (stopping) return closed ? finalize() : undefined;
+      if (result.capture) await (recording ?? capture());
       if (active === mine && !stopping) clearWait();
     })
     .catch((e: unknown) => {
@@ -195,8 +218,11 @@ export function listen(at: VoicePlace, view: View): Recording {
   return mine;
 }
 
+// 書きかけの後ろに足す。空白を入れるのは、言葉を空白で分ける文字どうしのときだけ
 export const appendSpeech = (before: string, body: string) =>
-  before + (before && !/\s$/.test(before) ? " " : "") + body;
+  before +
+  (/[^\s\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー、。！？「」]$/u.test(before) ? " " : "") +
+  body;
 
 // 途中の文も通常の入力として扱う。本人が打ちはじめたら、その場で聞き取りだけをやめる
 export interface Dictation extends Recording {

@@ -19,7 +19,8 @@ export interface Recognizer {
 // 同時に聞くのは1つ。新しく始めたら、前のものはやめる
 export function createVoice(recognizer: Recognizer, send: (text: VoiceText) => void) {
   let current: { id: string; listening: Listening; capture: boolean } | null = null;
-  let turn = 0;
+  let turn = 0,
+    starting = false;
   function cancel(id?: string) {
     if (id !== undefined && current?.id !== id) return;
     current?.listening.cancel();
@@ -30,6 +31,7 @@ export function createVoice(recognizer: Recognizer, send: (text: VoiceText) => v
       cancel();
       const mine = ++turn,
         id = randomUUID();
+      starting = true;
       const result = await recognizer
         .start(at, (text) => {
           if (current?.id !== id) return;
@@ -37,6 +39,7 @@ export function createVoice(recognizer: Recognizer, send: (text: VoiceText) => v
           send({ id, ...text });
         })
         .catch(() => ({ state: "failed" }) as const);
+      if (mine === turn) starting = false;
       if ("state" in result) return result;
       // 許可を待っているあいだに、やめたか、別のところで始めた
       if (mine !== turn) {
@@ -46,7 +49,8 @@ export function createVoice(recognizer: Recognizer, send: (text: VoiceText) => v
       current = { id, listening: result.listening, capture: result.capture };
       return { state: "listening", id, capture: result.capture };
     },
-    capturing: () => current?.capture === true,
+    // 画面は、準備を待たずに録りはじめることがある
+    capturing: () => starting || current?.capture === true,
     audio(id: string, samples: Int16Array) {
       if (current?.id === id) current.listening.audio(samples);
     },
@@ -61,6 +65,7 @@ export function createVoice(recognizer: Recognizer, send: (text: VoiceText) => v
     },
     close() {
       turn++;
+      starting = false;
       cancel();
     }
   };
