@@ -189,7 +189,11 @@ export const handlers: Handlers = {
       !one(db, "SELECT id FROM connectors WHERE id=? AND enabled AND state='connected'", item.connector_id)
     )
       fail("not_connected", "Reconnect the account first.");
-    // 段階1の外部アプリは見本のみ。操作の記録を残す。
+    if (item.connector_id && services(db).hub) {
+      const url = required(conversation(db, item_id)?.url);
+      if (!URL.canParse(url) || new URL(url).protocol !== "https:") fail("invalid_request");
+      services(db).dialogs.openExternal?.(new URL(url).href);
+    }
     return {};
   },
   dismiss_notice({ db, now, events }, { notice_id }) {

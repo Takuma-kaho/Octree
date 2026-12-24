@@ -16,10 +16,17 @@ function decode(data: string) {
     fail("invalid_request", "Check the file and its size.");
   return bytes;
 }
-function save(db: Db, owner: string, a: Upload | Saved, message?: string | null, trust: Trust = "user") {
+function save(
+  db: Db,
+  owner: string,
+  a: Upload | Saved | { name: string; kind: "image" | "file"; bytes: Buffer },
+  message?: string | null,
+  trust: Trust = "user"
+) {
   const storage = services(db).storage;
   const name = a.name.split(/[/\\]/).at(-1)?.replaceAll("\0", "") || "file";
-  const bytes = "data" in a ? decode(a.data) : readAttachment(storage.root, a.src.slice(5));
+  const bytes =
+    "bytes" in a ? a.bytes : "data" in a ? decode(a.data) : readAttachment(storage.root, a.src.slice(5));
   const type = imageType(bytes);
   if (a.kind === "image" && !type) fail("invalid_request", "Choose a PNG, JPEG or WebP image.");
   const key = id("art");
@@ -45,6 +52,15 @@ function save(db: Db, owner: string, a: Upload | Saved, message?: string | null,
     });
   }
   return { key, view: { kind: a.kind, name, src } };
+}
+export function attachIncoming(db: Db, owner: string, message: string, name: string, bytes: Buffer) {
+  return save(
+    db,
+    owner,
+    { name, bytes, kind: imageType(bytes) ? "image" : "file" },
+    message,
+    "external_untrusted"
+  ).view;
 }
 export function automationFiles(db: Db, owner: string, files: Attachment[]): Saved[] {
   return files.map((a) => {

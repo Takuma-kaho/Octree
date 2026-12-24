@@ -18,6 +18,7 @@ export const dataOps: Operations<"check_app_update" | "export_data" | "get_stora
   },
   delete_all({ db, now, events }) {
     const { storage, language } = services(db);
+    services(db).hub?.reset();
     // 実行待ちを無効化し、相互参照している案件と自動の作業も同じ書き込みで消す。
     db.exec(`UPDATE runs SET state='stopped' WHERE state IN ('queued','working','waiting_user');
       PRAGMA defer_foreign_keys=ON;

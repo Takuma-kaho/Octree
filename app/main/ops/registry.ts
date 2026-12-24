@@ -52,7 +52,12 @@ export type DemoImmediateOp = Exclude<
 >;
 export type ImmediateOp = Exclude<
   DemoImmediateOp,
-  "check_engines" | import("../engines/types").ProviderAction
+  | "connect"
+  | "reconnect"
+  | "check_connector"
+  | "start_github_login"
+  | "check_engines"
+  | import("../engines/types").ProviderAction
 >;
 interface Core {
   db: Db;
@@ -103,6 +108,7 @@ export function register(
     version: options.version ?? "0.1.0"
   });
   live?.recover();
+  hub?.tick();
   let checkAt = 0;
   const tick = () => {
     core.tick();
