@@ -13,46 +13,45 @@ import { changed, getItem, type Context } from "./context";
 import { decide } from "./decisions";
 
 // 理由や別の条件もあるものは、同じ人というだけで当てない。
-export function matchRules(db: Db, incoming: Incoming) {
+export function matchRules(
+  db: Db,
+  incoming: Incoming,
+  connector?: string,
+  service?: string,
+  sorted?: Sorted | null
+) {
   const sender = incoming.messages.at(-1)?.from;
+  const ids = new Set(sorted?.rule_ids);
   const rows = all(
     db,
-    `SELECT id,kind,json_extract(effect,'$.priority') priority FROM rules
-   WHERE state='active' AND source!='written'
-   AND json_extract(condition,'$.sender') IN (?,?) AND json_remove(condition,'$.sender')='{}'
+    `SELECT id,kind,source,json_extract(effect,'$.priority') priority,
+   json_extract(condition,'$.sender') sender,
+   json_remove(condition,'$.sender','$.connector_id','$.source','$.service','$.scope')='{}' simple
+   FROM rules WHERE state='active'
+   AND (json_extract(condition,'$.source') IS NULL OR json_extract(condition,'$.source')=?)
+   AND (json_extract(condition,'$.service') IS NULL OR json_extract(condition,'$.service')=?)
+   AND (json_extract(condition,'$.connector_id') IS NULL OR json_extract(condition,'$.connector_id')=?)
+   AND (json_extract(condition,'$.scope') IS NULL OR json_extract(condition,'$.scope')=?)
    ORDER BY created_at DESC,rowid DESC`,
-    sender?.name || null,
-    sender?.address || null
-  );
+    service ?? null,
+    service ?? null,
+    connector ?? null,
+    incoming.scope
+  ).filter((r) => {
+    if (r.sender && r.sender !== sender?.name && r.sender !== sender?.address) return false;
+    if (r.sender && r.simple && r.source !== "written") return true;
+    return r.source !== "priority_change" && ids.has(String(r.id));
+  });
+  const direct = Priority.safeParse(rows.find((r) => r.kind === "priority" && r.priority)?.priority).data;
+  const written = rows.some((r) => r.source === "written" && r.kind === "recommendation");
+  const hide = rows.some((r) => r.kind === "hide") || (written && sorted?.need === "none");
+  const byPriority =
+    rows.some((r) => r.kind === "priority") || (written && !hide && sorted?.priority !== "medium");
   return {
-    hide: rows.some((r) => r.kind === "hide"),
-    priority: Priority.safeParse(rows.find((r) => r.kind === "priority")?.priority).data ?? null,
+    hide,
+    priority: direct ?? (byPriority ? sorted?.priority : null) ?? null,
     rule_ids: rows.map((r) => String(r.id))
   };
-}
-
-function applyRules({ db, now, events }: Context, incoming: Incoming, sorted: Sorted | null) {
-  const local = matchRules(db, incoming);
-  const ids = new Set([...local.rule_ids, ...(sorted?.rule_ids ?? [])]);
-  let hide = local.hide,
-    priority = local.priority,
-    hit = false;
-  for (const r of all(
-    db,
-    "SELECT id,kind,source,json_extract(condition,'$.sender') sender FROM rules WHERE state='active'"
-  )) {
-    if (!ids.has(String(r.id))) continue;
-    const sender = incoming.messages.at(-1)?.from;
-    if (r.sender && r.sender !== sender?.name && r.sender !== sender?.address) continue;
-    if (r.source === "priority_change" && !local.rule_ids.includes(String(r.id))) continue;
-    if (r.kind === "hide" || (r.source === "written" && sorted?.need === "none")) hide = true;
-    if (sorted && (r.kind === "priority" || (r.source === "written" && sorted.priority !== "medium")))
-      priority ??= sorted.priority;
-    run(db, "UPDATE rules SET hits=hits+1,last_hit_at=? WHERE id=?", now, r.id!);
-    hit = true;
-  }
-  if (hit) events.push({ type: "world.changed", lists: { rules: rules(db) } });
-  return { hide, priority };
 }
 
 export function prepareReply(
@@ -150,7 +149,15 @@ function delegate(ctx: Context, item_id: string, body: string, engine: Engine, m
 export function applySorted(ctx: Context, item_id: string, incoming: Incoming, sorted: Sorted | null): void {
   const { db, now } = ctx,
     item = getItem(db, item_id);
-  const { hide, priority } = applyRules(ctx, incoming, sorted);
+  const { hide, priority, rule_ids } = matchRules(
+    db,
+    incoming,
+    item.connector_id ?? undefined,
+    item.source,
+    sorted
+  );
+  for (const key of rule_ids) run(db, "UPDATE rules SET hits=hits+1,last_hit_at=? WHERE id=?", now, key);
+  if (rule_ids.length) ctx.events.push({ type: "world.changed", lists: { rules: rules(db) } });
   const settings = getSettings(db);
   const review = item.source === "github" && incoming.kind === "review";
   const reason = sorted

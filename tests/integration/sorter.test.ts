@@ -57,7 +57,7 @@ function fixture(...answers: string[]) {
     b.close();
     vi.useRealTimers();
   });
-  return { sorter, open, prompt, cancel, close, db: b.db };
+  return { sorter, open, prompt, cancel, close, db: b.db, b };
 }
 it("S1 資料は一つのJSON。形が違えば一度だけ頼み直し、知らない番号と長すぎる文を除く", async () => {
   const { sorter, open, prompt, close } = fixture("{}", JSON.stringify([row, { ...row, key: 99 }]));
@@ -116,4 +116,20 @@ it("10件ずつ直列。90秒と終了時に停止して片づける", async () 
   expect((await work).size).toBe(0);
   expect(cancel).toHaveBeenCalledTimes(2);
   expect(close).toHaveBeenCalledTimes(2);
+});
+it("送信後に下書きが消えても同じ相手の文例を使い、許可を外したら渡さない", async () => {
+  const { b, db, prompt, sorter } = fixture("[]");
+  const item_id = "itm_D04";
+  expect(b.call("decide", { item_id, option_id: "opt_D04_1", draft_body: null }).ok).toBe(true);
+  run(db, "UPDATE outbound SET state='sent' WHERE item_id=?", item_id);
+  run(db, "DELETE FROM messages WHERE item_id=? AND kind='draft'", item_id);
+  const x = incoming("x", "Hi");
+  x.messages[0]!.from.address = "misaki@minato-cafe.jp";
+  const target = { ...request, connector_id: "con_01", incoming: x };
+  await sorter.sort([target]);
+  const part = prompt.mock.calls[0]![1][0];
+  expect(part?.type === "text" && part.text).toContain("写真ありがとうございます");
+  run(db, "UPDATE connectors SET agents_allowed=0");
+  await sorter.sort([target]);
+  expect(prompt).toHaveBeenCalledTimes(1);
 });

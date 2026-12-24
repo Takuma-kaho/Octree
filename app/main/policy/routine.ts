@@ -11,7 +11,12 @@ export function routineTarget(db: Db, item: string) {
     id: talk.external_id,
     connector: talk.connector_id,
     reply: talk.reply,
-    cc_off: talk.cc_off
+    cc_off: talk.cc_off,
+    latest: one(
+      db,
+      "SELECT id FROM messages WHERE item_id=? AND kind='message' ORDER BY seq DESC LIMIT 1",
+      item
+    )?.id
   });
 }
 
@@ -37,7 +42,7 @@ export function routineReview(db: Db, item: string, run: string): Review {
       return false;
     const target = one(
       db,
-      `SELECT p.target_address,r.routine_target FROM policies p
+      `SELECT p.target_address,r.routine_target,c.service FROM policies p
     JOIN connectors c ON c.id=p.connector_id AND c.account_label=p.target_account
     JOIN items i ON i.connector_id=c.id AND i.source=c.service AND i.origin='connector'
     JOIN runs r ON r.item_id=i.id AND r.started_by='automation'
@@ -51,6 +56,10 @@ export function routineReview(db: Db, item: string, run: string): Review {
     return (
       !!target &&
       !!target.target_address &&
+      (target.service === "gmail" ||
+        (target.service === "slack" &&
+          /^D[A-Z0-9]+$/.test(meta.channel ?? "") &&
+          talk.external_id === meta.channel + ":" + (meta.thread_ts || "dm"))) &&
       to[0]?.address === target.target_address &&
       target.routine_target === routineTarget(db, item)
     );

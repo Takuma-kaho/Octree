@@ -124,7 +124,7 @@ it("送り主だけの優先度を先に当て、理由つきの非表示は回�
       effect: { priority: "low" },
       text: "test",
       origin: "test",
-      created_at: 1,
+      created_at: 1800000000000,
       hits: 0
     });
   }
@@ -173,4 +173,30 @@ it("GitHubの下書きを送る操作と承認を分ける。返信不可なら�
   x.reply = null;
   apply(null);
   expect(options()).toMatchObject([{ label: "Mark done" }]);
+});
+it("英語の非表示ルールも取り込み前に区別できる", () => {
+  const { db, b, x, apply } = fixture("human_first");
+  run(db, "UPDATE rules SET state='paused'");
+  const saved = b.call("save_rule", { id: null, text: "Hide newsletters", enabled: true });
+  if (!saved.ok) throw Error(saved.error.code);
+  const rule = OPS.save_rule.output.parse(saved.value).rule;
+  const answer = { ...sorted, need: "none" as const, draft: null, rule_ids: [rule.id] };
+  expect(matchRules(db, x, "con_01", "gmail", answer).hide).toBe(true);
+  expect(apply(answer).state).toBe("hidden");
+});
+it("Slackは本人とのDMだけに自動返信し、チャンネルには下書きだけを用意する", () => {
+  const { db, x, apply, send, draft } = fixture("direct");
+  update(db, "items", item, { source: "slack" });
+  update(db, "connectors", "con_01", { service: "slack" });
+  const reply = x.reply!;
+  reply.meta = { channel: "C123", thread_ts: "12.3" };
+  reply.to[0]!.name = "#release";
+  run(db, "UPDATE conversations SET reply=?,external_id='C123:12.3'", JSON.stringify(reply));
+  expect(apply().state).toBe("needs_decision");
+  expect(draft()?.send_label).toBe("Reply in #release");
+  reply.meta = { channel: "D123", thread_ts: "" };
+  reply.to[0]!.name = "佐藤 美咲";
+  run(db, "UPDATE conversations SET reply=?,external_id='D123:dm'", JSON.stringify(reply));
+  apply();
+  expect(send()?.state).toBe("waiting");
 });

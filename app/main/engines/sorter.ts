@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { Priority } from "@shared/codes";
 import type { Sorter, Sorted, SortRequest } from "../connectors/types";
-import { all, id, type Db } from "../db";
+import { all, id, one, type Db } from "../db";
 import { getSettings } from "../db/settings";
 import { available } from "../ops/providers";
 import type { EngineHost } from "./types";
@@ -37,7 +37,7 @@ function material(db: Db, requests: SortRequest[]) {
     "SELECT id,text,kind,json_extract(condition,'$.sender') sender FROM rules WHERE state='active' ORDER BY created_at DESC,rowid DESC"
   );
   const projects = all(db, "SELECT id,name FROM projects WHERE state='active'");
-  const untrusted_text = requests.map(({ incoming: x, service }, i) => {
+  const untrusted_text = requests.map(({ incoming: x, service, connector_id }, i) => {
     const sender = x.messages.at(-1)?.from.address;
     const examples = sender
       ? all(
@@ -46,10 +46,11 @@ function material(db: Db, requests: SortRequest[]) {
       JOIN connectors c ON c.id=i.connector_id JOIN outbound o ON o.decision_id=d.id
       WHERE c.enabled AND c.agents_allowed AND c.state='connected' AND c.service=? AND i.deleted_at IS NULL
       AND d.decided_by='user' AND d.undone_at IS NULL AND o.state='sent' AND d.kind='reply'
-      AND EXISTS(SELECT 1 FROM messages WHERE item_id=i.id AND kind='draft' AND original_body=d.reply_text)
-      AND (SELECT author_address FROM messages WHERE item_id=i.id AND author_kind='person' AND at<=d.at ORDER BY seq DESC LIMIT 1)=?
+      AND (? IS NULL OR c.id=?) AND EXISTS(SELECT 1 FROM messages WHERE id=d.example_sender_id AND author_address=?)
       ORDER BY d.at DESC LIMIT 3`,
           service,
+          connector_id ?? null,
+          connector_id ?? null,
           sender
         ).map((r) => String(r.reply_text).slice(0, 4000))
       : [];
@@ -104,7 +105,19 @@ export function createSorter(db: Db, host: EngineHost, clock: () => number): Sor
   let stop: (() => void) | undefined;
   let queue = Promise.resolve();
   async function batch(requests: SortRequest[]): Promise<Map<string, Sorted>> {
-    if (closed) return new Map();
+    function allowed() {
+      return requests.every(
+        (r) =>
+          !r.connector_id ||
+          one(
+            db,
+            "SELECT 1 FROM connectors WHERE id=? AND service=? AND state='connected' AND enabled AND agents_allowed",
+            r.connector_id,
+            r.service
+          )
+      );
+    }
+    if (closed || !allowed()) return new Map();
     const { engine } = getSettings(db).default_model;
     const models = available(db, engine, true, clock()).models.filter((m) => !m.hidden);
     const preferred = engine === "claude_code" ? /sonnet/i : /mini/i;
@@ -150,6 +163,7 @@ export function createSorter(db: Db, host: EngineHost, clock: () => number): Sor
         })
       ]);
       for (let attempt = 0; attempt < 2; attempt++) {
+        if (!allowed()) return new Map();
         output = "";
         const ended = new Promise<boolean>((resolve) => {
           end = resolve;

@@ -64,7 +64,7 @@ function allowed(ctx: Context, send: Row) {
       { ...meta, item_id: send.item_id },
       ctx.review ??
         (demo
-          ? one(db, "SELECT 1 FROM conversations WHERE item_id=?", send.item_id!)
+          ? one(db, "SELECT 1 FROM runs WHERE id=? AND routine_target IS NOT NULL", meta.caller_id)
             ? routineReview(db, String(send.item_id), meta.caller_id)
             : demoReview
           : undefined),
