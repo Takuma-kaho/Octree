@@ -175,6 +175,7 @@
 
 `id`、`item_id`、`agent_id`、`started_by`（`user`・`automation`・`run`・`client_app`）、`parent_id`（始めた作業かアプリのID）、`model`、`effort`、`speed`、`permission`（始めた作業やアプリの上限より強くできない）、`trust`（読んだものの中で、いちばん信用の低い印）、`folder_id`、`copy_path`（別のコピーの場所）、`scratch_path`（プロジェクトなしの作業場所）、`session_id`（エンジンの中の会話のID）、`state`（`queued`・`working`・`waiting_user`・`stopped`・`succeeded`・`failed`・`cancelled`）、`started_at`、`stopped_at`、`ended_at`
 
+- `resume_at` は停止中の再開予約時刻。案件の一覧と変更通知にも載せる。`resumed_by_timer` は予約から再開した作業の再予約を防ぐ印。
 - `doing` は現在の作業（JSON の kind と text）。作業中以外は null を返す。
 - 作業ごとの受け付け口の鍵は、メモリの中だけに持ち、ここには書かない
 

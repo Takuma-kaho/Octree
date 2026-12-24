@@ -2,7 +2,11 @@
 // [English, 日本語, 简体中文, 繁體中文, 한국어, Español, Português, Français, Deutsch]
 import type { StringRow } from "./row";
 
+export const CANCEL_RESUME: StringRow = ["Cancel", "やめる", "取消", "取消", "취소", "Cancelar", "Cancelar", "Annuler", "Abbrechen"];
+
 export const THREAD: readonly StringRow[] = [
+  ["Continues at {own}", "{own} に自動で続けます", "将在 {own} 自动继续", "將於 {own} 自動繼續", "{own}에 자동으로 계속합니다", "Continúa a las {own}", "Continua às {own}", "Reprise automatique à {own}", "Automatische Fortsetzung um {own}"],
+  ["Continues {own}", "{own} に続けます", "{own} 继续", "{own} 繼續", "{own}에 계속", "Continúa {own}", "Continua {own}", "Reprise {own}", "Weiter {own}"],
   ["What do you need done?", "何をしてほしい？", "需要做什么？", "需要做什麼？", "무엇을 해 드릴까요?", "¿Qué necesitas?", "O que você precisa?", "Que faut-il faire ?", "Was soll erledigt werden?"],
   ["Describe the task…", "やってほしいことを書く…", "描述任务…", "描述任務…", "작업을 설명하세요…", "Describe la tarea…", "Descreva a tarefa…", "Décrivez la tâche…", "Beschreibe die Aufgabe …"],
   ["Stop", "止める", "停止", "停止", "중지", "Detener", "Parar", "Arrêter", "Stoppen"],

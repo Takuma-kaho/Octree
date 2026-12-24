@@ -1,7 +1,7 @@
 import type { OpParsed, OpOutput } from "@shared/ops";
 import type { itemOps } from "@shared/ops/items";
 import { all, one, run, update, type Db } from "../db";
-import { artifact, detail, itemRow, summary } from "../db/items";
+import { artifact, detail, itemColumns, itemRow, summary } from "../db/items";
 import { notices, overview, projects, rules } from "../db/world";
 import { policies, setPolicy } from "../db/policies";
 import { search } from "../db/search";
@@ -43,7 +43,7 @@ export const handlers: Handlers = {
     const offset = Number(cursor ?? 0);
     const page = all(
       db,
-      `SELECT * FROM items WHERE deleted_at IS NULL AND (? OR connector_id IS NULL OR connector_id IN (SELECT id FROM connectors WHERE enabled AND agents_allowed AND state='connected')) AND (? IS NULL OR state=?) AND (? IS NULL OR project_id=?) ORDER BY arrived_at DESC,rowid LIMIT 21 OFFSET ?`,
+      `SELECT ${itemColumns} FROM items WHERE deleted_at IS NULL AND (? OR connector_id IS NULL OR connector_id IN (SELECT id FROM connectors WHERE enabled AND agents_allowed AND state='connected')) AND (? IS NULL OR state=?) AND (? IS NULL OR project_id=?) ORDER BY arrived_at DESC,rowid LIMIT 21 OFFSET ?`,
       Number(caller.actor === "user"),
       state,
       state,

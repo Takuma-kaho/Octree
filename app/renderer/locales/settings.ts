@@ -10,6 +10,8 @@ export const SETTINGS: readonly StringRow[] = [
   ["General", "一般", "通用", "一般", "일반", "General", "Geral", "Général", "Allgemein"],
   ["Appearance", "見た目", "外观", "外觀", "모양", "Apariencia", "Aparência", "Apparence", "Darstellung"],
   ["Agents", "エージェント", "代理", "代理", "에이전트", "Agentes", "Agentes", "Agents", "Agenten"],
+  ["Continue after limits reset", "使用量が戻ったら自動で続ける", "额度恢复后自动继续", "額度恢復後自動繼續", "사용량 한도 초기화 후 자동으로 계속", "Continuar al renovarse el límite", "Continuar quando o limite for renovado", "Reprendre au renouvellement du quota", "Nach Zurücksetzen des Limits fortfahren"],
+  ["Resume paused threads when the reset time is known.", "戻る時刻がわかるときに、停止中のスレッドを再開します。", "如果已知恢复时间，届时将继续暂停的会话。", "若已知恢復時間，屆時會繼續暫停的對話。", "초기화 시간을 알면 그때 중지된 스레드를 재개합니다.", "Si se conoce la hora de renovación, se reanudan los hilos en pausa a esa hora.", "Se o horário de renovação for conhecido, as conversas pausadas serão retomadas nesse horário.", "Si l’heure de renouvellement est connue, les fils en pause reprendront à cette heure.", "Pausierte Threads werden zum bekannten Rücksetzzeitpunkt fortgesetzt."],
   ["Threads", "スレッド", "会话", "對話", "스레드", "Hilos", "Conversas", "Fils", "Threads"],
   ["Rules", "ルール", "规则", "規則", "규칙", "Reglas", "Regras", "Règles", "Regeln"],
   ["Connections", "つながる先", "连接", "連線", "연결", "Conexiones", "Conexões", "Connexions", "Verbindungen"],

@@ -30,6 +30,7 @@ export const Settings = z.object({
   fallback_model: z.enum(["none", "codex", "claude"]),
   default_mode: Mode,
   default_priority: z.union([z.literal("agent_decides"), Priority]),
+  auto_resume: z.boolean(),
   show_work: z.enum(["live", "when_done"]),
   learn: z.boolean(),
   auto_sort: z.boolean(),

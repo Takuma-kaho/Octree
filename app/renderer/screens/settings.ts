@@ -229,6 +229,7 @@ export const INDEX: [page: SettingsPage, name: string, keywords: string, pick?: 
   ["providers", "Models", "opus gpt hide モデル"],
   ["threads", "Model for new threads", "default モデル"],
   ["threads", "Fallback model", "usage limit 代わり"],
+  ["threads", "Continue after limits reset", "usage auto resume 使用量 自動再開", "auto-resume"],
   ["threads", "When it’s done", "mode review notify background 任せ方"],
   ["threads", "Priority", "agent decides 優先度"],
   ["automations", "Automations", "schedule repeat 自動"],
@@ -279,6 +280,7 @@ const TIME_KEYS = ["quiet_from", "quiet_to", "morning_summary_at"] as const;
 const TIME_MENUS = new Set<string>([...TIME_KEYS, "ed-time"]);
 // スイッチの設定と、決まった値から選ぶ設定
 const SWITCH_KEYS = [
+  "auto_resume",
   "sound",
   "badge",
   "quiet_hours",
@@ -312,7 +314,7 @@ const PAGE_KEYS: Partial<Record<SettingsPage, SettingKey[]>> = {
     "ask_before_quit"
   ],
   appearance: ["theme", "text_size", "inbox_rows", "time_format", "reduce_motion", "scenery"],
-  threads: ["fallback_model", "default_mode", "default_priority", "show_work"]
+  threads: ["auto_resume", "fallback_model", "default_mode", "default_priority", "show_work"]
 };
 
 // onOpenThread(id)：自動の作業の最初のスレッドを開く（New thread の Automate で作ったもの）
@@ -962,22 +964,29 @@ export function initSettings({
       sec(
         "While it works",
         row({
-          id: "stream",
-          t: "Show the work",
-          d:
-            v().show_work === "live"
-              ? "Steps and text appear while the agent works."
-              : "Only the result appears.",
-          k: "show_work",
-          c: ddv(
-            "show_work",
-            [
-              ["live", "As it happens"],
-              ["when_done", "When it’s finished"]
-            ],
-            anim
-          )
-        })
+          id: "auto-resume",
+          t: "Continue after limits reset",
+          d: "Resume paused threads when the reset time is known.",
+          k: "auto_resume",
+          c: swv("auto_resume", "Continue after limits reset")
+        }) +
+          row({
+            id: "stream",
+            t: "Show the work",
+            d:
+              v().show_work === "live"
+                ? "Steps and text appear while the agent works."
+                : "Only the result appears.",
+            k: "show_work",
+            c: ddv(
+              "show_work",
+              [
+                ["live", "As it happens"],
+                ["when_done", "When it’s finished"]
+              ],
+              anim
+            )
+          })
       )
     );
   }
@@ -1914,6 +1923,7 @@ export function initSettings({
     mdDetail = pick === OUTSIDE || pick === MCP;
     if (navOpen) setNav(false);
     flash = p === "general" && pick ? (v().notify === "off" ? "notifications" : pick) : null;
+    if (p === "threads" && pick === "auto-resume") flash = pick;
     if (p === "data")
       store.call("get_storage", {}).then(
         (out) => {

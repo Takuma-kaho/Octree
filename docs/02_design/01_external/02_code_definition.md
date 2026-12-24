@@ -253,6 +253,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 動きを減らす | `system` / `on` / `off` | System / On / Off | `system` |
 | 新しいスレッドの森 | `true` / `false` | Forest on New thread | `true` |
 | 新しいスレッドの任せ方 | 3章の任せ方 | When it’s done | `ask_first` |
+| 使用量が戻ったら自動で続ける | `true` / `false` | Continue after limits reset | `false` |
 | 新しいスレッドの優先度 | `agent_decides` と 3章の優先度 | Agent decides など | `agent_decides` |
 | 学習する | `true` / `false` | Learn from what I do | `true` |
 | プロジェクトに振り分ける | `true` / `false` | Sort new items into projects | `true` |

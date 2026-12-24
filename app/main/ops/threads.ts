@@ -149,9 +149,14 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
   services(db).engine.start({ runId, choice, message, now, context: ctx });
   return { item: changed(ctx, key, true), automation };
 }
-export function resume(ctx: Context, key: string, runId: string) {
+export function resume(ctx: Context, key: string, runId: string, byTimer = false) {
   const { db, now } = ctx;
-  update(db, "runs", runId, { state: "working", stopped_at: null, waiting_for: null });
+  update(db, "runs", runId, {
+    state: "working",
+    stopped_at: null,
+    waiting_for: null,
+    resumed_by_timer: byTimer
+  });
   update(db, "items", key, { state: "in_progress", work_state: "working", state_changed_at: now });
   services(db).engine.resume(runId, now);
   const doing = currentRun(db, key)?.doing;
@@ -234,8 +239,9 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
     const item = getItem(db, item_id),
       session = required(currentRun(db, item_id));
     if (session.state === "stopped") {
+      if (item.resume_at === null) return { item };
       update(db, "runs", session.id, { resume_at: null });
-      return { item };
+      return { item: changed(ctx, item_id, true) };
     }
     if (!["working", "queued", "waiting_user"].includes(session.state)) fail("not_found");
     // 処理ロジック3-3。送信担当が拾えない状態にしてからエンジンを止める。

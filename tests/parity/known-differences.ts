@@ -1,6 +1,7 @@
 // 試作品との既知の差分（アプリ側で意図して直す障害と、試作品にも共通する見回り課題）
 
 export type KnownDifferenceId =
+  | "resume-after-limit"
   | "notification-switch"
   | "practice-summary-matches-choice"
   | "sending-level-per-account"
@@ -31,6 +32,14 @@ export type KnownDifference = {
 };
 
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
+  {
+    id: "resume-after-limit",
+    summary: "使用量の回復後に続ける設定を追加",
+    prototypeBehavior: "作業の表示方法だけを選ぶ",
+    intendedAppBehavior: "再開の設定と、予約時刻・取り消しを出す",
+    affectedScenes: ["settings-page-threads"],
+    allowedSelectors: [".st-doc .st-sec:nth-child(2)"]
+  },
   {
     id: "notification-switch",
     summary: "通知全体を切り替える",

@@ -469,7 +469,7 @@ export function createRuntime(
         )) {
           const item = String(r.item_id);
           if (currentRun(db, item)?.id !== r.id) continue;
-          resumeRun(ctx, item, String(r.id));
+          resumeRun(ctx, item, String(r.id), true);
           changed(ctx, item, true);
         }
       });

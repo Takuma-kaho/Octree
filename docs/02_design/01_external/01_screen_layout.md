@@ -194,10 +194,10 @@
 
 | ページ | 中身 |
 |---|---|
-| General | Language（表示の言語）、Notifications（知らせ、音、Dock の件数、知らせない時間、朝のまとめ）、Startup（ログインで開く、開いたときの画面）、Writing（送るキー）、Confirmations（終わる前に聞く） |
+| General | Language（表示の言語）、Notifications（通知スイッチ、通知するもの、音、Dock の件数、知らせない時間、朝のまとめ）、Startup（ログインで開く、開いたときの画面）、Writing（送るキー）、Confirmations（終わる前に聞く） |
 | Appearance | Color scheme（System・Light・Dark を絵で選ぶ）、Interface（文字の大きさ、Inbox の行、時刻の出し方、動きを減らす、新しいスレッドの森） |
 | Providers | 左にエンジンの一覧（版、更新の印、サインアウト）、右に中身：Status、Usage（使った量のメーター）、Account（ぼかしたメール、Sign out）、Permissions（新しいスレッドの許可のはじめの値を、4つから選ぶ）、Models（隠す）、What it can use。一覧のいちばん下に「Use Octree from outside」：右に、全体のスイッチと、つないだアプリの一覧（名前、最後に使ったとき、上限の選ぶ箱、スイッチ、⋯：外す）。Connect で小窓（P12）。スイッチを切ると、そのアプリはすぐ何もできなくなる |
-| Threads | New threads（モデル、使い切ったときの代わり、任せ方、優先度）、While it works（作業の見せ方） |
+| Threads | New threads（モデル、使い切ったときの代わり、任せ方、優先度）、While it works（使用量が戻ったら自動で続ける、作業の見せ方） |
 | Automations | 自分の自動の作業（頼むこと、いつと次の回、任せ方、スイッチ、⋯：直す・今すぐ動かす・最初のスレッドを開く・消す）、New automation、例から始める |
 | Automations › New automation、Edit automation | 作る・直すための専用のページ。上に入力の箱（＋・モデル・マイク。↑ は出さない）、その下に1項目1行で、くり返し、曜日か日にちか間隔、時刻、任せ方。右下に Cancel と Schedule（直すときは Save） |
 | Rules | Learning（学習する）と New rule（P13）、種類ごとの決まり（使った回数、スイッチ、⋯：直す・消す）。優先度の決まりは、行の先頭に優先度の棒 |

@@ -55,7 +55,7 @@ export function failure(ctx: Context, s: Stream, problem: Problem) {
       ...current.usage.filter((u) => u.percent >= 100).map((u) => u.resets_at ?? 0)
     );
     let line = "Try again when usage resets.";
-    if (at > ctx.now) {
+    if (Number.isSafeInteger(at) && at > ctx.now && at <= 8640000000000000) {
       const d = new Date(at);
       const time =
         (d.toDateString() === new Date(ctx.now).toDateString()
