@@ -20,6 +20,7 @@ const CSP = [
   "connect-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
+  "frame-src octree-page:",
   "frame-ancestors 'none'"
 ].join("; ");
 
@@ -27,7 +28,10 @@ const CSP = [
 // 起動の途中と重なると、まれに読みこみに失敗し、その起動のあいだはずっと真っ白な窓になる。先に読んでおく
 export function registerScheme(): void {
   void new Response();
-  protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true } }]);
+  protocol.registerSchemesAsPrivileged([
+    { scheme: "octree-page", privileges: { standard: true, secure: true } },
+    { scheme: "app", privileges: { standard: true, secure: true } }
+  ]);
 }
 
 export function serveRenderer(root: string): void {

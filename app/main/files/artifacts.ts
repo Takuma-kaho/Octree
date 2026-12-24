@@ -6,10 +6,11 @@ import { fail, Failure } from "../ops/context";
 import { imageType, type Storage } from "./storage";
 
 const MiB = 1024 * 1024;
-const roots = new WeakMap<Db, Map<string, { cwd: string; path: string; dev: number; ino: number }>>();
+type Folder = { cwd: string; path: string; dev: number; ino: number };
+const roots = new WeakMap<Db, Map<string, Folder>>();
 // 実際にエンジンに渡した場所を固定する。作業中に設定やリンクが変わっても追わない。
 export function bindFolder(db: Db, run: string, cwd?: string) {
-  const map = roots.get(db) ?? new Map();
+  const map = roots.get(db) ?? new Map<string, Folder>();
   roots.set(db, map);
   map.delete(run);
   if (!cwd || !isAbsolute(cwd)) return;
@@ -70,7 +71,7 @@ export interface PageFile {
   src: string;
   mime: string;
 }
-export function imports(db: Db, run: string, storage: Storage, item: string) {
+export function artifactImports(db: Db, run: string, storage: Storage, item: string) {
   function fromFolder<T>(fn: (base: string, local: (path: string) => string) => T) {
     const root = roots.get(db)?.get(run);
     if (!root) invalid();
@@ -116,8 +117,10 @@ export function imports(db: Db, run: string, storage: Storage, item: string) {
               const ref = m[1] ?? m[2] ?? m[3] ?? "";
               if (/^(?:[\w+.-]+:|\/\/|#)/.test(ref)) continue;
               const next = new URL(ref, url);
+              if (next.origin !== url.origin) continue;
               const local = decodeURIComponent(next.pathname);
-              if (!local.startsWith("/root/") || local.includes("\\")) continue;
+              if (!local.startsWith("/root/") || local.includes("\\") || local.split("/").includes(".."))
+                continue;
               const key = next.pathname.slice(5);
               const file = local.slice(6);
               const ext = extname(file).toLowerCase();

@@ -5,7 +5,7 @@ import { all, id, insert, json, one, run, update, type Db } from "../db";
 import { itemTrust } from "../db/access";
 import { appendMessage } from "../db/items";
 import { inputHash } from "../db/receipts";
-import { imports, type PageFile } from "../files/artifacts";
+import { artifactImports, type PageFile } from "../files/artifacts";
 import { imageType } from "../files/storage";
 import { changed, fail, getItem, required, type Context } from "./context";
 import { services, type Operations } from "./services";
@@ -49,7 +49,7 @@ function store(ctx: Context, work: Owner, files: Ask["artifacts"], message_id: s
   )
     fail("too_large");
   const item_id = work.item.id;
-  const source = imports(ctx.db, work.runId, services(ctx.db).storage, item_id);
+  const source = artifactImports(ctx.db, work.runId, services(ctx.db).storage, item_id);
   return files.map(({ name, content }) => {
     const key = id("art");
     let pages: PageFile[] | null = null;

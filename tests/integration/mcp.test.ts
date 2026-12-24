@@ -1,3 +1,8 @@
+import { join } from "node:path";
+import { mkdirSync, writeFileSync, symlinkSync } from "node:fs";
+import { readAttachment } from "../../app/main/files/storage";
+import { services } from "../../app/main/ops/services";
+import { bindFolder } from "../../app/main/files/artifacts";
 import { request } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -252,11 +257,6 @@ it("案件検索の続きでも許可のない接続を除く", async () => {
 
 it("実際の作業場所だけから取り込み、判断まで写しを保つ", async () => {
   const { db, tool } = await setup();
-  const { bindFolder } = await import("../../app/main/files/artifacts");
-  const { services } = await import("../../app/main/ops/services");
-  const { readAttachment } = await import("../../app/main/files/storage");
-  const { mkdirSync, writeFileSync, symlinkSync } = await import("node:fs");
-  const { join } = await import("node:path");
   const storage = services(db).storage;
   const dir = join(storage.dir, "copy");
   mkdirSync(dir);

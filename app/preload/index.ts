@@ -36,4 +36,4 @@ const bridge: OctreeBridge = {
   }
 };
 
-contextBridge.exposeInMainWorld("octree", bridge);
+if (process.isMainFrame) contextBridge.exposeInMainWorld("octree", bridge);
