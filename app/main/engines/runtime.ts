@@ -379,7 +379,7 @@ export function createRuntime(
             cwd,
             session_id: typeof saved.session_id === "string" ? saved.session_id : null,
             purpose: "work",
-            instructions,
+            instructions: instructions(db),
             mcp: [{ name: "octree", url: gateway.url, headers: { Authorization: "Bearer " + token } }, ...mcp]
           });
           if (!valid()) {

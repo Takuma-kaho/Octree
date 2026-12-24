@@ -107,6 +107,7 @@
 | | `get_decision`、`wait_for_decision` | 頼みごとの状態（`waiting`・`decided`・`dismissed`・`expired`）、選んだ選択肢、書いた文。待つ秒数には上限がある |
 | | `post_update` | 報告の文、成果物、任意の優先度（任せた場合のみ。省略は低） |
 | | `save_draft`、`add_artifact` | 下書き、成果物 |
+| | `draft_message` | 新しい宛先の住所、件名、下書きを判断待ちの案件にする。送信は本人が行う |
 | 作業まで | `start_thread`、`reply_thread` | スレッドを始める、続きを頼む（呼んだ側の上限を超える許可のスレッドは始められず、強い許可の既存スレッドへも送れない） |
 | | `set_priority`、`move_to_project`、`mark_done` | 案件を整理する（完了にできるのは、報告だけの案件） |
 | | `reply`、`decide` | 任せる範囲の段階に従う。「人が決める」なら案件になり、`waiting_for_user` を返す（エンジンからの確認への返答は `human_only` で不可） |
@@ -121,6 +122,8 @@
 - 同じ頼みごとを2回送られても、案件は1つにする（頼みごとに付いた鍵で見分ける）
 
 ### 4-3. 返す形
+
+- `search_connector` の検索結果と `read_connector` の会話は、`trust: "external_untrusted"` を付け、`untrusted_text` の中に入れる。接続中で有効かつエージェントに許可した先だけを対象にする。
 
 AIにも、人間の画面と同じように段階的に見せる。はじめに要点だけを返し、要るものだけをIDで取りに来てもらう。
 
