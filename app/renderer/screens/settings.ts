@@ -463,6 +463,10 @@ export function initSettings({
   const v = (): Settings => prefs();
   const installed = (): EngineInfo[] => store.data.engines.filter((g) => g.state !== "not_installed");
   const liveEngines = (): EngineInfo[] => installed().filter((g) => g.enabled);
+  function fallbackName(engine: "codex" | "claude_code") {
+    if (!store.data.live) return engine === "codex" ? "GPT-5.5" : "Claude Sonnet 5.5";
+    return store.engine(engine)?.models.find((m) => !m.hidden)?.label ?? engineName(engine);
+  }
   const engName = (g: EngineInfo): string => engineName(g.engine);
   const behind = (g: EngineInfo): boolean => !!g.latest_version && g.version !== g.latest_version;
   // 押したボタンに書いてある id から、もとのものを探す
@@ -869,8 +873,8 @@ export function initSettings({
     // 使い切ったときの代わり（Threads › Fallback model）
     const fb = {
       none: "It waits until it resets",
-      codex: "New threads switch to GPT-5.5",
-      claude: "New threads switch to Claude Sonnet 5.5"
+      codex: "New threads switch to " + fallbackName("codex"),
+      claude: "New threads switch to " + fallbackName("claude_code")
     }[v().fallback_model];
     const meter = ({ window: n, percent, resets }: EngineInfo["usage"][number]): string =>
       `<div class="st-drow is-use"><div class="tx"><div class="st-use-h"><span class="st-tt">${esc(n)}</span><span class="st-ds">${percent}% used · ${esc(resets)}</span></div><div class="st-meter${percent >= 80 ? " is-hi" : ""}"><i style="width:${Math.min(100, percent)}%"></i></div></div></div>`;
@@ -878,7 +882,7 @@ export function initSettings({
       g.state === "signed_out"
         ? `<div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-tt">Signed out</div><div class="st-ds">New threads can’t use it until you sign in.</div></div><div class="ctl">${busy === "in-" + g.id ? think("Waiting for your browser") : `<button type="button" class="st-btn is-sm is-pri" data-st-engin="${id}">Sign in</button>`}</div></div></div>`
         : `<div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-ds">Signed in as ${account} · ${plan}</div>${behind(g) ? `<div class="st-ds" style="color:color-mix(in srgb,var(--accent) 85%,var(--fg))">v${esc(g.latest_version ?? "")} is available</div>` : ""}</div><div class="ctl">${busy === g.id ? think("Updating") : behind(g) ? `<button type="button" class="st-btn is-sm is-pri" data-st-update="${id}">${IC.out}Update now</button>` : '<span class="st-state">Up to date</span>'}</div></div></div>
-        <div class="st-dsec"><h3>Usage <small>· ${plan}</small></h3>${g.usage.map(meter).join("")}<div class="st-drow"><div class="tx"><div class="st-ds">When it runs out: ${fb}</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-page="threads">Fallback${IC.fwd}</button></div></div></div>
+        <div class="st-dsec"><h3>Usage <small>· ${plan}</small></h3>${g.usage.map(meter).join("")}<div class="st-drow"><div class="tx"><div class="st-ds">When it runs out: ${esc(fb)}</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-page="threads">Fallback${IC.fwd}</button></div></div></div>
         <div class="st-dsec"><h3>Account</h3><div class="st-drow"><div class="tx"><div class="st-tt">${account}</div><div class="st-ds">Uses the plan you already pay for. To use another account, sign out and sign in again.</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-engout="${id}">Sign out</button></div></div></div>`;
     return `${backBtn("Providers")}<div class="st-dh">${pav(g)}<b>${engName(g)}</b><span class="grow"></span><span class="st-mono" style="color:var(--muted)">v${esc(g.version ?? "")}</span></div>
         ${status}
@@ -919,8 +923,8 @@ export function initSettings({
               "fallback_model",
               [
                 ["none", "None"],
-                ["codex", "GPT-5.5", av("codex")],
-                ["claude", "Claude Sonnet 5.5", av("claude_code")]
+                ["codex", fallbackName("codex"), av("codex")],
+                ["claude", fallbackName("claude_code"), av("claude_code")]
               ],
               anim
             )

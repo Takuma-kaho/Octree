@@ -16,11 +16,12 @@ export function scheduleResume(ctx: Context, itemId: string, at: number | null) 
       "SELECT json_extract(payload,'$.error') error FROM run_events WHERE run_id=? AND event_type='ended' ORDER BY seq DESC LIMIT 1",
       session.id
     );
-    if (ended?.error !== "usage_exhausted") fail("not_allowed");
+    if (ended?.error !== "usage_exhausted" && ended?.error !== "rate_limited") fail("not_allowed");
     run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", itemId);
     update(db, "items", itemId, {
       state: "in_progress",
       work_state: "stopped",
+      ai_line: "Stopped",
       prep: "none",
       unread: false,
       state_changed_at: now

@@ -1,3 +1,4 @@
+import { checkScratch } from "../files/scratch";
 import { consultations } from "./runtime-ask";
 import { isAbsolute, basename } from "node:path";
 import type { OctreeEvent } from "@shared/events";
@@ -167,7 +168,7 @@ export function createRuntime(
             if (ok) void stop(key, false);
           });
         } else if (e.reason === "failed") {
-          finish(ctx, s, reason(e.error));
+          finish(ctx, s, { code: e.error, resets_at: e.resets_at ?? null });
           afterTransaction(db, (ok) => {
             if (ok) void stop(key, false);
           });
@@ -259,8 +260,9 @@ export function createRuntime(
       write((ctx) => result(ctx, "cancelled"));
       return;
     }
-    const choice = p.choice ?? session.choice;
-    let error = unavailable;
+    const choice = { ...(p.choice ?? session.choice) };
+    let folder: string | undefined;
+    let projectFolder = false;
     try {
       const current = turns.get(key);
       if (!valid()) return;
@@ -285,6 +287,9 @@ export function createRuntime(
         if (valid() && turns.get(key) === current) write((ctx) => nextPermission(ctx, current));
       } else {
         const provider = available(db, choice.engine, true, clock());
+        // 初回の調査中やサインアウト中は、まだ選べるモデルがなかったことがある。
+        if (!choice.model) choice.model = provider.models.find((m) => !m.hidden)?.name ?? "";
+        if (!provider.efforts.includes(choice.effort)) choice.effort = provider.efforts[0] ?? choice.effort;
         if (!permitted(db, p, choice)) throw Error();
         if (JSON.stringify(choice) !== JSON.stringify(session.choice)) {
           const { engine, ...settings } = choice;
@@ -301,19 +306,24 @@ export function createRuntime(
         const saved = required(
           one(
             db,
-            `SELECT r.*,coalesce(f.path,(SELECT path FROM project_folders WHERE project_id=i.project_id ORDER BY seq LIMIT 1)) folder
+            `SELECT r.*,i.project_id,CASE WHEN i.project_id IS NULL THEN r.scratch_path ELSE coalesce(f.path,(SELECT path FROM project_folders WHERE project_id=i.project_id ORDER BY seq LIMIT 1)) END folder
           FROM runs r JOIN items i ON i.id=r.item_id LEFT JOIN project_folders f ON f.id=r.folder_id
           WHERE r.id=? AND i.deleted_at IS NULL`,
             key
           )
         );
-        error = missing;
+        folder = String(saved.folder ?? "");
+        projectFolder = !!saved.project_id;
+        if (!projectFolder) checkScratch(folder);
         if (!saved.folder) throw Error();
         let cwd = await workspaces.resolve(String(saved.folder));
         if (!valid()) return;
         if (typeof saved.copy_path === "string") {
-          if (isAbsolute(saved.copy_path)) cwd = await workspaces.resolve(saved.copy_path);
-          else {
+          if (isAbsolute(saved.copy_path)) {
+            folder = saved.copy_path;
+            projectFolder = false;
+            cwd = await workspaces.resolve(saved.copy_path);
+          } else {
             let copy = null;
             try {
               copy = await workspaces.createCopy(cwd, basename(saved.copy_path));
@@ -327,7 +337,7 @@ export function createRuntime(
           }
         }
         if (!valid()) return;
-        error = unavailable;
+        folder = undefined;
         const mcp = servers(db),
           config = JSON.stringify({ cwd, choice, mcp });
         if (sessions.get(key)?.config !== config) {
@@ -352,7 +362,7 @@ export function createRuntime(
         }
         available(db, choice.engine, true, clock());
         if (!permitted(db, p, choice)) throw Error();
-        error = failed;
+
         const input = parts(db, p);
         const stream = new Stream(key, p.item_id, choice, cwd);
         stream.since = Number(one(db, "SELECT coalesce(max(seq),0) n FROM run_events")?.n);
@@ -363,10 +373,10 @@ export function createRuntime(
     } catch (cause) {
       if (!valid()) return;
       const code = cause instanceof Failure ? cause.code : cause instanceof Error ? cause.message : null;
-      error = reason(code, error);
+
       write((ctx) => {
         result(ctx, "failed");
-        if (code === "usage_exhausted") {
+        if (code === "usage_exhausted" || code === "rate_limited") {
           const limits = available(db, choice.engine, false).usage.filter(
             (u) => u.percent >= 100 && u.resets_at && u.resets_at > ctx.now
           );
@@ -380,7 +390,11 @@ export function createRuntime(
         const t = turns.get(key);
         if (t) flush(ctx, t, true);
         if (t?.waiting) withdraw(ctx, t.stream, t.waiting.key);
-        finish(ctx, t?.stream ?? new Stream(key, p.item_id, choice, "."), error);
+        finish(
+          ctx,
+          t?.stream ?? new Stream(key, p.item_id, choice, "."),
+          folder === undefined ? { code } : { code, folder, projectFolder }
+        );
       });
       await stop(key);
     }
@@ -421,7 +435,7 @@ export function createRuntime(
     resume(key, now) {
       if (one(db, pending, key)) return;
       const item_id = required(one(db, "SELECT item_id FROM runs WHERE id=?", key)).item_id;
-      enqueue(db, id("op"), now, "prompt_engine", { item_id }, now, key);
+      enqueue(db, id("op"), now, "prompt_engine", { item_id, retry: true }, now, key);
     },
     cancel(key, now) {
       const t = turns.get(key);

@@ -27,6 +27,7 @@ export const taskSchema = z.object({
   request_id: z.string().optional(),
   answer: RequestAnswer.optional(),
   cancel: z.boolean().optional(),
+  retry: z.boolean().optional(),
   caller: z.object({ actor: z.enum(["agent", "other_app"]), id: z.string() }).optional(),
   op: z.enum(["start_thread", "reply_thread"]).optional()
 });
@@ -78,13 +79,23 @@ export function parts(db: Db, p: Task) {
         ).body
       )
     );
-  if (p.option_id && one(db, "SELECT 1 FROM options WHERE id=? AND label='Retry'", p.option_id)) {
+  if (
+    p.retry ||
+    (p.option_id &&
+      one(db, "SELECT 1 FROM options WHERE id=? AND (recovery IS NOT NULL OR label='Retry')", p.option_id))
+  ) {
+    // 未送信の依頼だけを渡し直す。引き受け済みなら会話の続きから。
     const previous = one(
       db,
-      "SELECT json_extract(payload,'$.message_id') message FROM effect_outbox WHERE run_id=(SELECT id FROM runs WHERE item_id=? ORDER BY rowid DESC LIMIT 1) AND kind='prompt_engine' AND json_extract(payload,'$.message_id') IS NOT NULL AND status IN ('failed','succeeded') ORDER BY rowid DESC LIMIT 1",
+      `SELECT e.status,json_extract(e.payload,'$.message_id') message FROM effect_outbox e
+       WHERE e.run_id=(SELECT id FROM runs WHERE item_id=? ORDER BY rowid DESC LIMIT 1)
+       AND e.kind='prompt_engine' AND (e.status='succeeded' OR
+       (e.status='failed' AND json_extract(e.payload,'$.message_id') IS NOT NULL))
+       ORDER BY e.rowid DESC LIMIT 1`,
       p.item_id
     );
-    if (previous?.message) p = { ...p, message_id: String(previous.message) };
+    p = { ...p, option_id: undefined };
+    if (previous?.status === "failed" && previous.message) p.message_id = String(previous.message);
   }
   if (p.message_id) {
     const message = messageFromRow(

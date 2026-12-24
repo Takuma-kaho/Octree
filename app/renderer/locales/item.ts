@@ -3,6 +3,23 @@
 import type { StringRow } from "./row";
 
 export const ITEM: readonly StringRow[] = [
+  ["You’re signed out of {own}", "{own} からサインアウトしています", "你已退出 {own}", "你已登出 {own}", "{own}에서 로그아웃되었습니다", "Has cerrado sesión en {own}", "Você saiu de {own}", "Vous êtes déconnecté de {own}", "Du bist bei {own} abgemeldet"],
+  ["Sign in to continue this task.", "サインインすると作業を再開できます。", "登录后即可继续任务。", "登入後即可繼續工作。", "로그인하면 작업을 계속할 수 있습니다.", "Inicia sesión para continuar la tarea.", "Entre para continuar a tarefa.", "Connectez-vous pour poursuivre la tâche.", "Melde dich an, um die Aufgabe fortzusetzen."],
+  ["Sign in and continue", "サインインして続ける", "登录并继续", "登入並繼續", "로그인하고 계속하기", "Iniciar sesión y continuar", "Entrar e continuar", "Se connecter et continuer", "Anmelden und fortfahren"],
+  ["Continue with {own}", "{own} で続ける", "使用 {own} 继续", "使用 {own} 繼續", "{own}로 계속하기", "Continuar con {own}", "Continuar com {own}", "Continuer avec {own}", "Mit {own} fortfahren"],
+  ["{own} usage limit reached", "{own} の使用量を使い切りました", "已达到 {own} 的用量上限", "已達 {own} 的用量上限", "{own} 사용 한도에 도달했습니다", "Se alcanzó el límite de uso de {own}", "Limite de uso de {own} atingido", "Limite d’utilisation de {own} atteinte", "Nutzungslimit für {own} erreicht"],
+  ["Try again when usage resets.", "使用量が戻ったら、もう一度試してください。", "用量重置后再试。", "用量重設後再試。", "사용량이 초기화되면 다시 시도하세요.", "Vuelve a intentarlo cuando se restablezca el uso.", "Tente de novo quando o limite for renovado.", "Réessayez après le renouvellement du quota.", "Versuche es nach dem Zurücksetzen des Limits erneut."],
+  ["Continue at {own}", "{own} になったら続ける", "在 {own} 继续", "在 {own} 繼續", "{own}에 계속하기", "Continuar a las {own}", "Continuar às {own}", "Reprendre à {own}", "Um {own} fortfahren"],
+  ["Try again now", "もう一度試す", "立即重试", "立即重試", "다시 시도", "Volver a intentar", "Tentar novamente", "Réessayer", "Erneut versuchen"],
+  ["Folder not found", "フォルダが見つかりません", "找不到文件夹", "找不到資料夾", "폴더를 찾을 수 없습니다", "No se encontró la carpeta", "Pasta não encontrada", "Dossier introuvable", "Ordner nicht gefunden"],
+  ["This project has no folder.", "プロジェクトにフォルダがありません。", "此项目没有文件夹。", "此專案沒有資料夾。", "프로젝트에 폴더가 없습니다.", "Este proyecto no tiene carpeta.", "Este projeto não tem pasta.", "Ce projet n’a pas de dossier.", "Dieses Projekt hat keinen Ordner."],
+  ["Choose another folder", "フォルダを選び直す", "重新选择文件夹", "重新選擇資料夾", "폴더 다시 선택", "Elegir otra carpeta", "Escolher outra pasta", "Choisir un autre dossier", "Anderen Ordner wählen"],
+  ["{own} is not installed", "{own} がインストールされていません", "未安装 {own}", "尚未安裝 {own}", "{own}이 설치되지 않았습니다", "{own} no está instalado", "{own} não está instalado", "{own} n’est pas installé", "{own} ist nicht installiert"],
+  ["Install it and try again.", "インストールしてから、もう一度試してください。", "安装后重试。", "安裝後重試。", "설치한 후 다시 시도하세요.", "Instálalo y vuelve a intentarlo.", "Instale e tente novamente.", "Installez-le et réessayez.", "Installiere es und versuche es erneut."],
+  ["{own} timed out", "{own} が時間内に応答しませんでした", "{own} 响应超时", "{own} 回應逾時", "{own} 응답 시간 초과", "{own} no respondió a tiempo", "{own} demorou para responder", "{own} n’a pas répondu à temps", "Zeitüberschreitung bei {own}"],
+  ["{own} stopped", "{own} が止まりました", "{own} 已停止", "{own} 已停止", "{own}이 중지되었습니다", "{own} se detuvo", "{own} parou", "{own} s’est arrêté", "{own} wurde angehalten"],
+  ["Try again to continue this task.", "もう一度試すと作業を再開します。", "重试以继续任务。", "重試以繼續工作。", "작업을 계속하려면 다시 시도하세요.", "Vuelve a intentarlo para continuar la tarea.", "Tente novamente para continuar a tarefa.", "Réessayez pour poursuivre la tâche.", "Versuche es erneut, um die Aufgabe fortzusetzen."],
+  ["Reply myself", "自分で返信", "自己回复", "自行回覆", "직접 답장", "Responder yo", "Responder por conta própria", "Répondre moi-même", "Selbst antworten"],
   ["Item width", "案件の幅", "事项宽度", "事項寬度", "항목 너비", "Ancho del elemento", "Largura do item", "Largeur de l’élément", "Breite des Eintrags"],
   ["Artifact", "成果物", "成果", "成果", "결과물", "Resultado", "Resultado", "Résultat", "Ergebnis"],
   ["Ask width", "相談の幅", "咨询宽度", "諮詢寬度", "질문 너비", "Ancho de Preguntar", "Largura de Perguntar", "Largeur de Demander", "Breite von Fragen"],

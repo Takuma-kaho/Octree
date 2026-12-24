@@ -1,3 +1,7 @@
+import { replaceFolder } from "./projects";
+import { getSettings } from "../db/settings";
+import { scratchPath } from "../files/scratch";
+import { available } from "./providers";
 import type { OpParsed } from "@shared/ops";
 import type { DiffComment, ItemDetail, ItemSummary, ModelChoice, Option } from "@shared/model/item";
 import type { DecisionKind, NextKind, Outcome, ReplyRoute } from "@shared/codes";
@@ -155,14 +159,18 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
 function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: number, op: Input) {
   const { db, now, opId } = ctx;
   const { item, run } = d;
-  const choice = p.choice ??
-    run?.choice ?? {
-      engine: "codex",
-      model: "GPT-5.5",
-      effort: "medium",
-      speed: "standard",
-      permission: "auto"
-    };
+  const choice =
+    p.choice ??
+    run?.choice ??
+    (services(db).live
+      ? { ...getSettings(db).default_model, permission: "ask" as const }
+      : {
+          engine: "codex" as const,
+          model: "GPT-5.5",
+          effort: "medium" as const,
+          speed: "standard" as const,
+          permission: "auto" as const
+        });
   const engine = engines(db).find((a) => a.engine === choice.engine);
   if (
     !engine ||
@@ -207,7 +215,9 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
       item_id: key,
       agent_id: engine.id,
       started_by: "user",
-      folder_id: run ? (one(db, "SELECT folder_id FROM runs WHERE id=?", run.id)?.folder_id ?? null) : null,
+      ...(run
+        ? required(one(db, "SELECT folder_id,scratch_path,copy_path FROM runs WHERE id=?", run.id))
+        : { scratch_path: item.project_id ? null : scratchPath(ctx, key, item.title) }),
       trust,
       started_at: now,
       ...values
@@ -388,6 +398,31 @@ export function decide(ctx: Context, op: Input) {
   if (caller.actor !== "user" && op.name === "mark_done" && (item.reason !== "fyi" || d.request))
     fail("not_allowed");
   const p = plan(db, d, op);
+  const recovery = p.option?.recovery;
+  if (recovery) {
+    if (caller.actor !== "user" || op.name !== "decide" || !d.run || d.run.state !== "failed")
+      fail("human_only");
+    if (recovery.kind === "schedule") fail("invalid_request");
+    if (recovery.kind === "sign_in") available(db, recovery.engine, false);
+    if (recovery.kind === "folder") {
+      if (item.project_id !== recovery.project) fail("invalid_request");
+      const folder_id = replaceFolder(
+        ctx,
+        recovery.project,
+        recovery.path,
+        required(op.input.replacement_folder)
+      );
+      update(db, "runs", d.run.id, { folder_id, copy_path: null });
+    }
+    if (recovery.kind === "switch") {
+      const target = available(db, recovery.engine, true, now);
+      const model = required(target.models.find((m) => !m.hidden)).name;
+      const effort = target.efforts.includes("medium") ? "medium" : (target.efforts[0] ?? "medium");
+      p.choice = { ...d.run.choice, engine: target.engine, model, effort, speed: "standard" };
+      p.state = "done";
+      p.status = "Started in " + sourceName({ ...item, source: target.engine });
+    }
+  }
   const delegated = route.result === "grace" || route.result === "direct";
   const until = now + (delegated ? (route.result === "grace" ? 30000 : 0) : 4000);
   const key = id("dec");
@@ -421,7 +456,7 @@ export function decide(ctx: Context, op: Input) {
     decided_by: caller.actor === "user" ? "user" : "policy",
     policy_id: delegated ? route.policy_id : null,
     reply_text: p.external === "post" ? null : (p.body ?? null),
-    reply_route: op.name.startsWith("reply") ? replyRoute : null,
+    reply_route: op.name.startsWith("reply") || recovery?.kind === "switch" ? replyRoute : null,
     commit_at: until,
     at: now
   });

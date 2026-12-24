@@ -1,4 +1,5 @@
 import { scheduleResume } from "../engines/resume";
+import { scratchPath } from "../files/scratch";
 import type { threadOps } from "@shared/ops/threads";
 import type { OpParsed } from "@shared/ops";
 import type { ModelChoice } from "@shared/model/item";
@@ -39,14 +40,14 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
     const named = active
       .filter((p) => text.toLowerCase().includes(p.name.toLowerCase()))
       .sort((a, b) => b.name.length - a.name.length)[0];
-    const recent = one(
-      db,
-      "SELECT i.project_id FROM items i JOIN projects p ON p.id=i.project_id WHERE i.deleted_at IS NULL AND p.state!='archived' ORDER BY i.opened_order DESC,i.arrived_at DESC,i.rowid DESC LIMIT 1"
-    );
-    return named ?? active.find((p) => p.id === recent?.project_id) ?? active[0];
+    return named;
   }
   const project =
-    input.project_id === null ? automatic() : required(choices.find((p) => p.id === input.project_id));
+    input.project_id === "none"
+      ? undefined
+      : input.project_id === null
+        ? automatic()
+        : required(choices.find((p) => p.id === input.project_id));
   const project_id = project?.id ?? null;
   const folder =
     input.folder_id === null
@@ -108,7 +109,8 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
             : "user",
     parent_id: "id" in caller ? caller.id : null,
     folder_id: folder?.id ?? null,
-    copy_path: input.separate_copy ? "copies/" + key : null
+    scratch_path: project ? null : scratchPath(ctx, key, title),
+    copy_path: project && input.separate_copy ? "copies/" + key : null
   });
   const written = writeMessage(ctx, key, { kind: "message", body: text, author_kind: "user", trust });
   const refs = files.map((a) => attach(db, key, a, written.id, trust));
@@ -124,7 +126,7 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
       {
         id: null,
         choice,
-        project_id,
+        project_id: live || input.project_id === "none" ? input.project_id : project_id,
         repeat,
         text: text || title,
         mode,

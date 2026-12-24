@@ -147,6 +147,28 @@ function setFolders(db: Db, key: string, paths: string[], old?: Project) {
   });
 }
 
+// 古い案件を開いている間に別の場所へ移っていたら、上書きしない。
+export function replaceFolder(ctx: Context, project: string, oldPath: string, path: string) {
+  const { db } = ctx;
+  const old = required(projects(db).find((p) => p.id === project));
+  const folder = old.folders.find((f) => f.path === oldPath);
+  if (!oldPath && !old.folders.length) setFolders(db, project, [path], old);
+  else {
+    if (
+      !folder ||
+      !path.trim() ||
+      path.includes("\0") ||
+      old.folders.some((f) => f.id !== folder.id && f.path === path)
+    )
+      fail("invalid_request");
+    // 同じ場所で止まったほかの作業も、元の順番とフォルダのIDを保つ。
+    if (folder.path !== path)
+      update(db, "project_folders", folder.id, { path, created_by_app: false, github_repo: null });
+  }
+  const updated = projectList(ctx, project).project;
+  return folder?.id ?? required(updated.folders[0]).id;
+}
+
 function projectName(name: string) {
   return name.trim() || fail("invalid_request", "Choose a project name.");
 }

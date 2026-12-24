@@ -234,13 +234,15 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   const order = (): string[] => list.filter((id) => id === wanted || waits(store.item(id)));
   const detail = (x: ItemSummary): ItemDetail => must(store.detail(x.id), "item detail");
   const choices = (x: ItemSummary): [Choice, ...Choice[]] => {
-    const [first, ...more] = (detail(x).proposal?.options ?? []).map((o): Choice => ({
-      id: o.id,
-      label: o.label,
-      recommended: o.recommended,
-      needsReply: o.next_state === "needs_decision" || !o.result_text,
-      sends: o.next_kind === "send_reply"
-    }));
+    const [first, ...more] = (detail(x).proposal?.options ?? [])
+      .filter((o) => o.recovery?.kind !== "folder" || x.project_id === o.recovery.project)
+      .map((o): Choice => ({
+        id: o.id,
+        label: o.label,
+        recommended: o.recommended,
+        needsReply: o.next_state === "needs_decision" || !o.result_text,
+        sends: o.next_kind === "send_reply"
+      }));
     // 提案のない案件は、見たことにするだけ
     return first
       ? [first, ...more]
@@ -807,7 +809,10 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
   // 下の選択肢の行：絵や文章の選択肢があれば「A 一覧」、なければボタンの名前。おすすめに橙の点
   function choiceRows(x: ItemSummary): { k: string; name: string; rec: boolean }[] {
     const art = detail(x).artifacts.find((a) => isKind(a, "comparison") || isKind(a, "choices"));
-    const named = art && (isKind(art, "comparison") || isKind(art, "choices")) ? art.content.options : [];
+    const named =
+      detail(x).run?.state !== "failed" && art && (isKind(art, "comparison") || isKind(art, "choices"))
+        ? art.content.options
+        : [];
     return choices(x).map(({ label, recommended }, i) => ({
       k: named[i]?.key ?? "",
       name: named[i]?.name ?? label,
@@ -1642,6 +1647,36 @@ export function initItem({ root, moreBtn, onExit, onReopen, onChrome }: ItemOpti
         if (option_id === null) return store.call("mark_done", { item_id });
         if (request && request.answers.some((a) => a.option_id === option_id))
           return sent.send("answer_request", () => ({ item_id, request_id: request.id, option_id }));
+        const recovery = detail(x).proposal?.options.find((o) => o.id === option_id)?.recovery;
+        if (recovery?.kind === "retry") {
+          const engine = detail(x).run?.choice.engine;
+          const provider = engine && store.engine(engine);
+          if (
+            provider &&
+            (["error", "not_installed"].includes(provider.state) ||
+              provider.usage.some((u) => u.percent >= 100))
+          )
+            await store.call("check_engines", {});
+        }
+        if (recovery?.kind === "sign_in") {
+          const engine = store.engine(recovery.engine);
+          if (!engine) return null;
+          await store.call("sign_in_engine", { engine_id: engine.id });
+        }
+        if (recovery?.kind === "schedule") {
+          const out = await store.call("resume_run", { item_id, resume_at: recovery.at });
+          return { ...out, undo: null };
+        }
+        if (recovery?.kind === "folder") {
+          const path = (await once("folder", () => store.call("choose_folder", {})))?.path;
+          if (!path) return null;
+          return sent.send("decide", () => ({
+            item_id,
+            option_id,
+            draft_body: null,
+            replacement_folder: path
+          }));
+        }
         const draft_body = ready && (await ready());
         if (ready && draft_body === null) return null;
         return sent.send("decide", () => ({ item_id, option_id, draft_body }));

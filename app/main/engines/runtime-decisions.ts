@@ -1,3 +1,4 @@
+import { failure, type Problem } from "./runtime-failure";
 import type { RequestAnswer } from "@shared/codes";
 import { all, id, insert, one, run, update, type Db } from "../db";
 import { setDoing } from "../demo/engine";
@@ -158,7 +159,7 @@ export function pause(ctx: Context, key: string) {
     key
   );
 }
-export function finish(ctx: Context, s: Stream, error: string | null) {
+export function finish(ctx: Context, s: Stream, error: Problem | null) {
   const { db, now } = ctx;
   const item = getItem(db, s.item);
   const pending = one(db, "SELECT 1 FROM proposals WHERE item_id=? AND state='open'", s.item);
@@ -173,31 +174,35 @@ export function finish(ctx: Context, s: Stream, error: string | null) {
   }
   if (pending) run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", s.item);
   const question = last.match(/^[^。！？!?\n]*?(?:[。！？!?]|\.(?=\s|$)|\n|$)/u)?.[0]?.trim() || last;
-  if (error) {
+  const issue = error && failure(ctx, s, error);
+  if (issue) {
     const message = s.write(ctx, {
       kind: "question",
       failed: true,
       label: "stopped",
-      headline: error,
+      headline: issue.title,
       body: null
     });
-    s.save(ctx, { kind: "error", line: error, note: "" }, message);
-    const proposal_id = proposal(ctx, s.item, error);
+    s.save(ctx, { kind: "error", line: issue.line, note: "" }, message);
+    const proposal_id = proposal(ctx, s.item, issue.title);
+    issue.actions.forEach(({ label, recovery }, i) =>
+      insert(db, "options", {
+        id: id("opt"),
+        proposal_id,
+        seq: i + 1,
+        label,
+        recovery,
+        result_text: "Working",
+        next_kind: "continue_work",
+        next_state: "in_progress",
+        recommended: i === 0
+      })
+    );
     insert(db, "options", {
       id: id("opt"),
       proposal_id,
-      seq: 1,
-      label: "Retry",
-      result_text: "Working",
-      next_kind: "continue_work",
-      next_state: "in_progress",
-      recommended: false
-    });
-    insert(db, "options", {
-      id: id("opt"),
-      proposal_id,
-      seq: 2,
-      label: "Write it myself",
+      seq: issue.actions.length + 1,
+      label: "Reply myself",
       result_text: "",
       next_kind: "other",
       next_state: "needs_decision",
@@ -233,7 +238,7 @@ export function finish(ctx: Context, s: Stream, error: string | null) {
     state: background ? "done" : "needs_decision",
     work_state: null,
     unread: !background,
-    ai_line: error ?? (background ? "Ran in background" : question),
+    ai_line: issue?.title ?? (background ? "Ran in background" : question),
     outcome: background ? "ran_in_background" : null,
     reason: error ? "review_needed" : notify || background ? "fyi" : "decision_needed",
     prep: !notify && !background ? "proposed" : "none",

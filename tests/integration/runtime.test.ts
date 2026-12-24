@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
@@ -403,7 +403,7 @@ it("使えないエンジンは判断待ちにし、本人が再試行したら�
   run(b.db, "UPDATE agents SET state='signed_out' WHERE engine='codex'");
   const t = b.start();
   await b.tick();
-  expect(t.detail().item.ai_line).toContain("sign in");
+  expect(t.detail().item.ai_line).toBe("You’re signed out of Codex");
   expect(t.detail().messages.at(-1)?.failed).toBe(true);
   expect(b.opens).toHaveLength(0);
   run(b.db, "UPDATE agents SET state='available' WHERE engine='codex'");
@@ -508,4 +508,122 @@ it("上限で停止し、予約したときだけ再起動後に一度続ける"
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+it("名前のない依頼と明示した「なし」は専用の場所で動き、移動して戻っても再利用する", async () => {
+  const b = fixture();
+  const t = b.start({ text: "../読書 📚 メモ" });
+  const other = b.start({ project_id: "none" });
+  await b.tick();
+  const path = t.detail().run!.folder_path!;
+  expect(t.item.project_id).toBeNull();
+  expect(other.item.project_id).toBeNull();
+  expect(path).toMatch(/\/scratch\/\d{4}-\d{2}-\d{2}-読書-メモ-[a-f0-9]{12}$/);
+  expect(other.detail().run?.folder_path).not.toBe(path);
+  expect(t.detail().run?.separate_copy).toBe(false);
+  expect(b.opens[0]?.cwd).toBe(path);
+  b.call("stop_run", t.key);
+  await b.tick();
+  b.call("move_to_project", { ...t.key, project_id: "prj_02" });
+  b.call("resume_run", t.key);
+  await b.tick();
+  expect(b.opens.at(-1)?.cwd).toBe("~/Developer/kissa-minato");
+  b.call("stop_run", t.key);
+  await b.tick();
+  b.call("move_to_project", { ...t.key, project_id: "none" });
+  b.call("reply_thread", { ...t.key, body: "次", choice, attachments: [] });
+  await b.tick();
+  expect(b.opens.at(-1)?.cwd).toBe(path);
+  b.call("stop_run", t.key);
+  await b.tick();
+  rmSync(path, { recursive: true });
+  b.call("resume_run", t.key);
+  await b.tick();
+  expect(t.detail().artifacts.at(-1)?.content).toMatchObject({ kind: "error", line: path });
+  expect(t.detail().proposal?.options.map((o) => o.label)).toEqual(["Try again now", "Reply myself"]);
+});
+
+it("自動の作業もプロジェクトなしを覚え、毎回違う場所で始める", () => {
+  const b = fixture();
+  const { automation, item } = b.call("start_thread", {
+    ...input,
+    project_id: "none",
+    repeat: { kind: "daily", days: [], time: "9:00", every: null, date: null }
+  });
+  expect(automation?.project_id).toBe("none");
+  const next = b.call("run_automation", { automation_id: automation!.id });
+  expect(next.item.project_id).toBeNull();
+  const folder = (item_id: string) => b.call("get_item", { item_id }).run!.folder_path;
+  expect(folder(item.id)).not.toBe(folder(next.item.id));
+});
+
+it("プロジェクトの2番目のフォルダを選び直して元の依頼を再開する", async () => {
+  const b = fixture();
+  b.live.workspaces.resolve = (p) => (p.endsWith("memo-api") ? Promise.reject(Error()) : Promise.resolve(p));
+  const t = b.start({ project_id: "prj_01", folder_id: "prj_01_1", separate_copy: false });
+  await b.tick();
+  const option = t.detail().proposal!.options[1]!;
+  expect(option.recovery).toMatchObject({ kind: "folder", path: "~/Developer/memo-api" });
+  b.call("decide", { ...t.key, option_id: option.id, draft_body: null, replacement_folder: "/repaired" });
+  await b.tick(4000);
+  expect(b.opens[0]?.cwd).toBe("/repaired");
+  expect(b.prompts[0]?.[0]).toMatchObject({ text: input.text });
+  expect(b.call("list_projects", {}).projects[0]?.folders.map((f) => f.path)).toEqual([
+    "~/Developer/memo-app",
+    "/repaired"
+  ]);
+});
+
+it("上限で止まったら別のエンジンに要約と作業場所を渡す", async () => {
+  const b = fixture(),
+    t = b.start({ project_id: "none" });
+  await b.tick();
+  t.emit({ type: "ended", reason: "failed", error: "usage_exhausted", resets_at: 1800000200000 });
+  const options = t.detail().proposal!.options;
+  expect(options.map((o) => o.recovery?.kind)).toEqual(["schedule", "switch", "retry", undefined]);
+  expect(options[0]?.recommended).toBe(true);
+  b.call("decide", { ...t.key, option_id: options[1]!.id, draft_body: null });
+  await b.tick(4000);
+  expect(b.opens[1]).toMatchObject({ engine: "claude_code", cwd: b.opens[0]?.cwd, session_id: null });
+  expect(b.prompts[1]?.[0]).toHaveProperty("text", expect.stringContaining(input.text));
+});
+
+it("開始前に使い切った場合も、指定時刻に最初の依頼を送る", async () => {
+  const b = fixture();
+  run(
+    b.db,
+    "UPDATE agents SET usage=? WHERE engine='codex'",
+    JSON.stringify([{ window: "5h", percent: 100, resets_at: 1800000200000, resets: "" }])
+  );
+  const t = b.start();
+  await b.tick();
+  expect(t.detail().proposal?.options[0]?.recovery).toEqual({ kind: "schedule", at: 1800000200000 });
+  b.call("resume_run", { ...t.key, resume_at: 1800000200000 });
+  await b.tick(200000);
+  expect(b.prompts).toEqual([[{ type: "text", text: input.text }]]);
+});
+
+it("専用の場所は案件の容量に含め、全消去で一緒に消す", () => {
+  const b = fixture(),
+    t = b.start({ project_id: "none" });
+  const folder = t.detail().run!.folder_path!;
+  const before = b.call("get_storage", {}).items;
+  writeFileSync(join(folder, "note.txt"), "hello");
+  expect(b.call("get_storage", {}).items).toBe(before + 5);
+  b.call("delete_all", {});
+  expect(existsSync(folder)).toBe(false);
+});
+
+it("引き受け後の失敗なら同じ依頼を二重に送らない", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  t.emit({ type: "ended", reason: "failed", error: "timeout" });
+  await b.tick();
+  b.call("decide", { ...t.key, option_id: t.detail().proposal!.options[0]!.id, draft_body: null });
+  await b.tick(4000);
+  expect(b.opens.at(-1)?.session_id).toBe("session");
+  expect(b.prompts.at(-1)).toEqual([
+    { type: "text", text: "Continue the interrupted task from where you stopped." }
+  ]);
 });

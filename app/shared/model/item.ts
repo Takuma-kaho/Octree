@@ -93,6 +93,15 @@ export type Message = z.infer<typeof Message>;
 
 // next_state が needs_decision の選択肢は、決めずに返信の欄を開く（「自分で書く」など）
 export const Option = z.object({
+  recovery: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("retry") }),
+      z.object({ kind: z.literal("sign_in"), engine: C.Engine }),
+      z.object({ kind: z.literal("switch"), engine: C.Engine }),
+      z.object({ kind: z.literal("schedule"), at: Time }),
+      z.object({ kind: z.literal("folder"), project: z.string(), path: z.string() })
+    ])
+    .nullish(),
   id: z.string(),
   label: z.string(),
   next_kind: C.NextKind,

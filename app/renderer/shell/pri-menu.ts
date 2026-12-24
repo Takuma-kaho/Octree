@@ -85,5 +85,7 @@ export const projMenu = (
         ({ id, ...p }) =>
           `<button type="button" class="ak-mi" role="menuitemradio" aria-checked="${cur === id}" data-setproj="${esc(id)}"${hold && cur !== id ? " disabled" : ""}>${projMark(p)}<span class="tx" translate="no">${esc(p.name)}</span>${cur === id ? '<span class="chk">✓</span>' : ""}</button>`
       )
-      .join("")}${holdNote(hold)}
+      .join(
+        ""
+      )}<button type="button" class="ak-mi" role="menuitemradio" aria-checked="${cur === null}" data-setproj="none"${hold && cur !== null ? " disabled" : ""}>${projMark(undefined)}<span class="tx">No project</span>${cur === null ? '<span class="chk">✓</span>' : ""}</button>${holdNote(hold)}
   </div>`;

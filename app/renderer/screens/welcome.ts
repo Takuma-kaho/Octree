@@ -4,7 +4,7 @@
 import type { Service } from "@shared/codes";
 import { SOURCES } from "../data/labels";
 import { once, store } from "../store";
-import { ic, av, engineName } from "../shell/agent-ui";
+import { ic, av, engineName, matrix } from "../shell/agent-ui";
 import { esc, near, need, oneOf } from "../shell/dom";
 import { failed } from "../shell/failure";
 import { folderHtml } from "../shell/folder-path";
@@ -54,10 +54,11 @@ export function initWelcome({ root, onConnect, onDone }: WelcomeOptions): Welcom
     // 見本のデータでは、どのエンジンもサインイン済み。はじめて開いたときの流れを見せるため、
     // Codex だけは、この画面で押すまで「Sign in」にしておく
     const eng = store.data.engines
-      .filter((g) => g.state !== "not_installed")
+      .filter((g) => g.checked_at === null || g.state !== "not_installed")
       .map((g) => {
-        const out = g.state === "signed_out" || (g.engine === "codex" && !st.signedIn.has(g.id));
-        return `<div class="wl-row">${av(g.engine)}<b>${engineName(g.engine)}</b><span class="v">v${esc(g.version ?? "")}</span><span class="grow"></span>${st.busy === g.id ? '<span class="v">Waiting for your browser</span>' : out ? `<button type="button" class="st-btn is-sm" data-wl-in="${esc(g.id)}">Sign in</button>` : ready}</div>`;
+        const out =
+          g.state === "signed_out" || (!store.data.live && g.engine === "codex" && !st.signedIn.has(g.id));
+        return `<div class="wl-row">${av(g.engine)}<b>${engineName(g.engine)}</b>${g.version ? `<span class="v">v${esc(g.version)}</span>` : ""}<span class="grow"></span>${g.checked_at === null ? matrix() : g.state === "error" ? '<span class="v">That didn’t work. Try again.</span>' : st.busy === g.id ? '<span class="v">Waiting for your browser</span>' : out ? `<button type="button" class="st-btn is-sm" data-wl-in="${esc(g.id)}">Sign in</button>` : ready}</div>`;
       })
       .join("");
     const apps = APPS.map(
@@ -84,15 +85,18 @@ export function initWelcome({ root, onConnect, onDone }: WelcomeOptions): Welcom
       if (!g || st.busy) return;
       st.busy = g.id;
       render();
-      return void setTimeout(() => {
-        store
-          .call("sign_in_engine", { engine_id: g.id })
-          .then(() => st.signedIn.add(g.id), failed(engineName(g.engine)))
-          .finally(() => {
-            st.busy = null;
-            render();
-          });
-      }, 1300);
+      return void setTimeout(
+        () => {
+          store
+            .call("sign_in_engine", { engine_id: g.id })
+            .then(() => st.signedIn.add(g.id), failed(engineName(g.engine)))
+            .finally(() => {
+              st.busy = null;
+              render();
+            });
+        },
+        store.data.live ? 0 : 1300
+      );
     }
     const a = at("[data-wl-app]");
     const app = oneOf(APPS, a?.dataset.wlApp);
