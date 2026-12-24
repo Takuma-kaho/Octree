@@ -27,7 +27,7 @@
 .itm-thread { margin-top: 22px; overflow: hidden; border: 1px solid var(--hair); border-radius: 14px; }
 .itm-turn { padding: 16px 18px 18px; }
 .itm-turn + .itm-turn { border-top: 1px solid var(--hair); }
-.itm-turn.is-fail { box-shadow: inset 3px 0 0 color-mix(in srgb, #E0453A 70%, transparent); }
+.itm-turn.is-fail { background: color-mix(in srgb, #E0453A 7%, transparent); }
 .itm-th { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14.5px; }
 .itm-th b { font-weight: 600; }
 .itm-th .sub { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }

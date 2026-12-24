@@ -3,6 +3,7 @@
 export type KnownDifferenceId =
   | "add-provider-dialog"
   | "hidden-model-line"
+  | "no-left-bar"
   | "outside-apps-and-arrivals"
   | "account-login-and-replies"
   | "live-voice"
@@ -264,6 +265,14 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
       "左の一覧は入っているものだけ。「Add provider」は、対応しているエンジンのタイルを並べる",
     affectedScenes: ["settings-page-providers"],
     allowedSelectors: [".st-md-list:has([data-st-addprov])"]
+  },
+  {
+    id: "no-left-bar",
+    summary: "左の太い線で目立たせず、背景の色だけにする",
+    prototypeBehavior: "失敗した1通の左に、赤い太線",
+    intendedAppBehavior: "うすい赤の背景。AI の答えの引用も、線の代わりにうすい背景",
+    affectedScenes: ["item-D09"],
+    allowedSelectors: [".itm-turn.is-fail"]
   },
   {
     id: "hidden-model-line",
