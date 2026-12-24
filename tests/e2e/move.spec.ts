@@ -10,6 +10,7 @@ test("作業中は選べない。止めると、確かめてから移り、元�
     to = page.locator('[data-ntset="proj|prj_02"]');
   await tag.click();
   await expect(to).toBeDisabled();
+  await expect(page.locator("[data-new-project]")).toBeDisabled();
   await expect(page.locator(".pri-note")).toHaveText("作業を止めると、移せます");
   await page.keyboard.press("Escape");
   await page.keyboard.press("s");

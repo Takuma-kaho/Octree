@@ -1564,7 +1564,7 @@ export function initSettings({
             id: "export",
             t: "Export",
             d: "Items, decisions, rules, and settings as one file.",
-            c: `<button type="button" class="st-btn is-sm" data-st-export>${IC.out}Export…</button>`
+            c: `<button type="button" class="st-btn is-sm" data-st-export>${IC.out}Export</button>`
           })
       ) +
       sec(
@@ -1573,7 +1573,7 @@ export function initSettings({
           id: "delete",
           t: "Delete all data",
           d: "Removes items, decisions, and learned rules from this computer.",
-          c: '<button type="button" class="st-btn is-sm is-danger" data-st-del>Delete…</button>'
+          c: '<button type="button" class="st-btn is-sm is-danger" data-st-del>Delete</button>'
         }),
         { cls: "is-danger" }
       )

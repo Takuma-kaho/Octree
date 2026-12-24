@@ -320,13 +320,11 @@ export const SETTINGS: readonly StringRow[] = [
   ["Forever", "ずっと", "永久", "永久", "영구 보관", "Siempre", "Para sempre", "Toujours", "Für immer"],
   ["Export", "書き出し", "导出", "匯出", "내보내기", "Exportar", "Exportar", "Exporter", "Exportieren"],
   ["Items, decisions, rules, and settings as one file.", "案件・判断・ルール・設定を1つのファイルにします。", "将事项、决定、规则和设置导出为一个文件。", "將事項、決定、規則和設定匯出為一個檔案。", "항목, 결정, 규칙, 설정을 파일 하나로.", "Elementos, decisiones, reglas y ajustes en un archivo.", "Itens, decisões, regras e configurações em um arquivo.", "Éléments, décisions, règles et réglages dans un seul fichier.", "Einträge, Entscheidungen, Regeln und Einstellungen in einer Datei."],
-  ["Export…", "書き出す…", "导出…", "匯出…", "내보내기…", "Exportar…", "Exportar…", "Exporter…", "Exportieren …"],
   ["Exported", "書き出しました", "已导出", "已匯出", "내보냈습니다", "Exportado", "Exportado", "Exporté", "Exportiert"],
   ["Danger zone", "注意が必要な操作", "危险操作", "危險操作", "위험 구역", "Zona de peligro", "Zona de perigo", "Zone dangereuse", "Gefahrenbereich"],
   ["Delete all data", "すべてのデータを削除", "删除所有数据", "刪除所有資料", "모든 데이터 삭제", "Eliminar todos los datos", "Excluir todos os dados", "Supprimer toutes les données", "Alle Daten löschen"],
   ["Removes items, decisions, and learned rules from this computer.", "このコンピュータから、案件・判断・ルールを削除します。", "从此电脑中删除事项、决定和学到的规则。", "從此電腦中刪除事項、決定和學到的規則。", "이 컴퓨터에서 항목, 결정, 학습한 규칙을 지웁니다.", "Borra elementos, decisiones y reglas aprendidas de este ordenador.", "Remove itens, decisões e regras aprendidas deste computador.", "Supprime éléments, décisions et règles apprises de cet ordinateur.", "Entfernt Einträge, Entscheidungen und gelernte Regeln von diesem Computer."],
   ["Delete all data?", "すべてのデータを削除しますか？", "删除所有数据？", "刪除所有資料？", "모든 데이터를 삭제할까요?", "¿Eliminar todos los datos?", "Excluir todos os dados?", "Supprimer toutes les données ?", "Alle Daten löschen?"],
-  ["Delete…", "削除…", "删除…", "刪除…", "삭제…", "Eliminar…", "Excluir…", "Supprimer…", "Löschen …"],
 
   // About
   ["Version {x}", "バージョン {x}", "版本 {x}", "版本 {x}", "버전 {x}", "Versión {x}", "Versão {x}", "Version {x}", "Version {x}"],

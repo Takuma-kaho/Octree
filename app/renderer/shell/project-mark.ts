@@ -36,8 +36,9 @@ export const safeColor = (c: string | null | undefined, fallback = "var(--faint)
   c && /^#[0-9A-Fa-f]{6}$/.test(c) ? c : fallback;
 // cls：場所ごとの四角の大きさ（dot・side-dot など）。アイコンのときは is-ic を足して、同じ場所に色つきの線画を置く
 export function projMark(p: Marked | undefined, cls = "dot"): string {
-  const icon = p && Object.hasOwn(PROJ_ICONS, p.icon) ? PROJ_ICONS[p.icon] : "";
-  const style = `style="--c:${safeColor(p?.color)}" aria-hidden="true"`;
+  const key = p?.icon ?? "folder";
+  const icon = Object.hasOwn(PROJ_ICONS, key) ? PROJ_ICONS[key] : "";
+  const style = `style="--c:${p ? safeColor(p.color) : "var(--muted)"}" aria-hidden="true"`;
   return icon
     ? `<span class="${cls} is-ic" ${style}><svg viewBox="0 0 16 16">${icon}</svg></span>`
     : `<span class="${cls}" ${style}></span>`;
