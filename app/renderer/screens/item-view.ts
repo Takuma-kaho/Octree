@@ -3,8 +3,8 @@ import { markdown, rich } from "../shell/markdown";
 // 中身は裏から届いたもの（ItemDetail）。ここは、それを試作品の見た目に並べるだけで、何も持たない
 import type { Artifact, ArtifactContent } from "@shared/model/artifact";
 import type { ItemDetail, ItemSummary, Message } from "@shared/model/item";
-import { sourceMark } from "../shell/sidebar-nav";
-import { engineName, engineOf } from "../shell/agent-ui";
+import { itemSource, sourceMark } from "../shell/sidebar-nav";
+import { engineName } from "../shell/agent-ui";
 import { commentsHtml, imageUrl } from "../shell/composer";
 import { timeLabel } from "../shell/prefs";
 import { safeColor } from "../shell/project-mark";
@@ -265,7 +265,7 @@ function initial(m: Message): string {
   return m.author_address === `@${m.author_name}` ? c : c.toUpperCase();
 }
 const agentMark = (m: Message, x: ItemSummary): string =>
-  sourceMark(m.engine ?? engineOf(x.source) ?? "claude_code");
+  x.app ? itemSource(x).mark : sourceMark(m.engine ?? itemSource(x).engine ?? "claude_code");
 
 // 止まった理由の題（engines/runtime-failure）だけは、本プロダクトの文なので画面の言語で出す。本文は付かない
 const own = (m: Message): boolean => m.failed && m.body === null;
@@ -291,7 +291,7 @@ export function histHtml(d: ItemDetail): string {
     const me = m.author_kind === "user";
     const mark = me
       ? '<span class="itm-hme"></span>'
-      : m.author_kind === "person"
+      : !d.item.app && m.author_kind === "person"
         ? `<span class="itm-hav" style="background:${safeColor(m.author_color)}">${esc(initial(m))}</span>`
         : agentMark(m, d.item);
     const ps = [m.headline, ...paras(m)].filter((p) => p !== null);
@@ -321,9 +321,9 @@ export function turnHtml(m: Message, d: ItemDetail, ctx: ArtContext): string {
     .join("");
   if (m.author_kind === "user")
     return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:#7a7a7a">中</span><b>You</b><span class="t">${t}</span></div>${ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${commentsHtml(m.comments)}</div>`;
-  if (m.author_kind === "person")
-    return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:${safeColor(m.author_color)}">${esc(initial(m))}</span><b translate="no">${esc(m.author_name ?? "")}</b><span class="sub">${esc(m.author_address ?? "")}</span><span class="t">${sourceMark(x.source)} ${t}</span></div>${ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${arts}</div>`;
+  if (!x.app && m.author_kind === "person")
+    return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:${safeColor(m.author_color)}">${esc(initial(m))}</span><b translate="no">${esc(m.author_name ?? "")}</b><span class="sub">${esc(m.author_address ?? "")}</span><span class="t">${itemSource(x).mark} ${t}</span></div>${ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${arts}</div>`;
   // 答えを待って止まっているのは、許可を聞いているときだけ
-  const paused = d.request && d.request.kind !== "question" && m === current(d).at(-1);
-  return `<div class="itm-turn${m.failed ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${agentMark(m, x)}</span><b>${esc(engineName(m.engine ?? engineOf(x.source) ?? "claude_code"))}</b>${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}<span class="t">${t}</span></div>${m.headline ? `<p class="itm-q"${own(m) ? "" : ' translate="no"'}>${esc(m.headline)}</p>` : ""}${bodyHtml(m, ps)}${arts}${paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}</div>`;
+  const paused = !x.app && d.request && d.request.kind !== "question" && m === current(d).at(-1);
+  return `<div class="itm-turn${m.failed ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${agentMark(m, x)}</span><b>${esc(x.app?.name ?? engineName(m.engine ?? itemSource(x).engine ?? "claude_code"))}</b>${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}<span class="t">${t}</span></div>${m.headline ? `<p class="itm-q"${own(m) ? "" : ' translate="no"'}>${esc(m.headline)}</p>` : ""}${bodyHtml(m, ps)}${arts}${paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}</div>`;
 }

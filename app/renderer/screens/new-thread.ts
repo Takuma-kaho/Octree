@@ -8,12 +8,12 @@ import { markdown, rich } from "../shell/markdown";
 // - 下の真ん中の「Reply…」で、同じ入力欄が出て、続けて頼める
 // - 動きと部品は shell/agent-ui.ts（右パネルと共通）
 // - スレッドの中身（1通ずつ）は裏が持つ。ここが持つのは、書きかけと、箱の下で選んでいる途中のものだけ
-import type { Engine, Mode, Priority, Source } from "@shared/codes";
+import type { Engine, Mode, Priority } from "@shared/codes";
 import type { DiffComment, Doing, ItemDetail, ItemSummary, Message } from "@shared/model/item";
 import { dictate, type Dictation } from "../shell/voice";
 import { DOING, SUGGESTIONS, THINK_STATES } from "../data/labels";
 import { once, store } from "../store";
-import { sourceMark } from "../shell/sidebar-nav";
+import { itemSource } from "../shell/sidebar-nav";
 import { captureSegs, playSegs } from "../shell/seg";
 import { PRI_NAME, PRI_ORDER, priBars, newProjectRow, tellLearned } from "../shell/pri-menu";
 import { readBoxChoices, type BoxSettings } from "../shell/box-choices";
@@ -64,7 +64,6 @@ import {
   av,
   createModelPicker,
   engineName,
-  engineOf,
   pickByNumber,
   sendHtml,
   haltBtn,
@@ -174,7 +173,7 @@ type Entry =
   | { k: "browser"; id: string; text: string; steps: string[]; src: string | null }
   | { k: "img"; id: string; name: string; src: string | null }
   // 相手からのメッセージと、あなたが送った返事
-  | { k: "from"; who: string; src: Source; text: string; at: number }
+  | { k: "from"; who: string; text: string; at: number }
   | { k: "sent"; to: string; text: string; at: number }
   // 終わったときの一行と、順番待ちの理由
   | { k: "done"; text: string; at: number }
@@ -195,12 +194,16 @@ function entries(messages: Message[], x: ItemSummary): Entry[] {
   for (const m of messages) {
     if (m.kind === "draft") continue;
     const text = [m.headline, m.body].filter(Boolean).join("\n\n");
+    if (x.app && (m.author_kind === "agent" || m.author_kind === "person")) {
+      out.push({ k: "from", who: x.app.name, text, at: m.at });
+      continue;
+    }
     if (m.author_kind === "agent") {
       // 本文のない報告は、名前の行だけ（これから書きはじめる）
       if (!speaking || (!text && !m.image))
         out.push({
           k: "head",
-          engine: m.engine ?? engineOf(x.source) ?? "claude_code",
+          engine: m.engine ?? itemSource(x).engine ?? "claude_code",
           model: m.model ?? "",
           at: m.at
         });
@@ -223,8 +226,7 @@ function entries(messages: Message[], x: ItemSummary): Entry[] {
     speaking = false;
     if (m.work?.kind === "moved") out.push({ k: "moved", name: m.label ?? "", path: m.body ?? "" });
     else if (m.kind === "outcome") out.push({ k: "done", text, at: m.at });
-    else if (m.author_kind === "person")
-      out.push({ k: "from", who: m.author_name ?? "", src: x.source, text, at: m.at });
+    else if (m.author_kind === "person") out.push({ k: "from", who: m.author_name ?? "", text, at: m.at });
     else if (m.author_kind === "user")
       out.push(
         m.to
@@ -248,14 +250,14 @@ function threadOf(d: ItemDetail): Entry[] {
   const waits: Entry[] =
     x.work_state === "queued" && run?.waiting_for ? [{ k: "wait", text: run.waiting_for }] : [];
   if (!decision || messages.some((m) => m.kind === "outcome")) return [...entries(messages, x), ...waits];
-  const person = !engineOf(x.source);
+  const person = !x.app && !itemSource(x).engine;
   const asked = messages.filter((m) => m.kind !== "draft" && m.at < decision.at);
   const after = messages.filter((m) => m.kind !== "draft" && m.at >= decision.at);
   const last = asked.findLast((m) => (person ? m.author_kind === "person" : m.author_kind === "agent"));
   // 返信は、エンジンへ頼んだものなら1通として残っている（付けたものも一緒に）
   const said = after.find((m) => m.author_kind === "user" && m.body === (decision.reply_text ?? ""));
   const question: Entry[] = person
-    ? [{ k: "from", who: x.sender ?? "", src: x.source, text: last?.body ?? x.title, at: x.arrived_at }]
+    ? [{ k: "from", who: x.sender ?? "", text: last?.body ?? x.title, at: x.arrived_at }]
     : last
       ? entries([{ ...last, body: last.headline ?? last.body, headline: null }], x)
       : [];
@@ -372,7 +374,7 @@ export function initNewThread({
   const working = (d: ItemDetail): boolean =>
     d.item.state === "in_progress" && d.item.work_state === "working";
   // 人やサービスとのやり取り。終わったら、ここからは続けない
-  const isPerson = (x: ItemSummary): boolean => !engineOf(x.source);
+  const isPerson = (x: ItemSummary): boolean => !itemSource(x).engine;
   // メニューで選んでいるもの
   const opts = (): Pick<BoxSettings, "proj" | "pri" | "mode" | "folder" | "copy"> => {
     if (view === "new") return set;
@@ -573,7 +575,7 @@ export function initNewThread({
   function entryHtml(e: Entry): string {
     // 相手からのメッセージ（Gmail・Slack など）と、あなたが送った返事
     if (e.k === "from")
-      return `<div class="nt-you is-from"><div class="nt-who">${sourceMark(e.src)}<b translate="no">${esc(e.who)}</b><span class="t">${ago(e.at)}</span></div><p translate="no">${esc(e.text)}</p></div>`;
+      return `<div class="nt-you is-from"><div class="nt-who">${itemSource(T().item).mark}<b translate="no">${esc(e.who)}</b><span class="t">${ago(e.at)}</span></div><p translate="no">${esc(e.text)}</p></div>`;
     if (e.k === "sent")
       return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">To ${esc(e.to)} · ${ago(e.at)}</span></div><p translate="no">${esc(e.text)}</p></div>`;
     // 終わったときの一行（Merged・Replied など）と、順番待ちの理由
@@ -1103,7 +1105,7 @@ ${esc(e.out)}</pre></details>`;
     const x = T().item;
     void once(`run:${x.id}`, () =>
       store.call(x.work_state === "stopped" ? "resume_run" : "stop_run", { item_id: x.id })
-    ).catch(failed(x.title, { engine: engineOf(x.source) }));
+    ).catch(failed(x.title, { engine: itemSource(x).engine }));
   }
   root.addEventListener("click", (e) => {
     const t = targetOf(e);
@@ -1391,7 +1393,7 @@ ${esc(e.out)}</pre></details>`;
       } else exit();
       return;
     }
-    if (view === "thread" && !dockOpen && (e.key === "r" || e.key === "R")) {
+    if (view === "thread" && !isPerson(T().item) && !dockOpen && (e.key === "r" || e.key === "R")) {
       e.preventDefault();
       dockOpen = true;
       dockFresh = true;

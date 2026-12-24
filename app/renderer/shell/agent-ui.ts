@@ -46,6 +46,7 @@ export const IC = {
 // モデルのあるもの（入っているエンジン）だけを、選べるものとして出す
 const providers = (): EngineInfo[] => store.data.engines.filter((e) => e.models.length > 0);
 // 案件を動かしているエンジン。人やサービスから来たものは undefined
+export const appIcon = ic('<path d="M6 3v3M10 3v3M4.5 6h7v2.5a3.5 3.5 0 0 1-7 0Z"/><path d="M8 12v2"/>');
 export const engineOf = (source: Source): Engine | undefined => oneOf(ENGINE_KEYS, source);
 export const engineName = (e: Engine): string => SOURCES[e].name;
 export const EFFORT_NAME: Record<Effort, string> = {

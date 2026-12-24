@@ -77,6 +77,7 @@ import { folderHtml } from "../shell/folder-path";
 import { projMark } from "../shell/project-mark";
 import {
   ic,
+  appIcon,
   IC as BASE_IC,
   av,
   createModelPicker,
@@ -112,7 +113,7 @@ const IC = {
   folder: ic(
     '<path d="M2.5 4.8a1.2 1.2 0 0 1 1.2-1.2h2.6l1.4 1.5h4.6a1.2 1.2 0 0 1 1.2 1.2v5.4a1.2 1.2 0 0 1-1.2 1.2H3.7a1.2 1.2 0 0 1-1.2-1.2Z"/>'
   ),
-  apps: ic('<path d="M6 3v3M10 3v3M4.5 6h7v2.5a3.5 3.5 0 0 1-7 0Z"/><path d="M8 12v2"/>'),
+  apps: appIcon,
   mcp: ic(
     '<path d="M3 9.5 9.5 3a2 2 0 0 1 2.8 2.8L6.5 11.6"/><path d="M5.5 7 10 2.5a2 2 0 0 1 2.8 2.8M8.3 13.4 12 9.7a2 2 0 0 0-2.8-2.8"/>'
   ),

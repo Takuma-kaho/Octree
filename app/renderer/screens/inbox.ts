@@ -1,17 +1,17 @@
 // S01 Inbox：タブ（To decide / In progress / Done）、つながる先・エンジンでの絞り込み、1行ずつの一覧
-import type { ItemState, Priority, Source } from "@shared/codes";
+import type { ItemState, Priority } from "@shared/codes";
 import type { ItemSummary } from "@shared/model/item";
 import type { Settings } from "@shared/model/settings";
 import type { Project } from "@shared/model/world";
 import type { OpInput, OpOutput } from "@shared/ops";
 import { APPS, SOURCES } from "../data/labels";
 import { once, store } from "../store";
-import { sourceMark } from "../shell/sidebar-nav";
+import { itemSource, sourceMark } from "../shell/sidebar-nav";
 import { prefs, resumeTime, timeLabel } from "../shell/prefs";
 import { captureSegs, playSegs } from "../shell/seg";
 import { projMark } from "../shell/project-mark";
 import { learnedLine, PRI, PRI_NAME, PRI_ORDER, priMenu } from "../shell/pri-menu";
-import { engineOf, haltBtn } from "../shell/agent-ui";
+import { haltBtn } from "../shell/agent-ui";
 import { esc, keysOf, must, near, need, oneOf, targetOf } from "../shell/dom";
 import { failed, undoFailed } from "../shell/failure";
 import { FIELD, onKeys } from "../shell/front";
@@ -68,7 +68,7 @@ const ICON = {
 
 // 見ておくとよいだけのもの（判断待ちの中で、下げて並べる）
 const isFyi = (x: ItemSummary): boolean => x.reason === "fyi" || x.reason === "maybe";
-const nameOf = (x: ItemSummary): string => x.sender || SOURCES[x.source].name;
+const nameOf = (x: ItemSummary): string => itemSource(x).who;
 const bars = (p: Priority): string =>
   `<span class="pri-bars p${PRI[p]}" aria-label="Priority: ${PRI_NAME[p]}"><i></i><i></i><i></i><i></i></span>`;
 
@@ -109,7 +109,7 @@ export function initInbox({
   onNoticeFix
 }: InboxOptions): Inbox {
   let tab: TabKey = "decide";
-  let source: Source | "all" = "all";
+  let source = "all";
   let project: string | null = null;
   // 「完了」のタブで、非表示の一覧を見ているか
   let hiddenOn = false;
@@ -188,13 +188,14 @@ export function initInbox({
   const sortBy = (): SortKey => (tab === "decide" ? prefs().sort_to_decide : prefs().sort_others);
   const groupBy = (): GroupKey =>
     hiddenOn || (prefs().group_by === "project" && project) ? "none" : prefs().group_by;
-  const groupKey = (x: ItemSummary): string => (groupBy() === "project" ? (x.project_id ?? "") : x.source);
+  const groupKey = (x: ItemSummary): string =>
+    groupBy() === "project" ? (x.project_id ?? "") : itemSource(x).key;
   const isDefault = (): boolean =>
     sortBy() === (tab === "decide" ? "priority" : "newest") &&
     prefs().group_by === "none" &&
     (tab !== "decide" || prefs().show_fyi);
   function visible(): ItemSummary[] {
-    let L = inTab().filter((x) => source === "all" || x.source === source);
+    let L = inTab().filter((x) => source === "all" || itemSource(x).key === source);
     if (hiddenOn) return L;
     if (tab === "decide" && !prefs().show_fyi) L = L.filter((x) => !isFyi(x));
     const s = sortBy();
@@ -221,7 +222,7 @@ export function initInbox({
     const lead =
       groupBy() === "project"
         ? `${projMark(store.project(x.project_id))}${groupName(store.project(x.project_id)?.name)}`
-        : `${sourceMark(x.source)}<span>${esc(SOURCES[x.source].name)}</span>`;
+        : `${itemSource(x).mark}<span>${esc(itemSource(x).name)}</span>`;
     return `<li class="ibx-group" style="--i:${i}">${lead}<em>${n}</em></li>`;
   }
 
@@ -244,15 +245,21 @@ export function initInbox({
   }
   function renderChips(draw: Draw = paint): void {
     freeFilter();
-    const base = inTab();
+    const groups = new Map<string, { mark: string; name: string; n: number }>();
+    for (const x of inTab()) {
+      const src = itemSource(x);
+      const group = groups.get(src.key);
+      if (group) group.n++;
+      else groups.set(src.key, { mark: src.mark, name: src.name, n: 1 });
+    }
     draw(
       chipsEl,
       `<button type="button" class="ibx-chip is-text${source === "all" ? " is-on" : ""}" data-src="all">All</button>` +
-        keysOf(SOURCES)
+        [...new Set([...keysOf(SOURCES), ...groups.keys()])]
           .map((k) => {
-            const n = base.filter((x) => x.source === k).length;
-            return n
-              ? `<button type="button" class="ibx-chip${source === k ? " is-on" : ""}" data-src="${k}" aria-label="${esc(SOURCES[k].name)}">${sourceMark(k)}<em>${n}</em></button>`
+            const group = groups.get(k);
+            return group
+              ? `<button type="button" class="ibx-chip${source === k ? " is-on" : ""}" data-src="${esc(k)}" aria-label="${esc(group.name)}">${group.mark}<em>${group.n}</em></button>`
               : "";
           })
           .join("")
@@ -280,7 +287,7 @@ export function initInbox({
   }
 
   // 止める・続けるボタンが出る行（S が効くのも同じ）
-  const canHalt = (x: ItemSummary): boolean => tab === "progress" && x.work_state !== "queued";
+  const canHalt = (x: ItemSummary): boolean => !x.app && tab === "progress" && x.work_state !== "queued";
   function whyHidden(id: string): string {
     const h = hidden.find((x) => x.item.id === id);
     return h?.by === "rule" ? "Hidden by a rule" : h?.reason ? `Reason: ${h.reason}` : "";
@@ -321,7 +328,7 @@ export function initInbox({
         const line = hiddenOn ? whyHidden(x.id) : x.resume_at && x.ai_line === "Stopped" ? null : x.ai_line;
         return `${head}<li class="ibx-row${i === sel ? " is-sel" : ""}${priFor === x.id ? " is-menu" : ""}${isFyi(x) && tab === "decide" ? " is-low" : ""}${unread ? " is-unread" : ""}" data-key="${esc(x.id)}" data-i="${i}" data-id="${esc(x.id)}" style="--i:${i}">
         ${unread ? '<i class="ibx-unread" aria-label="Unread"></i>' : ""}
-        <span class="ibx-mark">${sourceMark(x.source)}</span>
+        <span class="ibx-mark">${itemSource(x).mark}</span>
         <span class="ibx-name"${x.sender ? ' translate="no"' : ""}>${esc(nameOf(x))}</span>
         <span class="ibx-line"><span class="ibx-title" translate="no">${esc(x.title)}</span>${line ? `<span class="ibx-ai">${esc(line)}</span>` : ""}</span>
         <span class="ibx-end">${endHtml(x)}${hiddenOn ? "" : `<span class="ibx-time">${timeLabel(x.arrived_at)}</span>`}</span>
@@ -620,7 +627,7 @@ export function initInbox({
 
   chipsEl.addEventListener("click", (e) => {
     const c = near(e, "[data-src]");
-    const to = oneOf(["all", ...keysOf(SOURCES)], c?.dataset.src);
+    const to = c?.dataset.src;
     if (!to) return;
     newTurn();
     closeWhy();
@@ -660,7 +667,7 @@ export function initInbox({
   function halt(x: ItemSummary): void {
     void once(`run:${x.id}`, () =>
       store.call(x.work_state === "stopped" ? "resume_run" : "stop_run", { item_id: x.id })
-    ).catch(failed(x.title, { engine: engineOf(x.source) }));
+    ).catch(failed(x.title, { engine: itemSource(x).engine }));
   }
   listEl.addEventListener("click", (e) => {
     const r = near(e, ".ibx-row");

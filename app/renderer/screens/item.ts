@@ -18,9 +18,8 @@ import type { ItemDetail, ItemSummary, Pin } from "@shared/model/item";
 import type { Priority } from "@shared/codes";
 import type { OpOutput } from "@shared/ops";
 import { appendSpeech, dictate, listen, voiceNotice, type Dictation, type Recording } from "../shell/voice";
-import { SOURCES } from "../data/labels";
 import { once, store } from "../store";
-import { sourceMark } from "../shell/sidebar-nav";
+import { itemSource, sourceMark } from "../shell/sidebar-nav";
 import { initAsk, type AskPanel } from "./ask";
 import { bindSash, readWidth, writeWidth } from "../shell/sash";
 import { captureSegs, playSegs } from "../shell/seg";
@@ -30,7 +29,7 @@ import { projMark } from "../shell/project-mark";
 import { hideTip } from "../shell/tip";
 import { isSendKey } from "../shell/prefs";
 import { PRI_NAME, PRI_ORDER, priBars, priMenu, projMenu, tellLearned } from "../shell/pri-menu";
-import { createModelPicker, DEFAULT_EFFORT, engineName, engineOf, keepInside } from "../shell/agent-ui";
+import { createModelPicker, DEFAULT_EFFORT, engineName, keepInside } from "../shell/agent-ui";
 import { attachTo } from "../shell/attach";
 import { draftBox, draftOf, setDraft } from "../shell/drafts";
 import { edits } from "../shell/edits";
@@ -267,8 +266,8 @@ export function initItem({
       ? [first, ...more]
       : [{ id: null, label: "Got it", recommended: true, needsReply: false, sends: false }];
   };
-  const agentName = (x: ItemSummary): string => engineName(engineOf(x.source) ?? "claude_code");
-  const replyTo = (x: ItemSummary): string => detail(x).draft?.to || x.sender || agentName(x);
+  const agentName = (x: ItemSummary): string => engineName(itemSource(x).engine ?? "claude_code");
+  const replyTo = (x: ItemSummary): string => x.app?.name || detail(x).draft?.to || x.sender || agentName(x);
   const replyKey = (x: { id: string }): string => `reply:${x.id}`;
   // 見えている欄（返信、下書き）は、いま出している案件のもの。次の案件を待っているあいだも変わらない
   const shownItem = (): { id: string } | null => (renderedId === null ? null : { id: renderedId });
@@ -913,12 +912,12 @@ export function initItem({
     if (x) setDraft(replyKey(x), { refs });
   };
   const replyText = (x: ItemSummary): string => draftOf(replyKey(x)).text;
-  const isAgent = (x: ItemSummary): boolean => engineOf(x.source) !== undefined;
+  const isAgent = (x: ItemSummary): boolean => itemSource(x).engine !== undefined;
   function syncReplyPicker(x: ItemSummary): void {
     if (replyPickFor === x.id) return;
     replyPickFor = x.id;
     const choice = detail(x).run?.choice,
-      engine = engineOf(x.source) ?? "claude_code";
+      engine = itemSource(x).engine ?? "claude_code";
     if (choice) replyPicker.restore(choice);
     else
       replyPicker.start({
@@ -1309,7 +1308,7 @@ export function initItem({
         <button type="button" class="ak-mi" role="menuitem" data-mm="unread">${ICON.unread}<span class="tx">Mark as unread</span></button>
         <button type="button" class="ak-mi" role="menuitem" data-mm="pri">${priBars(x.priority)}<span class="tx">Change priority</span><span class="sub">${PRI_NAME[x.priority]}</span>${ICON.chevR}</button>
         <button type="button" class="ak-mi" role="menuitem" data-mm="proj">${projMark(store.project(x.project_id))}<span class="tx">Move to project</span><span class="sub" translate="no">${esc(store.project(x.project_id)?.name ?? "")}</span>${ICON.chevR}</button>
-        <button type="button" class="ak-mi" role="menuitem" data-mm="open">${ICON.out}<span class="tx">Open in ${SOURCES[x.source].name}</span></button>
+        ${x.app ? "" : `<button type="button" class="ak-mi" role="menuitem" data-mm="open">${ICON.out}<span class="tx">Open in ${itemSource(x).name}</span></button>`}
         ${waits(x) ? `<div class="hr"></div><button type="button" class="ak-mi" role="menuitem" data-mm="hide">${ICON.hideMi}<span class="tx">Hide</span></button>` : ""}
       </div>`;
   }
@@ -1358,8 +1357,8 @@ export function initItem({
           .then((out) => out && item()?.id === x.id && stay() && exit(), failed(x.title))
           .finally(done);
       }
-      if (k === "open") {
-        const at = SOURCES[x.source].name;
+      if (k === "open" && !x.app) {
+        const at = itemSource(x).name;
         return void store
           .call("open_in_source", { item_id: x.id })
           .then(() => void notify(x.title, `Opened in ${at}`), failed(x.title, { at }));
@@ -2109,7 +2108,7 @@ export function initItem({
     const x = item();
     if (!x) return {};
     return isAgent(x)
-      ? { engine: replyPickFor === x.id ? replyPicker.engine : engineOf(x.source) }
+      ? { engine: replyPickFor === x.id ? replyPicker.engine : itemSource(x).engine }
       : { to: replyTo(x) };
   };
 
@@ -2264,7 +2263,7 @@ export function initItem({
         // 作っているのが見えるように、少し待つ
         return void new Promise((done) => setTimeout(done, 1200))
           .then(() => store.call("make_another", { artifact_id: aid }))
-          .catch(failed(x.title, { engine: engineOf(x.source) }))
+          .catch(failed(x.title, { engine: itemSource(x).engine }))
           .finally(() => {
             s.busy = false;
             void refetch(x.id);

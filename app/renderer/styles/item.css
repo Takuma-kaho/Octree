@@ -689,3 +689,4 @@ button.pane-chip svg { width: 13px; height: 13px; fill: none; stroke: currentCol
 .itm-cc button:enabled:hover { background: var(--hover); }
 .itm-cc button[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
 .itm-replywrap .itm-cc { max-height: 20vh; overflow: auto; padding: 0 0 6px; }
+.itm-av.app .src-cursor .logo { width: 18px; height: 18px; }
