@@ -1,3 +1,4 @@
+import { aiOps } from "./ai";
 import type { z } from "zod";
 import type { ErrorCode } from "../codes";
 import { askOps } from "./ask";
@@ -6,7 +7,7 @@ import { threadOps } from "./threads";
 import { worldOps } from "./world";
 
 // すべての操作の定義。画面の入口も、AI の道具も、ここから作る（内部設計書 3-4）
-export const OPS = { ...itemOps, ...askOps, ...threadOps, ...worldOps };
+export const OPS = { ...aiOps, ...itemOps, ...askOps, ...threadOps, ...worldOps };
 
 export type OpName = keyof typeof OPS;
 export type OpInput<N extends OpName> = z.input<(typeof OPS)[N]["input"]>;

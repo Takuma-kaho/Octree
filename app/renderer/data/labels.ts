@@ -279,6 +279,12 @@ export const LICENSES: { name: string; license: string; note: string; url: strin
     url: `https://www.npmjs.com/package/@agentclientprotocol/${name}`
   })),
   {
+    name: "@modelcontextprotocol/sdk",
+    license: "MIT License",
+    note: "Connects agents to Octree tools.",
+    url: "https://github.com/modelcontextprotocol/typescript-sdk"
+  },
+  {
     name: "Vite",
     license: "MIT License",
     note: "Builds the app. Not included in it.",
