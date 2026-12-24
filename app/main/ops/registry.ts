@@ -54,6 +54,8 @@ export type DemoImmediateOp = Exclude<
 >;
 export type ImmediateOp = Exclude<
   DemoImmediateOp,
+  | "save_mcp"
+  | "sign_in_mcp"
   | "connect"
   | "reconnect"
   | "check_connector"
@@ -99,7 +101,9 @@ export function register(
           ...(options.emit ? { emit: options.emit } : {})
         })
       : null;
-  const servers = options.live ? createServers({ db: core.db, clock }) : null;
+  const servers = options.live
+    ? createServers({ db: core.db, clock, gateway: options.live.gateway, emit: options.emit })
+    : null;
   install(core.db, {
     hub,
     servers,

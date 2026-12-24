@@ -366,7 +366,7 @@ export function createRuntime(
         }
         if (!valid()) return;
         folder = undefined;
-        const mcp = servers(db),
+        const mcp = servers(db, gateway.url),
           config = JSON.stringify({ cwd, choice, mcp });
         if (sessions.get(key)?.config !== config) {
           if (sessions.has(key)) await stop(key, false);
@@ -380,7 +380,10 @@ export function createRuntime(
             session_id: typeof saved.session_id === "string" ? saved.session_id : null,
             purpose: "work",
             instructions: instructions(db),
-            mcp: [{ name: "octree", url: gateway.url, headers: { Authorization: "Bearer " + token } }, ...mcp]
+            mcp: [
+              { name: "octree", url: gateway.url, headers: { Authorization: "Bearer " + token } },
+              ...servers(db, gateway.url, token)
+            ]
           });
           if (!valid()) {
             await stop(key, false);
