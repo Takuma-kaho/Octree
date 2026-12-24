@@ -159,7 +159,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 
 | コード | 値 | 画面（英語） | 日本語 |
 |---|---|---|---|
-| 外部サービス | `gmail` / `slack` / `x` / `github` / `google_calendar` / `notion` / `linear` / `discord` | Gmail / Slack / X / GitHub / Google Calendar / Notion / Linear / Discord | （同じ） |
+| 外部サービス | `gmail` / `slack` / `x` / `github` / `google_calendar` / `notion` / `linear` | Gmail / Slack / X / GitHub / Google Calendar / Notion / Linear | （同じ） |
 | コネクターの状態 | `connected` / `paused` / `expired` / `disconnected` / `error` | （調べた時刻）/ Paused / Reconnect needed / （一覧から消える）/ （出さない） | つながっている / 止めている / つなぎ直しが必要 / 外した / うまく取り込めていない |
 | Inboxに持ってくるもの | 下の表 | | |
 | エージェントが使えるか | `true` / `false` | Agents can use it | エージェントも使える |
@@ -173,7 +173,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 外部サービス | 持ってくるもの（値：画面の英語） | はじめ |
 |---|---|---|
 | Gmail | `reply`：Mail that needs a reply / `all`：All new mail / `off`：Nothing | `reply` |
-| Slack、X、Discord | `mentions`：Mentions and DMs / `all`：Every message（Slack だけ） / `off`：Nothing | `mentions` |
+| Slack、X | `mentions`：Mentions and DMs / `all`：Every message（Slack だけ） / `off`：Nothing | `mentions` |
 | GitHub | `mine`：Reviews, mentions, failed CI / `all`：Everything / `off`：Nothing | `mine` |
 | Google Calendar | `invites`：Invites and changes / `off`：Nothing | `invites` |
 | Notion | `mentions`：Mentions and comments / `off`：Nothing | `mentions` |

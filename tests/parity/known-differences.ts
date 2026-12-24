@@ -4,6 +4,7 @@ export type KnownDifferenceId =
   | "add-provider-dialog"
   | "hidden-model-line"
   | "outside-apps-and-arrivals"
+  | "settings-input-focus"
   | "account-login-and-replies"
   | "live-voice"
   | "resume-after-limit"
@@ -65,6 +66,15 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
       "Cursor はボタンで開く。許可を直接聞き、依頼にアプリの印を出す。届いたメールや通知はタグの代わりにきっかけを1行で出す",
     affectedScenes: ["settings-page-automations", "new-thread-menu-repeat"],
     allowedSelectors: [".st-autorows .st-ds", ".nt-rep-menu [data-ntrepf='similar']"]
+  },
+  {
+    id: "settings-input-focus",
+    summary: "設定の入力欄は枠を光らせない",
+    prototypeBehavior: "入力を始めると枠に影が付く",
+    intendedAppBehavior: "入力中も同じ枠を使う",
+    affectedScenes: ["settings-dialog-app-key", "settings-dialog-rule"],
+    allowedSelectors: [],
+    droppedMotions: ["→box-shadow@st-inp"]
   },
   {
     id: "account-login-and-replies",
@@ -307,8 +317,10 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
   {
     id: "add-dialog-shows-found",
     summary: "足す小窓に、エージェントの設定で見つかった MCP サーバーも並べる",
-    prototypeBehavior: "MCP servers のページに「Found in your agents」として並ぶ",
-    intendedAppBehavior: "アプリの絵の一覧の下に「Found on this Mac」。その分だけ小窓が伸びる",
+    prototypeBehavior:
+      "追加の小窓に Discord のタイルがあり、MCP servers のページに「Found in your agents」として並ぶ",
+    intendedAppBehavior:
+      "Discord を外し、アプリの絵の一覧の下に「Found on this Mac」。その分だけ小窓が伸びる",
     affectedScenes: ["settings-dialog-add-app"],
     // 伸びた小窓の影が、まわりにもかかる
     allowedSelectors: [".st-main", ".st-dlg"]

@@ -78,6 +78,7 @@ import { blurActive, esc, fieldAt, hits, inputAt, must, near, need, oneOf, targe
 import { moveHold, moveTo } from "../shell/move";
 import type { PickProject } from "../shell/project-add";
 import { projMark } from "../shell/project-mark";
+import { calendarHtml } from "./calendar";
 import { madeImage, triggerHtml } from "./item-view";
 
 const IC = {
@@ -175,7 +176,7 @@ type Entry =
   | { k: "browser"; id: string; text: string; steps: string[]; src: string | null }
   | { k: "img"; id: string; name: string; src: string | null }
   // 相手からのメッセージと、あなたが送った返事
-  | { k: "from"; who: string; text: string; at: number }
+  | { k: "from"; calendar?: string; who: string; text: string; at: number }
   | { k: "sent"; to: string; text: string; at: number }
   // 終わったときの一行と、順番待ちの理由
   | { k: "done"; text: string; at: number }
@@ -585,7 +586,7 @@ export function initNewThread({
   function entryHtml(e: Entry): string {
     // 相手からのメッセージ（Gmail・Slack など）と、あなたが送った返事
     if (e.k === "from")
-      return `<div class="nt-you is-from"><div class="nt-who">${itemSource(T().item).mark}<b translate="no">${esc(e.who)}</b><span class="t">${ago(e.at)}</span></div><p translate="no">${esc(e.text)}</p></div>`;
+      return `<div class="nt-you is-from"><div class="nt-who">${itemSource(T().item).mark}<b translate="no">${esc(e.who)}</b><span class="t">${ago(e.at)}</span></div>${e.calendar ?? `<p translate="no">${esc(e.text)}</p>`}</div>`;
     if (e.k === "sent")
       return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">To ${esc(e.to)} · ${ago(e.at)}</span></div><p translate="no">${esc(e.text)}</p></div>`;
     // 終わったときの一行（Merged・Replied など）と、順番待ちの理由
@@ -624,6 +625,8 @@ ${esc(e.out)}</pre></details>`;
   // 作業中は、いちばん下に「いま何をしているか」を出す（中身は showNow が入れる）
   function logHtml(d: ItemDetail, st: ThreadStatus): string {
     const items = threadOf(d).filter((e) => st !== "done" || e.k !== "done");
+    const last = items.findLast((e) => e.k === "from");
+    if (last && d.event) last.calendar = calendarHtml(d.event, d.item.title, last.text);
     const first = items.find((e) => e.k === "you");
     if (first) first.trigger = d.trigger;
     const parts: (Segment | { entry: Entry })[] = [];

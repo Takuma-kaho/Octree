@@ -704,9 +704,15 @@ export function initItem({
     drawnDraft = null;
     if (!d.draft) return "";
     const { to, body, engine, send_label } = d.draft;
+    const send =
+      d.event && send_label === "Ask"
+        ? "Send request"
+        : to && !send_label.startsWith("Send to ")
+          ? "Send to " + to
+          : send_label;
     drawnDraft = body;
     const open = waits(x);
-    return `<div class="itm-draft"><div class="to">To ${esc(to)}</div>${ccHtml(d)}<div class="tx" ${open ? 'contenteditable="true" ' : ""}spellcheck="false" translate="no" data-draft>${esc(edits.get(x.id) ?? body)}</div><div class="df">${engine ? `${sourceMark(engine)}<span>Drafted by ${engineName(engine)}</span>` : ""}<span class="grow"></span>${open ? `<span class="sendgrp">${d.sending ? `<span class="snd-host">${sendChip(d.sending)}</span>` : ""}<button type="button" class="itm-sendb" data-opt="0">${esc(send_label)} <kbd>⌘↵</kbd></button></span>` : ""}</div></div>`;
+    return `<div class="itm-draft"><div class="to">To ${esc(to)}</div>${ccHtml(d)}<div class="tx" ${open ? 'contenteditable="true" ' : ""}spellcheck="false" translate="no" data-draft>${esc(edits.get(x.id) ?? body)}</div><div class="df">${engine ? `${sourceMark(engine)}<span>Drafted by ${engineName(engine)}</span>` : ""}<span class="grow"></span>${open ? `<span class="sendgrp">${d.sending ? `<span class="snd-host">${sendChip(d.sending)}</span>` : ""}<button type="button" class="itm-sendb" data-opt="0">${esc(send)} <kbd>⌘↵</kbd></button></span>` : ""}</div></div>`;
   }
   function docHtml(x: ItemSummary): string {
     const d = detail(x);

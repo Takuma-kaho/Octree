@@ -3,6 +3,24 @@
 import type { StringRow } from "./row";
 
 export const ITEM: readonly StringRow[] = [
+  ["Attend", "出席する", "参加", "出席", "참석", "Asistir", "Participar", "Participer", "Teilnehmen"],
+  ["Still attend", "このまま出席する", "仍然参加", "仍然出席", "계속 참석", "Seguir asistiendo", "Manter presença", "Maintenir ma présence", "Weiterhin teilnehmen"],
+  ["Decline", "欠席する", "拒绝", "婉拒", "불참", "Rechazar", "Recusar", "Décliner", "Absagen"],
+  ["Maybe", "未定にする", "待定", "未定", "미정", "Quizás", "Talvez", "Peut-être", "Vielleicht"],
+  ["Ask for another time", "別の時間をお願いする", "请求更改时间", "請求改時間", "다른 시간 요청", "Pedir otra hora", "Pedir outro horário", "Demander un autre horaire", "Um eine andere Zeit bitten"],
+  ["Send request", "お願いする", "发送请求", "送出請求", "요청하기", "Solicitar", "Solicitar", "Demander", "Anfragen"],
+  ["Accepted", "出席と返しました", "已接受", "已接受", "참석으로 답함", "Asistencia confirmada", "Presença confirmada", "Participation confirmée", "Zugesagt"],
+  ["Declined", "欠席と返しました", "已拒绝", "已婉拒", "불참으로 답함", "Invitación rechazada", "Convite recusado", "Invitation déclinée", "Abgesagt"],
+  ["Answered maybe", "未定と返しました", "已回复待定", "已回覆未定", "미정으로 답함", "Respuesta enviada «Quizás»", "Resposta enviada «Talvez»", "Réponse « Peut-être » envoyée", "Mit „Vielleicht“ geantwortet"],
+  ["Cancelled", "中止になりました", "已取消", "已取消", "취소됨", "Se canceló", "Foi cancelado", "Événement annulé", "Termin abgesagt"],
+  ["The time changed", "時間が変わりました", "时间已更改", "時間已變更", "시간이 변경됨", "Cambió la hora", "O horário mudou", "L’heure a changé", "Die Uhrzeit hat sich geändert"],
+  ["Event cancelled", "中止", "取消", "取消", "취소", "Cancelado", "Cancelado", "Annulé", "Entfällt"],
+  ["All day", "終日", "全天", "全天", "종일", "Todo el día", "Dia inteiro", "Toute la journée", "Ganztägig"],
+  ["Previous time", "前の時間", "原时间", "原時間", "이전 시간", "Hora anterior", "Horário anterior", "Ancien horaire", "Bisherige Zeit"],
+  ["Overlapping", "重なっています", "时间冲突", "時間衝突", "일정 겹침", "Coincide con otro evento", "Conflito de horário", "Chevauchement", "Überschneidung"],
+  ["Repeats", "くり返し", "重复", "重複", "반복", "Se repite", "Repete-se", "Récurrent", "Wiederkehrend"],
+  ["1 other", "ほか1人", "另有1人", "另有1人", "외 1명", "1 persona más", "Mais 1 pessoa", "1 autre personne", "1 weitere Person"],
+  ["{n} others", "ほか{n}人", "另有{n}人", "另有{n}人", "외 {n}명", "{n} personas más", "Mais {n} pessoas", "{n} autres personnes", "{n} weitere Personen"],
   ["Handed to an automation", "自動の作業に渡しました", "已交给自动化任务", "已交給自動化工作", "자동화 작업에 전달됨", "Se pasó a una automatización", "Encaminhado para uma automação", "Transmis à une automatisation", "An eine Automatisierung übergeben"],
   // よそで片づいたもの
   ["Replied in {x}", "{x} で返信ずみ", "已在 {x} 中回复", "已在 {x} 中回覆", "{x}에서 답장함", "Respondido en {x}", "Respondido no {x}", "Répondu dans {x}", "In {x} beantwortet"],
@@ -63,9 +81,9 @@ export const ITEM: readonly StringRow[] = [
   ["Reply to {x}…", "{x} に返信…", "回复 {x}…", "回覆 {x}…", "{x}에게 답장…", "Responder a {x}…", "Responder a {x}…", "Répondre à {x}…", "{x} antworten …"],
   ["Answered {x}", "{x} に答えました", "已回复 {x}", "已回覆 {x}", "{x}에 답했습니다", "Se respondió a {x}", "Resposta enviada a {x}", "Réponse envoyée à {x}", "Antwort an {x} gesendet"],
   ["Uses {x}", "参照：{x}", "参考：{x}", "參考：{x}", "참고: {x}", "Usa: {x}", "Usa: {x}", "Utilise : {x}", "Nutzt: {x}"],
-  ["To {x}", "宛先：{x}", "收件人：{x}", "收件人：{x}", "받는 사람: {x}", "Para {x}", "Para {x}", "À {x}", "An {x}"],
+  ["To {own}", "宛先：{own}", "收件人：{own}", "收件人：{own}", "받는 사람: {own}", "Para {own}", "Para {own}", "À {own}", "An {own}"],
   ["Drafted by {x}", "{x} が下書き", "由 {x} 起草", "由 {x} 草擬", "{x}가 작성한 초안", "Borrador de {x}", "Rascunho de {x}", "Brouillon de {x}", "Entwurf von {x}"],
-  ["Send to {x}", "{x} に送る", "发送给 {x}", "傳送給 {x}", "{x}에게 보내기", "Enviar a {x}", "Enviar para {x}", "Envoyer à {x}", "An {x} senden"],
+  ["Send to {own}", "{own} に送る", "发送给 {own}", "傳送給 {own}", "{own}에게 보내기", "Enviar a {own}", "Enviar para {own}", "Envoyer à {own}", "An {own} senden"],
   ["Reply in {x}", "{x} で返信", "在 {x} 回复", "在 {x} 回覆", "{x}에서 답장", "Responder en {x}", "Responder em {x}", "Répondre dans {x}", "In {x} antworten"],
   ["learned", "前の変更から自動設定", "已学习", "已學習", "학습됨", "aprendido", "aprendido", "appris", "gelernt"],
 
