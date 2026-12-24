@@ -138,7 +138,6 @@ export const SETTINGS: readonly StringRow[] = [
   ["Models", "モデル", "模型", "模型", "모델", "Modelos", "Modelos", "Modèles", "Modelle"],
   ["{n} models", "{n} モデル", "{n} 个模型", "{n} 個模型", "모델 {n}개", "{n} modelos", "{n} modelos", "{n} modèles", "{n} Modelle"],
   ["{n} hidden", "{n} 件を非表示", "{n} 个已隐藏", "{n} 個已隱藏", "{n}개 숨김", "{n} ocultos", "{n} ocultos", "{n} masqués", "{n} ausgeblendet"],
-  ["Hidden from the model list", "モデルの一覧に出しません", "不在模型列表中显示", "不在模型列表中顯示", "모델 목록에서 숨김", "Oculto en la lista de modelos", "Oculto da lista de modelos", "Masqué dans la liste des modèles", "In der Modellliste ausgeblendet"],
   ["What it can use", "使えるもの", "可以使用的", "可以使用的", "사용할 수 있는 것", "Qué puede usar", "O que pode usar", "Ce qu’il peut utiliser", "Was es nutzen kann"],
   ["From Connections. Its own settings stay as they are.", "つながる先から渡します。そのエンジン側の設定はそのままです。", "来自“连接”。它自身的设置保持不变。", "來自「連線」。它本身的設定保持不變。", "연결에서 가져옵니다. 자체 설정은 그대로입니다.", "Desde Conexiones. Sus propios ajustes no cambian.", "Das Conexões. As configurações próprias continuam iguais.", "Depuis Connexions. Ses propres réglages ne changent pas.", "Aus den Verbindungen. Die eigenen Einstellungen bleiben."],
   ["Nothing yet", "まだありません", "暂无", "暫無", "아직 없음", "Nada todavía", "Nada ainda", "Rien pour l’instant", "Noch nichts"],
