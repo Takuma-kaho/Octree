@@ -37,6 +37,14 @@ const ProjectOut = z.object({ project: Project });
 
 export const worldOps = {
   // ---------- 設定 ----------
+  open_notification_settings: defineOp({
+    about: "Open macOS notification settings for Octree.",
+    input: Empty,
+    output: Empty,
+    callers: HUMAN,
+    effect: "read",
+    errors: []
+  }),
   set_setting: defineOp({
     about: "Change settings.",
     input: z.object({ changes: Settings.partial() }),

@@ -1,6 +1,7 @@
 // 試作品との既知の差分（アプリ側で意図して直す障害と、試作品にも共通する見回り課題）
 
 export type KnownDifferenceId =
+  | "notification-switch"
   | "practice-summary-matches-choice"
   | "sending-level-per-account"
   | "grace-revert-returns-to-decide"
@@ -30,6 +31,14 @@ export type KnownDifference = {
 };
 
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
+  {
+    id: "notification-switch",
+    summary: "通知全体を切り替える",
+    prototypeBehavior: "通知するものからオフを選ぶ",
+    intendedAppBehavior: "通知のスイッチがオンのときだけ詳細を出す",
+    affectedScenes: ["settings-page-general"],
+    allowedSelectors: [".st-doc .st-sec:nth-child(n+2)"]
+  },
   {
     id: "start-without-project",
     summary: "新しいスレッドのプロジェクトのメニューに「プロジェクトなし」がある",

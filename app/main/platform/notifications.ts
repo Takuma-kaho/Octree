@@ -10,10 +10,17 @@ export interface Notice {
   silent: boolean;
 }
 export interface Desktop {
+  ask(): void;
   focused(): boolean;
   show(notice: Notice, item: string | null): () => void;
   badge(count: number): void;
   login(enabled: boolean): void;
+}
+
+export function denied(error: string) {
+  return /notificationsNotAllowed|notifications are not allowed|UNErrorDomain[ "':,=]*(?:code[ :=]*|error )?1\b/i.test(
+    error
+  );
 }
 
 function short(text: string) {
@@ -49,7 +56,7 @@ export function notifications(db: Db, desktop: Desktop, clock = Date.now) {
     visible.delete(id);
   }
   function badge() {
-    desktop.badge(prefs.badge ? waiting.size : 0);
+    desktop.badge(prefs.notify !== "off" && prefs.badge ? waiting.size : 0);
   }
   function read(id: string, title: string, priority: string) {
     const row = one(
@@ -89,7 +96,8 @@ export function notifications(db: Db, desktop: Desktop, clock = Date.now) {
     if (event.type === "settings.changed") {
       const old = prefs;
       prefs = event.settings;
-      if (old.badge !== prefs.badge) badge();
+      if (old.notify === "off" && prefs.notify !== "off") desktop.ask();
+      if (old.badge !== prefs.badge || (old.notify === "off") !== (prefs.notify === "off")) badge();
       if (old.open_at_login !== prefs.open_at_login) desktop.login(prefs.open_at_login);
       return;
     }

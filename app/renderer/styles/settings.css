@@ -64,6 +64,11 @@
 .st-sec-h h2 small { color: var(--muted); font-size: 13px; font-weight: 400; }
 .st-sec-p { margin: -4px 2px 12px; color: var(--muted); font-size: 13px; }
 .st-card { border: 1px solid var(--hair); border-radius: 12px; background: var(--st-panel); }
+.st-notifications.is-resizing { animation: st-resize .24s var(--ease); }
+@keyframes st-resize {
+  from { height: var(--from); overflow: clip; }
+  to { height: var(--to); overflow: clip; }
+}
 .st-card.is-danger { border-color: color-mix(in srgb, var(--st-danger) 35%, transparent); }
 .st-row { display: flex; align-items: center; gap: 16px; min-height: 62px; padding: 12px 16px; }
 .st-row + .st-row { border-top: 1px solid var(--st-hair2); }

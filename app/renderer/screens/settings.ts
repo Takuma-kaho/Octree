@@ -208,9 +208,12 @@ const OUTSIDE = "outside",
   MCP = "mcp";
 // 設定の検索（ページ・行・言いかえ・そのページで選んでおくもの）
 export const INDEX: [page: SettingsPage, name: string, keywords: string, pick?: string][] = [
-  ["general", "Notify me about", "notification alert 通知"],
-  ["general", "Quiet hours", "night do not disturb 夜"],
-  ["general", "Morning summary", "digest 朝 まとめ"],
+  ["general", "Notifications", "alert 通知", "notifications"],
+  ["general", "Notify me about", "notification 通知", "notify"],
+  ["general", "Sound", "notification 音", "sound"],
+  ["general", "Count on the Dock icon", "badge 件数", "badge"],
+  ["general", "Quiet hours", "night do not disturb 夜", "quiet"],
+  ["general", "Morning summary", "digest 朝 まとめ", "digest"],
   ["general", "Send with", "enter keyboard 送信"],
   ["general", "Open at login", "startup 起動"],
   ["appearance", "Time format", "clock relative 時刻"],
@@ -628,46 +631,58 @@ export function initSettings({
       sec(
         "Notifications",
         row({
-          id: "notify",
-          t: "Notify me about",
-          d: "A desktop notification when something lands in To decide.",
+          id: "notifications",
+          t: "Notifications",
+          d: store.notificationBlocked ? "Turned off in macOS" : "When something lands in To decide.",
           k: "notify",
-          c: ddv(
-            "notify",
-            [
-              ["all", "Anything that needs me", IC.bell],
-              ["urgent", "Only Urgent and High", priBars("high")],
-              ["off", "Off", IC.bellOff]
-            ],
-            anim
-          )
+          c:
+            (store.notificationBlocked
+              ? '<button type="button" class="st-btn is-sm" data-st-notification-settings>Open settings</button>'
+              : "") + sw("notify", v().notify !== "off", "Notifications")
         }) +
-          row({
-            t: "Sound",
-            d: "Play a sound with each notification.",
-            k: "sound",
-            c: swv("sound", "Sound")
-          }) +
-          row({
-            t: "Count on the Dock icon",
-            d: "How many items are waiting in To decide.",
-            k: "badge",
-            c: swv("badge", "Count on the Dock icon")
-          }) +
-          row({
-            id: "quiet",
-            t: "Quiet hours",
-            d: "No notifications at night. Urgent still comes through.",
-            k: "quiet_hours",
-            c: `${v().quiet_hours ? `${dd("quiet_from", HOURS, v().quiet_from, anim, { sm: true })}<span style="color:var(--muted)">–</span>${dd("quiet_to", MORN, v().quiet_to, anim, { sm: true })}` : ""}${swv("quiet_hours", "Quiet hours")}`
-          }) +
-          row({
-            id: "digest",
-            t: "Morning summary",
-            d: "One notification with what’s waiting.",
-            k: "morning_summary",
-            c: `${v().morning_summary ? dd("morning_summary_at", MORN, v().morning_summary_at, anim, { sm: true }) : ""}${swv("morning_summary", "Morning summary")}`
-          })
+          (v().notify === "off"
+            ? ""
+            : row({
+                id: "notify",
+                t: "Notify me about",
+                c: ddv(
+                  "notify",
+                  [
+                    ["all", "Anything that needs me", IC.bell],
+                    ["urgent", "Only Urgent and High", priBars("high")]
+                  ],
+                  anim
+                )
+              }) +
+              row({
+                id: "sound",
+                t: "Sound",
+                d: "Play a sound with each notification.",
+                k: "sound",
+                c: swv("sound", "Sound")
+              }) +
+              row({
+                id: "badge",
+                t: "Count on the Dock icon",
+                d: "How many items are waiting in To decide.",
+                k: "badge",
+                c: swv("badge", "Count on the Dock icon")
+              }) +
+              row({
+                id: "quiet",
+                t: "Quiet hours",
+                d: "No notifications at night. Urgent still comes through.",
+                k: "quiet_hours",
+                c: `${v().quiet_hours ? `${dd("quiet_from", HOURS, v().quiet_from, anim, { sm: true })}<span style="color:var(--muted)">–</span>${dd("quiet_to", MORN, v().quiet_to, anim, { sm: true })}` : ""}${swv("quiet_hours", "Quiet hours")}`
+              }) +
+              row({
+                id: "digest",
+                t: "Morning summary",
+                d: "One notification with what’s waiting.",
+                k: "morning_summary",
+                c: `${v().morning_summary ? dd("morning_summary_at", MORN, v().morning_summary_at, anim, { sm: true }) : ""}${swv("morning_summary", "Morning summary")}`
+              })),
+        { cls: "st-notifications" }
       ) +
       sec(
         "Startup",
@@ -1820,7 +1835,16 @@ export function initSettings({
     scroll.classList.toggle("is-fill", FILL.has(page));
     const body = PAGES[page](anim),
       dialog = dlgHtml(dlg === shownDlg);
+    const oldHeight = doc.querySelector<HTMLElement>(".st-notifications")?.offsetHeight;
     draw(doc, body);
+    const card = doc.querySelector<HTMLElement>(".st-notifications");
+    if (card && oldHeight && !entering && prevSw.get("notify") !== (v().notify !== "off")) {
+      card.style.setProperty("--from", oldHeight + "px");
+      card.style.setProperty("--to", card.offsetHeight + "px");
+      card.classList.remove("is-resizing");
+      void card.offsetHeight;
+      card.classList.add("is-resizing");
+    }
     if (entering) {
       doc.classList.remove("is-entering");
       void doc.offsetWidth;
@@ -1889,7 +1913,7 @@ export function initSettings({
     if (newAuto) closeAuto(true);
     mdDetail = pick === OUTSIDE || pick === MCP;
     if (navOpen) setNav(false);
-    flash = null;
+    flash = p === "general" && pick ? (v().notify === "off" ? "notifications" : pick) : null;
     if (p === "data")
       store.call("get_storage", {}).then(
         (out) => {
@@ -2514,6 +2538,10 @@ export function initSettings({
         });
       return;
     }
+    if (at("[data-st-notification-settings]")) {
+      void store.call("open_notification_settings", {}).catch((error: unknown) => sorry("Settings", error));
+      return;
+    }
     const s = at("[data-st-sw]");
     if (s) {
       const k = s.dataset.stSw ?? "";
@@ -2556,6 +2584,7 @@ export function initSettings({
             secret: null
           })
         );
+      if (k === "notify") change({ notify: v().notify === "off" ? "all" : "off" });
       if (key) change({ [key]: !v()[key] });
       return;
     }

@@ -11,8 +11,15 @@ import { decide, priority, saveReplyDraft } from "./decisions";
 import { reviewWaiting } from "./outbox";
 import { move } from "./move";
 import { undo, unhide } from "./undo";
+import { services } from "./services";
 
-type Supported = keyof typeof itemOps | "list_rules" | "list_projects" | "set_setting" | "set_policy";
+type Supported =
+  | "open_notification_settings"
+  | keyof typeof itemOps
+  | "list_rules"
+  | "list_projects"
+  | "set_setting"
+  | "set_policy";
 type Handlers = { [N in Supported]: (ctx: Context, input: OpParsed<N>) => OpOutput<N> };
 function project(db: Db, key: string) {
   return required(one(db, "SELECT id FROM projects WHERE id=?", key));
@@ -23,6 +30,10 @@ function settings(ctx: Context, input: OpParsed<"set_setting">) {
   return { settings };
 }
 export const handlers: Handlers = {
+  open_notification_settings({ db }) {
+    services(db).dialogs.openNotificationSettings?.();
+    return {};
+  },
   get_overview: ({ db, now }) => overview(db, now),
   list_projects: ({ db }) => ({ projects: projects(db) }),
   list_rules: ({ db }) => ({ rules: rules(db) }),
