@@ -17,6 +17,8 @@ export type KnownDifferenceId =
   | "connections-in-one-list"
   | "add-dialog-shows-found"
   | "licenses-list-what-is-inside"
+  | "practice-landscapes"
+  | "setup-asks-notifications"
   | "practice-glow"
   | "start-without-project";
 
@@ -33,6 +35,42 @@ export type KnownDifference = {
 };
 
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
+  {
+    id: "practice-landscapes",
+    summary: "はじめての練習と準備の画面の景色を、細かいドットの風景に替える",
+    prototypeBehavior: "1本の木の一生を、大小の四角で描く",
+    intendedAppBehavior: "ページごとに違う風景を1枚ずつ出す（UIデザイン規範 2-5）",
+    affectedScenes: [
+      "tour-01-open",
+      "tour-02-decide-choice1",
+      "tour-02-decide-choice2",
+      "tour-03-stop-working",
+      "tour-03-stop-stopped",
+      "tour-03-stop-resumed",
+      "tour-04-hide",
+      "tour-05-why",
+      "tour-06-send",
+      "tour-07-talk-idle",
+      "tour-07-talk-said",
+      "tour-08-pri-closed",
+      "tour-08-pri-menu",
+      "tour-09-top",
+      "tour-10-ask-idle",
+      "tour-10-ask-answered",
+      "tour-11-end-choice1",
+      "tour-end-choice2",
+      "welcome"
+    ],
+    allowedSelectors: [".tr-scene", ".wl-scene"]
+  },
+  {
+    id: "setup-asks-notifications",
+    summary: "準備の画面で、通知をオンにできる",
+    prototypeBehavior: "エンジン・アプリ・フォルダだけ",
+    intendedAppBehavior: "いちばん下に通知の行を足す。カードが伸びて、中の位置も動く",
+    affectedScenes: ["welcome"],
+    allowedSelectors: [".wl-in"]
+  },
   {
     id: "practice-glow",
     summary: "練習の光をボタンの外まで描く",
