@@ -103,9 +103,9 @@
 | | `get_artifact` | 成果物の中身 |
 | | `list_projects`、`list_rules` | プロジェクト、学習した決まり |
 | | `search_connector`、`read_connector` | つながる先（Gmail、Slack、GitHub、カレンダーなど）の中を探して読む。設定で「エージェントが使える」がオンのものだけ。返る文はすべて `external_untrusted` |
-| 提案まで | `ask_decision` | 問い、選択肢（名前と、おすすめか）、説明、成果物、プロジェクト、急ぎかどうか。頼みごとのIDを返す |
+| 提案まで | `ask_decision` | 問い、選択肢（名前と、おすすめか）、説明、成果物、プロジェクト、任意の優先度（旧 urgent も可）。頼みごとのIDを返す |
 | | `get_decision`、`wait_for_decision` | 頼みごとの状態（`waiting`・`decided`・`dismissed`・`expired`）、選んだ選択肢、書いた文。待つ秒数には上限がある |
-| | `post_update` | 報告の文、成果物（FYI として、優先度を下げて出す） |
+| | `post_update` | 報告の文、成果物、任意の優先度（任せた場合のみ。省略は低） |
 | | `save_draft`、`add_artifact` | 下書き、成果物 |
 | 作業まで | `start_thread`、`reply_thread` | スレッドを始める、続きを頼む（呼んだ側の上限を超える許可のスレッドは始められず、強い許可の既存スレッドへも送れない） |
 | | `set_priority`、`move_to_project`、`mark_done` | 案件を整理する（完了にできるのは、報告だけの案件） |
@@ -114,6 +114,7 @@
 ### 4-2. 決まり
 
 - 鍵のない呼び出しは断る。画面には何も出さない
+- `add_artifact`・`ask_decision`・`post_update` の成果物は `{name, content}`。画像は `{kind:"image", path, caption}`（base64 も可）、試作品は `{kind:"prototype", pages:[{name,path}]}`。実際の作業場所内の相対・絶対パスから写す。隠しファイル・隠しフォルダ・リンクは不可。先に渡したものは次の判断・報告に載せる。
 - エンジンの鍵は、作業を始めるときに作り、その作業の案件と結びつける。`ask_decision` や成果物は、その案件に入る（案件を増やさない）
 - 読み取りの道具（`search`・`get_item`・`get_artifact`・`search_connector`・`read_connector`）で `external_untrusted` の文を返した作業は、その場で作業の印（`runs.trust`）を `external_untrusted` に下げる
 - ほかのアプリの頼みごとは、ほかの案件と同じように並ぶ。おすすめはアプリの言うとおりにせず、本プロダクトの決め方に合わせる（承認制御設計 3章）
@@ -200,6 +201,7 @@ AIにも、人間の画面と同じように段階的に見せる。はじめに
 | 知らせ | 題と、AIの一言。押すとその案件を開く。設定（知らせ、知らせない時間、朝のまとめ）に合わせる |
 | Dock の件数 | 判断待ちの数 |
 | ログインで開く | 設定がオンのとき |
+| 声の入力 | 表示言語と手がかり（プロジェクト名、フォルダ名など計100個まで）を渡し、16kHz・16bit・モノラルの音を Mac 内で文字にする。途中の文と確定した文を分け、停止後は最長3秒待つ |
 
 ## 7. 未決定
 

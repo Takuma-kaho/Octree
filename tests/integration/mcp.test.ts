@@ -1,3 +1,8 @@
+import { join } from "node:path";
+import { mkdirSync, writeFileSync, symlinkSync } from "node:fs";
+import { readAttachment } from "../../app/main/files/storage";
+import { services } from "../../app/main/ops/services";
+import { bindFolder } from "../../app/main/files/artifacts";
 import { request } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -248,4 +253,44 @@ it("案件検索の続きでも許可のない接続を除く", async () => {
   for (const { id } of all(db, "SELECT id FROM items WHERE connector_id IS NOT NULL")) {
     expect(JSON.stringify([first, second])).not.toContain(String(id));
   }
+});
+
+it("実際の作業場所だけから取り込み、判断まで写しを保つ", async () => {
+  const { db, tool } = await setup();
+  const storage = services(db).storage;
+  const dir = join(storage.dir, "copy");
+  mkdirSync(dir);
+  bindFolder(db, id, dir);
+  const add = (path: string) =>
+    tool("add_artifact", { name: "試作", content: { kind: "prototype", pages: [{ name: "入力", path }] } });
+  const html = '<link href="style.css"><script src="app.js"></script><h1>確認</h1>';
+  writeFileSync(join(storage.dir, "outside.html"), html);
+  writeFileSync(join(dir, ".env.html"), html);
+  symlinkSync(join(storage.dir, "outside.html"), join(dir, "link.html"));
+  for (const path of ["../outside.html", ".env.html", "link.html", join(storage.dir, "outside.html")])
+    expect(await add(path)).toMatchObject({ code: "invalid_request" });
+  writeFileSync(join(dir, "index.html"), "x".repeat(2 * 1024 * 1024 + 1));
+  expect(await add("index.html")).toMatchObject({ code: "too_large" });
+  writeFileSync(join(dir, "index.html"), html);
+  writeFileSync(join(dir, "style.css"), "body{background:url(x.png)}");
+  writeFileSync(join(dir, "app.js"), "void 0");
+  const data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  writeFileSync(join(dir, "x.png"), Buffer.from(data, "base64"));
+  const { artifact_id } = await add("index.html");
+  expect(artifact_id).toBeTypeOf("string");
+  writeFileSync(join(dir, "index.html"), "changed");
+  const reply = await tool("ask_decision", {
+    ...ask,
+    artifacts: [{ name: "絵", content: { kind: "image", path: join(dir, "x.png") } }]
+  });
+  expect(reply.request_id, JSON.stringify(reply)).toBeTypeOf("string");
+  storage.recover();
+  const row = one(
+    db,
+    "SELECT message_id,json_array_length(pages) n,json_extract(data,'$.html_pages[0].src') src FROM artifacts WHERE id=?",
+    String(artifact_id)
+  );
+  expect(row?.message_id).toBeTypeOf("string");
+  expect(row?.n).toBe(4);
+  expect(readAttachment(storage.root, String(row?.src).slice(5)).toString()).toBe(html);
 });

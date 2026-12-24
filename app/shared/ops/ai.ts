@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Trust, DecisionKind } from "../codes";
+import { Trust, DecisionKind, Priority } from "../codes";
 import { ArtifactContent } from "../model/artifact";
 import { defineOp } from "./define";
 
@@ -19,7 +19,15 @@ const artifact = z.object({
     existing("report"),
     existing("table"),
     existing("code_change"),
+    z.object({
+      kind: z.literal("prototype"),
+      pages: z
+        .array(z.object({ name: text.max(128), path: text.max(4096) }))
+        .min(1)
+        .max(5)
+    }),
     existing("prototype"),
+    z.object({ kind: z.literal("image"), path: text.max(4096), caption: z.string().default("") }),
     z.object({
       kind: z.literal("image"),
       mime: z.enum(["image/png", "image/jpeg", "image/webp"]),
@@ -29,7 +37,9 @@ const artifact = z.object({
   ])
 });
 const target = z.object({ item_id: text.optional() });
-const report = target.extend({ artifacts: z.array(artifact).default([]) });
+const guidance =
+  " Set priority by how soon the user must act. Usually medium. Use urgent only for an active outage, a deadline today or similar urgency.";
+const report = target.extend({ priority: Priority.optional(), artifacts: z.array(artifact).default([]) });
 const saved = z.object({ item_id: text, artifact_ids: z.array(text) });
 const request = z.object({ request_id: text });
 const answer = request.extend({
@@ -49,7 +59,8 @@ export const aiOps = {
   ask_decision: defineOp({
     ...write,
     about:
-      "Ask the user when work needs a decision. Give at least two distinct labels, recommend at most one, and use in_progress to continue or done to finish. Reuse request_key only for retries. End your turn after asking.",
+      "Ask the user when work needs a decision. Give at least two distinct labels, recommend at most one, and use in_progress to continue or done to finish. Reuse request_key only for retries. Attach visual work as local image or HTML prototype files, never server URLs. End your turn after asking." +
+      guidance,
     input: report.extend({
       request_key: text.max(128),
       question: text.max(2000),
@@ -83,14 +94,15 @@ export const aiOps = {
   post_update: defineOp({
     ...write,
     about:
-      "Post a low-priority FYI when work is ready and no choice is needed. Include any supporting artifacts.",
+      "Post an FYI when work is ready and no choice is needed. Include supporting artifacts using workspace paths for images and HTML pages." +
+      guidance,
     input: report.extend({ body: text }),
     output: saved
   }),
   add_artifact: defineOp({
     ...write,
     about:
-      "Attach a report, table, code change, existing prototype or base64 PNG, JPEG or WebP to the current work before asking for a decision.",
+      "Attach a report, table, code change, PNG/JPEG/WebP (path or base64), or HTML prototype (1-5 pages with name and path) before asking. Use workspace files, never a server URL.",
     input: target.extend(artifact.shape),
     output: z.object({ item_id: text, artifact_id: text })
   }),

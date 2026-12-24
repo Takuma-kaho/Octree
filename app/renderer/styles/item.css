@@ -661,3 +661,25 @@ button.pane-chip svg { width: 13px; height: 13px; fill: none; stroke: currentCol
 /* ---- 返信欄：相談・新しいスレッドと同じ入力欄（shell/composer.js）。下に浮かぶ形だけここで ---- */
 .itm-replywrap .ak-comp { background: var(--popover); box-shadow: var(--pop-shadow); animation: itm-pop .2s var(--ease) both; }
 .itm-replywrap .ak-pop { right: 0; left: 0; width: auto; height: min(410px, 60vh); }
+
+/* 話した文と、マイクの知らせ */
+.itm-dock:has(> :is(.voice-heard,.voice-notice)), .pane-dock:has(> :is(.voice-heard,.voice-notice)) { display: flex; flex-direction: column; align-items: center; }
+.voice-heard, .voice-notice { width: max-content; max-width: min(520px, 100%); margin: 0 auto 10px; padding: 11px 16px; border: 1px solid var(--hair); border-radius: 16px; background: var(--popover); box-shadow: var(--pop-shadow); color: var(--fg); font-size: 15px; line-height: 1.65; text-align: left; pointer-events: auto; }
+.voice-heard { max-height: calc(5lh + 24px); overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.voice-heard i { color: var(--muted); font-style: normal; }
+.voice-notice { display: flex; align-items: center; gap: 12px; padding: 8px 15px; border-radius: 999px; color: var(--muted); font-size: 14px; }
+.voice-notice:has(button) { padding-right: 8px; }
+.voice-notice button { flex: none; }
+:is([data-vsend], [data-ak-mic])[aria-busy="true"] { opacity: .55; cursor: progress; }
+[aria-busy="true"] :is(.itm-wave, .wave) i { animation-play-state: paused; }
+
+/* 試作品の中に操作が届くのは、パネルで触るときだけ */
+.pv-page { display: block; width: 100%; height: 100%; border: 0; border-radius: 10px; background: white; }
+.itm-page { height: 200px; overflow: hidden; }
+.itm-page .pv-page { width: 200%; height: 200%; transform: scale(.5); transform-origin: top left; pointer-events: none; border-radius: 0; }
+.pane-canvas:has(> .pv-page) { height: 100%; }
+.pane-cover { pointer-events: none; position: absolute; inset: 0; }
+.is-commenting .pane-cover { pointer-events: auto; }
+.pane-canvas:has(> .pv-page) .pane-pin[hidden] { display: none; }
+.pane-h:has(+ .pane-body .pv-page) .pane-chip { max-width: 150px; overflow: hidden; }
+.pane-h:has(+ .pane-body .pv-page) .pane-pagemenu button { max-width: 240px; overflow: hidden; white-space: nowrap; }

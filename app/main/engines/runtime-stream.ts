@@ -83,6 +83,8 @@ export class Stream {
   private dirty = new Map<string, Fields>();
   private changes?: Change;
   private plan?: ArtifactContent;
+  // 判断を頼んだあとの締めの一言。問いの下に並べず、作業の記録に入れる
+  private trailing = new Set<string>();
   private doing: Doing | null = null;
   last = "";
   // この頼みを渡す直前の記録の番号。あとに出た提案と報告を見分ける
@@ -269,7 +271,13 @@ export class Stream {
         fields.image = { name: "Browser." + shot.ext, src: "file:" + path };
         if (typeof old === "string" && old.startsWith("file:")) storage.remove(old.slice(5));
       }
-      this.write(ctx, fields, key);
+      if (
+        fields.kind === "report" &&
+        !one(ctx.db, "SELECT 1 FROM messages WHERE id=?", key) &&
+        one(ctx.db, "SELECT 1 FROM proposals WHERE item_id=? AND state='open'", this.item)
+      )
+        this.trailing.add(key);
+      this.write(ctx, this.trailing.has(key) ? { ...fields, kind: "work_log" } : fields, key);
     }
     this.shots.clear();
     if (this.changes) this.save(ctx, this.changes);

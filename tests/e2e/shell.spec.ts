@@ -25,7 +25,7 @@ test("画面からは Node の機能も外への通信も使えない", async ({
     );
     return { names, reached, bridge: Object.keys((globalThis as unknown as { octree: object }).octree) };
   });
-  expect(found).toEqual({ names: [], reached: false, bridge: ["call", "on"] });
+  expect(found).toEqual({ names: [], reached: false, bridge: ["call", "on", "voice"] });
 });
 
 test("外のページへの移動と、新しい窓を止める", async ({ app, page }) => {

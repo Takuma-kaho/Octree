@@ -12,11 +12,13 @@
 //   本文を細くしすぎると全画面に、成果物を細くしすぎると閉じる。相談を細くしすぎると閉じる
 //   閉じたあとも、そのまま反対へ引けば戻る。右はしのつまみを左へ引くと相談が開く。ダブルクリックで元の幅
 // - 案件の中身も、決めたことも裏が持つ。ここが持つのは、開いているもの・選んでいるもの・書きかけだけ
+import { follow, locate } from "./page-pins";
 import type { Artifact } from "@shared/model/artifact";
 import type { ItemDetail, ItemSummary, Pin } from "@shared/model/item";
 import type { Priority } from "@shared/codes";
 import type { OpOutput } from "@shared/ops";
-import { HEARD, SOURCES } from "../data/labels";
+import { appendSpeech, dictate, listen, voiceNotice, type Dictation, type Recording } from "../shell/voice";
+import { SOURCES } from "../data/labels";
 import { once, store } from "../store";
 import { sourceMark } from "../shell/sidebar-nav";
 import { initAsk, type AskPanel } from "./ask";
@@ -46,7 +48,7 @@ import {
   targetOf
 } from "../shell/dom";
 import { failed, undoFailed, type Aim } from "../shell/failure";
-import { covered, FIELD, onKeys, whenCovered } from "../shell/front";
+import { covered, FIELD, onKeys } from "../shell/front";
 import { fillField, keepFocus, paint, repaint, typed, whenTyped } from "../shell/paint";
 import { onePress } from "../shell/press";
 import { isReading, press, type Box, type Press, type Written } from "../shell/send";
@@ -71,7 +73,7 @@ import {
   artState,
   current,
   DEVICE,
-  FORM_PAGES,
+  pageNames,
   histHtml,
   isKind,
   paneCanvas,
@@ -129,11 +131,11 @@ const ICON = {
 };
 const wave = (): string =>
   `<span class="itm-wave">${Array.from({ length: 10 }, (_, i) => `<i style="animation-delay:${i * 70}ms"></i>`).join("")}</span>`;
-// 録音中の帯。スペース長押しなら「離して送る」、マイクのボタンで始めたら「押して送る」。Edit（R）なら送らずに、聞き取った文を返信の欄に入れる
+// 録音中の帯。人宛てと Edit（R）は返信の欄に入れる
 const vside = (attr: string, name: string, key: string, d: string): string =>
   `<button type="button" class="voice-side" ${attr} aria-label="${name}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg><span>${name}</span> <kbd>${key}</kbd></button>`;
-const voiceBar = (click: boolean): string =>
-  `<div class="voice-bar">${vside("data-vcancel", "Cancel", "esc", "M4 4l8 8M12 4l-8 8")}<button type="button" class="voice-rec" data-vsend>${wave()}<span class="lb">${click ? "Click to send" : "Release to send"}</span><span class="voice-time" data-vtime>0:00</span></button>${vside("data-vedit", "Edit", "R", "M11.2 2.8a1.4 1.4 0 0 1 2 2L6 12l-2.7.7.7-2.7Z")}</div>`;
+const voiceBar = (click: boolean, send: boolean): string =>
+  `<div class="voice-bar">${vside("data-vcancel", "Cancel", "esc", "M4 4l8 8M12 4l-8 8")}<button type="button" class="voice-rec" data-vsend>${wave()}<span class="lb">${send ? (click ? "Click to send" : "Release to send") : click ? "Click to insert" : "Release to insert"}</span><span class="voice-time" data-vtime>0:00</span></button>${vside("data-vedit", "Edit", "R", "M11.2 2.8a1.4 1.4 0 0 1 2 2L6 12l-2.7.7.7-2.7Z")}</div>`;
 
 // 選べるもの。needsReply：決めずに返信の欄を開く（「自分で書く」など）
 interface Choice {
@@ -195,7 +197,15 @@ export function initItem({
   // 裏に頼んでいるところの案件。答えが来るまで、同じ案件をもう一度は決めない
   let acting: string | null = null;
   // 録音中。話しはじめたときの案件のもの。click：ボタンで始めた（Space を押している間ではない）
-  let rec: { id: string; click: boolean; timer: number; unwatch: () => void } | null = null;
+  let rec: {
+    id: string;
+    click: boolean;
+    timer: number;
+    session: Recording;
+    edit: boolean;
+    stopping: boolean;
+    heard: string;
+  } | null = null;
   // 右のパネル（成果物）
   let paneIdx: number | null = null;
   let paneArts: Of<OpenKind>[] = [];
@@ -281,7 +291,7 @@ export function initItem({
   };
   const pinPage = (a: Artifact): number => (isKind(a, "prototype") ? page : 0);
   const pinLabel = (a: Artifact, pg: number): string =>
-    isKind(a, "prototype") ? `${artName(a)} · ${FORM_PAGES[pg] ?? ""}` : artName(a);
+    isKind(a, "prototype") ? `${artName(a)} · ${pageNames(a)[pg] ?? ""}` : artName(a);
   const refLabel = (kind: "pin" | "artifact", id: string): string | undefined => {
     const x = item();
     if (!x) return undefined;
@@ -677,6 +687,8 @@ export function initItem({
     const x = item();
     if (!x) return;
     repaint(docEl, docHtml(x));
+    // 作業が進んで、開いていた成果物が並びからなくなったら、空のパネルを残さない
+    if (paneIdx !== null && !paneArts[paneIdx]) closePane();
     // カーソルのある下書きは描き直さない（書いている途中の文を壊さないため）。まだ直していないなら、新しい文にする
     const t = draftEl(),
       body = draftOn(x);
@@ -746,7 +758,8 @@ export function initItem({
     closeWhy();
     cancelVoice();
     askPanel.leave();
-    replyMenu = replyTray = replyRec = false;
+    replyRec?.cancel();
+    replyMenu = replyTray = false;
   }
   // 移るのをやめたのに、ほかの案件へも移っていない。いま出ている案件を、また使えるようにする
   let moves = 0;
@@ -848,7 +861,7 @@ export function initItem({
   let replyTray = false; // ＋ のトレイ
   let replyTrayShown = false;
   let replyOpts: (PinRef | ArtRef)[] = [];
-  let replyRec = false; // 返信欄のマイク（聞き取った文を入れる）
+  let replyRec: Dictation | null = null; // 返信欄のマイク（聞き取った文を入れる）
   const replyRefs = (): Ref[] => {
     const x = item();
     return x ? freshRefs(draftOf(replyKey(x)).refs) : [];
@@ -892,7 +905,7 @@ export function initItem({
     mode === "reply" &&
     (replyMenu ||
       replyTray ||
-      replyRec ||
+      !!replyRec ||
       ((replyInput() === document.activeElement || covered()) &&
         (!!replyText(x).trim() || draftOf(replyKey(x)).refs.length > 0 || isReading(replyKey(x)))));
   function replyHtml(x: ItemSummary): string {
@@ -909,7 +922,7 @@ export function initItem({
       text: replyText(x),
       placeholder: `Reply to ${replyTo(x)}…`,
       refs: replyRefs(),
-      rec: replyRec,
+      rec: !!replyRec,
       tray: replyTray ? tray({ refs: replyOpts, anim }) : "",
       trayOn: replyTray,
       picker: agent ? replyPicker : null,
@@ -955,7 +968,7 @@ export function initItem({
       return;
     }
     if (mode === "voice") {
-      draw(voiceBar(!!rec?.click));
+      draw((rec?.heard ?? "") + voiceBar(!!rec?.click, isAgent(x)));
       // 訳したあとの幅で見て、入らなければ両脇をアイコンだけにする
       requestAnimationFrame(() => {
         const b = target.querySelector<HTMLElement>(".voice-bar");
@@ -1010,6 +1023,7 @@ export function initItem({
     // 上に大きく重ねるので、話しているのはやめる（キーは画面のものなので、shell/front は数えない）
     if (zoomIdx === null) {
       stopVoice(false);
+      replyRec?.cancel();
       askPanel.stopRec(false, false);
     }
     const n = a.content.options.length;
@@ -1030,12 +1044,13 @@ export function initItem({
   function renderPane(quiet = false): void {
     const a = openArt(),
       x = item(),
-      put = quiet ? repaint : paint,
+      put = quiet || (a && isKind(a, "prototype") && !a.content.demo) ? repaint : paint,
       // 差分の行に書いている途中なら、カーソルは欄に残す
       draw = (el: HTMLElement, html: string): void =>
         document.activeElement?.matches("[data-difin]") ? keepFocus(el, () => put(el, html)) : put(el, html);
     if (!a || !x) return draw(paneEl, "");
     const isForm = isKind(a, "prototype");
+    const names = isForm ? pageNames(a) : [];
     const prevSegs = captureSegs(paneEl);
     draw(
       paneEl,
@@ -1052,7 +1067,7 @@ export function initItem({
                 )
                 .join(
                   ""
-                )}</div><span class="pane-pagewrap"><button type="button" class="pane-chip" data-pagemenu aria-expanded="${pageMenu}">Page · ${FORM_PAGES[page] ?? ""} ${ICON.chev}</button>${pageMenu ? `<div class="pane-pagemenu" role="menu">${FORM_PAGES.map((n, i) => `<button type="button" role="menuitem" class="${i === page ? "is-on" : ""}" data-page="${i}"><span class="n">${i + 1}</span>${n}</button>`).join("")}</div>` : ""}</span>`
+                )}</div><span class="pane-pagewrap"><button type="button" class="pane-chip" data-pagemenu aria-expanded="${pageMenu}">Page · ${esc(names[page] ?? "")} ${ICON.chev}</button>${pageMenu ? `<div class="pane-pagemenu" role="menu">${names.map((n, i) => `<button type="button" role="menuitem" class="${i === page ? "is-on" : ""}" data-page="${i}"><span class="n">${i + 1}</span>${esc(n)}</button>`).join("")}</div>` : ""}</span>`
             : ""
         }
         <span class="grow"></span>
@@ -1098,6 +1113,9 @@ export function initItem({
     const a = openArt();
     if (!canvas || !a) return;
     canvas.querySelectorAll<HTMLElement>(".pane-pin").forEach((n) => n.remove());
+    const frame = canvas.querySelector<HTMLIFrameElement>("iframe.pv-page");
+    // 端末を切り替えても、枠を作り直さず入力とスクロール位置を保つ。
+    const layer = canvas.querySelector(".pane-cover") ?? canvas;
     const pg = pinPage(a);
     const cr = canvas.getBoundingClientRect();
     if (!cr.width) return;
@@ -1117,7 +1135,8 @@ export function initItem({
       pin.style.left = `${Math.max(0, Math.min(100, x))}%`;
       pin.style.top = `${Math.max(0, Math.min(100, y))}%`;
       pin.textContent = String(p.n);
-      canvas.append(pin);
+      layer.append(pin);
+      if (frame) follow(frame, pin, p);
     }
   }
   // 成果物の大きさが変わったら（ウィンドウ・端末の切り替え）、置き直す
@@ -1182,6 +1201,7 @@ export function initItem({
   }
   let askOpened = 0;
   function closeAsk(): void {
+    askPanel.stopRec(false, false);
     askOpen = false;
     // 隠れた欄にカーソルが残っていると、すぐ次に押したキーがそこへ入る
     if (askEl.contains(document.activeElement)) blurActive();
@@ -1817,7 +1837,7 @@ export function initItem({
     if (x && !replyText(x).trim()) setDraft(replyKey(x), { text: "" });
     replyMenu = false;
     replyTray = false;
-    replyRec = false;
+    replyRec?.cancel();
     mode = "pill";
     renderDock();
   }
@@ -1844,7 +1864,8 @@ export function initItem({
     if (!replyText(x).trim() && !replyRefs().length && !isReading(replyKey(x))) return renderDock(true);
     // 欄のメニューと聞き取りは、押したときに閉じる。待ったあとに開いているものは、あとから開いたもの
     if (replyMenu || replyTray || replyRec) {
-      replyMenu = replyTray = replyRec = false;
+      replyRec?.keep();
+      replyMenu = replyTray = false;
       renderDock();
     }
     const sent = press(replyBox(x), { refs: replyRefs(), stay: here(look) });
@@ -1866,6 +1887,7 @@ export function initItem({
   function startVoice(click = false): void {
     const x = item();
     if (rec || !x) return;
+    if (!click) eat.add(" ");
     if (!click && askOpen && document.activeElement?.closest?.(".itm-ask"))
       return askPanel.startRec({ hold: true });
     if (!waits(x)) return;
@@ -1878,40 +1900,78 @@ export function initItem({
         el.textContent = `0:${String(s).padStart(2, "0")}`;
       });
     }, 250);
-    rec = { id: x.id, click, timer, unwatch: whenCovered(() => stopVoice(false)) };
+    const id = x.id;
+    const session = listen(
+      { place: "reply", item_id: id },
+      {
+        button: () => dock().querySelector("[data-vsend]"),
+        text: ({ fixed, draft }) => {
+          if (!rec) return;
+          rec.heard =
+            fixed || draft
+              ? `<div class="voice-heard" translate="no">${esc(fixed)}<i>${esc(draft)}</i></div>`
+              : "";
+          const target = dock();
+          target.querySelector(".voice-heard")?.remove();
+          target.insertAdjacentHTML("afterbegin", rec.heard);
+          const heard = target.querySelector(".voice-heard");
+          if (heard) heard.scrollTop = heard.scrollHeight;
+        },
+        cancel: () => {
+          resetVoice();
+          if (item()?.id === id) renderDock(true);
+        },
+        error: (problem) => voiceNotice(dock(), problem),
+        done: (body, interrupted) => {
+          const edit = rec?.edit || interrupted || !isAgent(x);
+          resetVoice();
+          if (item()?.id !== id || !waits(item())) return renderDock();
+          if (edit) {
+            setDraft(replyKey(x), { text: appendSpeech(replyText(x), body) });
+            mode = "reply";
+            renderDock();
+            replyInput()?.classList.add("is-popin");
+            return;
+          }
+          const sent = press(`voice:${id}`);
+          void settle(x, () => sent.send("reply_by_voice", () => ({ item_id: id, body })), replyAim());
+        }
+      }
+    );
+    rec = { id, click, timer, session, edit: false, stopping: false, heard: "" };
     renderDock();
   }
-  // やめるだけ。何も送らない
-  function cancelVoice(): void {
+  function resetVoice(): void {
     if (!rec) return;
     clearInterval(rec.timer);
-    rec.unwatch();
     rec = null;
     mode = "pill";
   }
+  function cancelVoice(): void {
+    rec?.session.cancel();
+  }
   function stopVoice(send: boolean): void {
     if (!rec) return;
-    const { id } = rec,
-      x = item();
-    cancelVoice();
-    // 話しはじめた案件を、まだ見ているときだけ送る
-    if (!send || x?.id !== id) return renderDock();
-    const sent = press(`voice:${id}`);
-    // 文字にする仕組みができるまでは、いつも見本の文を送る
-    void settle(x, () => sent.send("reply_by_voice", () => ({ item_id: id, body: HEARD.reply })), replyAim());
+    if (!send || item()?.id !== rec.id) return cancelVoice();
+    if (rec.stopping) return;
+    rec.stopping = true;
+    clearInterval(rec.timer);
+    rec.session.stop();
   }
-  // 録音を止めて、聞き取った文を返信の欄に入れる（書きかけがあれば、その後ろに足す）。直してから送る
-  const eat = new Set<string>(); // Space と R を押したまま欄に移っても、離すまで文字を入れない
+  // 押したまま別の欄や検索へ移っても、離すまで文字にしない
+  const eat = new Set<string>();
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (!e.repeat) eat.delete(e.key);
+      else if (eat.has(e.key)) e.preventDefault();
+    },
+    true
+  );
   function editVoice(): void {
-    const x = item();
-    if (!rec || !x) return;
-    if (!rec.click) eat.add(" ");
-    cancelVoice();
-    const v = replyText(x).trimEnd();
-    setDraft(replyKey(x), { text: v ? `${v} ${HEARD.reply}` : HEARD.reply });
-    mode = "reply";
-    renderDock();
-    root.querySelector("[data-replyin]")?.classList.add("is-popin");
+    if (!rec || rec.stopping) return;
+    rec.edit = true;
+    stopVoice(true);
   }
 
   // 答えの届かなかった決め方は、案件が判断待ちを離れたら終わり。戻ってきて同じことを選んでも、別のもの
@@ -2036,12 +2096,14 @@ export function initItem({
     if (t.closest(".itm-replywrap [data-ak-mic]")) {
       keepReply();
       const x = item();
-      if (replyRec && x) {
-        const v = replyText(x);
-        setDraft(replyKey(x), { text: v ? `${v.trimEnd()} ${HEARD.reply}` : HEARD.reply });
-      }
-      replyRec = !replyRec;
+      if (replyRec) return replyRec.stop();
+      if (!x) return;
       replyTray = false;
+      replyRec = dictate({ place: "reply", item_id: x.id }, replyInput, (reason) => {
+        replyRec = null;
+        if (reason === "typed") whenTyped(() => renderDock(true));
+        else if (mode === "reply" && item()?.id === x.id) renderDock(reason === "cancel");
+      });
       return renderDock();
     }
     if (replyTray && !t.closest(".itm-replywrap .ak-tray")) {
@@ -2199,17 +2261,27 @@ export function initItem({
       const inside = (v: number): number => Math.max(0, Math.min(1, v));
       if (!x) return;
       const stay = here(look);
-      return void store
-        .call("add_pin", {
-          artifact_id: a.id,
-          page: pinPage(a),
-          path: el ? (pathOf(el, canvas) ?? []).join("/") : "",
-          fx: r?.width ? inside((e.clientX - r.left) / r.width) : 0,
-          fy: r?.height ? inside((e.clientY - r.top) / r.height) : 0,
-          x: Math.max(1, Math.min(96, ((e.clientX - c.left) / c.width) * 100)),
-          y: Math.max(3, Math.min(99, ((e.clientY - c.top) / c.height) * 100))
-        })
-        .then(async ({ pins }) => {
+      const pg = pinPage(a);
+      const frame = canvas.querySelector<HTMLIFrameElement>("iframe.pv-page");
+      const u = inside((e.clientX - c.left) / c.width),
+        v = inside((e.clientY - c.top) / c.height);
+      const anchor = frame
+        ? locate(frame, u, v)
+        : Promise.resolve({
+            path: el ? (pathOf(el, canvas) ?? []).join("/") : "",
+            fx: r?.width ? inside((e.clientX - r.left) / r.width) : 0,
+            fy: r?.height ? inside((e.clientY - r.top) / r.height) : 0
+          });
+      return void anchor
+        .then(async (point) => {
+          if (frame && (!frame.isConnected || pg !== page || !commenting || openArt()?.id !== a.id)) return;
+          const { pins } = await store.call("add_pin", {
+            artifact_id: a.id,
+            page: pg,
+            ...point,
+            x: Math.max(1, Math.min(96, u * 100)),
+            y: Math.max(3, Math.min(99, v * 100))
+          });
           const known = new Set(detail(x).pins.map((p) => p.id));
           await store.load(x.id);
           if (item()?.id !== x.id) return;
@@ -2233,8 +2305,6 @@ export function initItem({
     }
     if (t.closest(".itm-replywrap [data-ak-send]")) return replyNow();
     if (t.closest("[data-mic]")) return rec ? stopVoice(true) : startVoice(true);
-    // 相談のマイクを押したら、本文側の録音はやめる（同時に2つは録らない）
-    if (t.closest("[data-ak-mic]") && rec) stopVoice(false);
     if (t.closest("[data-vsend]")) return stopVoice(true);
     if (t.closest("[data-vcancel]")) return stopVoice(false);
     if (t.closest("[data-vedit]")) return editVoice();
@@ -2287,7 +2357,6 @@ export function initItem({
   onKeys("screen", (e) => {
     if (!isOpen()) return;
     const typing = hits(e, FIELD);
-    if (e.repeat && eat.has(e.key)) return e.preventDefault();
 
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       // 送るキーは、書いている欄のもの。下書きを送るのは、下書きの中か、どの欄にもいないときだけ
@@ -2314,11 +2383,8 @@ export function initItem({
     if (hits(e, "[data-replyin]")) {
       if (e.key === "Escape") {
         e.preventDefault();
-        if (replyRec) {
-          keepReply();
-          replyRec = false;
-          renderDock();
-        } else closeReply();
+        if (replyRec) replyRec.cancel();
+        else closeReply();
       } else if (isSendKey(e)) {
         // ボタンは、画像を読んでいるだけのあいだはまだ押せない。キーは受けて、読み終わりを待つ
         e.preventDefault();
@@ -2327,11 +2393,13 @@ export function initItem({
       return;
     }
     if (typing) return;
+    if (replyRec && e.key === "Escape") return replyRec.cancel();
 
     if (e.key === " ") {
       e.preventDefault();
       // 離したことが届かないまま（ほかのアプリへ移ったなど）録音が残っていたら、送らずにやめる
       if (!e.repeat && rec && !rec.click) stopVoice(false);
+      else if (!e.repeat && askPanel.isHolding()) askPanel.stopRec(false);
       else if (!e.repeat) startVoice();
       return;
     }

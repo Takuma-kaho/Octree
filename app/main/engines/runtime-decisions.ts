@@ -4,7 +4,8 @@ import type { RequestAnswer } from "@shared/codes";
 import { all, id, insert, one, run, update, type Db } from "../db";
 import { setDoing } from "../demo/engine";
 import { getSettings } from "../db/settings";
-import { hasRunOutput } from "../ops/ai";
+import { attachLoose, hasRunOutput } from "../ops/ai";
+import { firstSentence } from "../ops/sentence";
 import { services } from "../ops/services";
 import { changed, getItem, type Context } from "../ops/context";
 import type { EngineEvent } from "./types";
@@ -122,7 +123,7 @@ export function permission(ctx: Context, s: Stream, e: PermissionEvent) {
     item_id: s.item,
     run_id: s.run,
     kind: e.kind,
-    detail: { text },
+    detail: { text, temporary_high: true },
     engine_options,
     state: "pending",
     created_at: now
@@ -141,7 +142,6 @@ export function permission(ctx: Context, s: Stream, e: PermissionEvent) {
   update(db, "items", s.item, {
     state: "needs_decision",
     work_state: null,
-    priority: getItem(db, s.item).priority === "urgent" ? "urgent" : "high",
     unread: true,
     prep: "proposed",
     reason: "decision_needed",
@@ -200,7 +200,8 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
   const item = getItem(db, s.item);
   const pending = one(db, "SELECT 1 FROM proposals WHERE item_id=? AND state='open'", s.item);
   const background = item.mode === "background" && !error;
-  const notify = !error && (item.mode === "act_and_notify" || (!pending && hasRunOutput(db, s.run, s.since)));
+  const reported = hasRunOutput(db, s.run, s.since);
+  const notify = !error && (item.mode === "act_and_notify" || (!pending && reported));
   const last = display(s.cwd, s.last).trim() || "Done";
   const issue = error && failure(ctx, s, error);
   const schedule = issue?.actions.find(({ recovery }) => recovery.kind === "schedule")?.recovery;
@@ -235,7 +236,7 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
     return;
   }
   if (pending) run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", s.item);
-  const first = last.match(/^[^。！？!?\n]*?(?:[。！？!?]|\.(?=\s|$)|\n|$)/u)?.[0]?.trim() || last;
+  const first = firstSentence(last) || last;
   const question = plain(first) || first;
   if (issue) {
     const message = s.write(ctx, {
@@ -299,15 +300,13 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
     });
     // 最後の文を、そのまま問いにする（はじめの一文が題、残りが本文）
     const rest = last.slice(first.length).trim();
-    focus(
+    const message = s.write(
       ctx,
-      s.item,
-      s.write(
-        ctx,
-        { kind: "question", headline: question, body: rest || null },
-        s.last ? s.report : undefined
-      )
+      { kind: "question", headline: question, body: rest || null },
+      s.last ? s.report : undefined
     );
+    attachLoose(db, s.run, message);
+    focus(ctx, s.item, message);
   }
   if (notify) {
     const report = one(
@@ -315,7 +314,10 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
       "SELECT id FROM messages WHERE item_id=? AND kind='report' AND author_kind='agent' ORDER BY seq DESC LIMIT 1",
       s.item
     );
-    if (report) focus(ctx, s.item, String(report.id));
+    if (report) {
+      attachLoose(db, s.run, String(report.id));
+      focus(ctx, s.item, String(report.id));
+    }
   }
   update(db, "items", s.item, {
     state: background ? "done" : "needs_decision",
@@ -325,7 +327,7 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
     outcome: background ? "ran_in_background" : null,
     reason: error ? "review_needed" : notify || background ? "fyi" : "decision_needed",
     prep: !notify && !background ? "proposed" : "none",
-    priority: notify ? "low" : item.priority,
+    ...(notify && !reported && item.priority_source === "ai" ? { priority: "low" } : {}),
     state_changed_at: now
   });
   changed(ctx, s.item, true);

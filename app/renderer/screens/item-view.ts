@@ -148,6 +148,8 @@ function openable(a: Of<OpenKind>, i: number, isOpen: boolean, sel: number): str
   }
   if (isKind(a, "comparison"))
     return `<div class="itm-art is-options">${cardHead("Options", `${a.content.options.length} designs`)}<div class="itm-art-pad">${optsHtml(a, sel)}</div></div>`;
+  if (isKind(a, "prototype") && !a.content.demo)
+    return `<div class="${cls}" ${at}>${cardHead(artName(a), "Prototype")}<div class="itm-page">${frame(a, 0, true)}</div></div>`;
   if (isKind(a, "prototype"))
     return `<div class="${cls}" ${at}>${cardHead(artName(a), "Prototype")}<div class="itm-form">${(a.content.demo?.fields ?? []).map((f) => `<div class="fld">${esc(f)}<span></span></div>`).join("")}${a.content.demo ? `<div class="btn">${esc(a.content.demo.button)}</div>` : ""}</div></div>`;
   if (isKind(a, "image"))
@@ -207,7 +209,14 @@ export type Device = "desk" | "tablet" | "phone";
 export const DEVICE: Record<Device, string> = { desk: "560px", tablet: "400px", phone: "280px" };
 // 試作品のページ。右のパネルの「Page」で切り替える
 export const FORM_PAGES = ["入力", "確認", "完了"];
+export const pageNames = (a: Of<"prototype">) =>
+  a.content.demo ? FORM_PAGES : a.content.html_pages.map((p) => p.name);
+function frame(a: Of<"prototype">, page: number, small = false) {
+  if (!/^art_[0-9a-f-]{36}$/.test(a.id) || !a.content.html_pages[page]) return "";
+  return `<iframe class="pv-page" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" ${small ? "inert tabindex=-1" : ""} src="octree-page://${page}-${a.id.slice(4)}/"></iframe>`;
+}
 function formPage(a: Of<"prototype">, page: number): string {
+  if (!a.content.demo) return frame(a, page) + '<div class="pane-cover"></div>';
   if (page === 1) {
     return `<div class="pv-form"><h3>内容の確認</h3><p class="sub">喫茶ミナト</p>${[
       ["お名前", "中村 陽"],

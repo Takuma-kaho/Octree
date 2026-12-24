@@ -123,6 +123,7 @@ export interface Workspaces {
   resolve(path: string): Promise<string>;
   // Git のリポジトリでなければ null（元のフォルダで作業する）
   createCopy(folder: string, key: string): Promise<{ path: string; branch: string } | null>;
+  copyMissing?(path: string): Promise<boolean>;
   // 残っている変更や、取り込んでいないコミットがあれば消さない
-  removeCopy(path: string): Promise<boolean>;
+  removeCopy(path: string, unused?: () => boolean): Promise<boolean>;
 }

@@ -76,7 +76,7 @@
 | `reason` | text | 必 | 呼ばれた理由 |
 | `prep` | text | 必 | 用意の状態 |
 | `priority` | text | 必 | `urgent`・`high`・`medium`・`low` |
-| `priority_source` | text | 必 | `ai`・`user`・`learned` |
+| `priority_source` | text | 必 | `ai`（任せる）・`user`（本人が指定。引き継ぎ後も固定）・`learned` |
 | `project_id` | text | | |
 | `mode` | text | | 任せ方（エンジンの案件） |
 | `work_state` | text | | `working`・`queued`・`stopped`（進行中のとき） |
@@ -140,7 +140,7 @@
 
 ### 3-5. `requests`
 
-`id`、`item_id`、`run_id`、`kind`（確認の種類）、`detail`（json：コマンド、ファイル、住所など）、`engine_options`（json：エンジンが出した選択肢）、`state`、`answer`、`answered_by`、`expires_at`、`created_at`
+`id`、`item_id`、`run_id`、`kind`（確認の種類）、`detail`（json：コマンド、ファイル、住所など。許可待ちの表示には `temporary_high` を付ける）、`engine_options`（json：エンジンが出した選択肢）、`state`、`answer`、`answered_by`、`expires_at`、`created_at`
 
 ### 3-6. `outbound`
 
@@ -173,7 +173,7 @@
 
 ### 3-8. `runs`
 
-`id`、`item_id`、`agent_id`、`started_by`（`user`・`automation`・`run`・`client_app`）、`parent_id`（始めた作業かアプリのID）、`model`、`effort`、`speed`、`permission`（始めた作業やアプリの上限より強くできない）、`trust`（読んだものの中で、いちばん信用の低い印）、`folder_id`、`copy_path`（別のコピーの場所）、`scratch_path`（プロジェクトなしの作業場所）、`session_id`（エンジンの中の会話のID）、`state`（`queued`・`working`・`waiting_user`・`stopped`・`succeeded`・`failed`・`cancelled`）、`started_at`、`stopped_at`、`ended_at`
+`id`、`item_id`、`agent_id`、`started_by`（`user`・`automation`・`run`・`client_app`）、`parent_id`（始めた作業かアプリのID）、`model`、`effort`、`speed`、`permission`（始めた作業やアプリの上限より強くできない）、`trust`（読んだものの中で、いちばん信用の低い印）、`folder_id`、`copy_path`（別のコピーの場所。片づけ後は `rebuild/` で始まる印。作成元と枝はGitのコピー管理領域の `octree-source` に保存）、`scratch_path`（プロジェクトなしの作業場所）、`session_id`（エンジンの中の会話のID）、`state`（`queued`・`working`・`waiting_user`・`stopped`・`succeeded`・`failed`・`cancelled`）、`started_at`、`stopped_at`、`ended_at`
 
 - `resume_at` は停止中の再開予約時刻。案件の一覧と変更通知にも載せる。`timer_resumed_at` は予約から再開した時刻。10分以内にまた止まったら、予約をくり返さない。
 - `doing` は現在の作業（JSON の kind と text）。作業中以外は null を返す。
@@ -203,7 +203,7 @@
 | `sync_state` | `connector_id`、`cursor`（どこまで取り込んだか）、`state`、`retry_at`、`last_error` |
 | `search_index` | FTS5（`trigram`。日本語は言葉の切れ目がないため、3文字ずつで索引を作る）。大文字・全角・半角カナ・カタカナの違いをそろえた文で（濁点の付いた半角カナは、2文字を1文字に合わせてから）作る。`item_id`、`title`、`body`、`sender`、`project`。2文字までの言葉は `LIKE` で探す |
 | `op_receipts` | `op_id`（一意）、`op`、`actor`、`caller_id`、`input_hash`、`accepted_at`、`status`、`result`（json）、`error` |
-| `effect_outbox` | `id`、`op_id`、`run_id`（作業に結びつくとき）、`kind`（`send_outbound`・`answer_request`・`prompt_engine`・`remove_copy` など）、`payload`（json）、`status`（`pending`・`running`・`succeeded`・`failed`・`cancelled`）、`attempts`、`available_at`、`lease_owner`、`lease_expires_at`、`last_error`、`created_at`、`completed_at` |
+| `effect_outbox` | `id`、`op_id`、`run_id`（作業に結びつくとき）、`kind`（`send_outbound`・`answer_request`・`prompt_engine` など）、`payload`（json）、`status`（`pending`・`running`・`succeeded`・`failed`・`cancelled`）、`attempts`、`available_at`、`lease_owner`、`lease_expires_at`、`last_error`、`created_at`、`completed_at` |
 | `run_events` | `seq`（増える番号）、`run_id`、`event_type`、`payload`（json）、`at` |
 
 ## 4. 決まり

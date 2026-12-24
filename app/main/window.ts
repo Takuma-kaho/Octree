@@ -1,6 +1,7 @@
 import { app, BrowserWindow, nativeTheme, shell } from "electron";
 import { join } from "node:path";
 import type { OctreeEvent } from "@shared/events";
+import { isPage } from "./pages";
 import { APP_ORIGIN } from "./protocol";
 import { keepBounds, loadBounds, MIN_SIZE } from "./window-state";
 
@@ -42,7 +43,20 @@ export function createWindow(emit: (event: OctreeEvent) => void): BrowserWindow 
   win.webContents.on("did-finish-load", () => tell(win.isFullScreen()));
 
   // 画面が外のページに移ること、新しい窓を開くことを止める（セキュリティ設計書 5-3）
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  const wc = win.webContents;
+  wc.on("will-frame-navigate", (event) => {
+    if (event.initiator && event.initiator !== wc.mainFrame) return event.preventDefault();
+    if (!event.isMainFrame && (!isPage(event.url) || event.initiator !== wc.mainFrame))
+      event.preventDefault();
+  });
+  wc.on("before-input-event", (event, input) => {
+    if (input.type === "keyDown" && input.key === "Escape" && wc.focusedFrame?.parent === wc.mainFrame) {
+      event.preventDefault();
+      void wc.executeJavaScript('document.querySelector("[data-closepane]")?.click()').catch(() => {});
+    }
+  });
+  // 試作品の枠は、sandbox で新しい窓を開けない（CSP と iframe の両方）。ここに来るのは自分の画面のリンクだけ
+  wc.setWindowOpenHandler(({ url }) => {
     openOutside(url);
     return { action: "deny" };
   });
@@ -50,7 +64,7 @@ export function createWindow(emit: (event: OctreeEvent) => void): BrowserWindow 
     // すべて消したあとの開き直しだけは通す
     if (url === win.webContents.getURL()) return;
     event.preventDefault();
-    openOutside(url);
+    if (event.initiator === wc.mainFrame || !wc.mainFrame.frames.length) openOutside(url);
   });
   win.webContents.on("will-attach-webview", (event) => event.preventDefault());
 

@@ -3,6 +3,12 @@
 import type { StringRow } from "./row";
 
 export const ITEM: readonly StringRow[] = [
+  ["Microphone is off", "マイクがオフになっています", "麦克风已关闭", "麥克風已關閉", "마이크가 꺼져 있습니다", "El micrófono está desactivado", "O microfone está desligado", "Le micro est désactivé", "Das Mikrofon ist ausgeschaltet"],
+  ["Open Settings", "設定を開く", "打开设置", "打開設定", "설정 열기", "Abrir ajustes", "Abrir ajustes", "Ouvrir les réglages", "Einstellungen öffnen"],
+  ["Voice needs macOS 26", "音声入力は macOS 26 以降で使えます", "语音输入需要 macOS 26 或更高版本", "語音輸入需要 macOS 26 或更新版本", "음성 입력은 macOS 26 이상에서 사용할 수 있습니다", "La entrada de voz requiere macOS 26 o posterior", "A entrada de voz requer macOS 26 ou posterior", "La saisie vocale nécessite macOS 26 ou ultérieur", "Spracheingabe erfordert macOS 26 oder neuer"],
+  ["Didn’t catch that", "聞き取れませんでした", "没听清", "沒聽清楚", "잘 듣지 못했습니다", "No se ha entendido", "Não entendi", "Je n’ai pas compris", "Nicht verstanden"],
+  ["Click to insert", "クリックで入力", "点击插入", "按一下插入", "클릭하여 삽입", "Haz clic para insertar", "Clique para inserir", "Cliquer pour insérer", "Zum Einfügen klicken"],
+  ["Release to insert", "離して入力", "松开插入", "放開插入", "놓아서 삽입", "Suelta para insertar", "Solte para inserir", "Relâcher pour insérer", "Zum Einfügen loslassen"],
   ["You’re signed out of {own}", "{own} からサインアウトしています", "你已退出 {own}", "你已登出 {own}", "{own}에서 로그아웃되었습니다", "Has cerrado sesión en {own}", "Você saiu de {own}", "Vous êtes déconnecté de {own}", "Du bist bei {own} abgemeldet"],
   ["Sign in to continue this task.", "サインインすると作業を再開できます。", "登录后即可继续任务。", "登入後即可繼續工作。", "로그인하면 작업을 계속할 수 있습니다.", "Inicia sesión para continuar la tarea.", "Entre para continuar a tarefa.", "Connectez-vous pour poursuivre la tâche.", "Melde dich an, um die Aufgabe fortzusetzen."],
   ["Sign in and continue", "サインインして続ける", "登录并继续", "登入並繼續", "로그인하고 계속하기", "Iniciar sesión y continuar", "Entrar e continuar", "Se connecter et continuer", "Anmelden und fortfahren"],

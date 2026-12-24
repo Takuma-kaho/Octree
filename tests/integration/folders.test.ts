@@ -145,3 +145,45 @@ it("再起動で印のある作りかけだけを片付ける", () => {
     reopened.close();
   }
 });
+
+it.each([
+  "squash",
+  "元の枝の追跡先",
+  "別の場所で使用",
+  "未追跡",
+  "元の枝を変更",
+  "無視対象",
+  "本人の枝",
+  "元の場所がない"
+])("コピーの片づけ：%s", async (kind) => {
+  const ws = createWorkspaces(dir),
+    root = repo();
+  const copy = (await ws.createCopy(root, "sample"))!;
+  writeFileSync(join(copy.path, "sub", "a"), "b");
+  git(copy.path, "commit", "-am", "b");
+  if (kind === "squash") {
+    writeFileSync(join(copy.path, "sub", "a"), "c");
+    git(copy.path, "commit", "-am", "c");
+    git(root, "merge", "--squash", copy.branch);
+    git(root, "commit", "-m", "squashed");
+  } else git(root, "merge", "--ff-only", copy.branch);
+  if (kind === "未追跡") writeFileSync(join(copy.path, "draft"), "draft");
+  if (kind === "元の枝を変更") git(root, "switch", "-c", "other", "HEAD~1");
+  if (kind === "元の枝の追跡先") {
+    git(root, "remote", "add", "origin", root);
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
+    git(root, "branch", "--set-upstream-to=origin/main", "main");
+    git(root, "switch", "-c", "other", "HEAD~1");
+  }
+  if (kind === "別の場所で使用") git(root, "worktree", "add", "--force", join(dir, "other"), copy.branch);
+  if (kind === "本人の枝") git(copy.path, "switch", "-c", "mine");
+  if (kind === "無視対象") {
+    writeFileSync(join(root, ".git", "info", "exclude"), "build\n");
+    writeFileSync(join(copy.path, "build"), "ignored");
+  }
+  if (kind === "元の場所がない") rmSync(root, { recursive: true });
+  const remove = kind === "squash" || kind === "無視対象" || kind === "元の枝の追跡先";
+  expect(await ws.removeCopy(copy.path)).toBe(remove);
+  expect(readdirSync(join(dir, "copies")).includes("sample")).toBe(!remove);
+  if (kind !== "元の場所がない") expect(git(root, "branch", "--list", copy.branch) === "").toBe(remove);
+});

@@ -7,6 +7,7 @@
 // - 外のアプリから Octree を使う設定は、Providers の一覧のいちばん下
 // - メニュー・考え中・モデルのポップアップ・切り替えの下じきは shell/agent-ui.ts と seg.ts（右パネルと共通）
 // - 値はどれも裏が持つ。ここが持つのは、開いているページやメニューと、書きかけだけ
+import { dictate, type Dictation } from "../shell/voice";
 import type { AppLevel, Mode, Priority, Service, Source } from "@shared/codes";
 import { CONNECT_FIELDS, CONNECT_METHOD } from "@shared/model/connect";
 import type { ModelChoice } from "@shared/model/item";
@@ -28,7 +29,6 @@ import {
   APPS,
   AUTOMATION_EXAMPLES,
   DEFAULT_ENDPOINT,
-  HEARD,
   HOWTO,
   KEY_FORMS,
   LICENSES,
@@ -448,6 +448,7 @@ export function initSettings({
   // つなごうとしているアプリと、選んでいる「どこまでできるか」
   let allow: { id: string; level: AppLevel } | null = null;
   const asked = new Set<string>(); // つなごうとしていると、もう伝えたもの
+  let autoVoice: Dictation | null = null;
   let newAuto: AutoDraft | null = null; // 作っている・直している自動の作業（書きかけ）。ここで作ったものは今すぐは動かない
   let updateState: "idle" | "busy" | "done" = "idle";
   let ruleForm: RuleForm | null = null; // 決まりを書く・直す小窓
@@ -1121,6 +1122,7 @@ export function initSettings({
   }
   // 閉じる。keep：書きかけを残す（Esc・一覧に戻る・別のページを押したとき）。Cancel なら捨てる
   function closeAuto(keep: boolean): void {
+    autoVoice?.cancel();
     if (keep && newAuto && (!newAuto.old || newAuto.grown) && canSave(newAuto))
       autoKeep = Object.assign(newAuto, { rec: false, choice: autoPicker.choice() });
     else if (newAuto) {
@@ -1135,7 +1137,7 @@ export function initSettings({
     const a = newAuto;
     if (!a || isRunning("auto")) return;
     if (a.rec) {
-      a.rec = false;
+      autoVoice?.keep();
       render();
     }
     const { old, text, kept } = a,
@@ -2463,8 +2465,19 @@ export function initSettings({
         return render();
       }
       if (at("[data-ak-mic]")) {
-        if (newAuto.rec) newAuto.text = `${newAuto.text.trimEnd()} ${HEARD.hero}`.trim();
-        newAuto.rec = !newAuto.rec;
+        if (autoVoice) return autoVoice.stop();
+        const a = newAuto;
+        a.rec = true;
+        menu = null;
+        autoVoice = dictate(
+          { place: "automation", item_id: null },
+          () => root.querySelector("[data-st-autoin]"),
+          () => {
+            autoVoice = null;
+            a.rec = false;
+            quiet();
+          }
+        );
         return render();
       }
     }
@@ -2966,6 +2979,7 @@ export function initSettings({
     }
     if (e.key === "Escape") {
       e.preventDefault();
+      if (autoVoice) return autoVoice.cancel();
       if (dlg && menu) menu = null;
       else if (dlg) {
         closeRule();

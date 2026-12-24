@@ -6,10 +6,13 @@ import { callerTrust, weakest, type Caller } from "../policy";
 import { sendingChoice } from "./policies";
 
 export function summary(r: Row) {
-  return ItemSummary.parse({ ...r, sender: r.sender_name, unread: !!r.unread });
+  // 許可待ちの間だけ高く見せる。取り消し・中断でも元の値は失わない。
+  const priority = r.temporary_high && r.priority !== "urgent" ? "high" : r.priority;
+  return ItemSummary.parse({ ...r, priority, sender: r.sender_name, unread: !!r.unread });
 }
 // 一覧と変更のお知らせには、いまの作業の予約だけを載せる。
-export const itemColumns = `items.*, CASE WHEN work_state='stopped' THEN
+export const itemColumns = `items.*, EXISTS(SELECT 1 FROM requests WHERE item_id=items.id AND state='pending'
+ AND json_extract(detail,'$.temporary_high')=1) AS temporary_high, CASE WHEN work_state='stopped' THEN
   (SELECT resume_at FROM runs WHERE item_id=items.id ORDER BY rowid DESC LIMIT 1) END AS resume_at`;
 export function itemRow(db: Db, key: string) {
   return one(db, `SELECT ${itemColumns} FROM items WHERE id=? AND deleted_at IS NULL`, key);
