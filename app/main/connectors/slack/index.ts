@@ -54,7 +54,8 @@ class Session {
   url(channel: string, ts: string) {
     return "https://" + this.account.account + "/archives/" + channel + "/p" + ts.replace(".", "");
   }
-  async read(id: string, known?: Channel): Promise<Incoming> {
+  // filesFrom より前の1通のファイルは取らない（もう案件にある会話を見直すとき）
+  async read(id: string, known?: Channel, filesFrom = 0): Promise<Incoming> {
     const [, channel, ts] = /^([CDG][A-Z0-9]+):(dm|\d+(?:\.\d+)?)$/.exec(id) ?? [];
     if (!channel || !ts) fail("not_found");
     const c = known ?? (await this.api.call<{ channel: Channel }>("conversations.info", { channel })).channel;
@@ -75,7 +76,7 @@ class Session {
         mine: m.user === this.account.credential.user,
         body: await this.body(m),
         at: at(m),
-        files: await this.api.download(m.files)
+        files: at(m) >= filesFrom ? await this.api.download(m.files) : []
       });
     const to = dm(c)
       ? c.user
@@ -164,13 +165,19 @@ export function slack(base = "https://slack.com/api"): Connector {
       }
       let fallback = false;
       try {
-        const date = new Date(since - 86400000).toISOString().slice(0, 10);
-        for (const query of ["<@" + me + ">", "is:thread"]) {
-          for (const m of await s.api.search(query + " after:" + date)) {
+        const day = (ms: number) => " after:" + new Date(ms - 86400000).toISOString().slice(0, 10);
+        const find = async (query: string, from: number) =>
+          (await s.api.search(query + day(from), 500)).flatMap((m) => {
             const c = channels.find((c) => c.id === m.channel?.id);
-            if (c) add(c, m);
-          }
-        }
+            return c ? [{ c, m }] : [];
+          });
+        for (const { c, m } of await find("<@" + me + ">", since)) add(c, m);
+        // 本人が2週間のうちに書いたスレッドだけを見る。ほかの人だけのスレッドは読みに行かない
+        const joined = new Set(
+          (await find("is:thread from:<@" + me + ">", since - 14 * 86400000)).map(({ c, m }) => idFor(c, m))
+        );
+        if (joined.size)
+          for (const { c, m } of await find("is:thread", since)) if (joined.has(idFor(c, m))) add(c, m);
       } catch (e) {
         if (!(e instanceof NoSearch)) throw e;
         fallback = true;
@@ -204,7 +211,7 @@ export function slack(base = "https://slack.com/api"): Connector {
         const c = required(candidates.get(id));
         let item: Incoming;
         try {
-          item = await s.read(id, c);
+          item = await s.read(id, c, r.open.includes(id) ? since : 0);
         } catch (e) {
           if (e instanceof Failure && e.code === "not_found") continue;
           throw e;
@@ -257,11 +264,12 @@ export function slack(base = "https://slack.com/api"): Connector {
     async lookup(a, out) {
       const s = session(a),
         { channel, thread_ts } = await s.target(out);
-      const messages = await s.api.list<Message>(
-        thread_ts ? "conversations.replies" : "conversations.history",
-        "messages",
-        { channel, ...(thread_ts ? { ts: thread_ts } : {}), include_all_metadata: "true" }
-      );
+      const params = { channel, include_all_metadata: "true" };
+      // 送ってすぐに確かめるので、DM は新しい200通だけ見る
+      const messages = thread_ts
+        ? await s.api.list<Message>("conversations.replies", "messages", { ...params, ts: thread_ts })
+        : (await s.api.call<{ messages: Message[] }>("conversations.history", { ...params, limit: "200" }))
+            .messages;
       return (
         messages.find(
           (m) =>

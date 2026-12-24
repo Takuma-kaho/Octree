@@ -177,3 +177,44 @@ it("honors Retry-After", async () => {
   expect(error).toMatchObject({ code: "rate_limited" });
   expect((error as { until: number }).until).toBeGreaterThanOrEqual(before + 5000);
 });
+it("reads only threads the user joined, and refetches no old files", async () => {
+  const at = (hours: number) => String(1_700_000_000 - hours * 3600);
+  const link = (ts: string) => "https://team.slack.com/archives/C1/p1?thread_ts=" + ts;
+  const channel = { id: "C1", name: "release" };
+  const read: string[] = [];
+  let downloads = 0;
+  const base = await mock((method, q) => {
+    if (method === "photo") return ++downloads;
+    if (method === "users.conversations") return { ok: true, channels: [channel] };
+    if (method === "users.info") return { ok: true, user: { id: q.get("user"), name: "you" } };
+    if (method === "search.messages") {
+      const query = q.get("query") ?? "";
+      const matches = query.startsWith("is:thread from:")
+        ? [{ ts: at(50), channel, permalink: link(at(60)) }]
+        : query.startsWith("is:thread")
+          ? [
+              { ts: at(1), channel, permalink: link(at(60)) },
+              { ts: at(1), channel, permalink: link(at(70)) }
+            ]
+          : [];
+      return { ok: true, messages: { matches } };
+    }
+    read.push(q.get("ts") ?? "");
+    const files = [{ name: "a.png", mimetype: "image/png", size: 1, url_private: base + "/photo" }];
+    return {
+      ok: true,
+      messages: [
+        { ts: at(60), user: "U2", text: "first", files },
+        { ts: at(50), user: "U1", text: "mine" },
+        { ts: at(1), user: "U2", text: "new" }
+      ]
+    };
+  });
+  const request = { feed: "mentions", scopes: null, cursor: null, since: Number(at(3)) * 1000 } as const;
+  const { items } = await slack(base).fetch(a, { ...request, open: [] });
+  expect(items.map((x) => x.id)).toEqual(["C1:" + at(60)]);
+  expect(read).toEqual([at(60)]);
+  expect(downloads).toBe(1);
+  await slack(base).fetch(a, { ...request, open: ["C1:" + at(60)] });
+  expect(downloads).toBe(1);
+});

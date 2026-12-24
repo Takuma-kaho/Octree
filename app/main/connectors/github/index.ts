@@ -4,6 +4,8 @@ import type { Account, Connected, Connector, Incoming, Outgoing } from "../types
 import { githubApi, ghToken, type Api } from "./api";
 import { notice, noticeId, parseId, reviewed, thread, type Issue, type Comment, type Notice } from "./thread";
 
+// 片づいたかを1件ずつ確かめる間隔。毎回だと、1時間に呼べる回数を使い切る
+const RECHECK_MS = 10 * 60 * 1000;
 const marker = (out: Outgoing) => "<!-- octree:" + out.key + " -->";
 function target(out: Outgoing) {
   const { repo, number } = parseId(
@@ -61,15 +63,15 @@ export function github(base = "https://api.github.com"): Connector {
     },
     async fetch(a, r) {
       const api = await apiFor(a);
-      const [start, modified, page, before] = r.cursor?.split("|") ?? [];
+      const [start, modified, page, before, checked] = r.cursor?.split("|") ?? [];
       const since = Number(start ?? r.since),
-        until = Number(before ?? Date.now());
+        until = Number(before || Date.now());
       const params = new URLSearchParams({
         all: "true",
         since: new Date(since).toISOString(),
         before: new Date(until).toISOString(),
         per_page: "50",
-        page: page ?? "1"
+        page: page || "1"
       });
       const res = await api.request(
         "/notifications?" + params.toString(),
@@ -80,9 +82,10 @@ export function github(base = "https://api.github.com"): Connector {
       const wait = Math.max(60, Number(res.headers.get("x-poll-interval")) || 60) * 1000;
       const more = res.headers.get("link")?.includes('rel="next"') ?? false;
       const stamp = res.headers.get("last-modified") ?? modified ?? "";
+      const recheck = !more && until - Number(checked || 0) >= RECHECK_MS;
       const cursor = more
-        ? [since, stamp, Number(page ?? 1) + 1, until].join("|")
-        : [until - 1000, stamp].join("|");
+        ? [since, stamp, Number(page ?? 1) + 1, until, checked ?? ""].join("|")
+        : [until - 1000, stamp, "", "", recheck ? until : checked].join("|");
       const notifications =
         res.status === 304 ? [] : ((await res.json().catch(() => fail("not_connected"))) as Notice[]);
       const items: Incoming[] = [],
@@ -108,7 +111,7 @@ export function github(base = "https://api.github.com"): Connector {
           items.push(item);
       }
       // 自分の操作は通知に出ないことがある。
-      if (!more)
+      if (recheck)
         for (const id of open) {
           if (!id.includes("#")) continue;
           const { repo } = parseId(id);
@@ -157,7 +160,9 @@ export function github(base = "https://api.github.com"): Connector {
           (await api.list<Comment>(pr + "/reviews")).filter((r) => r.state !== "COMMENTED"),
           a.account
         );
-        return review?.state === "APPROVED" ? String(review.id) : null;
+        // 前の版への承認は、今回の承認ではない
+        const { head } = await api.json<Issue>(pr);
+        return review?.state === "APPROVED" && review.commit_id === head?.sha ? String(review.id) : null;
       }
       const found = (await api.list<Comment>(comments)).find(
         (c) => c.user?.login === a.account && c.body?.trimEnd().endsWith(marker(out))

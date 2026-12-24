@@ -183,3 +183,29 @@ it("closes reviewed requests, merged PRs and issues answered outside Octree", as
   expect(r.items).toEqual([]);
   expect(r.closed).toEqual(open);
 });
+it("does not take an approval of an older version for a new one", async () => {
+  let head = "new";
+  const api = await mock(({ pathname }) =>
+    pathname.endsWith("/reviews")
+      ? [{ id: 5, user: { login: "me" }, state: "APPROVED", commit_id: "old" }]
+      : { ...pr, head: { ref: "topic", sha: head } }
+  );
+  expect(await api.lookup(a, { ...out, action: "approve" })).toBeNull();
+  head = "old";
+  expect(await api.lookup(a, { ...out, action: "approve" })).toBe("5");
+});
+it("checks open threads only now and then", async () => {
+  let checks = 0;
+  const api = await mock(({ pathname }) => {
+    if (pathname === "/notifications") return [];
+    checks++;
+    return pathname.endsWith("/5") ? pr : [];
+  });
+  const request = { feed: "mine" as const, since: 0, scopes: null, open: ["org/repo#5"] };
+  const first = await api.fetch(a, { ...request, cursor: null });
+  const before = checks;
+  expect(before).toBeGreaterThan(0);
+  const second = await api.fetch(a, { ...request, cursor: first.cursor });
+  await api.fetch(a, { ...request, cursor: second.cursor });
+  expect(checks).toBe(before);
+});
