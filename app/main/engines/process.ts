@@ -14,6 +14,7 @@ const windows = process.platform === "win32";
 export interface HostOptions {
   // 試験では実機を探さず、指定したプログラムだけを動かす
   adapter?: string;
+  cli?: string;
 }
 function environment() {
   const env = { ...process.env };
@@ -58,7 +59,7 @@ async function searchPath(env: NodeJS.ProcessEnv) {
 export async function locate(engine: Engine, options: HostOptions) {
   if (engine === "opencode") return null;
   const env = environment();
-  if (options.adapter) return { env, executable: process.execPath, adapter: options.adapter };
+  if (options.adapter) return { env, executable: options.cli ?? process.execPath, adapter: options.adapter };
   env.PATH = await searchPath(env);
   const claude = engine === "claude_code";
   for (const dir of env.PATH.split(delimiter)) {

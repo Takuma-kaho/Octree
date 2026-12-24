@@ -23,7 +23,11 @@ function server(entry: McpEntry): McpServer {
 export function initialize(agent: ClientContext) {
   return agent.request("initialize", {
     protocolVersion: 1,
-    clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+    clientCapabilities: {
+      session: { notices: {} },
+      fs: { readTextFile: false, writeTextFile: false },
+      terminal: false
+    },
     clientInfo: { name: "octree", version: "0.1.0" }
   });
 }
@@ -56,9 +60,17 @@ async function configure(
     ["speed", start.speed === "fast" ? ["fast", "on"] : ["standard", "off"]]
   ] as const) {
     const config = option(options, category);
-    if (!config) continue;
+    const selectedModel = start.purpose === "ask" && category === "model";
+    if (!config) {
+      if (selectedModel) throw Error("agent_unavailable");
+      continue;
+    }
     const value = wanted.find((v) => values(config).some((o) => o.value === v));
-    if (value && value !== config.currentValue) await set(config.id, value).catch(() => {});
+    if (selectedModel && !value) throw Error("agent_unavailable");
+    if (value && value !== config.currentValue) {
+      if (selectedModel) await set(config.id, value);
+      else await set(config.id, value).catch(() => {});
+    }
   }
   // モデルの変更後に許可を確定。厳しい側にも設定できないときは始めない
   const config = option(options, "mode");
@@ -84,6 +96,8 @@ export async function prepare(agent: ClientContext, start: SessionStart) {
   const init = await initialize(agent);
   const capabilities = init.agentCapabilities?.sessionCapabilities;
   const params: NewSessionRequest = { cwd: start.cwd, mcpServers: start.mcp.map(server) };
+  if (start.purpose === "ask" && start.engine === "claude_code")
+    params._meta = { claudeCode: { options: { tools: ["Read", "Glob", "Grep"], strictMcpConfig: true } } };
   if (start.instructions && capabilities?.systemPrompt)
     params.systemPrompt = { mode: "append", content: [{ type: "text", text: start.instructions }] };
   let response: ResumeSessionResponse | undefined;

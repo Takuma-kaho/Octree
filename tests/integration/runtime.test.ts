@@ -139,6 +139,7 @@ function fixture(path?: string) {
     call,
     invoke: b.call,
     live,
+    send: (key: string, e: EngineEvent) => send(key, e),
     start,
     events,
     opens,
@@ -426,4 +427,85 @@ it("確認への答えを渡す前に停止したら、再開まで保留し、�
   t.emit({ ...permission, permission_id: "next" });
   expect(t.detail().request?.state).toBe("pending");
   expect(b.answers).toHaveLength(0);
+});
+
+it("相談だけを止め、受信済みの文に同じ会話の続きを足す", async () => {
+  const b = fixture();
+  const key = { item_id: "itm_D11" };
+  const pin = b.call("add_pin", {
+    artifact_id: "art_D11_1",
+    page: 0,
+    path: "form",
+    fx: 0.1,
+    fy: 0.4,
+    x: 33,
+    y: 72
+  }).pins[0]!;
+  const ask = {
+    ...key,
+    choice,
+    question: "why",
+    attachments: [{ kind: "pin" as const, pin_id: pin.id }],
+    replace_turn_id: null
+  };
+  const { turn } = b.call("ask", ask);
+  const id = { turn_id: turn.id };
+  const answer = () => b.call("get_item", key).ask.turns[0];
+  await b.tick();
+  expect(b.opens[0]).toMatchObject({ purpose: "ask", model: choice.model, permission: "ask", mcp: [] });
+  expect(JSON.stringify(b.prompts[0])).toContain("form");
+  b.send(turn.id, { type: "text", message_id: "a", text: "one" });
+  await b.tick(249);
+  expect(answer()?.answer).toBe("");
+  await b.tick(1);
+  expect(answer()).toMatchObject({ answer: "one", format: "markdown", state: "answering" });
+  b.send(turn.id, { type: "text", message_id: "a", text: " two" });
+  expect(b.call("stop_ask", { ...id, shown_answer: "fake" }).turn.answer).toBe("one two");
+  b.call("resume_ask", id);
+  await b.tick();
+  expect(b.opens[1]?.session_id).toBe("session");
+  b.send(turn.id, { type: "text", message_id: "a", text: " three" });
+  b.send(turn.id, done);
+  expect(b.call("use_as_reply", id)).toMatchObject({ body: "one two three" });
+  b.call("ask", { ...ask, attachments: [], replace_turn_id: turn.id });
+  await b.tick();
+  expect(b.opens[2]?.session_id).toBeNull();
+  expect(answer()?.attachments).toHaveLength(1);
+  b.call("reset_ask", key);
+  b.send(turn.id, done);
+  expect(answer()).toBeUndefined();
+});
+
+it("上限で停止し、予約したときだけ再起動後に一度続ける", async () => {
+  const root = mkdtempSync(join(tmpdir(), "octree-resume-"));
+  const path = join(root, "data.db");
+  try {
+    const b = fixture(path),
+      t = b.start();
+    await b.tick();
+    const reset = 1800000001000;
+    t.emit({ type: "ended", reason: "failed", error: "usage_exhausted", resets_at: reset });
+    expect(t.detail().run?.state).toBe("failed");
+    expect(
+      one(
+        b.db,
+        "SELECT json_extract(payload,'$.resets_at') at FROM run_events WHERE run_id=? AND event_type='ended'",
+        t.id
+      )?.at
+    ).toBe(reset);
+    await b.tick(1001);
+    expect(b.prompts).toHaveLength(1);
+    b.call("resume_run", { ...t.key, resume_at: reset + 200 });
+    expect(t.detail().run?.state).toBe("stopped");
+    await b.close();
+    const reopened = fixture(path);
+    await reopened.tick(1199);
+    expect(reopened.prompts).toHaveLength(0);
+    await reopened.tick(1);
+    await reopened.tick();
+    expect(reopened.prompts).toHaveLength(1);
+    await reopened.close();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -176,6 +176,7 @@ export const AskTurn = z.object({
   answer: z.string(),
   // demo_html はデモの答えだけ。本物のエンジンの答えは markdown で、画面が安全な形に直して出す
   format: z.enum(["markdown", "demo_html"]),
+  failure: z.string().nullish(),
   state: C.AskState,
   engine: C.Engine,
   model: z.string(),

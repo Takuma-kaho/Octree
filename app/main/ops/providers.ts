@@ -1,16 +1,19 @@
 import type { Engine } from "@shared/codes";
 import type { EngineInfo } from "@shared/model/world";
-import { afterTransaction, id, insert, one, run, update, type Db } from "../db";
+import { id, insert, one, run, update, type Db } from "../db";
 import { clientApps, engines } from "../db/world";
 import { fail, required, type Context } from "./context";
 import { services, type Operations } from "./services";
 import { reviewWaiting } from "./outbox";
 
-export function available(db: Db, engine: Engine, checkUsage = true) {
+export function available(db: Db, engine: Engine, checkUsage = true, now = Date.now()) {
   const provider = engines(db).find((a) => a.engine === engine);
   if (!provider?.enabled || !["available", "update_available"].includes(provider.state))
     fail("agent_unavailable", "Choose an available engine.");
-  if (checkUsage && provider.usage.some((u) => u.percent >= 100))
+  if (
+    checkUsage &&
+    provider.usage.some((u) => u.percent >= 100 && (u.resets_at == null || u.resets_at > now))
+  )
     fail("usage_exhausted", "Choose another engine or wait for usage to reset.");
   return provider;
 }
@@ -27,11 +30,7 @@ export const providerOps: Operations<
   "check_engines" | "save_engine" | "update_engine" | "sign_in_engine" | "sign_out_engine"
 > = {
   check_engines({ db, now, events }) {
-    const { checkEngines } = services(db);
-    if (checkEngines) {
-      afterTransaction(db, (committed) => committed && checkEngines());
-      return { engines: engines(db) };
-    }
+    if (services(db).live) return { engines: engines(db) };
     run(db, "UPDATE agents SET checked_at=?", now);
     const list = engines(db);
     events.push({ type: "world.changed", lists: { engines: list } });
@@ -47,6 +46,7 @@ export const providerOps: Operations<
   },
   update_engine(ctx, { engine_id }) {
     const e = engineInfo(ctx, engine_id);
+    if (services(ctx.db).live) return { engine: e };
     if (!e.latest_version) fail("not_found", "Install the engine first.");
     return save(ctx, e, {
       version: e.latest_version,
@@ -56,11 +56,13 @@ export const providerOps: Operations<
   },
   sign_in_engine(ctx, { engine_id }) {
     const e = engineInfo(ctx, engine_id);
+    if (services(ctx.db).live) return { engine: e };
     if (!e.version) fail("not_found", "Install the engine first.");
     return save(ctx, e, { state: e.version === e.latest_version ? "available" : "update_available" });
   },
   sign_out_engine(ctx, { engine_id }) {
     const e = engineInfo(ctx, engine_id);
+    if (services(ctx.db).live) return { engine: e };
     if (!e.version) fail("not_found", "Install the engine first.");
     return save(ctx, e, { state: "signed_out" });
   }

@@ -1,3 +1,4 @@
+import { markdown } from "../shell/markdown";
 // S02 案件の本文の部品：成果物のカードと、右のパネルの中身、やり取りの1通
 // 中身は裏から届いたもの（ItemDetail）。ここは、それを試作品の見た目に並べるだけで、何も持たない
 import type { Artifact, ArtifactContent } from "@shared/model/artifact";
@@ -257,8 +258,11 @@ const agentMark = (m: Message, x: ItemSummary): string =>
   sourceMark(m.engine ?? engineOf(x.source) ?? "claude_code");
 
 // 本文が長いときは3行でたたむ（下がうっすら消える）。押すと全部。文字のボタンは置かない
-function bodyHtml(ps: string[]): string {
-  const h = ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("");
+function report(ps: string[]) {
+  return ps.length ? `<div class="itm-p md-report" translate="no">${markdown(ps.join("\n\n"))}</div>` : "";
+}
+function bodyHtml(ps: string[], isReport: boolean): string {
+  const h = isReport ? report(ps) : ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("");
   if (ps.join("").length < 140) return h;
   return `<div class="itm-bodywrap"><div class="itm-body is-clamp" data-clamp>${h}</div><button type="button" class="itm-bodymore" data-clampbtn aria-label="Show all"><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></button></div>`;
 }
@@ -276,7 +280,7 @@ export function histHtml(d: ItemDetail): string {
         : agentMark(m, d.item);
     const ps = [m.headline, ...paras(m)].filter((p) => p !== null);
     const hide = mid && i > 0 && i < list.length - 1;
-    return `<div class="itm-hrow${me ? " is-you" : ""}" data-hrow${hide ? " hidden" : ""}><button type="button" class="itm-hl" data-hl>${mark}<span class="tx" translate="no">${esc(ps[0] ?? m.comments[0]?.body ?? "")}</span><span class="t">${ago(m.at)}</span></button><div class="itm-hfull" hidden>${ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${commentsHtml(m.comments)}${artsOf(
+    return `<div class="itm-hrow${me ? " is-you" : ""}" data-hrow${hide ? " hidden" : ""}><button type="button" class="itm-hl" data-hl>${mark}<span class="tx" translate="no">${esc(ps[0] ?? m.comments[0]?.body ?? "")}</span><span class="t">${ago(m.at)}</span></button><div class="itm-hfull" hidden>${m.kind === "report" ? report(ps) : ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${commentsHtml(m.comments)}${artsOf(
       d,
       m
     )
@@ -305,5 +309,5 @@ export function turnHtml(m: Message, d: ItemDetail, ctx: ArtContext): string {
     return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:${safeColor(m.author_color)}">${esc(initial(m))}</span><b translate="no">${esc(m.author_name ?? "")}</b><span class="sub">${esc(m.author_address ?? "")}</span><span class="t">${sourceMark(x.source)} ${t}</span></div>${ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${arts}</div>`;
   // 答えを待って止まっているのは、許可を聞いているときだけ
   const paused = d.request && d.request.kind !== "question" && m === current(d).at(-1);
-  return `<div class="itm-turn${m.failed ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${agentMark(m, x)}</span><b>${esc(engineName(m.engine ?? engineOf(x.source) ?? "claude_code"))}</b>${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}<span class="t">${t}</span></div>${m.headline ? `<p class="itm-q" translate="no">${esc(m.headline)}</p>` : ""}${bodyHtml(ps)}${arts}${paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}</div>`;
+  return `<div class="itm-turn${m.failed ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${agentMark(m, x)}</span><b>${esc(engineName(m.engine ?? engineOf(x.source) ?? "claude_code"))}</b>${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}<span class="t">${t}</span></div>${m.headline ? `<p class="itm-q" translate="no">${esc(m.headline)}</p>` : ""}${bodyHtml(ps, m.kind === "report")}${arts}${paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}</div>`;
 }

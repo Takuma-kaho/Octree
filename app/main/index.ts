@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, session } from "electron";
+import { secretFiles } from "./engines/mcp-config";
+import { safeStorage, app, BrowserWindow, dialog, ipcMain, session } from "electron";
 import { join } from "node:path";
 import type { OctreeEvent } from "@shared/events";
 import { IPC_CALL, IPC_EVENT } from "@shared/ipc";
@@ -66,7 +67,9 @@ if (!app.requestSingleInstanceLock()) {
         ),
         emit
       };
-      backend = live ? await openLive(options, dataPath()) : createBackend({ ...options, mode: "demo" });
+      backend = live
+        ? await openLive(options, dataPath(), undefined, undefined, secretFiles(dataPath(), safeStorage))
+        : createBackend({ ...options, mode: "demo" });
     } catch {
       // 例外には個人のパスが含まれ得る。窓がなくても終了して次回の起動を妨げない。
       dialog.showErrorBox(
@@ -103,10 +106,12 @@ if (!app.requestSingleInstanceLock()) {
     app.on("will-quit", (event) => {
       if (closing) return;
       closing = true;
-      event.preventDefault();
       clearInterval(timer);
       ipcMain.removeHandler(IPC_CALL);
-      void Promise.resolve(backend.close()).finally(() => app.quit());
+      if (!live) return backend.close();
+
+      event.preventDefault();
+      void Promise.resolve(backend.close()).finally(() => setImmediate(() => app.quit()));
     });
     win = createWindow(emit);
     app.on("activate", () => {

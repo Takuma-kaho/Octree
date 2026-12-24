@@ -102,6 +102,7 @@ export interface EnginePort {
   cancel(runId: string, now: number): void;
   resume(runId: string, now: number): void;
   ask(item: string, turn: AskTurn, choice: ModelChoice, now: number): void;
+  stopAsk?(key: string): string;
   stream(ctx: Context): void;
 }
 export function setDoing({ db, events }: Context, runId: string, item_id: string, doing: Doing | null) {

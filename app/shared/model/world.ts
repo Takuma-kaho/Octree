@@ -63,7 +63,9 @@ export const EngineInfo = z.object({
   default_permission: C.Permission,
   models: z.array(z.object({ name: z.string(), label: z.string(), hidden: z.boolean() })),
   efforts: z.array(C.Effort),
-  usage: z.array(z.object({ window: z.string(), percent: z.number(), resets: z.string() })),
+  usage: z.array(
+    z.object({ window: z.string(), percent: z.number(), resets: z.string(), resets_at: z.number().nullish() })
+  ),
   install_command: z.string().nullable(),
   checked_at: Time.nullable()
 });
