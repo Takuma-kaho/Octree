@@ -1,0 +1,185 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { afterEach, expect, it } from "vitest";
+import { github } from "../../app/main/connectors/github";
+import type { Outgoing } from "../../app/main/connectors/types";
+import { ArtifactContent } from "../../app/shared/model/artifact";
+
+const server = createServer();
+afterEach(() => {
+  server.closeAllConnections();
+  server.close();
+  server.removeAllListeners("request");
+});
+async function mock(reply: (url: URL, req: IncomingMessage, res: ServerResponse, body: string) => unknown) {
+  server.on("request", (req, res) => {
+    let body = "";
+    req
+      .setEncoding("utf8")
+      .on("data", (chunk: string) => {
+        body += chunk;
+      })
+      .on("end", () => {
+        const result = reply(new URL(req.url ?? "/", "http://localhost"), req, res, body);
+        res.end(JSON.stringify(result));
+      });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  if (!addr || typeof addr === "string") throw Error();
+  return github("http://127.0.0.1:" + addr.port);
+}
+const a = { account: "me", credential: { token: "fake" } };
+const out: Outgoing = {
+  kind: "comment",
+  action: null,
+  key: "abc",
+  thread: "org/repo#5",
+  to: [],
+  cc: [],
+  meta: {},
+  subject: null,
+  body: "ok",
+  files: []
+};
+const repository = { full_name: "org/repo" };
+const updated_at = "2026-01-02T00:00:00Z";
+const pr = {
+  id: 10,
+  user: { login: "you", type: "User" },
+  title: "patch",
+  body: "text",
+  created_at: updated_at,
+  head: { ref: "topic" },
+  base: { ref: "main" },
+  additions: 2,
+  deletions: 1,
+  state: "open"
+};
+it("polls conditionally, filters CI and parses just the first hunk", async () => {
+  let conditional = "";
+  const api = await mock(({ pathname }, req, res) => {
+    switch (pathname) {
+      case "/user":
+        return { login: "me" };
+      case "/user/repos":
+        return [repository];
+      case "/notifications": {
+        res.setHeader("X-Poll-Interval", "90");
+        res.setHeader("Last-Modified", new Date(updated_at).toUTCString());
+        conditional = req.headers["if-modified-since"] ?? "";
+        if (conditional) {
+          res.statusCode = 304;
+          return;
+        }
+        return [
+          {
+            id: "1",
+            reason: "review_requested",
+            repository,
+            updated_at,
+            subject: {
+              type: "PullRequest",
+              url: "https://api.github.com/repos/org/repo/pulls/5",
+              title: "patch"
+            }
+          },
+          ...["failed", "passed"].map((title, i) => ({
+            id: String(i + 2),
+            repository,
+            updated_at,
+            reason: "ci_activity",
+            subject: { type: "CheckSuite", title, url: null }
+          }))
+        ];
+      }
+      case "/repos/org/repo/pulls/5":
+        return pr;
+      case "/repos/org/repo/pulls/5/files":
+        return [
+          { filename: "file", additions: 2, deletions: 1, patch: "@@ -1 +1 @@ fn\n-a\n+b\n@@ -7 +7 @@\n+c" },
+          { filename: "bin", additions: 0, deletions: 0 }
+        ];
+      default:
+        return [];
+    }
+  });
+  expect((await api.connect(a.credential)).scopes[0]?.id).toBe("org/repo");
+  const request = { feed: "mine" as const, open: [], cursor: null, since: 0, scopes: null };
+  const r = await api.fetch(a, request);
+  expect(r.wait).toBe(90000);
+  expect(r.items.map((i) => i.id)).toEqual(["org/repo#5", "org/repo@2"]);
+  expect(r.items[1]).toMatchObject({ reply: null, automatic: false, kind: "ci" });
+  expect(ArtifactContent.parse(r.items[0]?.change)).toMatchObject({
+    files: [{ hunk: { more: 1, context: "fn" } }, { hunk: null }]
+  });
+  expect((await api.fetch(a, { ...request, cursor: r.cursor })).items).toEqual([]);
+  expect(conditional).toBe(new Date(updated_at).toUTCString());
+});
+it("checks existing comments, approval and merge state", async () => {
+  const posted: string[] = [];
+  const api = await mock(({ pathname }, req, _res, body) => {
+    if (req.method !== "GET") {
+      posted.push(body);
+      return { id: 5, merged: true, sha: "commit" };
+    }
+    if (pathname.endsWith("/comments"))
+      return [{ id: 5, user: { login: "me" }, body: "ok\n\n<!-- octree:abc -->" }];
+    if (pathname.endsWith("/reviews")) return [{ id: 5, user: { login: "me" }, state: "APPROVED" }];
+    if (pathname.endsWith("/5")) return { ...pr, merged: true };
+    return { allow_squash_merge: true };
+  });
+  for (const msg of [out, { ...out, action: "approve" as const }, { ...out, kind: "merge" as const }]) {
+    expect(await api.lookup(a, msg)).toBeTruthy();
+    await api.send(a, msg);
+  }
+  expect(posted.map((x) => JSON.parse(x) as unknown)).toEqual([
+    { body: "ok\n\n<!-- octree:abc -->" },
+    { event: "APPROVE", body: "ok" },
+    { merge_method: "squash" }
+  ]);
+});
+it("does not follow redirects or expose errors", async () => {
+  let calls = 0;
+  const api = await mock((_url, _req, res) => {
+    calls++;
+    res.writeHead(calls === 1 ? 302 : calls === 2 ? 403 : 401, {
+      Location: "/other",
+      "X-RateLimit-Remaining": "0",
+      "X-RateLimit-Reset": "1900000000"
+    });
+    return { message: "private" };
+  });
+  await expect(api.connect(a.credential)).rejects.toMatchObject({ code: "not_connected" });
+  expect(calls).toBe(1);
+  await expect(api.connect(a.credential)).rejects.toMatchObject({
+    code: "rate_limited",
+    until: 1900000000000
+  });
+  await expect(api.connect(a.credential)).rejects.toMatchObject({ code: "auth_expired" });
+});
+it("closes reviewed requests, merged PRs and issues answered outside Octree", async () => {
+  const api = await mock(({ pathname }) => {
+    if (pathname === "/notifications")
+      return [
+        {
+          id: "42",
+          repository,
+          reason: "review_requested",
+          updated_at,
+          subject: { type: "PullRequest", url: "https://api.github.com/repos/org/repo/pulls/5" }
+        }
+      ];
+    if (pathname.endsWith("/5/reviews"))
+      return [{ id: 3, user: { login: "me" }, state: "APPROVED", submitted_at: updated_at }];
+    if (pathname.endsWith("/5")) return pr;
+    if (pathname.endsWith("/6")) return { ...pr, pull_request: {}, merged: true };
+    if (pathname.endsWith("/7")) return pr;
+    if (pathname.endsWith("/7/comments"))
+      return [{ id: 4, user: { login: "me" }, body: "ok", created_at: updated_at }];
+    return [];
+  });
+  const open = ["org/repo#5", "org/repo#6", "org/repo#7"];
+  const r = await api.fetch(a, { feed: "mine", cursor: null, since: 0, scopes: null, open });
+  expect(r.items).toEqual([]);
+  expect(r.closed).toEqual(open);
+});
