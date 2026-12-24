@@ -15,12 +15,35 @@ function friday(now: number) {
   return next.getTime();
 }
 
-export function seed(db: Db, now: number, language: Language) {
+export function seed(db: Db, now: number, language: Language, requested?: "live" | "demo") {
   const ago = (minutes: number) => now - minutes * 60000;
   const populate = () => {
+    const saved = one(db, "SELECT mode FROM database_mode")?.mode;
+    if (saved && requested && saved !== requested)
+      throw Error("本物と見本には別のデータフォルダを指定してください");
+    const mode = saved ?? requested ?? "demo";
+    if (!saved) insert(db, "database_mode", { singleton: 1, mode });
     if (one(db, "SELECT 1 FROM settings UNION ALL SELECT 1 FROM items LIMIT 1")) return;
     // ほかの設定は、変えたものだけを残す（はじめの値は getSettings が補う）
     changeSettings(db, { language }, now);
+    if (mode === "live") {
+      // checked_at が空ならまだ調べていない。調査前には起動できない。
+      for (const [id, engine] of [
+        ["agt_01", "claude_code"],
+        ["agt_02", "codex"]
+      ])
+        insert(db, "agents", {
+          id,
+          engine,
+          state: "not_installed",
+          enabled: true,
+          models: [],
+          hidden_models: [],
+          efforts: [],
+          usage: []
+        });
+      return;
+    }
     for (const { folders, ...p } of projects) {
       insert(db, "projects", p);
       folders.forEach((path, seq) =>

@@ -7,6 +7,7 @@ import type { OctreeEvent } from "@shared/events";
 import type { OpReply, OpName } from "@shared/ops";
 import { all, update, type Db } from "../db";
 import type { Identity } from "../db/access";
+import { liveDialogs } from "../git/dialogs";
 import { demoDialogs, Storage, type Dialogs } from "../files/storage";
 import { install, type Operations } from "./services";
 import { handlers as inbox } from "./items";
@@ -36,10 +37,15 @@ export interface RuntimeOptions {
   engine?: EnginePort;
   random?: () => number;
   version?: string;
+  mode?: "live" | "demo";
+  developerDir?: string;
   dialogs?: Partial<Dialogs>;
   schedule?: (tick: () => void) => () => void;
 }
-export type ImmediateOp = Exclude<OpName, "export_data" | "choose_folder">;
+export type ImmediateOp = Exclude<
+  OpName,
+  "export_data" | "choose_folder" | "create_folder" | "list_repos" | "clone_repo"
+>;
 interface Core {
   db: Db;
   call(this: void, name: ImmediateOp, raw: unknown, identity?: Identity, opId?: string): OpReply;
@@ -69,7 +75,9 @@ export function register(
     storage,
     language: options.language ?? "en",
     engine: options.engine ?? demoEngine(core.db, options.random, clock()),
-    dialogs: { ...demoDialogs, ...options.dialogs },
+    live: options.mode === "live",
+    developerDir: options.developerDir ?? "~/Developer",
+    dialogs: { ...demoDialogs, ...(options.mode === "live" ? liveDialogs : {}), ...options.dialogs },
     version: options.version ?? "0.1.0"
   });
   let checkAt = 0;

@@ -349,7 +349,7 @@ export const worldOps = {
     output: z.object({ path: z.string() }),
     callers: HUMAN,
     effect: "root",
-    errors: ["invalid_request"]
+    errors: ["invalid_request", "not_connected", "timeout", "duplicate", "busy"]
   }),
   list_repos: defineOp({
     about: "List the GitHub repositories the user can copy to this computer, most recently updated first.",
@@ -357,7 +357,7 @@ export const worldOps = {
     output: z.object({ repos: z.array(Repo) }),
     callers: HUMAN,
     effect: "read",
-    errors: ["not_connected", "auth_expired", "timeout"]
+    errors: ["not_connected", "auth_expired", "timeout", "rate_limited", "too_large", "duplicate"]
   }),
   clone_repo: defineOp({
     about: "Copy a Git repository to a new folder on this computer.",
@@ -366,6 +366,15 @@ export const worldOps = {
     output: z.object({ path: z.string(), name: z.string() }),
     callers: HUMAN,
     effect: "root",
-    errors: ["invalid_request", "not_connected", "timeout"]
+    errors: [
+      "invalid_request",
+      "not_connected",
+      "auth_expired",
+      "not_found",
+      "timeout",
+      "duplicate",
+      "busy",
+      "rate_limited"
+    ]
   })
 };
