@@ -18,7 +18,9 @@ export function toolSnapshot(update: ToolCallUpdate, previous?: ToolCall): ToolC
   for (const location of update.locations ?? []) paths.add(location.path);
   for (const diff of diffs) paths.add(diff.path);
   if (typeof input.file_path === "string") paths.add(input.file_path);
-  const line = typeof input.command === "string" ? input.command : previous?.command?.line;
+  // Codex は、シェルで包んだ形で渡してくる。見せるのも、同じ範囲かを比べるのも、中身のほう
+  const given = typeof input.command === "string" ? input.command : previous?.command?.line;
+  const line = /^\/bin\/(?:ba|z)?sh -l?c '([^']*)'$/.exec(given ?? "")?.[1] ?? given;
   const exit = output.exit_code ?? output.exitCode ?? fields(update._meta?.terminal_exit).exit_code;
   // 動いているあいだの content は、出力ではなく道具の説明のことがある
   const text =
