@@ -102,14 +102,33 @@ export function createBackend(options: Options = {}) {
   const db = openDatabase(options.path);
   const status = options.live && createStatus(db, options.live.host, clock, emit);
   let nextReleaseCheck = clock() + 86400000;
-  const sender = options.sender ?? fakeSender(db);
+  const demo = fakeSender(db);
+  const pending = new Set<Promise<void>>();
   try {
     const now = clock();
     seed(db, now, options.language ?? "en", options.mode ?? "demo");
     recoverFolders(db, options.mode === "live");
     restartGrace(db, now);
     refreshTimeZone(db, now);
-    return register({ db, call, tick, close: () => db.close() }, options);
+    return register(
+      {
+        db,
+        call,
+        tick,
+        drain: async () => {
+          if (!pending.size) return;
+          let timer: ReturnType<typeof setTimeout>;
+          await Promise.race([
+            Promise.allSettled([...pending]),
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, 8000);
+            })
+          ]).finally(() => clearTimeout(timer));
+        },
+        close: () => db.close()
+      },
+      options
+    );
   } catch (error) {
     db.close();
     throw error;
@@ -251,22 +270,29 @@ export function createBackend(options: Options = {}) {
     }
     for (let i = 0; i < 50; i++) {
       const events: OctreeEvent[] = [];
-      if (
-        !processOne(
-          {
-            db,
-            events,
-            opId: id("op"),
-            now: clock(),
-            review,
-            caller: { actor: "system" },
-            route: { result: "allow" }
-          },
-          sender
-        )
-      )
-        break;
-      publish(events, emit);
+      const processed = processOne(
+        {
+          db,
+          events,
+          opId: id("op"),
+          now: clock(),
+          review,
+          caller: { actor: "system" },
+          route: { result: "allow" }
+        },
+        options.sender ?? services(db).hub?.sender ?? demo,
+        clock
+      );
+      if (!processed) break;
+      if (processed instanceof Promise) {
+        const job = processed
+          .then(
+            () => publish(events, emit),
+            () => {}
+          )
+          .finally(() => pending.delete(job));
+        pending.add(job);
+      } else publish(events, emit);
     }
   }
 }

@@ -157,6 +157,11 @@ export const connectionOps: Operations<
     const { hub, secrets } = services(ctx.db);
     if (hub) {
       hub.detach(connector_id);
+      run(
+        ctx.db,
+        `UPDATE effect_outbox SET payload=json_set(payload,'$.stopped',1) WHERE kind='send_outbound' AND json_extract(payload,'$.outbound_id') IN (SELECT id FROM outbound WHERE state='sending' AND connector_id=?)`,
+        connector_id
+      );
       const ref = one(ctx.db, "SELECT secret_ref FROM connectors WHERE id=?", connector_id)?.secret_ref;
       if (typeof ref === "string") forget(ctx.db, secrets, ref);
     }

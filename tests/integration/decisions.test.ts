@@ -11,7 +11,7 @@ it("本人の送信を取り消しても後からAIが変えた優先度は残�
   const { call, invoke, advance, db } = fixture();
   const sent = call("decide", draft);
   expect(invoke("set_priority", { item_id, priority: "urgent" }, agent).ok).toBe(true);
-  advance(3999);
+  advance(9999);
   expect(call("undo", { undo_id: sent.undo!.id }).item).toMatchObject({
     state: "needs_decision",
     priority: "urgent",
@@ -26,7 +26,7 @@ it("優先度を変えた後も任せた送信を30秒以内に取り消せる",
   const { call, advance, db } = fixture();
   call("set_policy", { connector_id: "con_01", target: "佐藤 美咲", kind: "send_reply", level: "grace" });
   call("decide", draft);
-  advance(6000);
+  advance(12000);
   const send = call("get_overview", {}).waiting_sends[0]!;
   call("set_priority", { item_id: send.item_id, priority: "low" });
   advance(29999);
@@ -48,7 +48,7 @@ it("優先度だけを取り消し、後で決めた送信は予定どおり行�
     priority: before.priority,
     priority_source: before.priority_source
   });
-  advance(4000);
+  advance(10000);
   expect(one(db, "SELECT state FROM outbound WHERE item_id=?", item_id)?.state).toBe("sent");
 });
 

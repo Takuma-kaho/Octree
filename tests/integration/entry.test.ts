@@ -94,18 +94,18 @@ it("設定、移動、既読、検索、詳細、一覧、接続のお知らせ"
   expect(call("list_items", { ...page, cursor: first.next_cursor }).items).toHaveLength(4);
   expect(events.some((e) => e.type === "settings.changed")).toBe(true);
 });
-it("判断・変更の取り消しで4秒以内だけ元の値と経緯を復元する", () => {
+it("送信の取り消しで10秒以内だけ元の値と経緯を復元する", () => {
   const { call, invoke, advance } = fixture();
   const before = call("get_item", { item_id });
   const sent = call("decide", draft);
   expect(call("get_item", { item_id }).sending?.streak).toBe(6);
-  advance(3999);
+  advance(9999);
   call("undo", { undo_id: sent.undo!.id });
   expect(call("get_item", { item_id })).toEqual(before);
   const edited = call("decide", { ...draft, draft_body: "修正しました" });
   expect(call("get_item", { item_id }).sending?.streak).toBe(0);
   expect(call("search", { query: "修正しました" }).items[0]?.item.id).toBe(item_id);
-  advance(4000);
+  advance(10000);
   expect(invoke("undo", { undo_id: edited.undo!.id })).toMatchObject({
     ok: false,
     error: { code: "timeout" }

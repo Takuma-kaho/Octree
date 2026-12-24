@@ -306,7 +306,7 @@ it("失敗した依頼に続く別の依頼と外部送信を止めない", asyn
     good = b.start(),
     missing = b.start({ project_id: "prj_03" });
   b.call("decide", { item_id: "itm_D04", option_id: "opt_D04_1", draft_body: null });
-  await b.tick(4000);
+  await b.tick(10000);
   for (const t of [bad, missing]) {
     expect(t.detail().run?.state).toBe("failed");
     expect(t.detail().artifacts.at(-1)?.content.kind).toBe("error");

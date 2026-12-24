@@ -1,3 +1,5 @@
+import { liveSender } from "./sender";
+import type { Sender } from "../ops/outbox";
 import { CONNECT_FIELDS, CONNECT_METHOD, SEND_UNDO_MS } from "@shared/model/connect";
 import { Feed } from "@shared/codes";
 import { afterTransaction, all, id, one, run, transaction, update } from "../db";
@@ -25,6 +27,7 @@ export interface Prepared {
   login?: { state: "signed_in" | "waiting" | "unavailable"; code: string | null; url: string | null };
 }
 export interface Hub {
+  sender: Sender;
   // 待たなくてよい操作なら undefined
   prepare(name: OpName, input: Record<string, unknown>): Promise<Prepared> | undefined;
   refresh(key: string): void;
@@ -149,7 +152,12 @@ export function createHub(options: {
         valid();
         for (const remote of page.closed)
           write((ctx) =>
-            resolved(ctx, key, remote, !page.items.some((x) => x.id === remote && x.messages.at(-1)?.mine))
+            resolved(
+              ctx,
+              key,
+              remote,
+              service === "gmail" && !page.items.some((x) => x.id === remote && x.messages.at(-1)?.mine)
+            )
           );
         if (page.more && page.cursor === cursor) fail("busy");
         cursor = page.cursor;
@@ -211,7 +219,8 @@ export function createHub(options: {
     archiving.add(item);
     try {
       const { auth } = account(db, key);
-      await required(outside.connectors.gmail.archive)(auth, remote, value);
+      if (!outside.connectors.gmail.archive) fail("not_connected");
+      await outside.connectors.gmail.archive(auth, remote, value);
       if (current(key, version))
         run(
           db,
@@ -221,7 +230,8 @@ export function createHub(options: {
           item
         );
     } catch (error) {
-      if (!current(key, version)) return;
+      if (!current(key, version) || !one(db, "SELECT 1 FROM items WHERE id=? AND deleted_at IS NULL", item))
+        return;
       if (error instanceof Failure && error.code === "auth_expired") write((ctx) => expired(ctx, key));
       else
         run(
@@ -283,7 +293,7 @@ export function createHub(options: {
     const before = generation,
       key = String(input.connector_id),
       version = versions.get(key);
-    let result: Prepared = {};
+    const result: Prepared = {};
     try {
       if (name === "start_github_login") result.login = await outside.login.start();
       if (name === "check_connector") await check(key);
@@ -318,9 +328,10 @@ export function createHub(options: {
   }
   function shutdown() {
     stopLogin();
-    return Promise.allSettled(Object.values(outside.connectors).map((c) => c.close?.()));
+    return Promise.allSettled(Object.values(outside.connectors).map((c) => c.close?.() ?? Promise.resolve()));
   }
   return {
+    sender: liveSender(db, outside),
     prepare: (name, input) =>
       ["connect", "reconnect", "check_connector", "start_github_login"].includes(name)
         ? prepare(name, input)

@@ -70,6 +70,7 @@ interface Core {
     opId?: string
   ): OpReply | Promise<OpReply>;
   tick: () => void;
+  drain: () => Promise<void>;
   close: () => void | Promise<void>;
 }
 export function register(
@@ -156,7 +157,9 @@ export function register(
         storage.close();
       };
       if (live)
-        return Promise.allSettled([hub?.close()])
+        return core
+          .drain()
+          .then(() => hub?.close())
           .then(() => live.close())
           .finally(finish);
       finish();

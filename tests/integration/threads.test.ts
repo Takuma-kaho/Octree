@@ -259,7 +259,7 @@ it("似たものが届いたときのデモは条件に合った作業だけを�
   });
   call("set_policy", { connector_id: "con_01", target: "佐藤 美咲", kind: "send_reply", level: "grace" });
   call("decide", { item_id: "itm_D04", option_id: "opt_D04_1", draft_body: null });
-  advance(4000);
+  advance(10000);
   advance(2000);
   advance(1000);
   expect(one(db, "SELECT count(*) n FROM items WHERE automation_id=?", automation.id)?.n).toBe(1);

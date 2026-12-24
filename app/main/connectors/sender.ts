@@ -1,0 +1,94 @@
+import { z } from "zod";
+import { Attachment } from "@shared/model/item";
+import { one, json, run, type Db, type Row } from "../db";
+import { conversation } from "../db/conversations";
+import { readAttachment, imageType } from "../files/storage";
+import { replyViews } from "../ops/attachments";
+import { fail, required } from "../ops/context";
+import type { Sender } from "../ops/outbox";
+import { services } from "../ops/services";
+import { account } from "./accounts";
+import type { Outside, Outgoing } from "./types";
+
+const person = z.object({ name: z.string(), address: z.string() });
+const target = z.object({
+  thread: z.string().nullable(),
+  subject: z.string().nullable(),
+  to: person.array(),
+  cc: person.array(),
+  meta: z.record(z.string(), z.string())
+});
+export function destination(db: Db, item: string, key: string) {
+  const talk = conversation(db, item);
+  if (!talk || talk.connector_id !== key) return null;
+  return {
+    thread: talk.external_id,
+    subject: talk.subject,
+    to: talk.reply?.to ?? [],
+    cc: talk.reply?.cc.filter((p) => !talk.cc_off.includes(p.address)) ?? [],
+    meta: talk.reply?.meta ?? {}
+  };
+}
+export function sameTarget(db: Db, send: Row) {
+  const old = target.safeParse(json(send.destination));
+  const current = destination(db, String(send.item_id), String(send.connector_id));
+  if (!old.success || !current) return false;
+  const addresses = (t: z.infer<typeof target>) =>
+    JSON.stringify([t.thread, t.to.map((p) => p.address), t.cc.map((p) => p.address)]);
+  return addresses(old.data) === addresses(current);
+}
+const payload = z.object({
+  body: z.string(),
+  option_id: z.string().optional(),
+  attachments: Attachment.array().default([])
+});
+export function liveSender(db: Db, outside: Outside): Sender {
+  function deliver(key: string, method: "lookup" | "send") {
+    const send = required(one(db, "SELECT * FROM outbound WHERE idempotency_key=? AND state='sending'", key));
+    const { service, auth } = account(db, String(send.connector_id));
+    const data = payload.parse(json(send.payload));
+    const action = data.option_id
+      ? one(db, "SELECT action FROM options WHERE id=?", data.option_id)?.action
+      : null;
+    const item = String(send.item_id);
+    const views = replyViews(db, item, data.attachments);
+    if (views.length !== data.attachments.length) fail("send_failed");
+    const out: Outgoing = {
+      key,
+      ...target.parse(json(send.destination)),
+      kind: z.enum(["send_reply", "post", "comment", "merge"]).parse(send.kind),
+      action: action === "approve" ? "approve" : null,
+      body: data.body,
+      files: views.map((v) => {
+        if (!v.src?.startsWith("file:")) fail("send_failed");
+        const data = readAttachment(services(db).storage.root, v.src.slice(5));
+        const image = imageType(data);
+        return { name: v.name, data, mime: image ? "image/" + image : "application/octet-stream" };
+      })
+    };
+    return outside.connectors[service][method](auth, out);
+  }
+  return { lookup: (key) => deliver(key, "lookup"), send: (d) => deliver(d.idempotency_key, "send") };
+}
+
+export function recordSent(db: Db, send: Row, external: string, now: number) {
+  if (send.kind !== "send_reply" && send.kind !== "comment") return;
+  const item = String(send.item_id),
+    data = payload.parse(json(send.payload));
+  run(db, "DELETE FROM messages WHERE item_id=? AND kind='draft'", item);
+  if (!data.body && !data.attachments.length) return;
+  const attachments = replyViews(db, item, data.attachments);
+  run(
+    db,
+    `INSERT INTO messages(id,item_id,seq,external_id,author_kind,kind,body,at,failed,trust,attachments)
+ SELECT ?,?,coalesce(max(seq),0)+1,?,'user','message',?,?,0,'external_untrusted',? FROM messages WHERE item_id=?
+ ON CONFLICT(item_id,external_id) WHERE external_id IS NOT NULL DO NOTHING`,
+    "msg_" + String(send.id),
+    item,
+    external,
+    data.body,
+    now,
+    JSON.stringify(attachments),
+    item
+  );
+}

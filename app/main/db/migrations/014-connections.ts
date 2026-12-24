@@ -1,5 +1,6 @@
 // 本物のつながる先。1つの会話が1つの案件で、返すときに要るものと、よそでの様子を持つ。
 export const connections = `
+ALTER TABLE outbound ADD COLUMN destination TEXT CHECK(destination IS NULL OR json_valid(destination));
 ALTER TABLE sync_state ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE sync_state ADD COLUMN wait_until INTEGER;
 ALTER TABLE connectors ADD COLUMN archive_since INTEGER;

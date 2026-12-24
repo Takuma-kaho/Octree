@@ -1,3 +1,5 @@
+import { SEND_UNDO_MS } from "@shared/model/connect";
+import { destination } from "../connectors/sender";
 import { Priority } from "@shared/codes";
 import { replaceFolder } from "./projects";
 import { getSettings } from "../db/settings";
@@ -343,7 +345,11 @@ function send(
     body: p.body ?? "",
     attachments: op.name === "reply" ? op.input.attachments : []
   };
+  const target = services(db).hub ? destination(db, item.id, account) : null;
+  if (services(db).hub && (!target || (p.external === "send_reply" && !target.to.length)))
+    fail("invalid_request");
   insert(db, "outbound", {
+    destination: target,
     id: key,
     item_id: item.id,
     decision_id: decisionId,
@@ -359,11 +365,13 @@ function send(
     idempotency_key: id("send")
   });
   enqueue(db, opId, now, "send_outbound", { outbound_id: key }, until, runId);
-  if (route.result === "grace")
+  if (route.result === "grace") {
+    const waiting = required(waitingSends(db).find((s) => s.outbound_id === key));
     ctx.events.push({
       type: "send.waiting",
-      send: required(waitingSends(db).find((s) => s.outbound_id === key))
+      send: services(db).hub ? { ...waiting, to: "", body: "" } : waiting
     });
+  }
   if (
     draft &&
     p.external === "send_reply" &&
@@ -378,12 +386,13 @@ function send(
     )?.original_body;
     recordSend(ctx, item, prev, !!original && p.body === original);
     if (
+      !services(db).live &&
       item.source === "gmail" &&
       item.sender &&
       sendingChoice(db, account, item.sender).level !== "human_first" &&
       !one(db, "SELECT 1 FROM effect_outbox WHERE kind='demo_arrival' AND status!='cancelled'")
     ) {
-      enqueue(db, opId, now, "demo_arrival", { item_id: item.id, outbound_id: key }, now + 6000);
+      enqueue(db, opId, now, "demo_arrival", { item_id: item.id, outbound_id: key }, until + 2000);
     }
   }
 }
@@ -432,7 +441,15 @@ export function decide(ctx: Context, op: Input) {
     }
   }
   const delegated = route.result === "grace" || route.result === "direct";
-  const until = now + (delegated ? (route.result === "grace" ? 30000 : 0) : 4000);
+  const until =
+    now +
+    (delegated
+      ? route.result === "grace"
+        ? 30000
+        : 0
+      : p.external && caller.actor === "user"
+        ? SEND_UNDO_MS
+        : 4000);
   const key = id("dec");
   const previous: Change = {
     item: {
