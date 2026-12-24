@@ -61,23 +61,24 @@ export function permitted(db: Db, p: Task, choice: ModelChoice) {
       "allow"
   );
 }
-export function servers(db: Db) {
+export function servers(db: Db, gatewayUrl: string, token?: string) {
   const entries: McpEntry[] = [];
   for (const row of all(
     db,
-    "SELECT * FROM mcp_servers WHERE enabled AND state!='off' AND found_in IS NULL AND lower(name)!='octree'"
+    "SELECT * FROM mcp_servers WHERE enabled AND state IN ('local','signed_in') AND found_in IS NULL AND lower(name)!='octree'"
   )) {
     const name = String(row.name);
     if (row.local) {
       const command = z.array(z.string()).nonempty().safeParse(json(row.command));
       if (command.success) entries.push({ name, command: command.data });
     } else if (row.url) {
-      const token = row.secret_ref ? required(services(db).secrets).get(String(row.secret_ref)) : null;
-      entries.push({
-        name,
-        url: String(row.url),
-        ...(token ? { headers: { Authorization: "Bearer " + token } } : {})
-      });
+      if (!row.auth && !row.secret_ref) entries.push({ name, url: String(row.url) });
+      else
+        entries.push({
+          name,
+          url: new URL("/servers/" + encodeURIComponent(String(row.id)), gatewayUrl).href,
+          ...(token ? { headers: { Authorization: "Bearer " + token } } : {})
+        });
     }
   }
   return entries;

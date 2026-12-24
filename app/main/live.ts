@@ -51,6 +51,7 @@ export async function openLive(
       ...(services(backend.db).servers?.routes ?? [])
     ]
   });
+  services(backend.db).servers?.check();
   const check = async () => {
     await backend.call("check_engines", {});
   };

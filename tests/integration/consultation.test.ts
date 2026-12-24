@@ -124,7 +124,7 @@ it("公式コマンドを待つ間は書き込みを閉じ、再調査し、配�
   });
   expect(readFileSync(join(root, "calls"), "utf8")).toMatch(/auth login[\s\S]*update[\s\S]*logout/);
 });
-it("コマンドを引数に分け、鍵はファイルにだけ保管し、宛先が変われば外す", () => {
+it("コマンドを引数に分け、鍵はファイルにだけ保管し、宛先が変われば外す", async () => {
   const { b, root } = setup();
   const local = {
     id: null,
@@ -134,9 +134,12 @@ it("コマンドを引数に分け、鍵はファイルにだけ保管し、宛�
     name: "tools",
     secret: null
   };
-  expect(b.call("save_mcp", local).ok).toBe(true);
-  expect(servers(b.db)).toContainEqual({ name: "tools", command: ["tool", "two words", "a;b", ""] });
-  expect(b.call("save_mcp", { ...local, name: "bad", address: 'tool "' }).ok).toBe(false);
+  expect((await b.call("save_mcp", local)).ok).toBe(true);
+  expect(servers(b.db, "http://127.0.0.1:7425/mcp", "work")).toContainEqual({
+    name: "tools",
+    command: ["tool", "two words", "a;b", ""]
+  });
+  expect((await b.call("save_mcp", { ...local, name: "bad", address: 'tool "' })).ok).toBe(false);
   const remote = {
     ...local,
     local: false,
@@ -144,17 +147,23 @@ it("コマンドを引数に分け、鍵はファイルにだけ保管し、宛�
     address: "https://example.org/mcp",
     secret: "must-not-leak"
   };
-  expect(b.call("save_mcp", remote, undefined, "save_key").ok).toBe(true);
-  expect(servers(b.db)).toContainEqual({
+  const mock = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(() => Promise.resolve(Response.json({ jsonrpc: "2.0", id: 1, result: {} })));
+  onTestFinished(() => {
+    mock.mockRestore();
+  });
+  expect((await b.call("save_mcp", remote, undefined, "save_key")).ok).toBe(true);
+  const id = one(b.db, "SELECT id FROM mcp_servers WHERE name='remote'")?.id;
+  expect(servers(b.db, "http://127.0.0.1:7425/mcp", "work")).toContainEqual({
     name: "remote",
-    url: remote.address,
-    headers: { Authorization: "Bearer must-not-leak" }
+    url: "http://127.0.0.1:7425/servers/" + String(id),
+    headers: { Authorization: "Bearer work" }
   });
   for (const table of ["op_receipts", "logs", "mcp_servers"])
     expect(JSON.stringify(all(b.db, "SELECT * FROM " + table))).not.toContain(remote.secret);
   const dir = join(root, "secrets");
   expect(readFileSync(join(dir, readdirSync(dir)[0]!)).toString()).not.toContain(remote.secret);
-  const id = one(b.db, "SELECT id FROM mcp_servers WHERE name='remote'")?.id;
-  b.call("save_mcp", { ...remote, id, address: "https://new.org", secret: null });
+  await b.call("save_mcp", { ...remote, id, address: "https://new.org", secret: null });
   expect(readdirSync(dir)).toHaveLength(0);
 });
