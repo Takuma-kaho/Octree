@@ -47,8 +47,11 @@ function fresh(db: Db, item: string, m: IncomingMessage) {
 function pending(db: Db, item: string) {
   return one(db, "SELECT 1 FROM outbound WHERE item_id=? AND state IN ('waiting','sending')", item);
 }
-export function needsSort(db: Db, key: string, service: LiveService, x: Incoming) {
+export function needsSort(db: Db, key: string, service: LiveService, x: Incoming, every = false) {
   const old = existing(db, key, x);
+  const last = x.messages.at(-1);
+  if (every && last && !last.mine)
+    return !old || (old.deleted_at === null && fresh(db, String(old.id), last));
   if (
     old &&
     (old.deleted_at !== null ||
@@ -89,7 +92,15 @@ export function resolved(ctx: Context, key: string, remote: string, how: "replie
   changed(ctx, item, true);
 }
 
-export function intake(ctx: Context, key: string, service: LiveService, x: Incoming, sorted: Sorted | null) {
+export function intake(
+  ctx: Context,
+  key: string,
+  service: LiveService,
+  x: Incoming,
+  sorted: Sorted | null,
+  matches: string[] = [],
+  handoff = false
+) {
   const { db, now } = ctx,
     old = existing(db, key, x),
     last = x.messages.at(-1);
@@ -113,6 +124,7 @@ export function intake(ctx: Context, key: string, service: LiveService, x: Incom
     });
     insert(db, "conversations", { item_id: item, connector_id: key, external_id: x.id });
   }
+  const trigger = !last.mine && matches.length > 0 && fresh(db, item, last);
   const added: (ReturnType<typeof append> & { mine: boolean })[] = [];
   for (const m of x.messages) if (fresh(db, item, m)) added.push({ ...append(db, item, m), mine: m.mine });
   // はじめて入る長い会話は、本人が最後に書いたあとの、新しい3通までを開いておく（前のやり取りはたたむ）
@@ -129,6 +141,15 @@ export function intake(ctx: Context, key: string, service: LiveService, x: Incom
     return;
   }
   if (!added.length) return;
+  if (trigger)
+    for (const automation_id of new Set(matches))
+      insert(db, "arrivals", {
+        id: id("arr"),
+        automation_id,
+        item_id: item,
+        message_id: added.at(-1)!.key,
+        at: last.at
+      });
   if (x.change)
     insert(db, "artifacts", {
       id: id("art"),
@@ -172,16 +193,17 @@ export function intake(ctx: Context, key: string, service: LiveService, x: Incom
   const draft = one(db, "SELECT 1 FROM messages WHERE item_id=? AND kind='draft'", item);
   update(db, "items", item, {
     ...base,
-    state: hidden ? "hidden" : "needs_decision",
+    state: hidden ? "hidden" : handoff ? "done" : "needs_decision",
     work_state: null,
     outcome: null,
-    ai_line: null,
+    ai_line: handoff ? "Handed to an automation" : null,
+    ...(handoff ? { unread: false } : {}),
     prep: draft ? "drafted" : "none",
     state_changed_at: now,
     ...(old?.state === "done" || (old && x.kind === "ci")
       ? { current_from_seq: (x.kind === "ci" ? added.at(-1)! : added[0]!).seq }
       : {})
   });
-  if (!hidden) applySorted(ctx, item, x, sorted);
+  if (!hidden && !handoff) applySorted(ctx, item, x, sorted);
   changed(ctx, item, true);
 }

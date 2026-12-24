@@ -3,6 +3,7 @@
 import type { StringRow } from "./row";
 
 export const ITEM: readonly StringRow[] = [
+  ["Handed to an automation", "自動の作業に渡しました", "已交给自动化任务", "已交給自動化工作", "자동화 작업에 전달됨", "Se pasó a una automatización", "Encaminhado para uma automação", "Transmis à une automatisation", "An eine Automatisierung übergeben"],
   // よそで片づいたもの
   ["Replied in {x}", "{x} で返信ずみ", "已在 {x} 中回复", "已在 {x} 中回覆", "{x}에서 답장함", "Respondido en {x}", "Respondido no {x}", "Répondu dans {x}", "In {x} beantwortet"],
   ["Archived in {x}", "{x} でアーカイブずみ", "已在 {x} 中归档", "已在 {x} 中封存", "{x}에서 보관함", "Archivado en {x}", "Arquivado no {x}", "Archivé dans {x}", "In {x} archiviert"],

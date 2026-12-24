@@ -172,18 +172,23 @@ export function slack(base = "https://slack.com/api"): Connector {
             return c ? [{ c, m }] : [];
           });
         for (const { c, m } of await find("<@" + me + ">", since)) add(c, m);
-        // 本人が2週間のうちに書いたスレッドだけを見る。ほかの人だけのスレッドは読みに行かない
-        const joined = new Set(
-          (await find("is:thread from:<@" + me + ">", since - 14 * 86400000)).map(({ c, m }) => idFor(c, m))
-        );
-        if (joined.size)
-          for (const { c, m } of await find("is:thread", since)) if (joined.has(idFor(c, m))) add(c, m);
+        // 通常は本人が2週間のうちに書いたスレッドだけを見る。
+        const joined = r.every
+          ? null
+          : new Set(
+              (await find("is:thread from:<@" + me + ">", since - 14 * 86400000)).map(({ c, m }) =>
+                idFor(c, m)
+              )
+            );
+        if (!joined || joined.size)
+          for (const { c, m } of await find("is:thread", since))
+            if (!joined || joined.has(idFor(c, m))) add(c, m);
       } catch (e) {
         if (!(e instanceof NoSearch)) throw e;
         fallback = true;
       }
       for (const c of channels) {
-        if (!dm(c) && !fallback && r.feed !== "all") continue;
+        if (!r.every && !dm(c) && !fallback && r.feed !== "all") continue;
         for (const m of await s.api.list<Message>("conversations.history", "messages", {
           channel: c.id,
           oldest: String(since / 1000),
@@ -191,6 +196,7 @@ export function slack(base = "https://slack.com/api"): Connector {
           inclusive: "true"
         })) {
           if (
+            r.every ||
             dm(c) ||
             r.feed === "all" ||
             m.text?.includes("<@" + me + ">") ||
@@ -227,6 +233,7 @@ export function slack(base = "https://slack.com/api"): Connector {
             r.open.includes(id))
         )
           items.push(item);
+        else if (r.every && last.at >= since) items.push({ ...item, aside: true });
         if (items.length === 50)
           return {
             items,
