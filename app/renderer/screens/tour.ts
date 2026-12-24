@@ -335,7 +335,11 @@ export function initTour({ root, onDone }: { root: HTMLElement; onDone: () => vo
     if (K === "Enter" && k === "end") return close();
     if (K === "Enter" && ENTER.has(k) && root.querySelector<HTMLElement>('.tr-card [data-tr="next"]'))
       return act("next");
-    if (K.toLowerCase() === "x" && k === "hide") return act("hide");
+    if (K.toLowerCase() === "x" && k === "hide") {
+      // 次のページの理由の欄に、この x が入らないように
+      e.preventDefault();
+      return act("hide");
+    }
     if (K.toLowerCase() === "a" && k === "ask" && !st.asked) return act("ask");
     if (K === "Escape" && st.menu) {
       st.menu = false;
