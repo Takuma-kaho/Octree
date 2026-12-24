@@ -13,7 +13,7 @@ export function moveHold({ run, request }: ItemDetail): string {
   if (request) return "Answer the request to move it";
   return run?.state === "working" || run?.state === "queued" ? "Stop the work to move it" : "";
 }
-const nameOf = (id: string): string => store.project(id)?.name ?? "";
+const nameOf = (id: string): string => (id === "none" ? "No project" : (store.project(id)?.name ?? ""));
 
 async function move({ item }: ItemDetail, to: string): Promise<boolean> {
   const out = await once(`item:${item.id}`, () =>
@@ -47,10 +47,10 @@ async function addFolder(to: string): Promise<boolean> {
   return true;
 }
 export function moveTo(d: ItemDetail, to: string): void {
-  if (d.item.project_id === to || moveHold(d)) return;
+  if ((d.item.project_id ?? "none") === to || moveHold(d)) return;
   if (!d.run) return void move(d, to).catch(failed(d.item.title));
   const name = nameOf(to);
-  if (!store.project(to)?.folders.length)
+  if (to !== "none" && !store.project(to)?.folders.length)
     return confirm({
       title: `${name} has no folder`,
       act: "Add folder",
@@ -63,7 +63,10 @@ export function moveTo(d: ItemDetail, to: string): void {
     title: `Move to ${name}?`,
     act: "Move it",
     calm: true,
-    note: "From your next message, it works in this project’s folder. The files so far stay where they are.",
+    note:
+      to === "none"
+        ? "Your files stay here. New work uses the thread’s own folder."
+        : "From your next message, it works in this project’s folder. The files so far stay where they are.",
     name: d.item.title,
     work: () => move(d, to)
   });

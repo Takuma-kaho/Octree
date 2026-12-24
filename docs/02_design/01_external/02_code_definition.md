@@ -135,7 +135,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 速さ | `standard` / `fast` | Standard / Fast | 標準 / 高速 |
 | 許可 | `ask` / `edits` / `auto` / `full` | Ask first / Accept edits / Auto / Full access | 先に聞く / 編集は任せる / 自動 / すべて任せる |
 | 新しいスレッドのはじめのモデル | エンジン、モデル、考える深さ、速さの組 | （選ぶ箱） | はじめは Claude Opus 5.5・中・標準 |
-| 使い切ったときの代わり | `none` / `codex` / `claude` | None / GPT-5.5 / Claude Sonnet 5.5 | なし / （モデルの名前） |
+| 使い切ったときの代わり | `none` / `codex` / `claude` | None / Codex・Claude Code から取得したモデル名 | なし / （モデルの名前） |
 | 作業の見せ方 | `live` / `when_done` | As it happens / When it’s finished | その場で / 終わってから |
 
 - モデルの名前はエンジンが決める。本プロダクトはエンジンから一覧をもらって出す（試作品の見本：Claude Code は Opus 5.5・Sonnet 5.5・Haiku 5.5、Codex は GPT-5.5・GPT-5-Codex・GPT-5-Codex mini）

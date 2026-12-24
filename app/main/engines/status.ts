@@ -69,12 +69,22 @@ export function createStatus(
           (e) => e.enabled && ["available", "update_available"].includes(e.state) && e.models.length
         );
       const mine = ready.find((e) => e.engine === default_model.engine) ?? ready[0],
-        first = mine?.models[0];
+        first = mine?.models.find((m) => !m.hidden);
       // はじめのモデルが、手元のエンジンにない名前なら、エンジンのはじめのものにする
-      if (mine && first && !mine.models.some((m) => m.name === default_model.model)) {
+      const model = mine?.models.find((m) => !m.hidden && m.name === default_model.model) ?? first;
+      const effort = mine?.efforts.includes(default_model.effort)
+        ? default_model.effort
+        : (mine?.efforts[0] ?? default_model.effort);
+      if (
+        mine &&
+        model &&
+        (mine.engine !== default_model.engine ||
+          model.name !== default_model.model ||
+          effort !== default_model.effort)
+      ) {
         const settings = changeSettings(
           db,
-          { default_model: { ...default_model, engine: mine.engine, model: first.name } },
+          { default_model: { ...default_model, engine: mine.engine, model: model.name, effort } },
           now
         );
         events.push({ type: "settings.changed", settings });

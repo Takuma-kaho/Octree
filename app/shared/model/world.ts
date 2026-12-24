@@ -158,6 +158,7 @@ export type WaitingSend = z.infer<typeof WaitingSend>;
 
 // 開いたときに画面が受け取る全部。案件の中身（ItemDetail）は、開いたときに取りに行く
 export const Overview = z.object({
+  live: z.boolean().default(false),
   now: Time,
   settings: Settings,
   items: z.array(ItemSummary),

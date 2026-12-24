@@ -71,7 +71,11 @@ export const itemOps = {
   decide: defineOp({
     about:
       "Choose one option of the open question. When the item has a draft, the first option sends it; pass the edited text in draft_body. Permission requests from an engine cannot be answered here.",
-    input: ItemId.extend({ option_id: z.string(), draft_body: z.string().nullable() }),
+    input: ItemId.extend({
+      option_id: z.string(),
+      draft_body: z.string().nullable(),
+      replacement_folder: z.string().optional()
+    }),
     output: Changed,
     callers: { human: true, ai: "work", auto: false },
     effect: "decision",

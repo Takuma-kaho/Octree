@@ -197,7 +197,11 @@ export function createModelPicker(): ModelPicker {
       m.picked = c.permission;
     },
     start: ({ engine, model, effort, speed }) => {
-      Object.assign(m, { engine, model, effort, tab: engine });
+      const provider = store.engine(engine);
+      if (store.data.live && !provider?.models.some((v) => v.name === model && !v.hidden))
+        model = provider?.models.find((v) => !v.hidden)?.name ?? "";
+      m.effort = effort;
+      m.pick(engine, model);
       m.fast = speed === "fast";
       m.picked = null;
     },
@@ -249,8 +253,14 @@ export function createModelPicker(): ModelPicker {
     },
 
     // 入力欄の中のモデルのボタン
-    trigHtml: (open) =>
-      `<button type="button" class="ak-trig${open ? " is-on" : ""}" data-ak-model aria-expanded="${open}" title="${esc(`${engineName(m.engine)} · ${m.model} · ${EFFORT_NAME[m.effort]}${m.fast ? " · Fast" : ""}`)}">${av(m.engine)}${m.fast ? IC.bolt : ""}<span class="nm">${esc(m.model)}</span><span class="ef">${EFFORT_NAME[m.effort]}</span>${IC.chev}</button>`,
+    trigHtml: (open) => {
+      const e = store.engine(m.engine);
+      const model = store.data.live
+        ? (e?.models.find((v) => v.name === m.model)?.label ?? engineName(m.engine))
+        : m.model;
+      const effort = e?.efforts.includes(m.effort) ? EFFORT_NAME[m.effort] : "";
+      return `<button type="button" class="ak-trig${open ? " is-on" : ""}" data-ak-model aria-expanded="${open}" title="${esc(`${engineName(m.engine)} · ${model}${effort ? " · " + effort : ""}${m.fast ? " · Fast" : ""}`)}">${av(m.engine)}${m.fast ? IC.bolt : ""}<span class="nm">${esc(model)}</span><span class="ef">${effort}</span>${IC.chev}</button>`;
+    },
 
     open: () => {
       m.tab = m.engine;
@@ -260,7 +270,9 @@ export function createModelPicker(): ModelPicker {
       m.permOpen = m.permShown = false;
     },
     pick: (engine, name) => {
-      if (!store.engine(engine)?.efforts.includes(m.effort)) m.effort = DEFAULT_EFFORT;
+      const efforts = store.engine(engine)?.efforts ?? [];
+      if (!efforts.includes(m.effort))
+        m.effort = efforts.includes(DEFAULT_EFFORT) ? DEFAULT_EFFORT : (efforts[0] ?? DEFAULT_EFFORT);
       m.engine = m.tab = engine;
       m.model = name;
     },

@@ -117,7 +117,8 @@ export class Storage {
       readdirSync(this.dir)
         .filter(match)
         .reduce((sum, name) => sum + size(join(this.dir, name)), 0);
-    const items = (name: string) => name.startsWith("app.db") || name === "files" || name === "copies";
+    const items = (name: string) =>
+      name.startsWith("app.db") || name === "files" || name === "copies" || name === "scratch";
     const logs = (name: string) => name === "logs";
     return { items: of(items), logs: of(logs), settings: of((n) => OWN_SETTINGS.has(n)) };
   }
@@ -172,7 +173,7 @@ export class Storage {
     const names = readdirSync(this.dir).filter((n) =>
       /^app\.db\.v\d+\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.bak$/.test(n)
     );
-    for (const name of ["files", "copies", "secrets", "logs", ...names])
+    for (const name of ["files", "copies", "scratch", "secrets", "logs", ...names])
       rmSync(join(this.dir, name), { recursive: true, force: true });
     // 古い本文が空き領域にも書き込み履歴にも残らないよう、確定後に作り直す。
     this.db.exec("VACUUM");

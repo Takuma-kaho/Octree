@@ -12,7 +12,7 @@ import {
   WaitingSend,
   Overview
 } from "@shared/model/world";
-import { all, json, type Db } from ".";
+import { all, one, json, type Db } from ".";
 import { getSettings } from "./settings";
 import { policies } from "./policies";
 import { summary } from "./items";
@@ -75,6 +75,7 @@ export function automations(db: Db) {
     Automation.parse({
       ...a,
       enabled: !!a.enabled,
+      project_id: a.no_project ? "none" : a.project_id,
       attachments: json(a.files),
       choice: a,
       match_text: z.object({ text: z.string() }).nullable().parse(json(a.match))?.text ?? null,
@@ -123,6 +124,7 @@ export function clientApps(db: Db) {
 export function overview(db: Db, now: number) {
   return Overview.parse({
     now,
+    live: one(db, "SELECT mode FROM database_mode")?.mode === "live",
     settings: getSettings(db),
     items: all(db, "SELECT * FROM items WHERE deleted_at IS NULL AND state!='hidden' ORDER BY rowid").map(
       summary

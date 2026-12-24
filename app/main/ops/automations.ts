@@ -23,7 +23,8 @@ export function saveJob(
   const key = input.id ?? id("aut"),
     text = input.text.trim();
   const old = input.id === null ? null : required(automations(db).find((a) => a.id === key));
-  if (project_id !== null) required(one(db, "SELECT id FROM projects WHERE id=?", project_id));
+  if (project_id !== null && project_id !== "none")
+    required(one(db, "SELECT id FROM projects WHERE id=?", project_id));
   const kept = input.keep_attachments.map((src) => required(old?.attachments.find((f) => f.src === src)));
   const files = first?.files ?? [...kept, ...automationFiles(db, key, input.attachments)];
   if (!text && !files.length) fail("invalid_request", "Describe the work or attach a file.");
@@ -41,7 +42,8 @@ export function saveJob(
     time_zone: zone,
     mode,
     enabled,
-    project_id,
+    project_id: project_id === "none" ? null : project_id,
+    no_project: project_id === "none",
     trigger: r.kind === "similar" ? "similar" : "schedule",
     repeat: r.kind,
     days: r.days,

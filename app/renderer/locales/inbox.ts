@@ -3,6 +3,9 @@
 import type { StringRow } from "./row";
 
 export const INBOX: readonly StringRow[] = [
+  ["Move to No project?", "プロジェクトから外しますか？", "移出项目？", "移出專案？", "프로젝트에서 제외할까요?", "¿Quitar del proyecto?", "Remover do projeto?", "Retirer du projet ?", "Aus dem Projekt entfernen?"],
+  ["Moved to No project", "プロジェクトから外しました", "已移出项目", "已移出專案", "프로젝트에서 제외했습니다", "Se quitó del proyecto", "Removido do projeto", "Retiré du projet", "Aus dem Projekt entfernt"],
+  ["Your files stay here. New work uses the thread’s own folder.", "次の指示から、スレッド専用のフォルダで作業します。いまのファイルは移りません。", "文件留在原处。后续工作使用会话专用文件夹。", "檔案留在原處。後續工作使用對話專用資料夾。", "기존 파일은 그대로 두고 다음 작업부터 스레드 전용 폴더를 사용합니다.", "Los archivos se quedan aquí. El trabajo nuevo usa la carpeta del hilo.", "Os arquivos ficam aqui. O novo trabalho usa a pasta da conversa.", "Les fichiers restent ici. La suite se fera dans le dossier du fil.", "Die Dateien bleiben hier. Neue Arbeiten nutzen den eigenen Ordner des Threads."],
   ["To decide", "判断待ち", "待决定", "待決定", "결정 대기", "Por decidir", "A decidir", "À décider", "Zu entscheiden"],
   ["In progress", "進行中", "进行中", "進行中", "진행 중", "En curso", "Em andamento", "En cours", "In Arbeit"],
   ["Filter by source", "来たところで絞り込む", "按来源筛选", "依來源篩選", "출처별 필터", "Filtrar por origen", "Filtrar por origem", "Filtrer par source", "Nach Quelle filtern"],

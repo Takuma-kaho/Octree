@@ -1,3 +1,4 @@
+import { checkScratch } from "../files/scratch";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -110,8 +111,8 @@ export function consultations(
         const row = required(
           one(
             db,
-            `SELECT t.session_id,r.copy_path, coalesce(f.path,
-          (SELECT path FROM project_folders WHERE project_id=i.project_id ORDER BY seq LIMIT 1)) folder
+            `SELECT t.session_id,r.copy_path, CASE WHEN i.project_id IS NULL THEN r.scratch_path ELSE coalesce(f.path,
+          (SELECT path FROM project_folders WHERE project_id=i.project_id ORDER BY seq LIMIT 1)) END folder
           FROM ask_turns t JOIN items i ON i.id=t.item_id LEFT JOIN runs r ON r.id=?
           LEFT JOIN project_folders f ON f.id=r.folder_id WHERE t.id=?`,
             d.run?.id ?? null,
@@ -120,6 +121,7 @@ export function consultations(
         );
         const folder =
           typeof row.copy_path === "string" && isAbsolute(row.copy_path) ? row.copy_path : row.folder;
+        if (!d.item.project_id && typeof folder === "string") checkScratch(folder);
         const cwd = folder
           ? await workspaces.resolve(String(folder)).catch(() => {
               throw Error("folder");

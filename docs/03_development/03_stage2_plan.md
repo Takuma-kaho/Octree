@@ -37,11 +37,12 @@ Octree で頼んだ仕事を Claude Code か Codex が本当に作業し、判�
 | 担当 | 作るもの | ファイル | 移行の番号 |
 |---|---|---|---|
 | A つなぐ | プロセスと見張り、ACP、許可の当てはめ、エンジンを見つける、まねるエンジン | `engines/` の `host.ts` ほか（`runtime*` を除く） | — |
-| B 動かす | 頼む・流す・確認・止める・続ける・終わる・返信。行列を書き込みの外で動かす | `engines/runtime*`、`ops/threads.ts`・`outbox.ts`・`decisions.ts`・`undo.ts`・`registry.ts`、`demo/engine.ts` | 010 |
-| C 受け付け口 | MCP の口と、AIだけの操作 | `mcp/`、`shared/ops/ai.ts`、`ops/ai.ts` | 011 |
-| D フォルダ | 本物と見本の切り替え、フォルダを作る、取り込む、別のコピー | `git/`、`files/`、`ops/projects.ts`・`entry.ts`、`demo/seed.ts` | 012 |
-| E 相談 | 相談を本物に、別のエンジンへの引き継ぎ | `ops/ask.ts`、`engines/` の相談 | 013 |
-| F 画面 | 空の状態、本物のモデル・ログイン・使用量、まだ使えないものを隠す、知らせ | `renderer/`、`index.ts` | — |
+| B 動かす | 頼む・流す・確認・止める・続ける・終わる・返信。行列を書き込みの外で動かす | `engines/runtime*`、`ops/threads.ts`・`outbox.ts`・`decisions.ts`・`undo.ts`・`registry.ts`、`demo/engine.ts` | — |
+| C 受け付け口 | MCP の口と、AIだけの操作 | `mcp/`、`shared/ops/ai.ts`、`ops/ai.ts` | — |
+| D フォルダ | 本物と見本の切り替え、フォルダを作る、取り込む、別のコピー | `git/`、`files/`、`ops/projects.ts`・`entry.ts`、`demo/seed.ts` | 010 |
+| E 相談 | 相談を本物に、別のエンジンへの引き継ぎ | `ops/ask.ts`、`engines/` の相談 | 011 |
+| F 画面 | プロジェクトなしで開始、止まったときの案件、本物のモデル・ログイン・使用量 | `renderer/`、`ops/threads.ts`・`move.ts`、`files/scratch.ts`、`engines/runtime*` | 012 |
+| G 通知 | 起動時の切り替えと通知 | `platform/`、`index.ts` | — |
 
 A〜D を同時に進め、入ったら E と F。最後に、両方のエンジンで通しの試験をする。
 
