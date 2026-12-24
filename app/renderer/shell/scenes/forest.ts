@@ -34,7 +34,7 @@ export const forest: Scene = {
           (3.5 + 5 * noise(angle * 24, 1) + 2.8 * noise(angle * 64, 7) + noise(angle * 141, 8)) *
           clamp(1.45 - height * 1.55);
         fog[i] = fbm(x / 58, y / 17);
-        base[i] = mist(8 + 4 * gap + height * 2 + fog[i]!);
+        base[i] = mist(8 + 4 * gap + height * 2 + fog[i]);
       }
     // 枝先に葉の房を重ねる
     function crown(cx: number, cy: number, radius: number, depth: number) {

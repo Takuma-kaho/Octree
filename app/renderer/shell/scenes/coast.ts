@@ -165,11 +165,11 @@ export const coast: Scene = {
           along = x / H;
         ripple[i] = fbm(along * 14, depth * 140);
         swell[i] = fbm(along * 6, depth * 21);
-        lace[i] = Math.abs(fbm(along * 29 + 2 * swell[i]!, depth * 48 + 1.4 * ripple[i]!));
-        const reflected = clamp(Math.round(x + H * 0.044 * ripple[i]!), 0, W - 1);
+        lace[i] = Math.abs(fbm(along * 29 + 2 * swell[i], depth * 48 + 1.4 * ripple[i]));
+        const reflected = clamp(Math.round(x + H * 0.044 * ripple[i]), 0, W - 1);
         if (!land[i] && land[(horizon - Math.floor((y - horizon) * 0.54)) * W + reflected])
           reflection[i] = -clamp(1 - depth * 2.4) * 1.5;
-        wave[i] = Math.log(1 + depth * 9) * 17 + 2 * Math.sin(along * 6 + depth * 14) + 1.4 * swell[i]!;
+        wave[i] = Math.log(1 + depth * 9) * 17 + 2 * Math.sin(along * 6 + depth * 14) + 1.4 * swell[i];
       }
     return (t, out) => {
       const drift = (1 - Math.cos(t * 0.012 + 0.19)) * W * 0.48,

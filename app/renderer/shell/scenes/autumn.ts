@@ -56,7 +56,7 @@ export const autumn: Scene = {
         for (let row = tops.length - 1; row >= 0; row--) {
           const below = height - tops[row]!;
           if (below < 0) continue;
-          const slope = across + height * 0.32 + 0.025 * grain[i]!,
+          const slope = across + height * 0.32 + 0.025 * grain[i],
             fold =
               noise(slope * 22, height * 6 + row) + (row === 0 ? 0.55 * fbm(slope * 77, height * 24) : 0);
           land[i] = ridge(2.95 - row + below * 14 + fold * (row === 0 ? 2.53 : 1.37) + 0.24 * rand());

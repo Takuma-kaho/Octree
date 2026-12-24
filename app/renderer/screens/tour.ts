@@ -10,7 +10,15 @@ import { appMark, APP_NAME } from "../shell/app-mark";
 import { esc, ic, IC, av, haltBtn } from "../shell/agent-ui";
 import { priBars, priMenu, PRI_NAME, type PriChoice } from "../shell/pri-menu";
 import { mountScenery } from "../shell/scenery";
+import { autumn } from "../shell/scenes/autumn";
+import { coast } from "../shell/scenes/coast";
+import { dunes } from "../shell/scenes/dunes";
+import { falls } from "../shell/scenes/falls";
+import { forest } from "../shell/scenes/forest";
 import { lake } from "../shell/scenes/lake";
+import { meadow } from "../shell/scenes/meadow";
+import { summit } from "../shell/scenes/summit";
+import { tree } from "../shell/scenes/tree";
 import type { Scene } from "../shell/scenes/paint";
 import { prefs } from "../shell/prefs";
 import { t as tr } from "../shell/i18n";
@@ -29,16 +37,16 @@ const ICON = {
 type PageKey = "open" | "decide" | "stop" | "hide" | "why" | "send" | "talk" | "pri" | "top" | "ask" | "end";
 const SCENE: Record<PageKey, Scene> = {
   open: lake,
-  decide: lake,
-  stop: lake,
-  hide: lake,
-  why: lake,
-  send: lake,
-  talk: lake,
-  pri: lake,
-  top: lake,
-  ask: lake,
-  end: lake
+  decide: tree,
+  stop: coast,
+  hide: forest,
+  why: forest,
+  send: meadow,
+  talk: falls,
+  pri: summit,
+  top: summit,
+  ask: dunes,
+  end: autumn
 };
 // n：進み具合の何本目か（同じ番号は、同じ操作の続き）
 type Page = [key: PageKey, line: number, title: string, text: string];

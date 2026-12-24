@@ -135,7 +135,7 @@ export const falls: Scene = {
         // 水煙は滝つぼに近いほど濃くする
         const mist = clamp(1.2 - Math.abs(height - pool) / 30 - distance / 108 + foliage * 0.34);
         if (mist > 0 && height > 119) {
-          base[i] = mix(strength[i] ? base[i]! : base[i]! % 10, 10, mist);
+          base[i] = mix(strength[i] ? base[i] : base[i] % 10, 10, mist);
           phase[i] = distance * 0.12 - height * 0.15 + foliage * 1.4;
           strength[i] = -0.38 - mist * 0.82;
         }
