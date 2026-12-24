@@ -65,14 +65,12 @@ export const autumn: Scene = {
         }
       }
     }
-    // 水際の奥行きを列ごとに記録
-    for (let y = horizon; y < H; y++) {
-      const near = (y - horizon) / (H - horizon),
-        middle = W * 0.5 + scale * (0.079 * Math.sin(5.25 * near - 0.39) - 0.023);
-      for (let x = 0; x < W; x++) {
-        if (Math.abs(x - middle) < scale * (0.024 + 0.428 * near + 0.019 * fbm(x / 37, y / 12)))
-          edge[x] = Math.min(y, edge[x]!);
-      }
+    // 水際：奥はほぼ水平で、左右の端だけ手前へ回りこむ。列ごとに1つの高さなので、映り込みに継ぎ目が出ない
+    for (let x = 0; x < W; x++) {
+      const across = (x - W * 0.47) / scale,
+        far = Math.max(0, Math.abs(across) - 0.03) / (across < 0 ? 0.62 : 0.68),
+        cove = 0.06 * fbm(across * 5, 61) + 0.016 * fbm(across * 24, 62);
+      edge[x] = Math.round(horizon + (H - horizon) * clamp(far ** 2.7 * 2.1 + cove * clamp(far * 3), 0, 1.2));
     }
     // 葉のかたまりを重ね、手前に出た部分を残す
     function puff(cx: number, cy: number, radius: number, base: number, color: number) {
@@ -221,20 +219,24 @@ export const autumn: Scene = {
           const near = (y - horizon) / (H - horizon),
             wave = ripple[i]! + 0.16 * Math.sin(ripple[i]! * 4 + y * 0.83 + t * 0.49),
             offset = Math.round(wave * near * 13);
-          // 手前ほど波で大きく崩れる映り込み
-          const reflected = (y - shore) * 1.48 + (y - horizon) * 0.39;
-          const above = clamp(Math.round(shore - 1 - reflected + wave * near * 34), 0, shore - 1);
-          const seen = forest[above * W + clamp(x + offset, 0, W - 1)]!;
-          out[i] =
-            seen >= 26 && wave < 0.13
-              ? seen >= 30
+          // 映り込み：岸の木は岸で、遠い山と空は水平線で折り返す。手前ほど波で大きく崩れる
+          const sx = clamp(x + offset, 0, W - 1),
+            bank = Math.round(shore - 1 - (y - shore) * 1.15 + wave * near * 22),
+            far = clamp(Math.round(horizon - 1 - (y - horizon) * 1.45 + wave * near * 34), 0, horizon - 1),
+            tree = bank >= 0 ? forest[bank * W + sx]! : 0,
+            seen = tree >= 17 ? tree : forest[far * W + sx]!;
+          // 木の色は一段沈めて残し、波の明るい筋には空の色を映す
+          if (seen >= 17 && wave < 0.13)
+            out[i] =
+              seen >= 30
                 ? 30 + (seen - 30) * 0.56
-                : seen - 1.65
-              : water(
-                  (seen < 6 ? 4.2 : seen < 13 ? (seen - 6) * 0.76 : (seen - 17) * 0.19) +
-                    wave * 1.47 -
-                    0.44 * near
-                );
+                : seen >= 24
+                  ? 24 + (seen - 24) * 0.7
+                  : 17 + (seen - 17) * 0.62;
+          else
+            out[i] = water(
+              (seen < 6 ? 4.2 : seen < 13 ? (seen - 6) * 0.76 : 0.8) + wave * 1.47 - 0.44 * near
+            );
         }
       for (let i = 0; i < 7; i++) {
         const phase = (t * 0.029 + i * 0.147) % 1,
