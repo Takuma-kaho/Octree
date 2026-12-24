@@ -57,6 +57,8 @@ export function saveJob(
   if (old) {
     if (!enabled || !unchanged || old.match_text !== input.match_text)
       run(db, "DELETE FROM demo_matches WHERE automation_id=?", key);
+    if (!enabled || r.kind !== "similar" || (old.match_text || old.text) !== (input.match_text || text))
+      run(db, "DELETE FROM arrivals WHERE automation_id=? AND started_at IS NULL", key);
     update(db, "automations", key, values);
     for (const file of old.attachments)
       if (!files.some((f) => f.src === file.src)) services(db).storage.remove(file.src.slice(5));
