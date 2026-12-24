@@ -10,16 +10,16 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "electron-vite dev",
-    "build": "electron-vite build",
-    "start": "electron-vite preview",
-    "start:demo": "OCTREE_MODE=demo electron-vite preview",
+    "dev": "node scripts/build-speech.mjs && electron-vite dev",
+    "build": "node scripts/build-speech.mjs && electron-vite build",
+    "start": "node scripts/build-speech.mjs && electron-vite preview",
+    "start:demo": "node scripts/build-speech.mjs && OCTREE_MODE=demo electron-vite preview",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.web.json && tsc -p tsconfig.test.json",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "node scripts/vitest.mjs run",
-    "test:e2e": "electron-vite build && playwright test",
+    "test:e2e": "node scripts/build-speech.mjs && electron-vite build && playwright test",
     "test:parity": "electron-vite build && playwright test -c playwright.parity.config.ts",
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test"
   },

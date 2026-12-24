@@ -18,7 +18,7 @@ export interface Recognizer {
 
 // 同時に聞くのは1つ。新しく始めたら、前のものはやめる
 export function createVoice(recognizer: Recognizer, send: (text: VoiceText) => void) {
-  let current: { id: string; listening: Listening } | null = null;
+  let current: { id: string; listening: Listening; capture: boolean } | null = null;
   let turn = 0;
   function cancel(id?: string) {
     if (id !== undefined && current?.id !== id) return;
@@ -33,7 +33,7 @@ export function createVoice(recognizer: Recognizer, send: (text: VoiceText) => v
       const result = await recognizer
         .start(at, (text) => {
           if (current?.id !== id) return;
-          if (text.ended) current = null;
+          if (text.ended) current.capture = false;
           send({ id, ...text });
         })
         .catch(() => ({ state: "failed" }) as const);
@@ -43,9 +43,10 @@ export function createVoice(recognizer: Recognizer, send: (text: VoiceText) => v
         result.listening.cancel();
         return { state: "failed" };
       }
-      current = { id, listening: result.listening };
+      current = { id, listening: result.listening, capture: result.capture };
       return { state: "listening", id, capture: result.capture };
     },
+    capturing: () => current?.capture === true,
     audio(id: string, samples: Int16Array) {
       if (current?.id === id) current.listening.audio(samples);
     },
