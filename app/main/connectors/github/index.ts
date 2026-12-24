@@ -162,12 +162,12 @@ export function github(base = "https://api.github.com"): Connector {
         );
         // 前の版への承認は、今回の承認ではない
         const { head } = await api.json<Issue>(pr);
-        return review?.state === "APPROVED" && review.commit_id === head?.sha ? String(review.id) : null;
+        return review?.state === "APPROVED" && review.commit_id === head?.sha ? "review:" + review.id : null;
       }
       const found = (await api.list<Comment>(comments)).find(
         (c) => c.user?.login === a.account && c.body?.trimEnd().endsWith(marker(out))
       );
-      return found ? String(found.id) : null;
+      return found ? "comment:" + found.id : null;
     },
     async send(a, out) {
       if (out.files.length) fail("send_failed");
@@ -193,7 +193,9 @@ export function github(base = "https://api.github.com"): Connector {
         return result.sha;
       }
       if (out.action === "approve")
-        return String(
+        // 取り込むときの1通の ID と同じ形で返す（二重に出さないため）
+        return (
+          "review:" +
           (
             await api.json<Comment>(pr + "/reviews", "POST", {
               event: "APPROVE",
@@ -202,8 +204,8 @@ export function github(base = "https://api.github.com"): Connector {
           ).id
         );
       if (out.kind !== "comment" && out.kind !== "send_reply") fail("send_failed");
-      return String(
-        (await api.json<Comment>(comments, "POST", { body: out.body + "\n\n" + marker(out) })).id
+      return (
+        "comment:" + (await api.json<Comment>(comments, "POST", { body: out.body + "\n\n" + marker(out) })).id
       );
     }
   };

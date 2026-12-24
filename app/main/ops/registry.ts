@@ -7,7 +7,8 @@ import type { OctreeEvent } from "@shared/events";
 import type { OpReply, OpName } from "@shared/ops";
 import { all, update, type Db } from "../db";
 import type { Identity } from "../db/access";
-import { liveDialogs } from "../git/dialogs";
+import { githubDialogs } from "../git/dialogs";
+import { connectedGithub } from "../connectors/accounts";
 import { demoDialogs, Storage, type Dialogs } from "../files/storage";
 import { install, type Operations } from "./services";
 import { handlers as inbox } from "./items";
@@ -105,7 +106,11 @@ export function register(
     language: options.language ?? "en",
     engine: live ?? options.engine ?? demoEngine(core.db, options.random, clock()),
     developerDir: options.developerDir ?? "~/Developer",
-    dialogs: { ...demoDialogs, ...(options.mode === "live" ? liveDialogs : {}), ...options.dialogs },
+    dialogs: {
+      ...demoDialogs,
+      ...(options.mode === "live" ? githubDialogs(() => connectedGithub(core.db)) : {}),
+      ...options.dialogs
+    },
     version: options.version ?? "0.1.0"
   });
   live?.recover();

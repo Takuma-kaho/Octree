@@ -100,7 +100,9 @@ export function createHub(options: {
         "SELECT remote_id FROM connector_scopes WHERE connector_id=? AND selected",
         key
       ).map((r) => String(r.remote_id));
-      let cursor = typeof c.cursor === "string" ? c.cursor : null;
+      // 長く止めていたあとは、たまった分を全部は入れず、つないだ直後と同じにする
+      const recent = Number(c.checked_at) > clock() - 7 * 86400000;
+      let cursor = recent && typeof c.cursor === "string" ? c.cursor : null;
       let wait = 0;
       const feed = Feed.parse(c.feed);
       while (feed !== "off") {
@@ -134,7 +136,15 @@ export function createHub(options: {
           for (const x of batch) {
             valid();
             let result = results.get(x.id) ?? null;
-            if (!x.messages.at(-1)?.mine && (x.automatic || result?.need === "none")) {
+            // もう判断待ちに出ている会話には、返事の要らない1通も足す（下書きも作り直す）
+            const listed = one(
+              db,
+              "SELECT 1 FROM items WHERE connector_id=? AND external_id=? AND state='needs_decision' AND deleted_at IS NULL",
+              key,
+              x.id
+            );
+            if (listed && result?.need === "none") result = { ...result, need: "reply" };
+            if (!x.messages.at(-1)?.mine && !listed && (x.automatic || result?.need === "none")) {
               if (feed !== "all") continue;
               result = {
                 need: "fyi",
@@ -256,11 +266,13 @@ export function createHub(options: {
       const key = String(row.id);
       if ((next.get(key) ?? 0) <= now) void check(key).catch(() => {});
     }
+    // よそで返したものは、受信トレイに残っていても触らない。Octree で決めたものだけを片づける
     for (const row of all(
       db,
       `SELECT t.*,i.state FROM conversations t JOIN items i ON i.id=t.item_id JOIN connectors c ON c.id=t.connector_id
     WHERE c.service='gmail' AND c.state='connected' AND c.enabled AND c.archive_since IS NOT NULL AND t.external_id IS NOT NULL AND t.retry_at<=? AND i.deleted_at IS NULL
     AND ((i.state='done' AND i.state_changed_at>=c.archive_since AND i.state_changed_at<=? AND NOT t.archived) OR (i.state='needs_decision' AND t.archived))
+    AND (t.archived OR EXISTS(SELECT 1 FROM decisions WHERE item_id=i.id AND undone_at IS NULL AND at>=i.arrived_at))
     AND NOT EXISTS(SELECT 1 FROM outbound WHERE item_id=i.id AND state IN ('waiting','sending'))`,
       now,
       now - SEND_UNDO_MS

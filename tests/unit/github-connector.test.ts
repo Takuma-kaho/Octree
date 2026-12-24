@@ -192,7 +192,7 @@ it("does not take an approval of an older version for a new one", async () => {
   );
   expect(await api.lookup(a, { ...out, action: "approve" })).toBeNull();
   head = "old";
-  expect(await api.lookup(a, { ...out, action: "approve" })).toBe("5");
+  expect(await api.lookup(a, { ...out, action: "approve" })).toBe("review:5");
 });
 it("checks open threads only now and then", async () => {
   let checks = 0;

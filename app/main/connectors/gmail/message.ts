@@ -51,6 +51,11 @@ export function replyTo(mail: ParsedMail, self: string[]): ReplyTo | null {
     }
   };
 }
+// Gmail が付け直したときも、送ったときの ID で見分ける
+function original(mail: ParsedMail) {
+  const line = mail.headerLines.find(({ key }) => key === "x-google-original-message-id")?.line;
+  return line && /<[^<>\s]+>/.exec(line)?.[0];
+}
 export function title(subject: string, body: string) {
   return (
     subject
@@ -96,7 +101,7 @@ export async function conversation(
     else latest = mail;
     subject ||= mail.subject ?? "";
     messages.push({
-      id: mail.messageId ?? row.emailId ?? fail("not_found"),
+      id: original(mail) ?? mail.messageId ?? row.emailId ?? fail("not_found"),
       mine,
       from,
       at: new Date(row.internalDate ?? mail.date ?? 0).getTime(),

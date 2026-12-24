@@ -53,3 +53,12 @@ export function expire(ctx: Context, key: string) {
   notify(ctx);
 }
 export const delay = (attempts: number) => Math.min(1800000, 30000 * 2 ** attempts);
+
+// 設定でつないだ GitHub の鍵。手元の gh でつないだときは null
+export function connectedGithub(db: Db) {
+  const row = one(
+    db,
+    "SELECT id FROM connectors WHERE service='github' AND enabled AND state='connected' ORDER BY rowid LIMIT 1"
+  );
+  return Promise.resolve(row ? account(db, String(row.id)).auth.credential.token : null);
+}

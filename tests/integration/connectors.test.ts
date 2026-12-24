@@ -401,3 +401,45 @@ it("照合の途中で接続を外したら即座に判断待ちへ戻し、遅�
   expect(one(f.db, "SELECT state FROM outbound")?.state).toBe("cancelled");
   expect(f.gmail.sent).toHaveLength(0);
 });
+
+it("よそで返したものはアーカイブしない。Octree で完了にしたものだけを片づける", async () => {
+  const f = fixture();
+  await f.connect(incoming("x", "one"), incoming("y", "two"));
+  f.gmail.close("x");
+  const answered = incoming("x", "one");
+  answered.messages.push({ ...answered.messages[0]!, id: "x:2", mine: true, at: f.now() });
+  f.gmail.deliver(answered);
+  await f.check();
+  expect(one(f.db, "SELECT state,ai_line FROM items WHERE external_id='x'")).toMatchObject({
+    state: "done",
+    ai_line: "Replied in Gmail"
+  });
+  f.call("mark_done", f.item("y"));
+  await f.tick(11000);
+  await f.tick();
+  expect([...f.gmail.archived]).toEqual([["y", true]]);
+});
+it("網が切れたままなら、10分で判断待ちに戻す。宛先が変なものは、くり返さずに戻す", async () => {
+  const f = fixture();
+  await f.connect(incoming("x", "one"));
+  expect(f.call("reply", f.reply()).ok).toBe(true);
+  f.gmail.fail(new Failure("not_connected", ""));
+  await f.tick(11000);
+  await f.tick(40000);
+  expect(one(f.db, "SELECT state FROM outbound")?.state).toBe("waiting");
+  await f.tick(600000);
+  expect(one(f.db, "SELECT state FROM outbound")?.state).toBe("failed");
+  expect(
+    one(f.db, "SELECT i.state,m.body FROM items i JOIN messages m ON m.item_id=i.id AND m.kind='draft'")
+  ).toMatchObject({
+    state: "needs_decision",
+    body: "private answer"
+  });
+});
+it("はじめて入る長い会話は、新しい3通だけを開いておく", async () => {
+  const f = fixture(),
+    x = incoming("x", "1");
+  x.messages = [1, 2, 3, 4, 5].map((n) => ({ ...x.messages[0]!, id: "x:" + n, body: String(n) }));
+  await f.connect(x);
+  expect(one(f.db, "SELECT current_from_seq n FROM items")?.n).toBe(3);
+});

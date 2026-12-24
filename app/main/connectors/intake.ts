@@ -132,8 +132,13 @@ export function intake(ctx: Context, key: string, service: LiveService, x: Incom
     });
     insert(db, "conversations", { item_id: item, connector_id: key, external_id: x.id });
   }
-  const added = [];
-  for (const m of x.messages) if (fresh(db, item, m)) added.push(append(db, item, m));
+  const added: (ReturnType<typeof append> & { mine: boolean })[] = [];
+  for (const m of x.messages) if (fresh(db, item, m)) added.push({ ...append(db, item, m), mine: m.mine });
+  // はじめて入る長い会話は、本人が最後に書いたあとの、新しい3通までを開いておく（前のやり取りはたたむ）
+  if (!old && added.length) {
+    const from = Math.max(added.findLastIndex((m) => m.mine) + 1, added.length - 3);
+    update(db, "items", item, { current_from_seq: added[from]?.seq ?? 1 });
+  }
   if (last.mine) {
     if (added.length) {
       resolved(ctx, key, x.id, false);

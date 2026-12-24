@@ -314,9 +314,14 @@ export function processOne(ctx: Context, sender: Sender, clock: () => number) {
     });
   };
   const failed = (error: unknown) => {
-    // 未着を確かめられないときは、次の担当が照合からやり直す。
-    if (error instanceof Failure && ["auth_expired", "send_failed"].includes(error.code))
-      finish(null, error.code === "auth_expired");
+    // 未着を確かめられないときは、次の担当が照合からやり直す。まだ渡していないものは、10分で諦めて判断待ちに戻す
+    const code = error instanceof Failure ? error.code : null;
+    const handed = one(db, "SELECT state FROM outbound WHERE id=?", send.id!)?.state === "sending";
+    if (
+      ["auth_expired", "send_failed", "invalid_request", "not_found"].includes(code ?? "") ||
+      (!handed && clock() - Number(send.send_after) > 600000)
+    )
+      finish(null, code === "auth_expired");
   };
   const deliver = (found: string | null) => {
     if (!owns()) return;

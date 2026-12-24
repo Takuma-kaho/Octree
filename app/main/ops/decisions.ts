@@ -371,13 +371,11 @@ function send(
     idempotency_key: id("send")
   });
   enqueue(db, opId, now, "send_outbound", { outbound_id: key }, until, runId);
-  if (route.result === "grace") {
-    const waiting = required(waitingSends(db).find((s) => s.outbound_id === key));
+  if (route.result === "grace")
     ctx.events.push({
       type: "send.waiting",
-      send: services(db).hub ? { ...waiting, to: "", body: "" } : waiting
+      send: required(waitingSends(db).find((s) => s.outbound_id === key))
     });
-  }
   if (
     draft &&
     p.external === "send_reply" &&
