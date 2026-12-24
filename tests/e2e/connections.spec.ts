@@ -1,4 +1,15 @@
-import { call, called, closeSettings, edit, enterInbox, expect, openSettings, shape, test } from "./app";
+import {
+  call,
+  called,
+  closeSettings,
+  copied,
+  edit,
+  enterInbox,
+  expect,
+  openSettings,
+  shape,
+  test
+} from "./app";
 
 // つながる先を1つの一覧に（画面レイアウト 4章の Apps・Providers、P10、P12）
 test("アプリと MCP サーバーが1つの一覧に並び、同じ Add から足せる", async ({ page, problems }) => {
@@ -54,9 +65,6 @@ test("検索から、MCP サーバーと、外から使う設定が開く", asyn
 
 test("外のアプリは、写したあとログインしに来て、許してからつながる", async ({ app, page, problems }) => {
   await enterInbox(page);
-  await page.evaluate(() =>
-    Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.resolve() } })
-  );
   await shape(app, {});
   await openSettings(page, "providers");
   await page.locator('[data-st-prov="outside"]').click();
@@ -69,6 +77,7 @@ test("外のアプリは、写したあとログインしに来て、許して�
   // 写すまでは、待たない
   expect(await called(app, "connect_app")).toBe(0);
   await page.locator(".st-dlg [data-st-copy]").click();
+  await expect.poll(() => copied(app)).toMatch(/^codex mcp add octree --url http/);
   await expect(page.locator(".st-dlg-h b")).toHaveText("Codex (Terminal) がつなごうとしています");
   await expect(page.locator('[data-st-level="suggest"]')).toHaveAttribute("aria-checked", "true");
   // 閉じただけでは、断ったことにならない。一覧から、もう一度開ける

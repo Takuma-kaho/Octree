@@ -686,11 +686,12 @@ export function initAsk({
     if (fl) return onFlashPin(fl.dataset.akFlash ?? "");
     const cp = t.closest<HTMLElement>("[data-ak-copy]");
     if (cp) {
-      copyText(answerEl(cp.dataset.akCopy ?? "")?.innerText || "");
-      cp.innerHTML = IC.ok;
-      setTimeout(() => {
-        cp.innerHTML = IC.copy;
-      }, 1200);
+      void copyText(answerEl(cp.dataset.akCopy ?? "")?.innerText || "").then(() => {
+        cp.innerHTML = IC.ok;
+        setTimeout(() => {
+          cp.innerHTML = IC.copy;
+        }, 1200);
+      }, failed(x.title));
       return;
     }
     const rt = t.closest<HTMLElement>("[data-ak-retry]");

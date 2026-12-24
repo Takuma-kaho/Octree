@@ -26,10 +26,7 @@ export const fieldAt = (e: Event, selector: string): HTMLInputElement | HTMLText
 export const blurActive = (): void => {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 };
-// 写せなくても、画面の操作は続ける
-export const copyText = (text: string): void => {
-  navigator.clipboard?.writeText(text).catch(() => {});
-};
+export const copyText = (text: string): Promise<void> => window.octree.copy(text);
 
 // 必ずあるはずのもの。なければ組み立てのまちがいなので、そこで止める
 export function must<T>(v: T | null | undefined, what: string): T {

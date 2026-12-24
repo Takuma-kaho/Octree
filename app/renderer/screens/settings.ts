@@ -2169,8 +2169,8 @@ export function initSettings({
     if (ruleForm) wrote(ruleKey(ruleForm), { text: "", refs: [] });
     ruleForm = dlg = null;
   }
-  function copied1(k: string, text: string): void {
-    copyText(text);
+  async function copied1(k: string, text: string): Promise<void> {
+    await copyText(text);
     copied = k;
     quiet();
     setTimeout(() => {
@@ -2180,7 +2180,10 @@ export function initSettings({
   }
   function copyIt(k: string): void {
     const kind = oneOf(APP_KINDS, k.replace(/^howto-/, ""));
-    if (!kind) return copied1(k, store.data.engines.find((g) => "inst-" + g.id === k)?.install_command ?? "");
+    const engine = store.data.engines.find((g) => "inst-" + g.id === k);
+    if (engine)
+      copied1(k, engine.install_command ?? "").catch((error: unknown) => sorry(engName(engine), error));
+    if (!kind) return;
     if (kind === "cursor") return;
     connectClient(kind, ({ url }) => copied1(k, HOWTO[kind].code.replace("{url}", url)));
   }
@@ -2640,7 +2643,7 @@ export function initSettings({
       if (at("[data-st-github]") && github?.code && github.url && !github.copied) {
         const login = github;
         github.copied = true;
-        void navigator.clipboard.writeText(github.code).then(
+        void copyText(github.code).then(
           () => {
             if (github === login) window.open(login.url);
           },

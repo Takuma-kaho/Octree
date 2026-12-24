@@ -1,17 +1,9 @@
 import { GITHUB_TOKEN_URL, SLACK_APP_URL } from "../../app/shared/model/connect";
-import { enterInbox, expect, openSettings, test } from "./app";
+import { copied, enterInbox, expect, openSettings, test } from "./app";
 
 test.beforeEach(async ({ page }) => {
   await enterInbox(page);
   await page.evaluate(() => {
-    Object.defineProperty(navigator, "clipboard", {
-      value: {
-        writeText: (text: string) => {
-          document.body.dataset.copied = text;
-          return Promise.resolve();
-        }
-      }
-    });
     window.open = (url) => {
       document.body.dataset.opened = String(url);
       return null;
@@ -70,9 +62,9 @@ test("GitHub はログイン済みならそのまま、未ログインなら本�
   await github.click();
   await expect(page.locator(".st-login-code")).toHaveText("7F3K-9QXA");
   const body = page.locator("body");
-  await expect(body).not.toHaveAttribute("data-copied", /.+/);
+  expect(await copied(app)).toBeUndefined();
   await page.locator("[data-st-github]").click();
-  await expect(body).toHaveAttribute("data-copied", "7F3K-9QXA");
+  await expect.poll(() => copied(app)).toBe("7F3K-9QXA");
   await expect(body).toHaveAttribute("data-opened", "https://github.com/login/device");
   await expect(page.locator("[data-st-github]")).toHaveText("ブラウザで待っています…");
   await page.locator("[data-st-keyback]").click();

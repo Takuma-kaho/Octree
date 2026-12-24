@@ -7,6 +7,7 @@ import {
   safeStorage,
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   session,
@@ -17,7 +18,7 @@ import {
 } from "electron";
 import { join } from "node:path";
 import type { OctreeEvent } from "@shared/events";
-import { IPC_CALL, IPC_EVENT } from "@shared/ipc";
+import { IPC_CALL, IPC_COPY, IPC_EVENT } from "@shared/ipc";
 import { VOICE_TEXT } from "@shared/voice";
 import { Language } from "@shared/model/settings";
 import { startClock } from "./clock";
@@ -169,6 +170,11 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
       if (typeof name !== "string" || (opId !== undefined && typeof opId !== "string"))
         return { ok: false, error: { code: "invalid_request", hint: "Check the operation name and ID." } };
       return backend.call(name, input, { actor: "user" }, opId);
+    });
+    // 画面からの許可はマイクのほか全部断るので、写すのは裏で受け持つ
+    ipcMain.handle(IPC_COPY, (event, text: unknown) => {
+      if (!own(event) || typeof text !== "string") throw Error("not_allowed");
+      return clipboard.writeText(text);
     });
     const voice = createVoice(
       live ? appleVoice(backend.db, systemPreferences) : sampleVoice(backend.db),
