@@ -252,12 +252,6 @@ export const DOING: Record<Exclude<DoingKind, "note">, string> = {
   searching: "Searching for",
   drawing: "Drawing"
 };
-// マイクで聞き取った文。文字にする仕組みができるまでは、いつもこの見本
-export const HEARD = {
-  hero: "終わったら、前とあとの違いも見せて",
-  reply: "あと、急ぎじゃないので丁寧めにお願い"
-};
-
 // About の What’s new（この版で変わったこと）と、使っているオープンソース
 export const NEWS: { version: string; date: string; items: [title: string, text: string][] } = {
   version: "0.1.0",
