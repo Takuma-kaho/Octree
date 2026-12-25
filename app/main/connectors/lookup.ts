@@ -2,7 +2,7 @@ import { OPS, type OpName } from "@shared/ops";
 import { all, one, type Db } from "../db";
 import { fail } from "../ops/context";
 import type { Prepared } from "./hub";
-import { isLiveService, type Account, type Connectors } from "./types";
+import { isLiveService, LIVE_SERVICES, type Account, type Connectors } from "./types";
 
 export function agentConnector(db: Db, id: string) {
   const row = one(
@@ -74,7 +74,8 @@ export function lookup(
     if (
       one(
         db,
-        "SELECT 1 FROM connectors WHERE state='connected' AND service IN ('gmail','github','slack','google_calendar') AND (? IS NULL OR service=?)",
+        "SELECT 1 FROM connectors WHERE state='connected' AND service IN (SELECT value FROM json_each(?)) AND (? IS NULL OR service=?)",
+        JSON.stringify(LIVE_SERVICES),
         service ?? null,
         service ?? null
       )

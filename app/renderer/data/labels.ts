@@ -2,6 +2,7 @@
 import type { AppKind, AppLevel, DoingKind, Engine, Feed, Mode, Service, Source } from "@shared/codes";
 import {
   GITHUB_TOKEN_URL,
+  LINEAR_KEY_URL,
   SLACK_APP_URL,
   type CONNECT_FIELDS,
   GOOGLE_CLIENT_URL
@@ -99,7 +100,9 @@ export const APPS: Record<Service, AppInfo> = {
       ["assigned", "Assigned issues and mentions"],
       ["off", "Nothing"]
     ],
-    can: "Read and update issues"
+    scope: "Teams",
+    can: "Read issues, write comments",
+    many: true
   }
 };
 
@@ -128,6 +131,7 @@ export const KEY_FORMS: Record<
   },
   slack: { labels: [["Paste the User OAuth Token", "xoxp-"]], link: "Open Slack", url: SLACK_APP_URL },
   github: { labels: [["Token", "ghp_"]], link: "Create a token", url: GITHUB_TOKEN_URL },
+  linear: { labels: [["API key", "lin_api_"]], link: "Create an API key", url: LINEAR_KEY_URL },
   google_calendar: {
     labels: [
       ["Client ID", ""],

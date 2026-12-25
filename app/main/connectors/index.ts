@@ -4,6 +4,7 @@ import { calendar } from "./calendar";
 import { github } from "./github";
 import { githubLogin } from "./github/login";
 import { gmail } from "./gmail";
+import { linear } from "./linear";
 import { slack } from "./slack";
 
 // 許可のページをいつものブラウザで開くのと、待っているページの言語
@@ -12,6 +13,12 @@ export interface Screen {
   language(): Language;
 }
 export const openOutside = (screen: Screen): Outside => ({
-  connectors: { gmail: gmail(), slack: slack(), github: github(), google_calendar: calendar(screen) },
+  connectors: {
+    gmail: gmail(),
+    slack: slack(),
+    github: github(),
+    google_calendar: calendar(screen),
+    linear: linear(screen)
+  },
   login: githubLogin()
 });

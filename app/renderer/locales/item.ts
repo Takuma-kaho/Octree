@@ -67,6 +67,7 @@ export const ITEM: readonly StringRow[] = [
   ["Declined", "欠席と返しました", "已拒绝", "已婉拒", "불참으로 답함", "Invitación rechazada", "Convite recusado", "Invitation déclinée", "Abgesagt"],
   ["Answered maybe", "未定と返しました", "已回复待定", "已回覆未定", "미정으로 답함", "Respuesta enviada «Quizás»", "Resposta enviada «Talvez»", "Réponse « Peut-être » envoyée", "Mit „Vielleicht“ geantwortet"],
   ["Cancelled", "中止になりました", "已取消", "已取消", "취소됨", "Se canceló", "Foi cancelado", "Événement annulé", "Termin abgesagt"],
+  ["Assigned to you", "あなたの担当になりました", "已分配给你", "已指派給你", "나에게 배정됨", "Asignada a ti", "Atribuída a você", "Assigné à vous", "Dir zugewiesen"],
   ["The automated check failed", "自動チェックが失敗しました", "自动检查失败", "自動檢查失敗", "자동 검사에 실패했습니다", "La comprobación automática falló", "A verificação automática falhou", "La vérification automatique a échoué", "Die automatische Prüfung ist fehlgeschlagen"],
   ["The time changed", "時間が変わりました", "时间已更改", "時間已變更", "시간이 변경됨", "Cambió la hora", "O horário mudou", "L’heure a changé", "Die Uhrzeit hat sich geändert"],
   ["Event cancelled", "中止", "取消", "取消", "취소", "Cancelado", "Cancelado", "Annulé", "Entfällt"],
@@ -143,6 +144,7 @@ export const ITEM: readonly StringRow[] = [
   ["To {own}", "宛先：{own}", "收件人：{own}", "收件人：{own}", "받는 사람: {own}", "Para {own}", "Para {own}", "À {own}", "An {own}"],
   ["Drafted by {x}", "{x} が下書き", "由 {x} 起草", "由 {x} 草擬", "{x}가 작성한 초안", "Borrador de {x}", "Rascunho de {x}", "Brouillon de {x}", "Entwurf von {x}"],
   ["Send to {own}", "{own} に送る", "发送给 {own}", "傳送給 {own}", "{own}에게 보내기", "Enviar a {own}", "Enviar para {own}", "Envoyer à {own}", "An {own} senden"],
+  ["Move to {own}", "{own} に移す", "移至 {own}", "移至 {own}", "{own}(으)로 이동", "Mover a {own}", "Mover para {own}", "Passer à {own}", "Nach {own} verschieben"],
   ["Reply in {x}", "{x} で返信", "在 {x} 回复", "在 {x} 回覆", "{x}에서 답장", "Responder en {x}", "Responder em {x}", "Répondre dans {x}", "In {x} antworten"],
   ["learned", "前の変更から自動設定", "已学习", "已學習", "학습됨", "aprendido", "aprendido", "appris", "gelernt"],
 

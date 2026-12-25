@@ -59,7 +59,7 @@ export function liveSender(db: Db, outside: Outside): Sender {
     const { service, auth } = account(db, String(send.connector_id));
     const data = payload.parse(json(send.payload));
     const option = data.option_id
-      ? one(db, "SELECT action,rsvp,event FROM options WHERE id=?", data.option_id)
+      ? one(db, "SELECT action,rsvp,event,move FROM options WHERE id=?", data.option_id)
       : undefined;
     const item = String(send.item_id);
     const views = replyViews(db, item, data.attachments);
@@ -71,6 +71,7 @@ export function liveSender(db: Db, outside: Outside): Sender {
       action: option?.action === "approve" ? "approve" : null,
       rsvp: z.enum(["accepted", "declined", "tentative"]).nullish().parse(option?.rsvp) ?? null,
       change: option?.event ? EventPlan.parse(json(option.event)) : null,
+      move: typeof option?.move === "string" ? option.move : null,
       body: data.body,
       files: views.map((v) => {
         if (!v.src?.startsWith("file:")) fail("send_failed");

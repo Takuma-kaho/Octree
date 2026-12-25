@@ -2458,7 +2458,7 @@ export function initSettings({
           here &&
           error instanceof OpError &&
           error.code === "auth_expired" &&
-          ["gmail", "slack", "github"].includes(rcn.service)
+          ["gmail", "slack", "github", "linear"].includes(rcn.service)
         )
           return begin(rcn.service, false, true);
         connectError(rcn.service, error);
@@ -2468,7 +2468,7 @@ export function initSettings({
   }
   function connectError(src: Service, error: unknown, form?: typeof keyFor): void {
     const name = SOURCES[src].name;
-    const supported = ["gmail", "slack", "github", "google_calendar"].includes(src);
+    const supported = ["gmail", "slack", "github", "google_calendar", "linear"].includes(src);
     const code = error instanceof OpError ? error.code : null;
     const message =
       code === "auth_expired" && form

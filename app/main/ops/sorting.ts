@@ -4,7 +4,7 @@ import { Priority, type Engine } from "@shared/codes";
 import { expand } from "../git";
 import { OPS } from "@shared/ops";
 import type { EventInfo } from "@shared/model/item";
-import type { Incoming, Rsvp, Sorted } from "../connectors/types";
+import type { Incoming, Move, Rsvp, Sorted } from "../connectors/types";
 import { all, id, insert, one, run, update, type Db, type Row } from "../db";
 import { authorize } from "../db/access";
 import { saveDraft } from "../db/items";
@@ -98,7 +98,8 @@ export function prepareReply(
   label: string,
   canReply = true,
   review = false,
-  event: EventInfo | null = null
+  event: EventInfo | null = null,
+  move: Move | null = null
 ) {
   const { db, now } = ctx,
     item = getItem(db, item_id);
@@ -129,7 +130,8 @@ export function prepareReply(
     next_kind: string,
     result_text: string,
     action: string | null = null,
-    answer: Answer | null = null
+    answer: Answer | null = null,
+    to: Move | null = null
   ) {
     insert(db, "options", {
       id: id("opt"),
@@ -140,8 +142,9 @@ export function prepareReply(
       result_text,
       action,
       rsvp: answer?.rsvp ?? null,
+      move: to?.id ?? null,
       next_state: result_text ? "done" : "needs_decision",
-      recommended: answer ? !!answer.best : seq === 1 && !action,
+      recommended: answer ? !!answer.best : seq === 1 && !action && !to,
       connector_id: item.connector_id
     });
   }
@@ -152,10 +155,11 @@ export function prepareReply(
   else {
     if (hasDraft) option(label, "send_reply", "Sent to " + item.sender);
     if (review) option("Approve", "comment", "Approved", "approve");
+    if (move) option("Move to " + move.name, "comment", "Moved to " + move.name, null, null, move);
     option("Write it myself", "other", "");
   }
   update(db, "items", item_id, {
-    prep: hasDraft ? "drafted" : (review || event) && canReply ? "proposed" : "none"
+    prep: hasDraft ? "drafted" : (review || event || move) && canReply ? "proposed" : "none"
   });
   return drafted;
 }
@@ -236,7 +240,7 @@ export function applySorted(ctx: Context, item_id: string, incoming: Incoming, s
       ? "fyi"
       : incoming.kind === "review"
         ? "review_needed"
-        : incoming.kind === "ci" || incoming.event || !incoming.reply
+        : ["ci", "assigned"].includes(incoming.kind) || incoming.event || !incoming.reply
           ? "decision_needed"
           : "reply_needed";
   let project_id = item.project_id;
@@ -262,7 +266,9 @@ export function applySorted(ctx: Context, item_id: string, incoming: Incoming, s
           ? "Cancelled"
           : incoming.event?.before
             ? "The time changed"
-            : null),
+            : incoming.kind === "assigned"
+              ? "Assigned to you"
+              : null),
     reason,
     project_id,
     ...(item.priority_source === "ai" && (priority || sorted)
@@ -289,7 +295,8 @@ export function applySorted(ctx: Context, item_id: string, incoming: Incoming, s
     incoming.event ? "Ask" : label,
     !!incoming.reply,
     review,
-    incoming.event
+    incoming.event,
+    incoming.move
   );
   if (hide && item.state !== "hidden") {
     update(db, "items", item_id, { state: "hidden", state_changed_at: now, unread: false });
