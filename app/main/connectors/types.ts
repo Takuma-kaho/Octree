@@ -115,8 +115,10 @@ export interface Fetched {
   gone?: string[];
   // 会話は変わらず、予定の様子だけが変わったもの（その日のほかの予定が動いた）
   events?: { id: string; event: EventInfo }[];
-  // 次に聞いてよいまでの時間（相手が決めているとき）
+  // 次に聞いてよいまでの時間（相手が決めているとき）。「今すぐ確認」でも、これより早くは聞かない
   wait: number | null;
+  // こちらで決めた、次に見に行くまでの間隔。なければ2分。「今すぐ確認」では待たない
+  pace?: number;
 }
 // 予定を作る・変える・消す頼み。中身は操作 propose_event のまま
 export type EventRequest = OpParsed<"propose_event">["change"];

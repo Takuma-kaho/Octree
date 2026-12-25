@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Screen } from "..";
-import { fail, Failure } from "../../ops/context";
+import { fail } from "../../ops/context";
 import type {
   Account,
   Connector,
@@ -36,12 +36,12 @@ import {
 const assigned = {
   en: "Assigned this issue to you",
   ja: "この Issue の担当になりました",
-  "zh-Hans": "此问题已分配给你",
-  "zh-Hant": "此問題已指派給你",
-  ko: "이 이슈가 회원님에게 할당되었습니다",
-  es: "Se te asignó esta incidencia",
-  pt: "Esta tarefa foi atribuída a você",
-  fr: "Cette tâche vous a été attribuée",
+  "zh-Hans": "此 Issue 已分配给你",
+  "zh-Hant": "此 Issue 已指派給你",
+  ko: "이 이슈가 나에게 배정되었습니다",
+  es: "Se te asignó esta issue",
+  pt: "Esta issue foi atribuída a você",
+  fr: "Ce ticket vous a été assigné",
   de: "Dir wurde dieses Issue zugewiesen"
 };
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -54,8 +54,8 @@ const link = (url: string) => (URL.canParse(url) && new URL(url).protocol === "h
 const title = (i: Result) => i.identifier + " " + i.title;
 function person(user: Result["creator"], source: Result | Comment | Notice) {
   return {
-    name: user?.displayName || source.externalUser?.displayName || source.botActor?.name || "Linear",
-    address: user?.id ?? ""
+    name: user?.name || source.externalUser?.name || source.botActor?.name || "Linear",
+    address: user?.email || source.externalUser?.email || ""
   };
 }
 function move(i: Issue, user: string) {
@@ -91,7 +91,8 @@ function incoming(i: Issue, user: string, kind: Incoming["kind"], text: string, 
     }))
   ];
   const last = messages.at(-1)!;
-  if (notice && (last.mine || Date.parse(notice.createdAt) > last.at + 60000))
+  // 同じ通知は読み直すことがある。担当になったあとに本人が返していれば、もう足さない
+  if (notice && Date.parse(notice.createdAt) > last.at + (last.mine ? 0 : 60000))
     messages.push({
       id: "assigned:" + notice.id,
       from: person(notice.actor, notice),
@@ -129,13 +130,9 @@ async function scopes(api: Api) {
   return rows;
 }
 async function detail(api: Api, id: string) {
-  try {
-    const { issue } = await api<{ issue: Issue | null }>(ISSUE, { id });
-    return issue?.trashed ? null : issue;
-  } catch (e) {
-    if (e instanceof Failure && e.code === "not_found") return null;
-    throw e;
-  }
+  const { issues } = await api<{ issues: { nodes: Issue[] } }>(ISSUE, { id });
+  const issue = issues.nodes[0];
+  return issue && !issue.trashed ? issue : null;
 }
 async function related(api: Api, i: Issue, user: string, notices: Notice[]) {
   const replies = notices.filter((n) => n.category === "commentsAndReplies");
@@ -150,7 +147,7 @@ async function related(api: Api, i: Issue, user: string, notices: Notice[]) {
 async function batches<T>(rows: T[], run: (row: T) => Promise<void>) {
   for (let n = 0; n < rows.length; n += 5) await Promise.all(rows.slice(n, n + 5).map(run));
 }
-const wait = 300000;
+const pace = 300000;
 interface Cursor {
   since: number;
   until?: number;
@@ -161,6 +158,7 @@ interface Cursor {
 async function sync(api: Api, user: string, r: FetchRequest, now: number, text: string): Promise<Fetched> {
   const cursor: Cursor = r.cursor ? (JSON.parse(r.cursor) as Cursor) : { since: r.since };
   const until = cursor.until ?? now;
+  const seen = r.cursor ? cursor.since + pace : 0;
   const selected = (i: Summary) => !r.scopes || r.scopes.includes(i.team.id);
   const items = new Map<string, Incoming>(),
     closed: string[] = [],
@@ -175,7 +173,8 @@ async function sync(api: Api, user: string, r: FetchRequest, now: number, text: 
     items: [...items.values()],
     closed,
     gone,
-    wait,
+    wait: null,
+    pace,
     more: next.until !== undefined,
     cursor: JSON.stringify({ ...next, assigned: assignedAt.size ? [...assignedAt] : undefined })
   });
@@ -188,10 +187,11 @@ async function sync(api: Api, user: string, r: FetchRequest, now: number, text: 
     let after: string | null = null;
     do {
       const { notifications }: { notifications: Page<Notice> } = await api(NOTICES, {
-        since: new Date(cursor.since).toISOString(),
-        until: new Date(until).toISOString(),
         after,
-        ids
+        filter: {
+          createdAt: { gt: new Date(cursor.since).toISOString(), lte: new Date(until).toISOString() },
+          ...(ids ? { id: { in: ids } } : {})
+        }
       });
       notices.push(...notifications.nodes.filter((n) => n.__typename === "IssueNotification"));
       const info: Page<Notice>["pageInfo"] = notifications.pageInfo;
@@ -202,8 +202,15 @@ async function sync(api: Api, user: string, r: FetchRequest, now: number, text: 
     const groups = [...Map.groupBy(notices, (n) => n.issueId)];
     for (const [, rows] of groups.slice(50)) remaining.push(rows.map((n) => n.id));
     await batches(groups.slice(0, 50), async ([id, rows]) => {
+      const fresh = rows.some(
+        (n) => ["mentions", "commentsAndReplies"].includes(n.category) && Date.parse(n.createdAt) > seen
+      );
+      // 前にも見た担当の知らせは、新しいメンションやコメントがあれば、そちらを優先する
       const assignment = rows.find(
-        (n) => n.category === "assignments" && n.type !== "issueUnassignedFromYou"
+        (n) =>
+          n.category === "assignments" &&
+          n.type !== "issueUnassignedFromYou" &&
+          !(fresh && Date.parse(n.createdAt) <= seen)
       );
       const mention = rows.some((n) => n.category === "mentions");
       if (!assignment && !mention && !r.every && !rows.some((n) => n.category === "commentsAndReplies"))
@@ -245,10 +252,6 @@ async function sync(api: Api, user: string, r: FetchRequest, now: number, text: 
       else if (ended(i)) closed.push(id);
     }
     // 返信を含めても1回50件に収める。次の呼び出しでは未確認分だけを読む。
-    for (const id of replies) {
-      const item = items.get(id);
-      if (item?.messages.at(-1)?.id.startsWith("assigned:")) item.messages.pop();
-    }
     const extra = replies.filter((id) => !items.get(id)?.messages.at(-1)?.mine);
     const ready = extra.splice(0, 50 - items.size);
     for (const id of replies) if (items.get(id)?.messages.at(-1)?.mine) closed.push(id);
@@ -269,7 +272,7 @@ async function sync(api: Api, user: string, r: FetchRequest, now: number, text: 
         pending: [...extra, ...open.slice(n + 50)]
       });
   }
-  return page({ since: until - wait });
+  return page({ since: until - pace });
 }
 function commentId(key: string) {
   const bytes = createHash("sha256").update(key).digest().subarray(0, 16);
@@ -283,7 +286,10 @@ function target(out: Outgoing) {
   return id;
 }
 async function current(api: Api, id: string) {
-  const { issue } = await api<{ issue: { state: State; trashed: boolean } | null }>(STATE, { id });
+  const { issues } = await api<{ issues: { nodes: { state: State; trashed: boolean | null }[] } }>(STATE, {
+    id
+  });
+  const issue = issues.nodes[0];
   if (!issue || issue.trashed) fail("not_found");
   return issue.state;
 }

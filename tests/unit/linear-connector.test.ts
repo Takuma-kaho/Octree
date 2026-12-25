@@ -7,7 +7,7 @@ import type { FetchRequest, Outgoing } from "../../app/main/connectors/types";
 
 const start = Date.UTC(2026, 11, 25);
 const at = (seconds: number) => new Date(start + seconds * 1000).toISOString();
-const other = { id: "other", displayName: "Alice", app: false };
+const other = { id: "other", name: "Alice", email: "alice@example.test", app: false };
 const account = { account: "octree", credential: { token: "token", user: "me" } };
 const screen = { language: () => "ja" as const, open: () => {} };
 const states = [
@@ -109,7 +109,7 @@ it("担当の知らせを優先し、重なって読んでも同じ印を使う"
     id: "assigned:" + n.id,
     mine: false,
     body: "この Issue の担当になりました",
-    from: { name: "Alice" }
+    from: { name: "Alice", address: "alice@example.test" }
   });
   expect((await sync({ cursor: page.cursor })).items).toEqual(page.items);
   expect((await sync({ scopes: ["other"] })).items).toEqual([]);
@@ -126,6 +126,14 @@ it("直前の本人の返事で新しい担当の知らせを閉じない", asyn
   const page = await sync({ open: [row.id] });
   expect(page.closed).toEqual([]);
   expect(page.items[0]?.messages.at(-1)?.mine).toBe(false);
+});
+it("担当になってすぐ返した件は、同じ通知を読み直しても戻さない", async () => {
+  notice("assignments", row, 10);
+  const first = await sync();
+  expect(first.items[0]?.messages.map((m) => m.id)).toEqual(["issue:" + row.id]);
+  row.comments.nodes.push({ id: "mine", body: "済", parent: null, user: server.viewer, createdAt: at(120) });
+  const again = await sync({ cursor: first.cursor });
+  expect(again.items[0]?.messages.at(-1)).toMatchObject({ id: "mine", mine: true });
 });
 it("担当解除と別種の通知を除き、メンションを取り込む", async () => {
   notice("assignments").type = "issueUnassignedFromYou";

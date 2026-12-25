@@ -11,8 +11,7 @@ interface Variables {
   term: string;
   first: number;
   after?: string;
-  since: string;
-  until: string;
+  filter: { createdAt: { gt: string; lte: string }; id?: { in: string[] } };
   input: { id: string; issueId: string; body: string; parentId?: string };
 }
 interface Fault {
@@ -30,7 +29,7 @@ function page<T>(rows: T[], after?: string) {
   };
 }
 export async function fakeLinear(rows: Issue[] = [], notifications: Notice[] = [], clock = Date.now) {
-  const viewer = { id: "me", displayName: "Me", app: false };
+  const viewer = { id: "me", name: "Me", email: "me@example.test", app: false };
   const issues = new Map(rows.map((i) => [i.id, i]));
   const teams = [...new Map(rows.map((i) => [i.team.id, i.team])).values()];
   const writes: (
@@ -72,7 +71,10 @@ export async function fakeLinear(rows: Issue[] = [], notifications: Notice[] = [
             notifications: page(
               notifications
                 .filter(
-                  (n) => n.createdAt > v.since && n.createdAt <= v.until && (!v.ids || v.ids.includes(n.id))
+                  (n) =>
+                    n.createdAt > v.filter.createdAt.gt &&
+                    n.createdAt <= v.filter.createdAt.lte &&
+                    (!v.filter.id || v.filter.id.in.includes(n.id))
                 )
                 .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
               v.after
@@ -80,10 +82,10 @@ export async function fakeLinear(rows: Issue[] = [], notifications: Notice[] = [
           });
         case "Detail":
         case "Current": {
-          const i = find(v.id);
-          return i
-            ? send({ issue: { ...i, comments: { nodes: i.comments.nodes.slice(0, 50) } } })
-            : error("ENTITY_NOT_FOUND");
+          const i = issues.get(v.id);
+          return send({
+            issues: { nodes: i ? [{ ...i, comments: { nodes: i.comments.nodes.slice(0, 50) } }] : [] }
+          });
         }
         case "Open":
           return send({

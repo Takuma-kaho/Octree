@@ -1,13 +1,16 @@
 import { fail, Failure } from "../../ops/context";
 import { RateLimited } from "../types";
 
-interface User {
+interface Named {
+  name: string;
+  email: string | null;
+}
+interface User extends Named {
   id: string;
-  displayName: string;
   app: boolean;
 }
 interface Author {
-  externalUser?: { displayName: string } | null;
+  externalUser?: Named | null;
   botActor?: { name: string | null } | null;
 }
 interface Ref {
@@ -100,15 +103,6 @@ export function linearApi(base: string, token: string, clock: () => number) {
       }
       if (!res.ok || codes.length) {
         if ((query === CREATE || query === MOVE) && (res.status >= 400 || codes.length)) fail("send_failed");
-        if (
-          (query === ISSUE || query === STATE) &&
-          (res.status === 404 ||
-            codes.includes("ENTITY_NOT_FOUND") ||
-            codes.includes("NOT_FOUND") ||
-            codes.includes("FORBIDDEN") ||
-            res.status === 403)
-        )
-          fail("not_found");
         fail("not_connected");
       }
       return body?.data ?? fail("not_connected");
@@ -124,25 +118,26 @@ export const VIEWER = `query Viewer { viewer { id } organization { urlKey } }`;
 export const TEAMS = `query Teams($after:String) {
   teams(first:50, after:$after) { nodes { id name } pageInfo { hasNextPage endCursor } }
 }`;
-export const NOTICES = `query Notices($after:String,$since:DateTimeOrDuration!,$until:DateTimeOrDuration!,$ids:[ID!]) {
-  notifications(first:50, after:$after, includeArchived:true, orderBy:createdAt, filter:{createdAt:{gt:$since,lte:$until},id:{in:$ids}}) {
+export const NOTICES = `query Notices($after:String,$filter:NotificationFilter!) {
+  notifications(first:50, after:$after, includeArchived:true, orderBy:createdAt, filter:$filter) {
     pageInfo { hasNextPage endCursor }
     nodes { __typename ... on IssueNotification {
-      id issueId createdAt category type actor { id displayName app }
-      externalUser:externalUserActor { displayName } botActor { name } comment { id parent { id } }
+      id issueId createdAt category type actor { id name email app }
+      externalUser:externalUserActor { name email } botActor { name } comment { id parent { id } }
     } }
   }
 }`;
-export const ISSUE = `query Detail($id:String!) {
-  issue(id:$id) {
+// 1件でも絞り込みで読む。消えたものはエラーではなく空で返るので、通信の失敗と取り違えない
+export const ISSUE = `query Detail($id:ID!) {
+  issues(first:1,includeArchived:true,filter:{id:{eq:$id}}) { nodes {
     id identifier title description url createdAt updatedAt completedAt canceledAt trashed
-    creator { id displayName app } externalUser:externalUserCreator { displayName } botActor { name }
+    creator { id name email app } externalUser:externalUserCreator { name email } botActor { name }
     state { id type } assignee { id }
     team { id name states(first:250) { nodes { id name type position } } }
     comments(first:50,orderBy:createdAt) { nodes {
-      id body createdAt user { id displayName app } externalUser { displayName } botActor { name } parent { id }
+      id body createdAt user { id name email app } externalUser { name email } botActor { name } parent { id }
     } }
-  }
+  } }
 }`;
 export const OPEN = `query Open($ids:[ID!]!) {
   issues(first:50,includeArchived:true,filter:{id:{in:$ids}}) {
@@ -156,11 +151,13 @@ export const THREAD = `query Participation($roots:[ID!]!,$user:ID!) {
 }`;
 export const SEARCH = `query Search($term:String!,$first:Int!) {
   searchIssues(term:$term,first:$first) { nodes {
-    id title identifier url description updatedAt creator { id displayName app }
-    externalUser:externalUserCreator { displayName } botActor { name }
+    id title identifier url description updatedAt creator { id name email app }
+    externalUser:externalUserCreator { name email } botActor { name }
   } }
 }`;
-export const STATE = `query Current($id:String!) { issue(id:$id) { state { id type } trashed } }`;
+export const STATE = `query Current($id:ID!) {
+  issues(first:1,includeArchived:true,filter:{id:{eq:$id}}) { nodes { state { id type } trashed } }
+}`;
 export const LOOKUP = `query Lookup($id:ID!) { comments(first:1, filter:{id:{eq:$id}}) { nodes { id } } }`;
 export const MOVE = `mutation Move($id:String!,$stateId:String!) {
   issueUpdate(id:$id,input:{stateId:$stateId}) { success }

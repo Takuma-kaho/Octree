@@ -4,18 +4,24 @@ import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import type { OpInput, OpName, OpOutput } from "@shared/ops";
 import { fakeConnector, fakeOutside, incoming } from "../../app/main/connectors/testing/fake";
+import { linear as realLinear } from "../../app/main/connectors/linear";
+import type { Issue } from "../../app/main/connectors/linear/api";
+import { fakeLinear } from "../../app/main/connectors/testing/linear";
 import type { Incoming } from "../../app/main/connectors/types";
 import { one } from "../../app/main/db";
 import { createBackend } from "../../app/main/ops/entry";
 
 // 担当の Issue が判断待ちになり、状態を進めるかコメントするかを選ぶところ。Linear はまね
-async function fixture() {
+const T = 1800000000000;
+async function fixture(server?: Awaited<ReturnType<typeof fakeLinear>>) {
   const dir = mkdtempSync(join(tmpdir(), "octree-issues-"));
   const linear = fakeConnector("memo-app", [{ id: "t1", name: "Mobile", selected: true }]),
     outside = fakeOutside(),
     secrets = new Map<string, string>();
   outside.connectors.linear = linear.connector;
-  let now = 1800000000000;
+  let now = T;
+  if (server)
+    outside.connectors.linear = realLinear({ language: () => "ja", open: () => {} }, server.url, () => now);
   const done = () => Promise.resolve();
   const b = createBackend({
     mode: "live",
@@ -58,11 +64,12 @@ async function fixture() {
   const { connector } = await call("connect", {
     service: "linear",
     method: "api_key",
-    fields: { token: "lin_api_458937" }
+    fields: { token: server ? "token" : "lin_api_458937" }
   });
   const check = () => call("check_connector", { connector_id: connector.id });
   await check();
   return {
+    db: b.db,
     connector,
     linear,
     call,
@@ -151,4 +158,103 @@ it("よそで終わった Issue は片づき、鍵が切れたらつなぎ直し
   await expect(check()).rejects.toThrow("auth_expired");
   const { connectors } = await call("get_overview", {});
   expect(connectors.find((c) => c.id === connector.id)?.state).toBe("expired");
+});
+
+it("本物の部品と、まねの Linear で通す：届く → 進める → 返信が来る → 返す → 二重にならない", async () => {
+  const id = "11111111-1111-4111-8111-111111111111",
+    root = "22222222-2222-4222-8222-222222222222";
+  const at = (minutes: number) => new Date(T + minutes * 60000).toISOString();
+  const misaki = { id: "u2", name: "佐藤 美咲", email: "misaki@example.test", app: false };
+  const states = [
+    { id: "s1", name: "Todo", type: "unstarted", position: 1 },
+    { id: "s2", name: "In Progress", type: "started", position: 2 },
+    { id: "s3", name: "Done", type: "completed", position: 3 }
+  ];
+  const row: Issue = {
+    id,
+    identifier: "MEM-12",
+    title: "起動を速くする",
+    description: "起動に4秒かかる",
+    url: "https://linear.app/memo-app/issue/MEM-12",
+    creator: misaki,
+    assignee: { id: "me" },
+    team: { id: "t1", name: "Mobile", states: { nodes: states } },
+    state: states[0]!,
+    createdAt: at(-60),
+    updatedAt: at(-60),
+    completedAt: null,
+    canceledAt: null,
+    trashed: false,
+    comments: { nodes: [] }
+  };
+  let now = T;
+  const server = await fakeLinear([row], [], () => now);
+  onTestFinished(() => void server.close());
+  const base = { __typename: "IssueNotification", issueId: id, actor: misaki };
+  server.notifications.push({
+    ...base,
+    id: "n1",
+    category: "assignments",
+    type: "issueAssignedToYou",
+    createdAt: at(-1),
+    comment: null
+  });
+  const f = await fixture(server);
+  const pass = async (minutes: number) => {
+    now += minutes * 60000;
+    await f.tick(minutes * 60000);
+  };
+  const list = async () => (await f.call("get_overview", {})).items.filter((x) => x.source === "linear");
+  const [first] = await list();
+  const d = await f.call("get_item", { item_id: first!.id });
+  expect(d.item).toMatchObject({
+    title: "MEM-12 起動を速くする",
+    sender: "佐藤 美咲",
+    state: "needs_decision"
+  });
+  expect(d.messages.map((m) => m.body)).toEqual(["起動に4秒かかる", "この Issue の担当になりました"]);
+  await f.call("decide", {
+    item_id: d.item.id,
+    option_id: d.proposal!.options.find((o) => o.label === "Move to In Progress")!.id,
+    draft_body: null
+  });
+  await pass(1);
+  await expect.poll(() => server.writes).toEqual([{ method: "issueUpdate", id, stateId: "s2" }]);
+  // すぐに見直せる。同じ通知を読み直しても、戻ってこない
+  await f.check();
+  expect((await list())[0]!.state).toBe("done");
+
+  row.comments.nodes.unshift({
+    id: root,
+    body: "いつ終わりそう？",
+    user: misaki,
+    parent: null,
+    createdAt: at(5)
+  });
+  server.notifications.push({
+    ...base,
+    id: "n2",
+    category: "commentsAndReplies",
+    type: "issueNewComment",
+    createdAt: at(5),
+    comment: { id: root, parent: null }
+  });
+  await pass(6);
+  await f.check();
+  const again = await f.call("get_item", { item_id: d.item.id });
+  expect(again.item).toMatchObject({ state: "needs_decision", reason: "reply_needed" });
+  expect(again.proposal!.options.map((o) => o.label)).toEqual(["Move to Done", "Write it myself"]);
+  await f.call("reply", { item_id: d.item.id, body: "明日です", attachments: [], choice: null });
+  await pass(1);
+  await expect
+    .poll(() => server.writes[1])
+    .toMatchObject({ method: "commentCreate", issueId: id, parentId: root, body: "明日です" });
+  await pass(6);
+  await f.check();
+  const last = await f.call("get_item", { item_id: d.item.id });
+  expect(last.item.state).toBe("done");
+  expect(last.messages.filter((m) => m.body === "明日です")).toHaveLength(1);
+  expect(await list()).toHaveLength(1);
+  // 進み具合の記録に、鍵や中身を残さない
+  expect(JSON.stringify(f.db.prepare("SELECT * FROM sync_state").all())).not.toMatch(/起動|佐藤|token|明日/);
 });

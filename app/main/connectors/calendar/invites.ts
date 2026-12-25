@@ -189,5 +189,5 @@ export function changes(
   for (const s of rows) {
     if (s.start <= now && open.has(s.raw.id) && !gone.includes(s.raw.id)) gone.push(s.raw.id);
   }
-  return { items, closed, gone, events, more, cursor: JSON.stringify(next), wait: 300000 };
+  return { items, closed, gone, events, more, cursor: JSON.stringify(next), wait: null, pace: 300000 };
 }

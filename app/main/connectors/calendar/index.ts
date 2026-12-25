@@ -51,7 +51,7 @@ export function calendar(screen: Screen, base?: string, clock = Date.now): Conne
     },
     async fetch(a, r) {
       if (r.feed !== "invites")
-        return { items: [], closed: [], more: false, cursor: r.cursor ?? "[]", wait: 300000 };
+        return { items: [], closed: [], more: false, cursor: r.cursor ?? "[]", wait: null, pace: 300000 };
       const api = apiFor(a),
         now = clock();
       const calendars = (await api.calendars()).scopes.filter((c) => !r.scopes || r.scopes.includes(c.id));
