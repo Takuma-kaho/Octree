@@ -26,6 +26,7 @@ export const SETTINGS: readonly StringRow[] = [
   ["Create an ID in X", "X で ID を作る", "在 X 创建 ID", "在 X 建立 ID", "X에서 ID 만들기", "Crear un ID en X", "Criar um ID no X", "Créer un identifiant sur X", "ID in X erstellen"],
   ["Choose “Native App” and paste this as the callback URL", "「Native App」を選び、Callback URL にこの住所を貼る", "选择“Native App”，并将此地址粘贴为回调 URL", "選擇「Native App」，並將此網址貼到回呼 URL", "‘Native App’을 선택하고 콜백 URL에 이 주소를 붙여넣으세요", "Elige «Native App» y pega esto como URL de callback", "Escolha “Native App” e cole isto como URL de callback", "Choisissez « Native App » et collez ceci comme URL de rappel", "„Native App“ wählen und dies als Callback-URL einfügen"],
   ["Paste the Client ID", "Client ID を貼る", "粘贴 Client ID", "貼上 Client ID", "Client ID 붙여넣기", "Pegar el Client ID", "Colar o Client ID", "Coller le Client ID", "Client ID einfügen"],
+  ["Add credits on {x}, then try again.", "{x} のクレジットが足りません。買い足してから、もう一度試してください。", "{x} 的额度不足。请充值后重试。", "{x} 的點數不足。請儲值後再試。", "{x} 크레딧이 부족합니다. 충전한 뒤 다시 시도하세요.", "Añade créditos en {x} y vuelve a intentarlo.", "Adicione créditos no {x} e tente de novo.", "Ajoutez des crédits sur {x}, puis réessayez.", "Lade dein Guthaben bei {x} auf und versuche es erneut."],
   ["Open X", "X を開く", "打开 X", "開啟 X", "X 열기", "Abrir X", "Abrir o X", "Ouvrir X", "X öffnen"],
   ["Token", "トークン", "令牌", "權杖", "토큰", "Token", "Token", "Jeton", "Token"],
   ["Create an API key", "API キーを作る", "创建 API 密钥", "建立 API 金鑰", "API 키 만들기", "Crear una clave de API", "Criar uma chave de API", "Créer une clé API", "API-Schlüssel erstellen"],

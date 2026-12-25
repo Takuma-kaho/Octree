@@ -55,7 +55,8 @@ export function xApi(screen: Screen, base: string, clock: () => number) {
         redirect: "error",
         signal: init.signal ? AbortSignal.any([timeout, init.signal]) : timeout
       });
-      if (res.status === 402) throw new RateLimited(null);
+      // クレジット切れ。返信なら、X の画面から送ってもらう
+      if (res.status === 402) fail(sending ? "send_failed" : "usage_exhausted");
       if (res.status === 429) {
         const reset = Number(res.headers.get("x-rate-limit-reset"));
         throw new RateLimited(Number.isFinite(reset) && reset > 0 ? reset * 1000 : null);

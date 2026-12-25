@@ -2477,11 +2477,13 @@ export function initSettings({
     const message =
       code === "auth_expired" && form
         ? `Couldn’t sign in to ${name}. Check the key and try again.`
-        : code === "rate_limited" || code === "over_limit"
-          ? "Limit reached. Try again later."
-          : code === "timeout" || code === "not_connected"
-            ? failText(error, { at: name })
-            : "Couldn’t connect";
+        : code === "usage_exhausted"
+          ? `Add credits on ${name}, then try again.`
+          : code === "rate_limited" || code === "over_limit"
+            ? "Limit reached. Try again later."
+            : code === "timeout" || code === "not_connected"
+              ? failText(error, { at: name })
+              : "Couldn’t connect";
     if (form) form.bad = message;
     else toast(`<b>${esc(name)}</b><div class="tr">${esc(message)}</div>`);
   }

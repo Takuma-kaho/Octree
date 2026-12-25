@@ -235,6 +235,10 @@ it("本人がXで返した会話を閉じ、後のメンションは閉じない
   const open = ["7:2", "7:3"];
   server.own.push(post("11", { author_id: "1", in_reply_to_user_id: "2", ...reply("10") }));
   expect((await sync({ cursor: a.cursor, open })).closed).toEqual(["7:2"]);
+  expect(calls(mine)[0]?.query.has("since_id")).toBe(false);
+  // どれも、どこまで届いたか分かっていれば、それより新しい自分の投稿だけを読む
+  expect((await sync({ cursor: a.cursor, open: ["7:2"] })).closed).toEqual(["7:2"]);
+  expect(calls(mine)[1]?.query.get("since_id")).toBe("10");
   expect(calls(mine)[0]?.query.get("exclude")).toBe("retweets");
   server.mentions.push(post("12"));
   const b = await sync({ cursor: a.cursor, open });
@@ -273,12 +277,28 @@ it("不正な返信は送らず、拒否・残高・制限・到達不明を区�
   for (const error of [
     { code: "send_failed" },
     { code: "send_failed" },
-    { code: "rate_limited", until: null },
+    // クレジット切れも、X の画面から送ってもらう
+    { code: "send_failed" },
     { code: "rate_limited", until: 1234000 },
     { code: "not_connected" },
     { code: "timeout" }
   ])
     await expect(api.send(account, out())).rejects.toMatchObject(error);
+});
+it("クレジットが切れたら、取り込みは「つなぎ直しが必要」、つなぐときは理由を返す", async () => {
+  server.faults.set("GET " + mentions, [{ status: 402 }]);
+  await expect(sync()).rejects.toMatchObject({ code: "auth_expired" });
+  server.faults.set("GET /2/users/me", [{ status: 402 }]);
+  await expect(api.connect(account.credential)).rejects.toMatchObject({ code: "usage_exhausted" });
+});
+it("引用でのメンションは引用した文を付け、題のないものは名前にする。読めないものがあっても止まらない", async () => {
+  server.posts.set("7", post("7", { author_id: "1", text: "公開しました" }));
+  server.mentions.push(post("8", { text: "@me", referenced_tweets: [{ type: "quoted", id: "7" }] }));
+  const [item] = (await sync()).items;
+  expect([item?.title, item?.messages[0]?.quote]).toEqual(["Other", "公開しました"]);
+  server.options.errors = true;
+  server.mentions.push(post("9"));
+  expect((await sync()).items[0]?.messages.map((m) => m.id)).toEqual(["8", "9"]);
 });
 it("検索と読み出しは最近のメンションだけに限る", async () => {
   for (let i = 1; i <= 101; i++)

@@ -18,7 +18,7 @@ export async function fakeX(clock = Date.now) {
   const faults = new Map<string, Fault[]>();
   const refresh = new Set<string>(),
     access = new Set<string>();
-  const options = { pageSize: 100, offline: true };
+  const options = { pageSize: 100, offline: true, errors: false };
   let serial = 0;
   const server = createServer((req, res) => {
     let raw = "";
@@ -99,6 +99,10 @@ export async function fakeX(clock = Date.now) {
       const data = rows.slice(offset, end);
       return send({
         data: data.length ? data : undefined,
+        // 読めたものと一緒に、読めなかったものの知らせが付くことがある
+        errors: options.errors
+          ? [{ type: "https://api.x.com/2/problems/operational-disconnect" }]
+          : undefined,
         meta: { result_count: data.length, next_token: end < rows.length ? String(end) : undefined }
       });
     });

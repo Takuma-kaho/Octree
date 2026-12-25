@@ -1,5 +1,5 @@
 import type { Screen } from "..";
-import { fail } from "../../ops/context";
+import { fail, Failure } from "../../ops/context";
 import type { Connector, FetchRequest, Incoming, Outgoing } from "../types";
 import { xApi, type Api, type Page, type Post, type User } from "./api";
 
@@ -9,6 +9,8 @@ const fields = {
 };
 const refs = (p: Post) => p.referenced_tweets ?? p.referenced_posts ?? [];
 const parent = (p: Post) => refs(p).find((r) => r.type === "replied_to")?.id;
+// 何についての文か。返信先か、引用したもの
+const about = (p: Post) => parent(p) ?? refs(p).find((r) => r.type === "quoted")?.id;
 const thread = (p: Post) => p.conversation_id + ":" + p.author_id;
 const newer = (a: string, b: string) => BigInt(a) > BigInt(b);
 const withoutHandles = (s: string) => s.trim().replace(/^(?:@\w+\s*)+/, "");
@@ -35,15 +37,13 @@ function body(post: Post) {
   );
 }
 
-function rows<T>(page: Page<T>, timeline = false) {
-  if (
-    page.errors?.some(
-      (e) => timeline || !/\/(resource-not-found|not-authorized-for-resource)$/.test(e.type ?? "")
-    )
-  )
-    fail("not_connected");
+// 一部だけ読めなかったときは、読めたものを使う（1件のために、ずっと止まらないように）
+function rows<T>(page: Page<T>) {
   if (Array.isArray(page.data)) return page.data;
-  if (page.meta?.result_count === 0 || page.errors?.length) return [];
+  const missing = page.errors?.every((e) =>
+    /\/(resource-not-found|not-authorized-for-resource)$/.test(e.type ?? "")
+  );
+  if (missing ?? page.meta?.result_count === 0) return [];
   fail("not_connected");
 }
 async function timeline(api: Api, route: "mentions" | "tweets", params: Record<string, string>, limit = 100) {
@@ -57,7 +57,7 @@ async function timeline(api: Api, route: "mentions" | "tweets", params: Record<s
       max_results: String(Math.max(5, limit - posts.size)),
       ...(token ? { pagination_token: token } : {})
     });
-    for (const p of rows(page, true)) {
+    for (const p of rows(page)) {
       if (
         !/^\d+$/.test(p.id) ||
         !p.author_id ||
@@ -75,7 +75,10 @@ async function timeline(api: Api, route: "mentions" | "tweets", params: Record<s
   } while (token && posts.size < limit);
   return [...posts.values()].sort((a, b) => (newer(a.id, b.id) ? -1 : 1));
 }
-const mine = (api: Api, limit = 100) => timeline(api, "tweets", { exclude: "retweets" }, limit);
+const mine = (api: Api, limit = 100, since?: string) =>
+  timeline(api, "tweets", { exclude: "retweets", ...(since ? { since_id: since } : {}) }, limit);
+// 探すときは、1件ごとに料金がかかるので少なめに
+const recent = (api: Api) => timeline(api, "mentions", {}, 50);
 const mentions = (api: Api, posts: Post[]) =>
   posts.filter((p) => p.author_id !== api.user && !refs(p).some((r) => r.type === "retweeted"));
 async function byId(api: Api, ids: string[], pending = false) {
@@ -103,7 +106,7 @@ async function incoming(api: Api, posts: Post[], sources: Map<string, Post> | nu
 
   const ids = new Set<string>();
   for (const p of posts) {
-    const id = parent(p);
+    const id = about(p);
     if (sources && id && !sources.has(id)) ids.add(id);
   }
   for (const p of await byId(api, [...ids])) sources?.set(p.id, p);
@@ -113,7 +116,7 @@ async function incoming(api: Api, posts: Post[], sources: Map<string, Post> | nu
     const u = names.get(latest.author_id);
     const from = { name: u?.name || "X", address: u ? "@" + u.username : "" };
     const messages = group.reverse().map((p) => {
-      const source = sources?.get(parent(p) ?? "");
+      const source = sources?.get(about(p) ?? "");
       const ownReply = source?.author_id === api.user && source.in_reply_to_user_id === p.author_id;
       return {
         id: p.id,
@@ -125,7 +128,7 @@ async function incoming(api: Api, posts: Post[], sources: Map<string, Post> | nu
         quote: source && !ownReply ? body(source) : null
       };
     });
-    const line = withoutHandles(messages[0]!.body).split(/\r?\n/)[0]!;
+    const line = withoutHandles(messages[0]!.body).split(/\r?\n/)[0] || from.name;
     items.push({
       id,
       scope: null,
@@ -185,7 +188,12 @@ async function sync(api: Api, r: FetchRequest) {
   for (const item of page) latest.set(item.id, item.messages.at(-1)!.id);
   const closed = new Set<string>();
   if (!rest.length && open.size) {
-    for (const p of await mine(api)) {
+    // 返信は、返す相手の投稿より新しい。いちばん古いものより前は読まない
+    const ids = r.open.map((id) => latest.get(id));
+    const oldest = ids.every((id) => id !== undefined)
+      ? ids.reduce((a, b) => (newer(a, b) ? b : a))
+      : undefined;
+    for (const p of await mine(api, 100, oldest)) {
       const target = parent(p);
       if (!target || !p.in_reply_to_user_id) continue;
       const id = p.conversation_id + ":" + p.in_reply_to_user_id;
@@ -225,16 +233,21 @@ export function x(screen: Screen, base = "https://api.x.com", clock = Date.now):
     cancel,
     close,
     scopes: () => Promise.resolve([]),
-    fetch: (a, r) => sync(forAccount(a), r),
+    // クレジットが切れたら、気づけるように「つなぎ直しが必要」にする。つなぎ直すときに、理由が出る
+    fetch: (a, r) =>
+      sync(forAccount(a), r).catch((e: unknown) => {
+        if (e instanceof Failure && e.code === "usage_exhausted") fail("auth_expired");
+        throw e;
+      }),
     async read(a, id) {
       const api = forAccount(a);
-      const recent = await timeline(api, "mentions", {});
-      const posts = mentions(api, recent).filter((p) => thread(p) === id);
-      return (await incoming(api, posts, new Map(recent.map((p) => [p.id, p]))))[0] ?? fail("not_found");
+      const found = await recent(api);
+      const posts = mentions(api, found).filter((p) => thread(p) === id);
+      return (await incoming(api, posts, new Map(found.map((p) => [p.id, p]))))[0] ?? fail("not_found");
     },
     async search(a, query, limit) {
       const api = forAccount(a);
-      const posts = mentions(api, await timeline(api, "mentions", {})).filter((p) =>
+      const posts = mentions(api, await recent(api)).filter((p) =>
         body(p).toLowerCase().includes(query.toLowerCase())
       );
       const groups = [...Map.groupBy(posts, thread).values()].slice(0, limit);
