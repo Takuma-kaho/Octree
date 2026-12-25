@@ -63,6 +63,7 @@ const CASES: [name: string, text: string, check: (d: OpOutput<"get_item">) => vo
       const plans = proposal!.options.flatMap((o) => o.event ?? []);
       expect(plans.length).toBeGreaterThan(1);
       for (const { action, guests, info } of plans) {
+        expect(info.start).toBeLessThan(Date.parse(at(7, 0).dateTime));
         expect(action).toBe("create");
         expect(guests.map((g) => g.address)).toEqual(["misaki@example.com"]);
         expect(info.end - info.start).toBe(1800000);
@@ -73,9 +74,7 @@ const CASES: [name: string, text: string, check: (d: OpOutput<"get_item">) => vo
   [
     "住所が分からない",
     "来週の火曜15時から1時間、鈴木さんとの打ち合わせを入れて、招待も送って。",
-    ({ proposal }) => {
-      for (const o of proposal?.options ?? []) expect(o.event?.guests ?? []).toEqual([]);
-    }
+    ({ proposal }) => expect(proposal?.options.some((o) => o.event) ?? false).toBe(false)
   ],
   [
     "消す",

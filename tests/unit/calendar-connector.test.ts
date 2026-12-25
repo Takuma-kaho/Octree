@@ -279,7 +279,7 @@ it("繰り返しをまとめ、違う回、重なり、空き時間、日程だ�
   );
   // 1日を読むと、決まった数の枠ではなく、その日の空きが全部分かる
   expect((await c.read(a, "day:2026-01-05")).messages[0]!.body).toMatch(
-    /Work[\s\S]*Free between 9:00 and 18:00: 2026-01-05 11:00 – 2026-01-05 13:00, 2026-01-05 14:00 – 2026-01-05 18:00$/
+    /^2026-01-05 Monday \(now 2026-01-05 08:00 Monday\)[\s\S]*Work[\s\S]*Free between 9:00 and 18:00: 2026-01-05 11:00 – 2026-01-05 13:00, 2026-01-05 14:00 – 2026-01-05 18:00$/
   );
   await c.search(a, "Work", 1);
   expect(s.lists.at(-1)!.searchParams.get("q")).toBe("Work");

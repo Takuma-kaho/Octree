@@ -110,8 +110,9 @@ export function calendar(screen: Screen, base?: string, clock = Date.now): Conne
       if (id.startsWith("day:")) {
         const start = date(id.slice(4)) ?? fail("invalid_request");
         const rows = await schedule(api, calendars, start, midnight(start, 1));
+        const weekday = (at: number) => new Date(at).toLocaleDateString("en-US", { weekday: "long" });
         const body = [
-          local(start),
+          `${id.slice(4)} ${weekday(start)} (now ${local(now)} ${weekday(now)})`,
           ...rows.map((s) => [range(s), title(s), s.raw.location].filter(Boolean).join(" ")),
           available(openings(start, rows, now), "Free between 9:00 and 18:00")
         ].join("\n");
