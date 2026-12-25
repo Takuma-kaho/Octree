@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import type { OpInput, OpName, OpOutput } from "@shared/ops";
+import { calendar as googleCalendar } from "../../app/main/connectors/calendar";
+import { fakeGoogle } from "../../app/main/connectors/testing/google";
 import { fakeConnector, fakeOutside, incoming } from "../../app/main/connectors/testing/fake";
 import type { EventPlan, EventRequest } from "../../app/main/connectors/types";
 import { insert, one, run } from "../../app/main/db";
@@ -42,7 +44,11 @@ const plan = (action: EventPlan["action"], h: number, guests = [sato]): EventPla
   },
   target: { calendar: "me@example.com", event: "e" + h }
 });
-async function fixture(mode: "ask_first" | "background" = "ask_first", text = "打ち合わせを入れて") {
+async function fixture(
+  mode: "ask_first" | "background" = "ask_first",
+  text = "打ち合わせを入れて",
+  google?: Awaited<ReturnType<typeof fakeGoogle>>
+) {
   const dir = mkdtempSync(join(tmpdir(), "octree-plans-"));
   const calendar = fakeConnector(),
     outside = fakeOutside(),
@@ -55,6 +61,7 @@ async function fixture(mode: "ask_first" | "background" = "ask_first", text = "�
     asked.push({ request, scopes });
     return Promise.resolve(plans);
   };
+  if (google) outside.connectors.google_calendar = googleCalendar(google.screen, google.url, () => now);
   let now = T,
     send: (id: string, e: EngineEvent) => void = () => {};
   const done = () => Promise.resolve();
@@ -299,4 +306,72 @@ it("選ぶまでに変わっていたら、何もせずに見直しを聞く", a
   await f.tick(10001);
   expect(f.calendar.sent).toMatchObject([{ change: { action: "move" } }]);
   expect((await f.detail()).item.ai_line).toBe("Event moved, 1 person told");
+});
+
+it("通し：頼む → 選ぶ → Google に作られ、動かし、これから先も消す", async () => {
+  const me = "me@example.com",
+    t = (h: number) => ({ dateTime: new Date(T + h * H).toISOString() });
+  const google = await fakeGoogle(me, [
+    {
+      id: "weekly",
+      summary: "週次レビュー",
+      organizer: { email: me, self: true },
+      recurrence: ["RRULE:FREQ=WEEKLY"],
+      start: t(-144),
+      end: t(-143)
+    },
+    {
+      id: "weekly_2",
+      summary: "週次レビュー",
+      organizer: { email: me, self: true },
+      attendees: [{ email: me, self: true, organizer: true }, { email: "ken@example.com" }],
+      recurringEventId: "weekly",
+      originalStartTime: t(24),
+      start: t(24),
+      end: t(25)
+    }
+  ]);
+  onTestFinished(() => void google.close());
+  const local = (h: number) => {
+    const d = new Date(T + h * H);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  };
+  const slot = (h: number) => ({ start: local(h), end: local(h + 1) });
+  const f = await fixture("ask_first", "佐藤さん misaki@example.com と打ち合わせを入れて", google);
+  // エージェントが選んだ時間が重なっていたら、案にしない
+  expect(await f.propose({ ...create, times: [slot(24), slot(30)] })).toMatchObject({
+    ok: false,
+    error: { code: "invalid_request", hint: expect.stringMatching(/^Available times: /) as string }
+  });
+  expect(await f.propose({ ...create, times: [slot(30)] })).toMatchObject({ ok: true });
+  await f.finish();
+  await f.pick(0);
+  await f.tick(10001);
+  await expect
+    .poll(() => google.writes)
+    .toMatchObject([
+      { method: "POST", updates: "all", body: { attendees: [{ email: sato.address }], ...{ start: t(30) } } }
+    ]);
+  const { id } = google.writes[0]!;
+  const again = async (change: object, option: number) => {
+    await f
+      .call("reply", { item_id: f.item.id, body: "つぎ", attachments: [], choice: null })
+      .catch(() => {});
+    f.db.exec("UPDATE items SET state='in_progress'; UPDATE runs SET state='working'");
+    expect(await f.propose(change)).toMatchObject({ ok: true });
+    await f.finish();
+    await f.pick(option);
+    await f.tick(10001);
+  };
+  await again({ action: "move", id, times: [slot(32)] }, 0);
+  await expect.poll(() => google.writes[1]).toMatchObject({ method: "PATCH", id, body: { start: t(32) } });
+  await again({ action: "delete", id: "weekly_2" }, 1);
+  await expect
+    .poll(() => google.writes[2])
+    .toMatchObject({
+      method: "PATCH",
+      id: "weekly",
+      body: { recurrence: [expect.stringMatching(/^RRULE:FREQ=WEEKLY;UNTIL=\d{8}T\d{6}Z$/) as string] }
+    });
+  expect(google.writes).toHaveLength(3);
 });

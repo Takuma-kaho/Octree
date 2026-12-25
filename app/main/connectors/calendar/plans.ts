@@ -18,6 +18,8 @@ import {
 } from "./schedule";
 
 type When = Span & { all_day: boolean };
+// 終日なら、今日の予定はまだ過ぎていない
+const past = (t: When, now: number) => t.start < (t.all_day ? midnight(now) : now);
 const localDate = (at: number) => local(at).slice(0, 10);
 const invalid = (hint: string): never => fail("invalid_request", hint);
 function when({ start, end }: { start: string; end: string }, now: number): When {
@@ -34,7 +36,8 @@ function when({ start, end }: { start: string; end: string }, now: number): When
   const limit = new Date(from);
   if (until <= from || until > limit.setDate(limit.getDate() + 31))
     invalid("Choose a positive duration of at most 31 days.");
-  if (from < now)
+  const time = { start: from, end: until, all_day };
+  if (past(time, now))
     invalid(
       "Choose a future start. Local time: " +
         local(now) +
@@ -42,7 +45,7 @@ function when({ start, end }: { start: string; end: string }, now: number): When
         new Date(now).toLocaleDateString("en-US", { weekday: "long" }) +
         "."
     );
-  return { start: from, end: until, all_day };
+  return time;
 }
 const same = (a: When, b: When) => a.start === b.start && a.end === b.end && a.all_day === b.all_day;
 const unsafe = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u;
@@ -232,6 +235,8 @@ function trimmed(parent: Entry, original: string) {
     return values.length ? [prefix + values.join(",")] : [];
   });
 }
+// Google は、決まりの項目の順を入れ替えて返すことがある
+const rules = (lines: string[] = []) => JSON.stringify(lines.map((x) => x.split(/[:;]/).sort()).sort());
 const updates = "?sendUpdates=all";
 async function write(api: Api, calendar: string, e: Entry, body?: object) {
   await api.call(path(calendar, e.id) + updates, {
@@ -244,8 +249,8 @@ export async function send(api: Api, account: string, out: Outgoing, now: number
   const { action, info, target, title, notes, guests } = checked(account, out);
   const calendar = target.calendar!,
     event = target.event!;
+  if ((action === "create" || action === "move") && past(info, now)) fail("duplicate");
   if (action === "create") {
-    if (info.start < now) fail("duplicate");
     const meet = target.meet === "1";
     await api.call(eventsPath(calendar) + updates + "&conferenceDataVersion=1", {
       method: "POST",
@@ -292,11 +297,7 @@ export async function lookup(api: Api, account: string, out: Outgoing) {
   if (action === "delete") return null;
   if (action === "delete_following") {
     const recurrence = trimmed(e, target.original!);
-    return recurrence &&
-      recurrence.every((x, i) => x === e.recurrence?.[i]) &&
-      recurrence.length === e.recurrence?.length
-      ? event
-      : null;
+    return recurrence && rules(recurrence) === rules(e.recurrence) ? event : null;
   }
   const start = info.all_day ? e.start?.date : e.start?.dateTime;
   const end = info.all_day ? e.end?.date : e.end?.dateTime;

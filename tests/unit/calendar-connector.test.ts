@@ -481,8 +481,9 @@ it("3案から選んだ予定だけを作る。再送時も同じIDとMeetを使
   s.now = at(13);
   await expect(c.send(a, out)).rejects.toMatchObject({ code: "duplicate" });
 });
-it("招待なしの終日は最後の日の翌日まで", async () => {
+it("招待なしの終日は最後の日の翌日まで。今日の終日も作れる", async () => {
   const { state: s, plan, connector: c, a } = await fixture();
+  expect(await plan({ ...create, times: [{ start: "2026-01-05", end: "2026-01-05" }] })).toHaveLength(1);
   const [p] = await plan({ ...create, times: [{ start: "2026-01-06", end: "2026-01-07" }] });
   await c.send(a, outgoing(p!));
   expect(s.rows[0]).toMatchObject({
@@ -544,6 +545,9 @@ it("移動は直前の版を使い、出欠だけの変更は許し、予定の�
   s.writeStatus = 412;
   await expect(c.send(a, out)).rejects.toMatchObject({ code: "duplicate" });
   s.writeStatus = 0;
+  s.now = at(13);
+  await expect(c.send(a, out)).rejects.toMatchObject({ code: "duplicate" });
+  s.now = at(8);
   await c.send(a, out);
   expect(s.writes[1]).toMatchObject({
     method: "PATCH",
@@ -609,6 +613,10 @@ it.each(["この回", "最初から", "途中から", "終日"])(
         }
       });
     }
+    // Google は、決まりの項目の順を入れ替えて返すことがある
+    parent.recurrence = parent.recurrence!.map((r) =>
+      r.replace(/^RRULE:(FREQ=\w+);(UNTIL=\w+)$/, "RRULE:$2;$1")
+    );
     expect(await c.lookup(a, out)).toBe(e.id);
   }
 );
