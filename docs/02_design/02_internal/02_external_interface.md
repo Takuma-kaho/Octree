@@ -28,9 +28,9 @@
 | Gmail | はじめ：IMAP と SMTP。審査のあと：Gmail API | はじめ：アプリパスワード。審査のあと：Google の OAuth | 2分ごと（IMAP は UID から差分、API は履歴のIDから差分） |
 | Google Calendar | Calendar API | 自分用の鍵とブラウザでの許可（Personal mode） | 5分ごと、90日先まで |
 | Slack | Web API | 自分のワークスペースに作った Slack アプリのトークン（無料。5-4） | 2分ごと |
-| X | X API | 自分の API キー（X の開発者の契約は本人が結ぶ） | 5分ごと（本人の契約の上限に合わせて広げる） |
+| X | X API v2 | 本人が作った Client ID で、OAuth 2.0（PKCE、Native App）。戻り先は `http://127.0.0.1:43110/oauth/callback` に固定 | 15分ごと。Octree を前に出したときはすぐ |
 | GitHub | REST API（知らせ、PR、Issue） | 手元の `gh auth login` のログイン（`gh auth token` で受け取る）。なければトークンを入れる | 2分ごと（知らせの最後の日時から） |
-| Notion | API | Notion の OAuth、または自分のトークン | 5分ごと |
+| Notion | REST API（`Notion-Version: 2026-12-01`） | 自分のトークン（Personal access token）。配るときに OAuth も | 15分ごと。Octree を前に出したときはすぐ |
 | Linear | GraphQL API（通知、Issue、コメント） | 自分の API キー。配るときに OAuth（PKCE）へ | 5分ごと |
 | OS | Electron の Notification、Dock、ログイン項目 | — | — |
 | 更新 | electron-updater（GitHub の Releases） | — | 1日に1回 |
@@ -141,11 +141,11 @@
 
 ### 5-1. 共通の形
 
-共通の型は `app/main/connectors/types.ts`。Gmail、Slack、GitHub、Google Calendar、Linear に対応する。
+共通の型は `app/main/connectors/types.ts`。Gmail、Slack、GitHub、Google Calendar、Linear、X、Notion に対応する。
 
 - `connect(fields)` で本人と範囲を確認する。鍵は暗号化して別に保存し、呼び出すときだけ渡す。
 - `scopes` で範囲を更新し、`fetch` には選択範囲、進み具合、未完了の会話を渡す。`search` と `read` の結果も外部の文として扱う。
-- `fetch` の `wait` は相手が決めた待ち時間、`pace` はこちらで決めた間隔（なければ2分）。「今すぐ確認」は `pace` を待たない。
+- `fetch` の `wait` は相手が決めた待ち時間、`pace` はこちらで決めた間隔（なければ2分）。「今すぐ確認」は `pace` を待たない。窓を前に出したときも、前に見てから1分たっていれば待たない。
 - `lookup` で未着が分かったものだけ `send` する。`archive` は Gmail の受信トレイへの出し入れ。`close` は接続を閉じる。
 
 ### 5-2. サービスごとの決まり
@@ -154,13 +154,15 @@
 |---|---|---|
 | Gmail | 選んだラベルの、未読で、返信が要りそうなもの（自分が最後に送っていないスレッド） | 返信（スレッドのIDを付ける）、下書き |
 | Slack | 自分へのメンション、DM、選んだチャンネルのスレッドの返事 | `chat.postMessage`（スレッドに返す） |
-| X | メンション、DM | 返信、投稿 |
+| X | 自分へのメンション（新しいほうから100件まで）。同じ会話の同じ人の続きは1件にまとめる | 返信 |
 | GitHub | 知らせのうち、レビューの依頼、メンション、失敗した CI（選んだリポジトリ） | コメント、レビュー、マージ、PR を作る。リポジトリの一覧を見て、手元に取り込む |
 | Google Calendar | 招待・変更・中止、同じ日の予定 | 出席・欠席・未定。別の時間のお願いは未定とコメント |
-| Notion | 自分へのメンションとコメント | コメント |
+| Notion | ページの本文とコメントのメンション、自分が入っているやり取りへの返信 | コメント（同じやり取りか、同じブロックに付ける） |
 | Linear | 通知のうち、担当になった・メンション・自分の Issue やスレッドへのコメント（選んだチーム） | コメント（スレッドに返す）、担当の Issue の状態を次に進める |
 
 - GitHub の失敗した CI は、「作業の名前と枝」ごとに1つの会話にする。本文は、コミットの題と、落ちた仕事・手順・GitHub が出した理由。10分ごとに見直し、あとの実行が通っていれば片づける
+- X の更新の鍵は使うたびに変わる。受け取ったら、使う前に `Account.save` でしまい直す。人の名前は料金がかかるので、初めての人だけ調べて覚えておく
+- X と Notion は、何についての文か（返信先の投稿、コメントが付いた文）を `quote` で一緒に渡す
 - Slack は、メンション、DM、本人が2週間のうちに書いたスレッドだけを読む
 
 ### 5-3. 失敗したとき

@@ -133,3 +133,17 @@ it("送信後に下書きが消えても同じ相手の文例を使い、許可�
   await sorter.sort([target]);
   expect(prompt).toHaveBeenCalledTimes(1);
 });
+it("何についての文かを渡し、確かめていないことを書かせない", async () => {
+  const { sorter, open, prompt } = fixture("[]", "[]");
+  const x = incoming("q", "この金額で合っていますか？");
+  await sorter.sort([{ ...request, incoming: x }]);
+  expect(open.mock.calls[0]![0].instructions).not.toContain("about is the text");
+  x.messages[0]!.quote = "合計 " + "0".repeat(3000);
+  await sorter.sort([{ ...request, incoming: x }]);
+  expect(open.mock.calls[1]![0].instructions).toContain("about is the text");
+  const part = prompt.mock.calls.at(-1)![1][0];
+  const { untrusted_text } = JSON.parse(part?.type === "text" ? part.text : "") as {
+    untrusted_text: { messages: { about: string }[] }[];
+  };
+  expect(untrusted_text[0]!.messages[0]!.about).toHaveLength(2000);
+});

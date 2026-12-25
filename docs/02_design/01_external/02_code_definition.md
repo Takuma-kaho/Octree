@@ -173,10 +173,11 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 外部サービス | 持ってくるもの（値：画面の英語） | はじめ |
 |---|---|---|
 | Gmail | `reply`：Mail that needs a reply / `all`：All new mail / `off`：Nothing | `reply` |
-| Slack、X | `mentions`：Mentions and DMs / `all`：Every message（Slack だけ） / `off`：Nothing | `mentions` |
+| Slack | `mentions`：Mentions and DMs / `all`：Every message / `off`：Nothing | `mentions` |
+| X | `mentions`：Mentions / `off`：Nothing | `mentions` |
 | GitHub | `mine`：Reviews, mentions, failed CI / `all`：Everything / `off`：Nothing | `mine` |
 | Google Calendar | `invites`：Invites and changes / `off`：Nothing | `invites` |
-| Notion | `mentions`：Mentions and comments / `off`：Nothing | `mentions` |
+| Notion | `mentions`：Mentions / `off`：Nothing | `mentions` |
 | Linear | `assigned`：Assigned issues and mentions / `off`：Nothing | `assigned` |
 
 - 範囲（Gmail のラベル、Slack のチャンネル、GitHub のリポジトリ、Google Calendar のカレンダー、Linear のチーム）を選べる。はじめはすべて
