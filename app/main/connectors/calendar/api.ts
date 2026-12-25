@@ -1,4 +1,4 @@
-import { fail } from "../../ops/context";
+import { fail, Failure } from "../../ops/context";
 import type { Screen } from "..";
 import { browserLogin, exchange, request, type Tokens } from "../browser-login";
 import { RateLimited, type Credential, type Scope } from "../types";
@@ -7,6 +7,7 @@ export interface Guest {
   email?: string;
   displayName?: string;
   organizer?: boolean;
+  resource?: boolean;
   self?: boolean;
   responseStatus?: string;
   comment?: string;
@@ -19,6 +20,9 @@ interface Time {
 export interface Entry {
   id: string;
   status?: string;
+  etag?: string;
+  recurrence?: string[];
+  locked?: boolean;
   eventType?: string;
   summary?: string;
   description?: string;
@@ -51,8 +55,15 @@ const scopes = ["calendar.events", "calendar.calendarlist.readonly"].map(
 );
 const segment = (s: string) =>
   s && s !== "." && s !== ".." ? encodeURIComponent(s) : fail("invalid_request");
-export const path = (calendar: string, id: string) =>
-  "/calendars/" + segment(calendar) + "/events/" + segment(id);
+export const eventsPath = (calendar: string) => "/calendars/" + segment(calendar) + "/events";
+export const path = (calendar: string, id: string) => eventsPath(calendar) + "/" + segment(id);
+interface Options {
+  method?: "POST" | "PATCH" | "DELETE";
+  body?: object;
+  match?: string;
+  tag?: string;
+  signal?: AbortSignal;
+}
 
 function refused(res: Response, data: unknown, send: boolean) {
   const error = (data as { error?: { errors?: { reason: string }[]; details?: { reason: string }[] } } | null)
@@ -109,15 +120,16 @@ export function google(screen: Screen, clock: () => number, base?: string) {
         });
       return this.refreshing;
     }
-    async call(url: string, body?: object, tag?: string, signal?: AbortSignal) {
+    async call(url: string, { method, body, match, tag, signal }: Options = {}) {
       if (this.expiry <= clock() + 60000 && !(await this.renew())) fail("auth_expired");
       for (let attempt = 0; ; attempt++) {
         const used = this.access;
         const { res, data } = await request(root + url, {
           signal,
-          method: body ? "PATCH" : "GET",
+          method: method ?? "GET",
           headers: {
             Authorization: "Bearer " + used,
+            ...(match ? { "If-Match": match } : {}),
             ...(tag ? { "If-None-Match": tag } : {}),
             ...(body ? { "Content-Type": "application/json" } : {})
           },
@@ -127,7 +139,12 @@ export function google(screen: Screen, clock: () => number, base?: string) {
           if (used === this.access && !(await this.renew())) fail("auth_expired");
           continue;
         }
-        if (!res.ok && res.status !== 304) refused(res, data, !!body);
+        if (match && (res.status === 412 || (method === "PATCH" && [404, 410].includes(res.status))))
+          fail("duplicate");
+        const done =
+          (method === "POST" && res.status === 409) ||
+          (method === "DELETE" && [404, 410].includes(res.status));
+        if (!res.ok && !done && !(tag && res.status === 304)) refused(res, data, !!method);
         return { data, tag: res.headers.get("etag"), same: res.status === 304 };
       }
     }
@@ -139,7 +156,7 @@ export function google(screen: Screen, clock: () => number, base?: string) {
       do {
         if (seen.has(next)) fail("not_connected");
         seen.add(next);
-        const { data } = await this.call(next, undefined, undefined, signal);
+        const { data } = await this.call(next, { signal });
         const page = data as List<T>;
         if (!Array.isArray(page?.items)) fail("not_connected");
         rows.push(...page.items);
@@ -161,9 +178,8 @@ export function google(screen: Screen, clock: () => number, base?: string) {
     }
     async events(id: string, params: Record<string, string>, cache = false) {
       const url =
-        "/calendars/" +
-        segment(id) +
-        "/events?" +
+        eventsPath(id) +
+        "?" +
         new URLSearchParams({
           singleEvents: "true",
           maxResults: "2500",
@@ -171,7 +187,7 @@ export function google(screen: Screen, clock: () => number, base?: string) {
           ...params
         }).toString();
       const old = cache ? this.cache.get(url) : undefined;
-      const { data, tag, same } = await this.call(url, undefined, old?.tag);
+      const { data, tag, same } = await this.call(url, { tag: old?.tag });
       if (same && old) return old.items;
       const page = data as List<Entry> & { etag?: string };
       if (!Array.isArray(page?.items)) fail("not_connected");
@@ -185,10 +201,19 @@ export function google(screen: Screen, clock: () => number, base?: string) {
       }
       return items;
     }
+    async optional(calendar: string, id: string) {
+      try {
+        return await this.get(calendar, id);
+      } catch (e) {
+        if (e instanceof Failure && e.code === "not_found") return null;
+        throw e;
+      }
+    }
     async get(calendar: string, id: string) {
-      const { data } = await this.call(path(calendar, id));
+      const { data, tag } = await this.call(path(calendar, id));
       const entry = data as Entry;
-      if (entry?.id !== id) fail("not_found");
+      if (entry?.id !== id) fail("not_connected");
+      if (!entry.etag && tag) entry.etag = tag;
       return entry;
     }
   }
