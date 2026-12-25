@@ -238,6 +238,9 @@ it("X：メンションが元の投稿と一緒に届き、返し、続きは同
   // 2時間で切れる鍵を更新してから送る
   await f.pass(7200000);
   await f.call("reply", { item_id: item!.id, body: "準備中です", attachments: [], choice: null });
+  // 送っている途中で鍵が変わっても、待たずに1回で届く
+  await f.check();
+  server.access.clear();
   await f.pass(11000);
   await expect
     .poll(() => server.writes)

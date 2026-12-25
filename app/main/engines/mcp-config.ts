@@ -1,9 +1,10 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterTransaction, id, one, type Db } from "../db";
 import { fail, required } from "../ops/context";
 
 export interface Secrets {
+  // 同じ ref があれば入れ替える
   put(ref: string, key: string): void;
   get(ref: string): string;
   remove(ref: string): void;
@@ -28,7 +29,10 @@ export function secretFiles(root: string, cipher: Cipher): Secrets {
       )
         fail("not_allowed");
       mkdirSync(dir, { recursive: true, mode: 0o700 });
-      writeFileSync(file(ref), cipher.encryptString(key), { flag: "wx", mode: 0o600 });
+      // 書き終えてから入れ替える。途中で止まっても、前の鍵は残る
+      const next = file(ref) + ".new";
+      writeFileSync(next, cipher.encryptString(key), { mode: 0o600 });
+      renameSync(next, file(ref));
     },
     get: (ref) => cipher.decryptString(readFileSync(file(ref))),
     remove: (ref) => rmSync(file(ref), { force: true })
