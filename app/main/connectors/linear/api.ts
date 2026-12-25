@@ -162,4 +162,7 @@ export const LOOKUP = `query Lookup($id:ID!) { comments(first:1, filter:{id:{eq:
 export const MOVE = `mutation Move($id:String!,$stateId:String!) {
   issueUpdate(id:$id,input:{stateId:$stateId}) { success }
 }`;
+export const READ = `mutation Read($id:String!,$at:DateTime!) {
+  notificationMarkReadAll(input:{issueId:$id},readAt:$at) { success }
+}`;
 export const CREATE = `mutation Create($input:CommentCreateInput!) { commentCreate(input:$input) { success comment { id } } }`;

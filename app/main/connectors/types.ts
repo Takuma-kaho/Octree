@@ -177,7 +177,7 @@ export interface Connector {
   // 前に送れていれば、そのID。届いていないことが確かなときだけ null
   lookup(account: Account, out: Outgoing): Promise<string | null>;
   send(account: Account, out: Outgoing): Promise<string>;
-  // 受信トレイから出す・戻す（Gmail だけ）
+  // 決めたものを片づける・戻す。Gmail は受信トレイから出す、Linear は知らせを既読にする（戻すときは何もしない）
   archive?(account: Account, id: string, archived: boolean): Promise<void>;
   // ブラウザでの許可を待っているなら、やめる
   cancel?(): void;

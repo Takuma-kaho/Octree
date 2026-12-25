@@ -306,9 +306,10 @@ export function createHub(options: {
     const version = versions.get(key);
     archiving.add(item);
     try {
-      const { auth } = account(db, key);
-      if (!outside.connectors.gmail.archive) fail("not_connected");
-      await outside.connectors.gmail.archive(auth, remote, value);
+      const { service, auth } = account(db, key),
+        connector = outside.connectors[service];
+      if (!connector.archive) fail("not_connected");
+      await connector.archive(auth, remote, value);
       if (current(key, version))
         run(
           db,
@@ -344,12 +345,13 @@ export function createHub(options: {
       const key = String(row.id);
       if ((next.get(key) ?? 0) <= now) void check(key).catch(() => {});
     }
-    // よそで返したものは、受信トレイに残っていても触らない。Octree で決めたものだけを片づける
+    // よそで返したものは、受信トレイに残っていても触らない。Octree で決めたものだけを片づける。
+    // Linear は知らせを既読にするだけなので、Gmail のような設定は持たない
     for (const row of all(
       db,
       `SELECT t.*,i.state FROM conversations t JOIN items i ON i.id=t.item_id JOIN connectors c ON c.id=t.connector_id
-    WHERE c.service='gmail' AND c.state='connected' AND c.enabled AND c.archive_since IS NOT NULL AND t.external_id IS NOT NULL AND t.retry_at<=? AND i.deleted_at IS NULL
-    AND ((i.state='done' AND i.state_changed_at>=c.archive_since AND i.state_changed_at<=? AND NOT t.archived) OR (i.state='needs_decision' AND t.archived))
+    WHERE (c.service='linear' OR (c.service='gmail' AND c.archive_since IS NOT NULL)) AND c.state='connected' AND c.enabled AND t.external_id IS NOT NULL AND t.retry_at<=? AND i.deleted_at IS NULL
+    AND ((i.state='done' AND i.state_changed_at>=coalesce(c.archive_since,0) AND i.state_changed_at<=? AND NOT t.archived) OR (i.state='needs_decision' AND t.archived))
     AND (i.outcome IS NOT NULL OR i.state!='done' OR NOT EXISTS(SELECT 1 FROM arrivals WHERE item_id=i.id AND at=i.arrived_at))
     AND (t.archived OR EXISTS(SELECT 1 FROM decisions WHERE item_id=i.id AND undone_at IS NULL AND at>=i.arrived_at))
     AND NOT EXISTS(SELECT 1 FROM outbound WHERE item_id=i.id AND state IN ('waiting','sending'))`,

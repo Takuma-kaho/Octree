@@ -36,6 +36,8 @@ export async function fakeLinear(rows: Issue[] = [], notifications: Notice[] = [
     | ({ method: "commentCreate" } & Variables["input"])
     | { method: "issueUpdate"; id: string; stateId: string }
   )[] = [];
+  // 既読にした Issue
+  const read: string[] = [];
   const faults = new Map<string, Fault>();
   const server = createServer((req, res) => {
     let raw = "";
@@ -119,6 +121,9 @@ export async function fakeLinear(rows: Issue[] = [], notifications: Notice[] = [
           writes.push({ method: "issueUpdate", id: i.id, stateId: state.id });
           return send({ issueUpdate: { success: true } });
         }
+        case "Read":
+          read.push(v.id);
+          return send({ notificationMarkReadAll: { success: true } });
         case "Create": {
           const { id, issueId, body, parentId } = v.input;
           const i = find(issueId);
@@ -151,6 +156,7 @@ export async function fakeLinear(rows: Issue[] = [], notifications: Notice[] = [
     teams,
     notifications,
     writes,
+    read,
     faults,
     close: () => server.close()
   };

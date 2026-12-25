@@ -23,6 +23,7 @@ import {
   LOOKUP,
   MOVE,
   CREATE,
+  READ,
   type Api,
   type Comment,
   type Issue,
@@ -332,6 +333,14 @@ export function linear(screen: Screen, base = "https://api.linear.app/graphql", 
         at: Date.parse(i.updatedAt),
         url: link(i.url)
       }));
+    },
+    async archive(a, id, done) {
+      // 新しい返信で戻ってきたものは、その知らせがもう未読になっている
+      if (!done) return;
+      const { notificationMarkReadAll: read } = await apiFor(a)<{
+        notificationMarkReadAll: { success: boolean };
+      }>(READ, { id, at: new Date(clock()).toISOString() });
+      if (!read?.success) fail("not_connected");
     },
     async lookup(a, out) {
       const api = apiFor(a);
