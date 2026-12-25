@@ -713,3 +713,10 @@ button.pane-chip svg { width: 13px; height: 13px; fill: none; stroke: currentCol
 .itm-slot.invite { background: color-mix(in srgb, #E8833A 20%, var(--card)); color: var(--fg); font-weight: 600; }
 .itm-slot.hit { background: color-mix(in srgb, var(--fg) 22%, var(--card)); color: var(--fg); }
 .itm-slot.old { background: none; text-decoration: line-through; border: 1px dashed var(--faint); }
+.itm-plan .itm-p { overflow-wrap: anywhere; }
+.itm-plan .itm-slot.short { padding-block: 0; font-size: 11.5px; line-height: 15px; }
+.itm-plan .itm-calendar s { opacity: .6; }
+.itm-turn:has(.itm-plan) .itm-av.app { border: 0; background: none; }
+.itm-turn:has(.itm-plan) .itm-av.app .src, .itm-turn:has(.itm-plan) .itm-av.app .logo { width: 18px; height: 18px; }
+.itm-left:has(.itm-plan) .itm-stack-opts > .seg-thumb { border-radius: 12px; background: var(--hover); }
+.itm-plan .itm-slot:not(.short) { padding-block: 3px; }

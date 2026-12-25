@@ -1,4 +1,4 @@
-import { calendarHtml } from "./calendar";
+import { calendarHtml, eventPlanHtml } from "./calendar";
 import { SOURCES } from "../data/labels";
 import { markdown, rich } from "../shell/markdown";
 // S02 案件の本文の部品：成果物のカードと、右のパネルの中身、やり取りの1通
@@ -279,10 +279,15 @@ function textHtml(m: Message, ps: string[]): string {
   return ps.map((p) => `<p class="itm-p"${own(m) ? "" : ' translate="no"'}>${esc(p)}</p>`).join("");
 }
 // 本文が長いときは3行でたたむ（下がうっすら消える）。押すと全部。文字のボタンは置かない
-function bodyHtml(m: Message, ps: string[]): string {
+export function bodyHtml(m: Message, ps: string[]): string {
   const h = textHtml(m, ps);
   if (ps.join("").length < 140) return h;
   return `<div class="itm-bodywrap"><div class="itm-body is-clamp" data-clamp>${h}</div><button type="button" class="itm-bodymore" data-clampbtn aria-label="Show all"><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></button></div>`;
+}
+export function toggleBody(target: Element): void {
+  const body =
+    target.closest("[data-clampbtn]")?.previousElementSibling ?? target.closest("[data-clamp].is-clamp");
+  if (body) body.parentElement?.classList.toggle("is-open", !body.classList.toggle("is-clamp"));
 }
 export function triggerHtml(trigger: ItemDetail["trigger"]): string {
   if (!trigger) return "";
@@ -334,7 +339,15 @@ export function turnHtml(m: Message, d: ItemDetail, ctx: ArtContext): string {
     return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:#7a7a7a">中</span><b>You</b><span class="t">${t}</span></div>${ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${commentsHtml(m.comments)}${triggerFor(m, d)}</div>`;
   if (!x.app && m.author_kind === "person")
     return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:${safeColor(m.author_color)}">${esc(initial(m))}</span><b translate="no">${esc(m.author_name ?? "")}</b><span class="sub" translate="no">${esc(m.author_address ?? "")}</span><span class="t">${itemSource(x).mark} ${t}</span></div>${d.event && m === d.messages.findLast((a) => a.author_kind === "person") ? calendarHtml(d.event, x.title, m.body ?? "", (text) => bodyHtml(m, text.split(/\n{2,}/))) : ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${arts}</div>`;
+  const options = d.proposal?.options;
+  const plan =
+    m.kind === "proposal" && m === d.messages.findLast((a) => a.kind === "proposal")
+      ? options
+        ? (options[ctx.sel]?.event ?? options.find((o) => o.event)?.event)
+        : d.change
+      : null;
+  const card = plan ? eventPlanHtml(plan, (text) => bodyHtml(m, text.split(/\n{2,}/))) : "";
   // 答えを待って止まっているのは、許可を聞いているときだけ
   const paused = !x.app && d.request && d.request.kind !== "question" && m === current(d).at(-1);
-  return `<div class="itm-turn${m.failed ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${agentMark(m, x)}</span><b>${esc(x.app?.name ?? engineName(m.engine ?? itemSource(x).engine ?? "claude_code"))}</b>${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}<span class="t">${t}</span></div>${m.headline ? `<p class="itm-q"${own(m) ? "" : ' translate="no"'}>${esc(m.headline)}</p>` : ""}${bodyHtml(m, ps)}${arts}${paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}</div>`;
+  return `<div class="itm-turn${m.failed ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${agentMark(m, x)}</span><b>${esc(x.app?.name ?? engineName(m.engine ?? itemSource(x).engine ?? "claude_code"))}</b>${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}<span class="t">${plan ? sourceMark("google_calendar") + " " : ""}${t}</span></div>${!plan && m.headline ? `<p class="itm-q"${own(m) ? "" : ' translate="no"'}>${esc(m.headline)}</p>` : ""}${bodyHtml(m, ps)}${card}${arts}${paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}</div>`;
 }
