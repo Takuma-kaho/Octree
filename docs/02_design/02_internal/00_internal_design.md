@@ -67,7 +67,7 @@ app/
     policy/      上限、任せる範囲、出どころの印の判定（操作の入口から呼ぶ。決まったルールだけ）
     db/          データベースの開け閉め、形の更新、表ごとの読み書き
     events/      できごとを画面に流す
-    ingest/      外部サービスごとの取り込み（gmail、slack、x、github、calendar、notion、linear、discord）
+    ingest/      外部サービスごとの取り込み（gmail、slack、x、github、calendar、notion、linear）
     engines/     ACP のクライアント、エンジンを見つける、作業の管理、別のコピー
     mcp/         受け付け口。鍵を確かめ、操作の定義から道具を作る
     brain/       振り分け、優先度、おすすめ、学習（AIに考えさせる処理もここ）

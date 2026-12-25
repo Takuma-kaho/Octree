@@ -14,6 +14,7 @@ const out: Outgoing = {
   key: "once",
   kind: "send_reply",
   action: null,
+  rsvp: null,
   thread: "15",
   subject: null,
   to: [{ address: "a@example.org", name: "青木" }],

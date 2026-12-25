@@ -25,6 +25,7 @@ const message = (fields: Partial<Outgoing>): Outgoing => ({
   key: "live_" + randomUUID(),
   kind: "send_reply",
   action: null,
+  rsvp: null,
   thread: null,
   to: [],
   cc: [],

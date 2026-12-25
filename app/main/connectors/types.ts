@@ -1,14 +1,20 @@
 // つながる先とのつなぎの約束（段階4の実装計画 3章）
-// - 部品（gmail・slack・github）は、データベースも案件も知らない。取り込み・仕分け・送信の側は、サービスごとの違いを知らない
+// - 部品（gmail・slack・github・calendar）は、データベースも案件も知らない。取り込み・仕分け・送信の側は、サービスごとの違いを知らない
 // - 鍵は、呼ばれるたびに渡される。部品は、ログ・エラー・返す値に、鍵も本文も入れない
 // - 失敗は Failure（ops/context）で投げる：auth_expired（鍵が効かない）、not_connected（網につながらない）、
 //   rate_limited（RateLimited で、いつまで待つかも）、timeout、send_failed（受け取りを断られたのが確かなときだけ）、not_found
 import type { Feed, NextKind, Service } from "@shared/codes";
 import type { ArtifactContent } from "@shared/model/artifact";
+import type { EventInfo } from "@shared/model/item";
 import { Failure } from "../ops/context";
 
-export type LiveService = Extract<Service, "gmail" | "slack" | "github">;
-export const LIVE_SERVICES = ["gmail", "slack", "github"] as const satisfies readonly LiveService[];
+export type LiveService = Extract<Service, "gmail" | "slack" | "github" | "google_calendar">;
+export const LIVE_SERVICES = [
+  "gmail",
+  "slack",
+  "github",
+  "google_calendar"
+] as const satisfies readonly LiveService[];
 export const isLiveService = (service: string): service is LiveService =>
   (LIVE_SERVICES as readonly string[]).includes(service);
 
@@ -59,7 +65,7 @@ export interface Incoming {
   title: string;
   // 元のアプリで開く住所。https だけ
   url: string | null;
-  kind: "message" | "mention" | "review" | "ci" | "notice";
+  kind: "message" | "mention" | "review" | "ci" | "notice" | "invite";
   // 人が書いていないもの（お知らせ、メルマガ、no-reply）
   automatic: boolean;
   // 古い順。本人のものも入る
@@ -70,6 +76,10 @@ export interface Incoming {
   aside?: boolean;
   // PR の差分
   change: Extract<ArtifactContent, { kind: "code_change" }> | null;
+  // 招待のとき。free は、別の時間をお願いするときに出してよい、空いている時間
+  event?: EventInfo & { free: { start: number; end: number }[] };
+  // 招待や、その返事を運ぶメール。カレンダーをつないでいれば、そちらに任せる
+  calendar?: boolean;
 }
 export interface FetchRequest {
   feed: Feed;
@@ -90,14 +100,21 @@ export interface Fetched {
   more: boolean;
   // open のうち、よそで片づいたもの
   closed: string[];
+  // open のうち、なくなったもの（返事をする前に中止された招待）
+  gone?: string[];
+  // 会話は変わらず、予定の様子だけが変わったもの（その日のほかの予定が動いた）
+  events?: { id: string; event: EventInfo }[];
   // 次に聞いてよいまでの時間（相手が決めているとき）
   wait: number | null;
 }
+export type Rsvp = "accepted" | "declined" | "tentative";
 export interface Outgoing {
   // 同じ鍵のものは1回だけ届く。lookup で見分けられる形で、送るものに付ける
   key: string;
   kind: Extract<NextKind, "send_reply" | "post" | "comment" | "merge">;
   action: "approve" | null;
+  // 招待への返事。body は、主催者に添えるひとこと（空もある）
+  rsvp: Rsvp | null;
   // 返す会話。新しく送るときは null
   thread: string | null;
   to: Person[];
@@ -131,6 +148,8 @@ export interface Connector {
   send(account: Account, out: Outgoing): Promise<string>;
   // 受信トレイから出す・戻す（Gmail だけ）
   archive?(account: Account, id: string, archived: boolean): Promise<void>;
+  // ブラウザでの許可を待っているなら、やめる
+  cancel?(): void;
   // つなぎっぱなしのものを閉じる
   close?(account?: Account): Promise<void>;
 }

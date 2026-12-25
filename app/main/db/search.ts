@@ -44,8 +44,7 @@ const names = {
   github: "GitHub",
   google_calendar: "Google Calendar",
   notion: "Notion",
-  linear: "Linear",
-  discord: "Discord"
+  linear: "Linear"
 };
 export const sourceName = (item: ItemSummary) => names[item.source];
 function lines(db: Db, key: string) {

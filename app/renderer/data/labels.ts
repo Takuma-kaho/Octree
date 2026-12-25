@@ -1,6 +1,11 @@
 // 画面に出す名前と見た目だけの表。値そのもの（案件、つながる先の状態など）は、裏から届いたもの（store.ts）を使う
 import type { AppKind, AppLevel, DoingKind, Engine, Feed, Mode, Service, Source } from "@shared/codes";
-import { GITHUB_TOKEN_URL, SLACK_APP_URL, type CONNECT_FIELDS } from "@shared/model/connect";
+import {
+  GITHUB_TOKEN_URL,
+  SLACK_APP_URL,
+  type CONNECT_FIELDS,
+  GOOGLE_CLIENT_URL
+} from "@shared/model/connect";
 import type { Repeat } from "@shared/model/world";
 import type { LogoKey } from "../shell/brand";
 
@@ -15,8 +20,7 @@ export const SOURCES: Record<Source, { name: string }> = {
   x: { name: "X" },
   google_calendar: { name: "Google Calendar" },
   notion: { name: "Notion" },
-  linear: { name: "Linear" },
-  discord: { name: "Discord" }
+  linear: { name: "Linear" }
 };
 
 export interface AppInfo {
@@ -96,13 +100,6 @@ export const APPS: Record<Service, AppInfo> = {
       ["off", "Nothing"]
     ],
     can: "Read and update issues"
-  },
-  discord: {
-    feeds: [
-      ["mentions", "Mentions and DMs"],
-      ["off", "Nothing"]
-    ],
-    can: "Read channels, write replies"
   }
 };
 
@@ -131,10 +128,13 @@ export const KEY_FORMS: Record<
   },
   slack: { labels: [["Paste the User OAuth Token", "xoxp-"]], link: "Open Slack", url: SLACK_APP_URL },
   github: { labels: [["Token", "ghp_"]], link: "Create a token", url: GITHUB_TOKEN_URL },
-  discord: {
-    labels: [["Bot token", ""]],
-    link: "Open the Discord developer portal",
-    url: "https://discord.com/developers/applications"
+  google_calendar: {
+    labels: [
+      ["Client ID", ""],
+      ["Client secret", ""]
+    ],
+    link: "Open Google",
+    url: GOOGLE_CLIENT_URL
   }
 };
 

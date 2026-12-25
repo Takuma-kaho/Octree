@@ -89,10 +89,10 @@ it("設定は変えたものだけを残し、ほかは今のはじめの値で�
 
 it("鍵の欄は、くらべるための目印にも残さない", () => {
   const { invoke, db } = fixture();
-  const input = { service: "discord", method: "api_key", fields: { bot_token: "token-aaaa" } };
+  const input = { service: "slack", method: "api_key", fields: { token: "token-aaaa" } };
   expect(invoke("connect", input, { actor: "user" }, "op_key").ok).toBe(true);
   const saved = one(db, "SELECT input_hash FROM op_receipts WHERE op_id='op_key'")?.input_hash;
-  expect(saved).toBe(inputHash({ ...input, fields: { bot_token: "token-bbbb" } }));
+  expect(saved).toBe(inputHash({ ...input, fields: { token: "token-bbbb" } }));
   expect(saved).not.toBe(inputHash({ ...input, service: "x" }));
 });
 

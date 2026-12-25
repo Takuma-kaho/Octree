@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EventInfo } from "@shared/model/item";
 import { json, one, type Db } from ".";
 
 const Person = z.object({ name: z.string(), address: z.string() });
@@ -16,6 +17,7 @@ const Conversation = z.object({
   subject: z.string().nullable(),
   reply: Reply.nullable(),
   cc_off: z.array(z.string()),
+  event: EventInfo.nullable(),
   archived: z.boolean(),
   attempts: z.number().int(),
   retry_at: z.number().int(),
@@ -31,6 +33,7 @@ export function conversation(db: Db, item: string): Conversation | null {
         ...row,
         reply: json(row.reply),
         cc_off: json(row.cc_off),
+        event: json(row.event),
         archived: row.archived === 1
       })
     : null;

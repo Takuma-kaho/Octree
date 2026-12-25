@@ -26,13 +26,12 @@
 | Codex | ACP（Codex 用のつなぐ部品） | Codex のログインのまま | 同上 |
 | 動かしているエンジン、ほかのAIアプリ | MCP（Streamable HTTP の受け付け口） | 本プロダクトが渡す鍵（作業ごと・アプリごと） | 操作（呼ばれる） |
 | Gmail | はじめ：IMAP と SMTP。審査のあと：Gmail API | はじめ：アプリパスワード。審査のあと：Google の OAuth | 2分ごと（IMAP は UID から差分、API は履歴のIDから差分） |
-| Google Calendar | Calendar API | Google の OAuth（審査を通してから出す） | 5分ごと（同期の印から差分） |
+| Google Calendar | Calendar API | 自分用の鍵とブラウザでの許可（Personal mode） | 5分ごと、90日先まで |
 | Slack | Web API | 自分のワークスペースに作った Slack アプリのトークン（無料。5-4） | 2分ごと |
 | X | X API | 自分の API キー（X の開発者の契約は本人が結ぶ） | 5分ごと（本人の契約の上限に合わせて広げる） |
 | GitHub | REST API（知らせ、PR、Issue） | 手元の `gh auth login` のログイン（`gh auth token` で受け取る）。なければトークンを入れる | 2分ごと（知らせの最後の日時から） |
 | Notion | API | Notion の OAuth、または自分のトークン | 5分ごと |
 | Linear | GraphQL API | Linear の OAuth、または自分の API キー | 5分ごと |
-| Discord | API | 自分のボットのトークン | 5分ごと |
 | OS | Electron の Notification、Dock、ログイン項目 | — | — |
 | 更新 | electron-updater（GitHub の Releases） | — | 1日に1回 |
 
@@ -156,10 +155,9 @@
 | Slack | 自分へのメンション、DM、選んだチャンネルのスレッドの返事 | `chat.postMessage`（スレッドに返す） |
 | X | メンション、DM | 返信、投稿 |
 | GitHub | 知らせのうち、レビューの依頼、メンション、失敗した CI（選んだリポジトリ） | コメント、レビュー、マージ、PR を作る。リポジトリの一覧を見て、手元に取り込む |
-| Google Calendar | 招待と、予定の変更 | 返事（出る、出ない）、候補の時間 |
+| Google Calendar | 招待・変更・中止、同じ日の予定 | 出席・欠席・未定。別の時間のお願いは未定とコメント |
 | Notion | 自分へのメンションとコメント | コメント |
 | Linear | 自分が担当の Issue とメンション | コメント、状態を変える |
-| Discord | メンション、DM | 返信 |
 
 - GitHub の失敗した CI は、「作業の名前と枝」ごとに1つの会話にする。本文は、コミットの題と、落ちた仕事・手順・GitHub が出した理由。10分ごとに見直し、あとの実行が通っていれば片づける
 - Slack は、メンション、DM、本人が2週間のうちに書いたスレッドだけを読む

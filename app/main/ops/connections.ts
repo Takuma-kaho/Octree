@@ -21,8 +21,7 @@ const catalog: Record<Service, { account: string; feeds: Feed[]; scopes?: string
     scopes: ["喫茶ミナト", "個人"]
   },
   notion: { account: "喫茶ミナト", feeds: ["mentions", "off"] },
-  linear: { account: "memo-app", feeds: ["assigned", "off"] },
-  discord: { account: "minato#2024", feeds: ["mentions", "off"] }
+  linear: { account: "memo-app", feeds: ["assigned", "off"] }
 };
 function refresh(ctx: Context, key: string, connected?: Connected) {
   const { db } = ctx;

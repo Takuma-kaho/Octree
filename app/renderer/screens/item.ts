@@ -659,6 +659,9 @@ export function initItem({
   // CC の変更が断られたときは、元の宛先で送ってしまわないよう送信も止める
   const changing = new Map<string, { item: string; included: boolean; saved: Promise<boolean> }>();
   const ccKey = (id: string, address: string): string => JSON.stringify([id, address]);
+  // 予定への返事とひとことは、招待された全員に見える
+  const others = (d: ItemDetail): number => d.event?.guests ?? copies(d).filter((p) => p.included).length;
+  const also = (n: number): string => (n ? ` and ${n === 1 ? "1 other" : n + " others"}` : "");
   function copies(d: ItemDetail) {
     return d.cc.map((p) => ({
       ...p,
@@ -704,9 +707,15 @@ export function initItem({
     drawnDraft = null;
     if (!d.draft) return "";
     const { to, body, engine, send_label } = d.draft;
+    const send =
+      d.event && send_label === "Ask"
+        ? "Send request"
+        : to && !send_label.startsWith("Send to ")
+          ? "Send to " + to
+          : send_label;
     drawnDraft = body;
     const open = waits(x);
-    return `<div class="itm-draft"><div class="to">To ${esc(to)}</div>${ccHtml(d)}<div class="tx" ${open ? 'contenteditable="true" ' : ""}spellcheck="false" translate="no" data-draft>${esc(edits.get(x.id) ?? body)}</div><div class="df">${engine ? `${sourceMark(engine)}<span>Drafted by ${engineName(engine)}</span>` : ""}<span class="grow"></span>${open ? `<span class="sendgrp">${d.sending ? `<span class="snd-host">${sendChip(d.sending)}</span>` : ""}<button type="button" class="itm-sendb" data-opt="0">${esc(send_label)} <kbd>⌘↵</kbd></button></span>` : ""}</div></div>`;
+    return `<div class="itm-draft"><div class="to">To ${esc(to)}${also(d.event?.guests ?? 0)}</div>${ccHtml(d)}<div class="tx" ${open ? 'contenteditable="true" ' : ""}spellcheck="false" translate="no" data-draft>${esc(edits.get(x.id) ?? body)}</div><div class="df">${engine ? `${sourceMark(engine)}<span>Drafted by ${engineName(engine)}</span>` : ""}<span class="grow"></span>${open ? `<span class="sendgrp">${d.sending ? `<span class="snd-host">${sendChip(d.sending)}</span>` : ""}<button type="button" class="itm-sendb" data-opt="0">${esc(send)} <kbd>⌘↵</kbd></button></span>` : ""}</div></div>`;
   }
   function docHtml(x: ItemSummary): string {
     const d = detail(x);
@@ -962,7 +971,7 @@ export function initItem({
       recipients: detail(x).draft ? "" : ccHtml(detail(x)),
       input: "data-replyin",
       text: replyText(x),
-      placeholder: `Reply to ${replyTo(x)}…`,
+      placeholder: `Reply to ${replyTo(x)}${also(detail(x).event?.guests ?? 0)}…`,
       refs: replyRefs(),
       rec: !!replyRec,
       tray: replyTray ? tray({ refs: replyOpts, anim }) : "",
@@ -1613,7 +1622,7 @@ export function initItem({
     back?: () => void
   ): Promise<void> {
     if (!x || !canAct(x)) return;
-    const recipient = { to: replyTo(x), count: copies(detail(x)).filter((p) => p.included).length };
+    const recipient = { to: replyTo(x), count: others(detail(x)) };
     acting = x.id;
     root.querySelectorAll<HTMLButtonElement>("[data-cc]").forEach((button) => (button.disabled = true));
     const done = onePress();
