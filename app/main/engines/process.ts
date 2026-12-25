@@ -31,7 +31,7 @@ function environment() {
 }
 
 let loginPath: Promise<string> | undefined;
-async function searchPath(env: NodeJS.ProcessEnv) {
+export async function searchPath(env: NodeJS.ProcessEnv) {
   const home = homedir();
   loginPath ??= windows
     ? Promise.resolve("")

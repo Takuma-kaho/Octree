@@ -1,4 +1,5 @@
 import { secretFiles } from "./engines/mcp-config";
+import { searchPath } from "./engines/process";
 import { notifications } from "./platform/notifications";
 import { mac, openNotificationSettings } from "./platform/mac";
 import { ModeMismatch } from "./platform/sample";
@@ -96,6 +97,8 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
       app.focus({ steal: true });
       win.focus();
     }
+    // Dock から開くと、gh などの置き場所が PATH に入っていない
+    if (app.isPackaged) process.env.PATH = await searchPath(process.env);
     try {
       const options: NonNullable<Parameters<typeof createBackend>[0]> = {
         path: dataPath("app.db"),
