@@ -171,3 +171,29 @@ export function incoming(
     }
   };
 }
+
+export async function find(api: Api, calendars: Scope[], id: string) {
+  for (const c of calendars) {
+    const entry = await api.optional(c.id, id);
+    const found = entry && slot(entry, c);
+    if (found) return found;
+  }
+  fail("not_found");
+}
+const pad = (n: number) => String(n).padStart(2, "0");
+export function local(at: number) {
+  const d = new Date(at);
+  return (
+    d.getFullYear() +
+    "-" +
+    pad(d.getMonth() + 1) +
+    "-" +
+    pad(d.getDate()) +
+    " " +
+    pad(d.getHours()) +
+    ":" +
+    pad(d.getMinutes())
+  );
+}
+export const range = (s: Span) => local(s.start) + " – " + local(s.end);
+export const available = (slots: Span[]) => "Available times: " + (slots.map(range).join(", ") || "none");
