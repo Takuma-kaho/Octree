@@ -12,6 +12,7 @@
 //   本文を細くしすぎると全画面に、成果物を細くしすぎると閉じる。相談を細くしすぎると閉じる
 //   閉じたあとも、そのまま反対へ引けば戻る。右はしのつまみを左へ引くと相談が開く。ダブルクリックで元の幅
 // - 案件の中身も、決めたことも裏が持つ。ここが持つのは、開いているもの・選んでいるもの・書きかけだけ
+import { eventLabel, eventNotice } from "./calendar";
 import { follow, locate } from "./page-pins";
 import type { Artifact } from "@shared/model/artifact";
 import type { ItemDetail, ItemSummary, Pin } from "@shared/model/item";
@@ -78,6 +79,7 @@ import {
   paneCanvas,
   shotHtml,
   turnHtml,
+  toggleBody,
   type ArtContext,
   type Device,
   type Of,
@@ -252,11 +254,12 @@ export function initItem({
   const order = (): string[] => list.filter((id) => id === wanted || waits(store.item(id)));
   const detail = (x: ItemSummary): ItemDetail => must(store.detail(x.id), "item detail");
   const choices = (x: ItemSummary): [Choice, ...Choice[]] => {
-    const [first, ...more] = (detail(x).proposal?.options ?? [])
+    const options = detail(x).proposal?.options ?? [];
+    const [first, ...more] = options
       .filter((o) => o.recovery?.kind !== "folder" || x.project_id === o.recovery.project)
       .map((o): Choice => ({
         id: o.id,
-        label: o.label,
+        label: o.event ? eventLabel(o.event, options) : o.label,
         recommended: o.recommended,
         needsReply: o.next_state === "needs_decision" || !o.result_text,
         sends: o.next_kind === "send_reply"
@@ -778,6 +781,13 @@ export function initItem({
     closeZoom();
     paint(paneEl, "");
   }
+  function revealPlan(): void {
+    const slot = docEl.querySelector(".itm-plan .invite") ?? docEl.querySelector(".itm-plan .old");
+    if (slot) {
+      const hidden = slot.getBoundingClientRect().bottom - dockEl.getBoundingClientRect().top;
+      if (hidden > 0) scrollEl.scrollTop += hidden + 8;
+    }
+  }
   function render(anim = false): void {
     const x = item();
     if (!x) return;
@@ -799,6 +809,7 @@ export function initItem({
     renderDock();
     if (askOpen) renderAsk();
     chrome(x);
+    revealPlan();
     // どうやって来たかによらず、この画面に出したら読んだことにする。できなくても、読むのには困らない
     if (x.unread) store.call("mark_read", { item_id: x.id }).catch(() => {});
   }
@@ -885,6 +896,8 @@ export function initItem({
       detail(x).run?.state !== "failed" && art && (isKind(art, "comparison") || isKind(art, "choices"))
         ? art.content.options
         : [];
+    if (detail(x).proposal?.options.some((o) => o.event))
+      return choices(x).map((o) => ({ k: "", name: o.label, rec: o.recommended }));
     return choices(x).map(({ label, recommended }, i) => ({
       k: named[i]?.key ?? "",
       name: named[i]?.name ?? label,
@@ -1615,14 +1628,14 @@ export function initItem({
   async function settle(
     x: ItemSummary | undefined,
     work: (x: ItemSummary) => Promise<Settled | null>,
-    aim: Aim = {},
+    aim: Aim & { notice?: string | undefined } = {},
     before = 0,
     untouched = here(look),
     // 取り消したときに、一緒に戻すもの
     back?: () => void
   ): Promise<void> {
     if (!x || !canAct(x)) return;
-    const recipient = { to: replyTo(x), count: others(detail(x)) };
+    const recipient = { to: replyTo(x), count: others(detail(x)), notice: aim.notice };
     acting = x.id;
     root.querySelectorAll<HTMLButtonElement>("[data-cc]").forEach((button) => (button.disabled = true));
     const done = onePress();
@@ -1667,7 +1680,7 @@ export function initItem({
       t && textIn(t)
     ];
   };
-  type Recipient = { to: string; count: number };
+  type Recipient = { to: string; count: number; notice: string | undefined };
   async function moveOn(
     x: ItemSummary,
     out: Settled,
@@ -1698,6 +1711,12 @@ export function initItem({
     const x = item();
     if (!x || !waits(x) || !choices(x)[i]) return;
     chosen[x.id] = i;
+    if (docEl.querySelector(".itm-plan")) {
+      const top = scrollEl.scrollTop;
+      redrawDoc();
+      scrollEl.scrollTop = top;
+      revealPlan();
+    }
     root
       .querySelectorAll<HTMLElement>("[data-oi]")
       .forEach((el) => el.classList.toggle("is-chosen", Number(el.dataset.oi) === i));
@@ -1732,6 +1751,7 @@ export function initItem({
       return;
     }
     dock().querySelector(`.itm-go[data-opt="${i}"], .itm-op[data-row="${i}"]`)?.classList.add("is-flash");
+    const plan = detail(x).proposal?.options.find((a) => a.id === o.id)?.event;
     const { request } = detail(x),
       option_id = o.id,
       item_id = x.id;
@@ -1777,7 +1797,7 @@ export function initItem({
         if (ready && draft_body === null) return null;
         return sent.send("decide", () => ({ item_id, option_id, draft_body }));
       },
-      { to: replyTo(x), engine: detail(x).run?.choice.engine },
+      { to: replyTo(x), engine: detail(x).run?.choice.engine, notice: plan ? eventNotice(plan) : undefined },
       160
     );
   }
@@ -1855,11 +1875,12 @@ export function initItem({
     const shown =
       remaining > TOAST_MS
         ? notify(
-            count === 0
-              ? `Sending to ${to}`
-              : count === 1
-                ? `Sending to ${to} and 1 other`
-                : `Sending to ${to} and ${count} others`,
+            recipient.notice ??
+              (count === 0
+                ? `Sending to ${to}`
+                : count === 1
+                  ? `Sending to ${to} and 1 other`
+                  : `Sending to ${to} and ${count} others`),
             "",
             {
               button: '<button type="button" data-undo><kbd>Z</kbd>Undo</button>',
@@ -2414,18 +2435,7 @@ export function initItem({
       hl.classList.toggle("is-open", !f.hidden);
       return;
     }
-    const cb = t.closest<HTMLElement>("[data-clampbtn]");
-    if (cb) {
-      const clamped = cb.previousElementSibling?.classList.toggle("is-clamp");
-      cb.parentElement?.classList.toggle("is-open", !clamped);
-      return;
-    }
-    const cl = t.closest<HTMLElement>("[data-clamp].is-clamp");
-    if (cl) {
-      cl.classList.remove("is-clamp");
-      cl.parentElement?.classList.add("is-open");
-      return;
-    }
+    toggleBody(t);
   });
 
   const done = (): void => void settle(item(), (x) => store.call("mark_done", { item_id: x.id }));
