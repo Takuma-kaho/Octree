@@ -96,6 +96,39 @@ export const Message = z.object({
 });
 export type Message = z.infer<typeof Message>;
 
+// カードに出す予定。招待なら、いちばん新しい様子だけを持つ
+export const EventInfo = z.object({
+  start: Time,
+  // 終日のときは、最後の日の翌日の0時
+  end: Time,
+  all_day: z.boolean(),
+  // 場所か、オンライン会議の名前
+  place: z.string().nullable(),
+  // 本人と主催者のほかに招かれた人
+  guests: z.number().int(),
+  repeats: z.boolean(),
+  // 時間が変わったとき、前の時間
+  before: z.object({ start: Time, end: Time }).nullable(),
+  cancelled: z.boolean(),
+  // その日の、ほかの予定（早い順）
+  day: z.array(z.object({ title: z.string(), start: Time, end: Time, overlaps: z.boolean() }))
+});
+export type EventInfo = z.infer<typeof EventInfo>;
+
+// エージェントが出した、予定を作る・変える・消す案。本人が選ぶまで、カレンダーには何もしない
+export const EventChange = z.object({
+  // delete は1回だけのものか、くり返しのこの回だけ。delete_following は、この回と、これから先も全部
+  action: z.enum(["create", "move", "delete", "delete_following"]),
+  title: z.string(),
+  // 招待に載せる説明。作るときだけで、ほかは空
+  notes: z.string(),
+  // 知らせが届く人。いなければ、だれにも知らせない
+  guests: z.array(z.object({ name: z.string(), address: z.string() })),
+  // 作る・変えるなら新しい時間（変えるなら before が前の時間）、消すなら消す回の時間
+  info: EventInfo
+});
+export type EventChange = z.infer<typeof EventChange>;
+
 // next_state が needs_decision の選択肢は、決めずに返信の欄を開く（「自分で書く」など）
 export const Option = z.object({
   recovery: z
@@ -112,7 +145,9 @@ export const Option = z.object({
   next_kind: C.NextKind,
   next_state: C.ItemState,
   result_text: z.string(),
-  recommended: z.boolean()
+  recommended: z.boolean(),
+  // 予定の案のとき。「作らない」などには付かない。名前は、画面の言葉と日付の書き方で画面が作る
+  event: EventChange.nullish()
 });
 export const Proposal = z.object({
   id: z.string(),
@@ -222,25 +257,6 @@ export const Run = z.object({
 });
 export type Run = z.infer<typeof Run>;
 
-// 招待された予定。いちばん新しい様子だけを持つ
-export const EventInfo = z.object({
-  start: Time,
-  // 終日のときは、最後の日の翌日の0時
-  end: Time,
-  all_day: z.boolean(),
-  // 場所か、オンライン会議の名前
-  place: z.string().nullable(),
-  // 本人と主催者のほかに招かれた人
-  guests: z.number().int(),
-  repeats: z.boolean(),
-  // 時間が変わったとき、前の時間
-  before: z.object({ start: Time, end: Time }).nullable(),
-  cancelled: z.boolean(),
-  // その日の、ほかの予定（早い順）
-  day: z.array(z.object({ title: z.string(), start: Time, end: Time, overlaps: z.boolean() }))
-});
-export type EventInfo = z.infer<typeof EventInfo>;
-
 export const ItemDetail = z.object({
   item: ItemSummary,
   messages: z.array(Message),
@@ -270,6 +286,8 @@ export const ItemDetail = z.object({
     .default(null),
   // カレンダーの招待のとき
   event: EventInfo.nullable().default(null),
+  // いちばん新しい提案が予定の案のとき。決めたあとは選んだもの、それまでは1つめ
+  change: EventChange.nullable().default(null),
   pins: z.array(Pin),
   ask: z.object({
     // 相談役が読むものと、すぐ聞ける質問

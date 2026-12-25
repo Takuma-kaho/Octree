@@ -379,7 +379,13 @@ export const aiHandlers: Operations<keyof typeof aiOps> = {
     return {
       title,
       url,
-      messages: messages.map(({ from, mine, body, at }) => ({ from: from.name, mine, body, at }))
+      messages: messages.map(({ from, mine, body, at }) => ({
+        from: from.name,
+        address: from.address,
+        mine,
+        body,
+        at
+      }))
     };
   },
   draft_message(ctx, { connector_id, to, subject, body }) {
@@ -417,6 +423,9 @@ export const aiHandlers: Operations<keyof typeof aiOps> = {
     prepareReply(ctx, item_id, body, engine, "Send");
     changed(ctx, item_id, true);
     return { item_id };
+  },
+  propose_event() {
+    fail("not_connected");
   },
   ask_decision(ctx, input) {
     const { db, now } = ctx;

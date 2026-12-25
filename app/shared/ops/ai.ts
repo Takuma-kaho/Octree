@@ -65,6 +65,11 @@ const hit = z.object({
   at: z.number(),
   url: z.string().nullable()
 });
+const guest = z.object({ name: text.max(128), address: text.max(256) });
+const times = z
+  .array(z.object({ start: text.max(16), end: text.max(16) }))
+  .min(1)
+  .max(3);
 const outside = {
   errors: ["not_found", "not_allowed", "not_connected", "auth_expired", "rate_limited", "timeout"]
 } as const;
@@ -92,7 +97,15 @@ export const aiOps = {
     output: z.object({
       title: z.string(),
       url: z.string().nullable(),
-      messages: z.array(z.object({ from: z.string(), mine: z.boolean(), body: z.string(), at: z.number() }))
+      messages: z.array(
+        z.object({
+          from: z.string(),
+          address: z.string(),
+          mine: z.boolean(),
+          body: z.string(),
+          at: z.number()
+        })
+      )
     })
   }),
   draft_message: defineOp({
@@ -109,6 +122,35 @@ export const aiOps = {
       body: text.max(100000)
     }),
     output: z.object({ item_id: text })
+  }),
+  propose_event: defineOp({
+    callers: suggest,
+    effect: "reversible",
+    errors: [...outside.errors, "invalid_request"],
+    about:
+      "Propose adding, moving or deleting a Google Calendar event when the user asks for it. Nothing happens in the calendar until the user picks a choice: Octree makes the buttons, so end your turn after calling this and never say it is done. First check the calendar with search_connector (a date lists that day) and read_connector (an event id, or day:2026-07-09 for free times). Times are local to this Mac, like 2026-07-09T15:00. For an all-day event give dates only, with end as the last day. When the user left the time to you, give up to three times when they are free; when the user named the time, give only that one. To move or delete, use the id of the exact occurrence. Only events the user organizes can be changed. Guests need a real address the user wrote or you read with read_connector: never guess one, ask the user instead.",
+    input: target.extend({
+      request_key: text.max(128),
+      connector_id: text,
+      // 本人への短い補足（相手には届かない）
+      explanation: z.string().max(2000).default(""),
+      change: z.discriminatedUnion("action", [
+        z.object({
+          action: z.literal("create"),
+          title: text.max(256),
+          place: text.max(256).nullable().default(null),
+          // Google Meet を付ける
+          meet: z.boolean().default(false),
+          // 招待に載る説明
+          notes: z.string().max(4000).default(""),
+          guests: z.array(guest).max(20).default([]),
+          times
+        }),
+        z.object({ action: z.literal("move"), id: text, times }),
+        z.object({ action: z.literal("delete"), id: text })
+      ])
+    }),
+    output: request.extend({ item_id: text })
   }),
   ask_decision: defineOp({
     ...write,
