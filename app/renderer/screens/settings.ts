@@ -11,7 +11,7 @@ import { fold } from "../shell/search";
 import { OpError } from "../api";
 import { dictate, type Dictation } from "../shell/voice";
 import type { AppLevel, Mode, Priority, Service, Source } from "@shared/codes";
-import { CONNECT_FIELDS, CONNECT_METHOD, GOOGLE_API_URL } from "@shared/model/connect";
+import { CONNECT_FIELDS, CONNECT_METHOD, GOOGLE_API_URL, X_CALLBACK_URL } from "@shared/model/connect";
 import type { ModelChoice } from "@shared/model/item";
 import type { SettingKey, Settings } from "@shared/model/settings";
 import type {
@@ -451,7 +451,7 @@ export function initSettings({
     only?: boolean;
     retry?: boolean;
   } | null = null; // 鍵を入れているアプリ。only：はじめての画面から来た
-  let calendarLogin: { retryId?: string } | null = null;
+  let browserWait: { src: Service; retryId?: string | undefined } | null = null;
   let github: { code?: string; url?: string; copied?: boolean; only: boolean; retry: boolean } | null = null;
   let dlg: Dialog | null = null; // 開いている小窓
   let form = freshForm();
@@ -1518,8 +1518,8 @@ export function initSettings({
     const A = APPS[c.service],
       id = esc(c.id);
     const status =
-      calendarLogin?.retryId === c.id
-        ? calendarWait()
+      browserWait?.retryId === c.id
+        ? browserWaiting()
         : busy === c.id || (github?.retry && c.service === "github")
           ? think("Checking")
           : c.state === "expired"
@@ -1750,7 +1750,7 @@ export function initSettings({
                   : mine
                     ? `${IC.plus}Add another account`
                     : esc(APPS[src].feeds[0][1]);
-          return `<button type="button" class="st-tile" data-st-connect="${src}"${full || github || calendarLogin || busy === "add-" + src ? " disabled" : ""}>${mark(src)}<span class="tx"><b>${esc(SOURCES[src].name)}</b><small>${sub}</small></span></button>`;
+          return `<button type="button" class="st-tile" data-st-connect="${src}"${full || github || browserWait || busy === "add-" + src ? " disabled" : ""}>${mark(src)}<span class="tx"><b>${esc(SOURCES[src].name)}</b><small>${sub}</small></span></button>`;
         })
         .join("");
       return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg" role="dialog" aria-label="Add"><div class="st-dlg-h"><b>Add</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div>
@@ -1768,23 +1768,24 @@ export function initSettings({
       K = kf && KEY_FORMS[kf.src];
     if (dlg === "appKey" && kf && K) {
       const google = kf.src === "google_calendar",
-        stepped = google || kf.src === "slack",
+        x = kf.src === "x",
+        stepped = google || x || kf.src === "slack",
         name = SOURCES[kf.src].name,
         ok = K.labels.every((_, i) => kf.v[i]?.trim()),
         wait = busy === "add-" + kf.src;
       return `<div class="st-dlg-scrim${still}" data-st-dlgout><div class="st-dlg is-key" role="dialog" aria-label="Connect ${name}"><div class="st-dlg-h">${mark(kf.src)}<b>Connect ${name}</b><button type="button" class="st-ib" data-st-dlgclose aria-label="Close">${IC.x}</button></div><div class="st-form">
-        ${google ? `<div class="st-step"><i>1</i><div><b>Create a personal key in Google</b><small>Click “Continue” to see two values</small><button type="button" class="st-btn is-sm" data-st-keylink>${K.link}${IC.open}</button></div></div><div class="st-step"><i>2</i><div class="st-google"><b>Paste both values</b>` : kf.src === "slack" ? `<div class="st-step"><i>1</i><div><b>Create a Slack app</b><small>Click “Create”, then “Install”</small><button type="button" class="st-btn is-sm" data-st-keylink>${K.link}${IC.open}</button></div></div><div class="st-step"><i>2</i>` : ""}
+        ${google ? `<div class="st-step"><i>1</i><div><b>Create a personal key in Google</b><small>Click “Continue” to see two values</small><button type="button" class="st-btn is-sm" data-st-keylink>${K.link}${IC.open}</button></div></div><div class="st-step"><i>2</i><div class="st-google"><b>Paste both values</b>` : kf.src === "slack" ? `<div class="st-step"><i>1</i><div><b>Create a Slack app</b><small>Click “Create”, then “Install”</small><button type="button" class="st-btn is-sm" data-st-keylink>${K.link}${IC.open}</button></div></div><div class="st-step"><i>2</i>` : x ? `<div class="st-step"><i>1</i><div><b>Create an ID in X</b><small>Choose “Native App” and paste this as the callback URL</small><div class="st-copyrow"><span translate="no">${X_CALLBACK_URL}</span><button type="button" class="st-ib" data-st-callback aria-label="Copy">${copied === "callback" ? IC.ok : IC.copy}</button></div><button type="button" class="st-btn is-sm" data-st-keylink>${K.link}${IC.open}</button></div></div><div class="st-step"><i>2</i>` : ""}
         ${K.labels
           .map(([n, ph], i) => [n, ph, CONNECT_FIELDS[kf.src][i]?.secret ?? true] as const)
           .map(
             ([n, ph, secret], i) =>
-              `<label>${google ? "" : kf.src === "slack" ? `<b>${n}</b>` : n}<input class="st-inp${secret ? " st-mono" : ""}" type="${secret ? "password" : "text"}" data-st-key="${i}" ${google ? `aria-label="${n}"` : ""} placeholder="${google ? n : ph}"${google && calendarLogin ? " disabled" : ""} value="${esc(kf.v[i] || "")}" autocomplete="off"${kf.bad ? ' aria-invalid="true"' : ""}></label>`
+              `<label>${google ? "" : x || kf.src === "slack" ? `<b>${n}</b>` : n}<input class="st-inp${secret ? " st-mono" : ""}" type="${secret ? "password" : "text"}" data-st-key="${i}" ${google ? `aria-label="${n}"` : ""} placeholder="${google ? n : ph}"${browserWait ? " disabled" : ""} value="${esc(kf.v[i] || "")}" autocomplete="off"${kf.bad ? ' aria-invalid="true"' : ""}></label>`
           )
           .join("")}
         ${google ? "</div></div>" : stepped ? "</div>" : ""}
         ${kf.bad ? `<div class="st-err">${esc(kf.bad)}${kf.api ? ` <button type="button" class="st-btn is-sm" data-st-google-api>Open Google${IC.open}</button>` : ""}</div>` : ""}
         ${stepped ? "" : `<button type="button" class="st-link" data-st-keylink>${K.link}${IC.open}</button>`}
-      </div><div class="st-dlg-f"><small>${K.note || ""}</small>${google && calendarLogin ? calendarWait() : wait ? think("Checking") : `<button type="button" class="st-btn is-sm" data-st-keyback>${kf.only || kf.retry ? "Cancel" : "Back"}</button><button type="button" class="st-btn is-sm is-pri" data-st-keyok${ok ? "" : " disabled"}>Connect</button>`}</div></div></div>`;
+      </div><div class="st-dlg-f"><small>${K.note || ""}</small>${browserWait ? browserWaiting() : wait ? think("Checking") : `<button type="button" class="st-btn is-sm" data-st-keyback>${kf.only || kf.retry ? "Cancel" : "Back"}</button><button type="button" class="st-btn is-sm is-pri" data-st-keyok${ok ? "" : " disabled"}>Connect</button>`}</div></div></div>`;
     }
     if (dlg === "addMcp") {
       const ok = mcpReady();
@@ -2318,8 +2319,8 @@ export function initSettings({
   function resetLogin(): void {
     keyFor = null;
     closeAfter = false;
-    if (!github && !calendarLogin) return;
-    calendarLogin = null;
+    if (!github && !browserWait) return;
+    browserWait = null;
     github = null;
     void store.call("stop_github_login", {}).catch(() => {});
   }
@@ -2400,13 +2401,17 @@ export function initSettings({
       `<b>${esc(SOURCES[connector.service].name)} connected</b><div class="tr">${another ? "Another account added" : "Things start coming into Inbox"}</div>`
     );
   }
-  function calendarWait(): string {
-    return `<span>Waiting in your browser…</span><button type="button" class="st-btn is-sm" data-st-calendar-stop>Cancel</button>`;
+  function browserWaiting(): string {
+    return `<span>Waiting in your browser…</span><button type="button" class="st-btn is-sm" data-st-login-stop>Cancel</button>`;
   }
-  async function loginCalendar(retryId?: string): Promise<void> {
-    if (calendarLogin) return;
-    const attempt = (calendarLogin = { retryId });
-    const form = keyFor;
+  // 自分用に作った ID で、いつものブラウザから許可するもの（Google カレンダー、X）
+  const byBrowser = (src: Service): src is "google_calendar" | "x" =>
+    isKeyed(src) && CONNECT_METHOD[src] === "browser_login";
+  async function loginInBrowser(src: "google_calendar" | "x", retryId?: string): Promise<void> {
+    if (browserWait) return;
+    const attempt = (browserWait = { src, retryId });
+    const form = keyFor,
+      name = SOURCES[src].name;
     if (form) {
       delete form.bad;
       delete form.api;
@@ -2415,35 +2420,35 @@ export function initSettings({
     try {
       if (retryId) {
         await store.call("reconnect", { connector_id: retryId });
-        if (calendarLogin !== attempt) return;
-        toast(`<b>Google Calendar reconnected</b><div class="tr">Things come into Inbox again</div>`);
+        if (browserWait !== attempt) return;
+        toast(`<b>${esc(name)} reconnected</b><div class="tr">Things come into Inbox again</div>`);
       } else if (form) {
-        const another = store.data.connectors.some((c) => c.service === "google_calendar");
+        const another = store.data.connectors.some((c) => c.service === src);
         const { connector } = await store.call("connect", {
-          service: "google_calendar",
+          service: src,
           method: "browser_login",
-          fields: { client_id: form.v[0]?.trim() ?? "", client_secret: form.v[1]?.trim() ?? "" }
+          fields: Object.fromEntries(CONNECT_FIELDS[src].map((f, i) => [f.name, form.v[i]?.trim() ?? ""]))
         });
-        if (calendarLogin !== attempt) return;
-        calendarLogin = null;
+        if (browserWait !== attempt) return;
+        browserWait = null;
         connected(connector, true, !!form.only, another);
         render();
       }
     } catch (error) {
-      if (calendarLogin !== attempt) return;
-      if (form && error instanceof OpError && error.code === "not_allowed") {
+      if (browserWait !== attempt) return;
+      if (src === "google_calendar" && form && error instanceof OpError && error.code === "not_allowed") {
         form.bad = "Turn on the Google Calendar API";
         form.api = true;
-      } else connectError("google_calendar", error, form);
+      } else connectError(src, error, form);
     } finally {
-      if (calendarLogin === attempt) {
-        calendarLogin = null;
+      if (browserWait === attempt) {
+        browserWait = null;
         render();
       }
     }
   }
   function reconnect(rcn: Connector): void {
-    if (rcn.service === "google_calendar") return void loginCalendar(rcn.id);
+    if (byBrowser(rcn.service)) return void loginInBrowser(rcn.service, rcn.id);
     later(
       rcn.id,
       SOURCES[rcn.service].name,
@@ -2458,7 +2463,7 @@ export function initSettings({
           here &&
           error instanceof OpError &&
           error.code === "auth_expired" &&
-          ["gmail", "slack", "github", "linear"].includes(rcn.service)
+          (isKeyed(rcn.service) || rcn.service === "github")
         )
           return begin(rcn.service, false, true);
         connectError(rcn.service, error);
@@ -2468,21 +2473,22 @@ export function initSettings({
   }
   function connectError(src: Service, error: unknown, form?: typeof keyFor): void {
     const name = SOURCES[src].name;
-    const supported = ["gmail", "slack", "github", "google_calendar", "linear"].includes(src);
     const code = error instanceof OpError ? error.code : null;
     const message =
       code === "auth_expired" && form
         ? `Couldn’t sign in to ${name}. Check the key and try again.`
-        : code === "rate_limited" || code === "over_limit"
-          ? "Limit reached. Try again later."
-          : code === "timeout" || (supported && code === "not_connected")
-            ? failText(error, { at: name })
-            : "Couldn’t connect";
-    if (form && (supported || code !== "not_connected")) form.bad = message;
+        : code === "usage_exhausted"
+          ? `Add credits on ${name}, then try again.`
+          : code === "rate_limited" || code === "over_limit"
+            ? "Limit reached. Try again later."
+            : code === "timeout" || code === "not_connected"
+              ? failText(error, { at: name })
+              : "Couldn’t connect";
+    if (form) form.bad = message;
     else toast(`<b>${esc(name)}</b><div class="tr">${esc(message)}</div>`);
   }
   function connect(src: Service, keys: string[] = []): void {
-    if (src === "google_calendar") return void loginCalendar();
+    if (byBrowser(src)) return void loginInBrowser(src);
     const kf = keyFor,
       only = kf?.only || closeAfter,
       another = !kf?.retry && store.data.connectors.some((c) => c.service === src),
@@ -2659,8 +2665,8 @@ export function initSettings({
     const t = targetOf(e);
     if (closing || !t || !el) return;
     const at = (s: string): HTMLElement | null => t.closest<HTMLElement>(s);
-    if (at("[data-st-calendar-stop]")) {
-      calendarLogin = null;
+    if (at("[data-st-login-stop]")) {
+      browserWait = null;
       void store.call("stop_github_login", {}).catch(() => {});
       return render();
     }
@@ -2754,6 +2760,8 @@ export function initSettings({
         return render();
       }
       // 鍵を作るページは、いつものブラウザで開く（窓の外へ出すのは裏の仕事）
+      if (at("[data-st-callback]"))
+        return void copied1("callback", X_CALLBACK_URL).catch((error: unknown) => sorry("X", error));
       if (at("[data-st-google-api]")) return void window.open(GOOGLE_API_URL);
       if (at("[data-st-keylink]") && keyFor) return void window.open(KEY_FORMS[keyFor.src].url);
       if (at("[data-st-keyback]")) {

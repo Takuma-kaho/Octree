@@ -24,6 +24,7 @@ function append(db: Db, item: string, m: IncomingMessage) {
     author_color: color(m.from.name),
     kind: "message",
     body: m.body,
+    quote: m.quote?.trim() || null,
     at: m.at,
     failed: false,
     trust: "external_untrusted"

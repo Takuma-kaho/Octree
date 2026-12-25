@@ -201,7 +201,7 @@ export const handlers: Handlers = {
     for (const row of rows) changed(ctx, String(row.id));
     return { changed: rows.length };
   },
-  open_in_source({ db }, { item_id }) {
+  open_in_source({ db }, { item_id, reply }) {
     const item = getItem(db, item_id);
     if (
       item.connector_id &&
@@ -209,7 +209,23 @@ export const handlers: Handlers = {
     )
       fail("not_connected", "Reconnect the account first.");
     if (item.connector_id && services(db).hub) {
-      const url = required(conversation(db, item_id)?.url);
+      const talk = conversation(db, item_id);
+      const post = talk?.reply?.meta.post;
+      // X が受け取らない返信は、下書きを入れた X の画面から本人が送る
+      const url =
+        reply && item.source === "x" && post
+          ? "https://x.com/intent/tweet?" +
+            new URLSearchParams({
+              in_reply_to: post,
+              text: String(
+                one(
+                  db,
+                  "SELECT body FROM messages WHERE item_id=? AND kind='draft' ORDER BY seq DESC LIMIT 1",
+                  item_id
+                )?.body ?? ""
+              )
+            }).toString()
+          : required(talk?.url);
       if (!URL.canParse(url) || new URL(url).protocol !== "https:") fail("invalid_request");
       services(db).dialogs.openExternal?.(new URL(url).href);
     }

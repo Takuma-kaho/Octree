@@ -6,10 +6,8 @@ export const CONNECT_FIELDS = {
     { name: "email", secret: false },
     { name: "app_password", secret: true }
   ],
-  x: [
-    { name: "api_key", secret: true },
-    { name: "api_secret", secret: true }
-  ],
+  // 自分用に登録したアプリの ID（Native App なので秘密はない）。このあと、ブラウザで許可する
+  x: [{ name: "client_id", secret: false }],
   slack: [{ name: "token", secret: true }],
   // 自分用の鍵（Google の Personal mode）。このあと、ブラウザで許可する
   google_calendar: [
@@ -17,6 +15,7 @@ export const CONNECT_FIELDS = {
     { name: "client_secret", secret: true }
   ],
   linear: [{ name: "token", secret: true }],
+  notion: [{ name: "token", secret: true }],
   // 手元の gh がないときだけ
   github: [{ name: "token", secret: true }]
 } as const satisfies Partial<Record<Service, readonly { name: string; secret: boolean }[]>>;
@@ -25,10 +24,10 @@ export const CONNECT_FIELDS = {
 export const CONNECT_METHOD: Record<Service, ConnectMethod> = {
   gmail: "app_password",
   slack: "api_key",
-  x: "api_key",
+  x: "browser_login",
   github: "cli_login",
   google_calendar: "browser_login",
-  notion: "browser_login",
+  notion: "api_key",
   linear: "api_key"
 };
 
@@ -69,3 +68,8 @@ export const GITHUB_TOKEN_URL = "https://github.com/settings/tokens/new?scopes=r
 
 // 人に送るものを、元に戻せる時間（承認制御設計 5章）
 export const SEND_UNDO_MS = 10000;
+export const X_CONSOLE_URL = "https://console.x.com";
+// X は、登録した戻り先と一字一句同じでないと許可のページを出さない。番号も固定する
+export const X_LOGIN_PORT = 43110;
+export const X_CALLBACK_URL = `http://127.0.0.1:${X_LOGIN_PORT}/oauth/callback`;
+export const NOTION_TOKEN_URL = "https://www.notion.so/developers/tokens";

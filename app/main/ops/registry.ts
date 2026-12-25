@@ -85,7 +85,7 @@ export function register(
     clock?: () => number;
     emit?: (event: OctreeEvent) => void;
   }
-): Core {
+): Core & { wake(): void } {
   const storage = new Storage(core.db, options.path);
   storage.recover();
   const clock = options.clock ?? Date.now;
@@ -203,9 +203,10 @@ export function register(
       api.call("run_automation", { automation_id: row.id }, { actor: "system" });
     }
   };
-  const api: Core = {
+  const api = {
     ...core,
     tick,
+    wake: () => hub?.wake(),
     close() {
       stop?.();
       const finish = () => {

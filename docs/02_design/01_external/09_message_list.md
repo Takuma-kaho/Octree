@@ -113,7 +113,7 @@
 
 | ID | 英語 | 日本語 | 次にできること |
 |---|---|---|---|
-| E01 | Couldn’t send to {x} | {x} に送れませんでした | ［Try again］ |
+| E01 | Couldn’t send to {x} | {x} に送れませんでした | ［Try again］。X は［Reply on X］（下書きを入れた X の画面を開く） |
 | E02 | {x} isn’t signed in | {x} にサインインしていません | 設定の Providers を開く |
 | E03 | {x} plan ran out — Resets at {t} | {x} の使える量を使い切りました — {t} に戻ります | 代わりのモデルで始める |
 | E04 | Not found yet — Run the command, then check again | まだ見つかりません — コマンドを動かしてから、もう一度確かめてください | ［Check again］ |

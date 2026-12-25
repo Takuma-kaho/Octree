@@ -161,9 +161,9 @@ test("Google の鍵とブラウザの許可、エラーと中断", async ({ app,
   await expect(page.locator("body")).toHaveAttribute("data-opened", GOOGLE_API_URL);
   await page.locator("[data-st-keyok]").click();
   await expect(page.locator(".st-dlg-f")).toContainText("ブラウザで待っています…");
-  await page.locator("[data-st-calendar-stop]").click();
+  await page.locator("[data-st-login-stop]").click();
   await page.locator("[data-st-keyok]").click();
-  await page.locator("[data-st-calendar-stop]").waitFor();
+  await page.locator("[data-st-login-stop]").waitFor();
   await page.locator("[data-st-dlgclose]").click();
   await start();
   await expect(page.locator(".st-toast")).toContainText("Google カレンダー");
@@ -204,7 +204,7 @@ test("期限切れのカレンダーは鍵の小窓を開かずに許可を待�
   await page.locator('[data-st-app="con_01"]').click();
   await page.locator("[data-st-reconnect]").click();
   await expect(page.locator(".st-dlg")).toHaveCount(0);
-  await page.locator("[data-st-calendar-stop]").click();
+  await page.locator("[data-st-login-stop]").click();
   await expect.poll(() => called(app, "stop_github_login")).toBe(1);
 });
 

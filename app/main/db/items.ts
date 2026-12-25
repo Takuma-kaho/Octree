@@ -43,11 +43,19 @@ export function messageFromRow(m: Row) {
     attachments: json(m.attachments)
   });
 }
-type Extras = "id" | "attachments" | "comments" | "image";
+type Extras = "id" | "attachments" | "comments" | "image" | "quote";
 type NewMessage = Omit<Message, "seq" | Extras> & Partial<Pick<Message, Extras>>;
 export function appendMessage(db: Db, itemId: string, message: NewMessage): Message {
   const seq = Number(one(db, "SELECT coalesce(max(seq),0)+1 n FROM messages WHERE item_id=?", itemId)?.n);
-  const value = { attachments: [], comments: [], image: null, ...message, seq, id: message.id ?? id("msg") };
+  const value = {
+    attachments: [],
+    comments: [],
+    image: null,
+    quote: null,
+    ...message,
+    seq,
+    id: message.id ?? id("msg")
+  };
   insert(db, "messages", { ...value, item_id: itemId });
   return value;
 }

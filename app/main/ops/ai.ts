@@ -467,11 +467,12 @@ export const aiHandlers: Operations<keyof typeof aiOps> = {
     const shown = {
       title,
       url,
-      messages: messages.map(({ from, mine, body, at }) => ({
+      messages: messages.map(({ from, mine, body, quote, at }) => ({
         from: from.name,
         address: from.address,
         mine,
         body,
+        ...(quote ? { about: quote } : {}),
         at
       }))
     };
@@ -481,7 +482,11 @@ export const aiHandlers: Operations<keyof typeof aiOps> = {
   draft_message(ctx, { connector_id, to, subject, body }) {
     const { db, now, caller } = ctx;
     const { service } = agentConnector(db, connector_id);
-    if (service === "google_calendar") fail("invalid_request", "Use Gmail or Slack to write to someone.");
+    if (["google_calendar", "x", "notion"].includes(service))
+      fail(
+        "invalid_request",
+        "Use Gmail or Slack to write to someone. X and Notion only take replies to items."
+      );
     if (/[\r\n\0]/.test(to + (subject ?? "")) || /[\u202a-\u202e\u2066-\u2069]/u.test(to))
       fail("invalid_request");
     const item_id = id("itm");

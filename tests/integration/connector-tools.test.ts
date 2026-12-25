@@ -26,7 +26,9 @@ function fixture() {
     slack: slack.connector,
     github: github.connector,
     google_calendar: fakeConnector().connector,
-    linear: fakeConnector().connector
+    linear: fakeConnector().connector,
+    x: fakeConnector().connector,
+    notion: fakeConnector().connector
   };
   const account = vi.fn((id: string) => ({
     account: String(one(db, "SELECT account_label FROM connectors WHERE id=?", id)?.account_label),
@@ -41,6 +43,7 @@ function fixture() {
     prepare: (name: import("@shared/ops").OpName, input: Record<string, unknown>) =>
       lookup(db, connectors, account, name, input),
     tick: () => {},
+    wake: () => {},
     close: () => Promise.resolve()
   };
   services(db).hub = hub;
