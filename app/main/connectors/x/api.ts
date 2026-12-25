@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { X_LOGIN_PORT } from "@shared/model/connect";
 import type { Screen } from "..";
 import { fail, Failure } from "../../ops/context";
 import { browserLogin, type Tokens } from "../browser-login";
@@ -41,7 +40,7 @@ const generation = (c: Credential) =>
     .update(JSON.stringify(Object.entries(c).sort()))
     .digest("hex");
 
-export function xApi(screen: Screen, base: string, clock: () => number) {
+export function xApi(screen: Screen, base: string, clock: () => number, port: number) {
   if (base !== "https://api.x.com" && !/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) fail("invalid_request");
   const login = browserLogin(screen);
   const token = base + "/2/oauth2/token";
@@ -174,7 +173,7 @@ export function xApi(screen: Screen, base: string, clock: () => number) {
         authorize: "https://x.com/i/oauth2/authorize",
         token,
         client_id,
-        port: X_LOGIN_PORT,
+        port,
         scopes
       },
       complete

@@ -1,3 +1,4 @@
+import { X_LOGIN_PORT } from "@shared/model/connect";
 import type { Screen } from "..";
 import { fail, Failure } from "../../ops/context";
 import type { Connector, FetchRequest, Incoming, Outgoing } from "../types";
@@ -226,8 +227,13 @@ function target(out: Outgoing) {
   return id;
 }
 
-export function x(screen: Screen, base = "https://api.x.com", clock = Date.now): Connector {
-  const { connect, cancel, close, forAccount } = xApi(screen, base, clock);
+export function x(
+  screen: Screen,
+  base = "https://api.x.com",
+  clock = Date.now,
+  port = X_LOGIN_PORT
+): Connector {
+  const { connect, cancel, close, forAccount } = xApi(screen, base, clock, port);
   return {
     connect,
     cancel,

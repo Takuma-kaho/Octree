@@ -36,7 +36,7 @@ function addPage(time = now - 60000) {
 function mention(): Rich {
   return { plain_text: "@", mention: { type: "user", user: { id: compact(server.user) } } };
 }
-function block(parts: Rich[], time = now - 60000) {
+function block(parts: Rich[], time = now - 180000) {
   const row: Block = {
     id: randomUUID(),
     parent: { page_id: page.id },
@@ -79,6 +79,15 @@ function out(item: Incoming, body = "返信"): Outgoing {
     ...item.reply!
   };
 }
+const talk = (c: Comment) =>
+  [
+    "discussion",
+    c.discussion_id,
+    c.parent.page_id ?? page.id,
+    ...(c.parent.block_id ? [c.parent.block_id] : [])
+  ]
+    .map(compact)
+    .join(":");
 beforeEach(async () => {
   now = start + 300000;
   server = await fakeNotion(() => now);
@@ -112,7 +121,7 @@ for (const includeInline of [false, true])
       server.markdown.set(page.id, '<span discussion-urls="https://example.test/">元の文</span>');
       const c = comment({ parent: { block_id: compact(source.id) } });
       const second = await sync(first.cursor);
-      expect(second.items.map((i) => i.id)).toEqual(["discussion:" + c.discussion_id]);
+      expect(second.items.map((i) => i.id)).toEqual([talk(c)]);
       const item = second.items[0]!;
       expect(item.messages.length).toBe(1);
       const m = item.messages[0]!;
@@ -140,9 +149,11 @@ it("同階層の前の文を付ける。別の編集で古いメンションは�
   block([mention()], start);
   server.markdown.set(page.id, '<mention url="user://' + compact(server.user) + '"/>');
   const first = await sync();
-  expect(first.items.map((i) => i.id)).toEqual(["block:" + row.id]);
+  expect(first.items.map((i) => i.id)).toEqual([`block:${compact(row.id)}:${compact(page.id)}`]);
   const msg = first.items[0]!.messages[0]!;
-  expect(msg.quote === "前" && msg.from.name === "執筆者" && msg.id === first.items[0]!.id).toBe(true);
+  expect(msg.quote === "前" && msg.from.name === "執筆者" && msg.id === "block:" + compact(row.id)).toBe(
+    true
+  );
   now += pace;
   page.last_edited_time = at(now - 60000);
   expect((await sync(first.cursor)).items.length).toBe(0);
@@ -167,11 +178,11 @@ it("初回の古いメンションと本人だけのコメントは除き、参�
   expect(messages.map((m) => m.mine)).toEqual([true, false]);
   expect(messages[1]!.from.name === "Notion" && messages[1]!.quote === null).toBe(true);
 });
-it("変更が続いても15分待ち、本人が返した会話と解決した会話を閉じる", async () => {
+it("変更が続いても続けては読まず、本人が返した会話と解決した会話を閉じる", async () => {
   const c = comment(),
     resolved = comment();
   const first = await sync();
-  const open = [c, resolved].map((row) => "discussion:" + row.discussion_id);
+  const open = [c, resolved].map(talk);
   now += 60000;
   page.last_edited_time = at(now);
   server.comments.splice(1);
@@ -277,7 +288,7 @@ it("同じ分の後から来たコメントは拾い、先に見たものは繰�
   const first = await sync();
   const later = comment({}, time);
   now += pace;
-  expect((await sync(first.cursor)).items.map((i) => i.id)).toEqual(["discussion:" + later.discussion_id]);
+  expect((await sync(first.cursor)).items.map((i) => i.id)).toEqual([talk(later)]);
 });
 it("1ページのコメントだけで通信上限に達しても次の番で続きを読める", async () => {
   server.options.size = 1;
@@ -292,10 +303,39 @@ it("1ページのコメントだけで通信上限に達しても次の番で続
   expect(second.items.map((i) => i.messages.length)).toEqual([122]);
   expect(server.requests.filter((r) => r.path.endsWith("/markdown")).length).toBe(1);
 });
-it("再起動直後でも直近のページから会話を引き直す", async () => {
-  const row = comment();
-  const item = await api.read(a, "discussion:" + compact(row.discussion_id));
-  expect(item.messages.map((m) => m.id)).toEqual([row.id]);
+it("起動し直しても、開いている会話のページだけを見て、解決したものを片づける", async () => {
+  const kept = comment(),
+    resolved = comment();
+  const first = await sync();
+  const open = first.items.map((i) => i.id);
+  expect(new Set(open)).toEqual(new Set([kept, resolved].map(talk)));
+  // 開いている会話のページが、最近のものから外れるくらい、ほかのページが動く
+  now += pace;
+  for (let n = 0; n < 30; n++) addPage(now - 120000 - n);
+  const idle = await sync(first.cursor, open);
+  now += pace;
+  server.comments.splice(server.comments.indexOf(resolved), 1);
+  api = notion(server.url, () => now);
+  expect((await api.read(a, talk(kept))).messages.map((m) => m.id)).toEqual([kept.id]);
+  server.requests.length = 0;
+  const next = await sync(idle.cursor, open);
+  expect(next.closed).toEqual([talk(resolved)]);
+  expect(next.items).toEqual([]);
+  // 検索1回と、見ている10ページと、開いている会話のページ
+  expect(server.requests.length).toBeLessThanOrEqual(1 + 11 * 2 + 1);
+});
+it("書いている途中のメンションは、書き終わってから1度だけ出す", async () => {
+  const row = block([mention(), text(" 合計の")], now);
+  page.last_edited_time = at(now);
+  server.markdown.set(page.id, "user://" + server.user);
+  const first = await sync();
+  expect(first.items).toEqual([]);
+  now += pace;
+  row.paragraph = { rich_text: [mention(), text(" 合計の金額を確認してください")] };
+  const second = await sync(first.cursor);
+  expect(second.items.map((i) => i.messages[0]!.body)).toEqual(["@ 合計の金額を確認してください"]);
+  now += pace;
+  expect((await sync(second.cursor)).items).toEqual([]);
 });
 it("200ページを越えても古い控えを捨てて最後まで進む", async () => {
   for (let n = 0; n < 209; n++) addPage();
@@ -305,7 +345,7 @@ it("200ページを越えても古い控えを捨てて最後まで進む", asyn
     now += pace;
     result = await sync(result.cursor);
   }
-  expect(result.items.map((i) => i.id)).toEqual(["discussion:" + row.discussion_id]);
+  expect(result.items.map((i) => i.id)).toEqual([talk(row)]);
   expect((JSON.parse(result.cursor) as { pages: unknown[] }).pages.length).toBe(200);
 });
 it("本人が送った後で相手が同じ文を返しても送信済みとは判定しない", async () => {

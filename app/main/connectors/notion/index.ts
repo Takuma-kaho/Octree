@@ -25,6 +25,10 @@ import {
 
 const pace = 900000;
 const minute = 60000;
+// 続けて書き換わるページを、何度も読まない
+const rest = 5 * minute;
+// コメントだけでは更新時刻が動かないかもしれないので、変わっていなくても見るページの数
+const watched = 10;
 const uuid = /^[\da-f]{8}-?[\da-f]{4}-?[\da-f]{4}-?[\da-f]{4}-?[\da-f]{12}$/i;
 const title = (page: Page) =>
   plain(Object.values(page.properties).find((p) => p.type === "title")?.title ?? []) || "Notion";
@@ -43,8 +47,15 @@ const edited = (row: Block | Page) => Date.parse(row.last_edited_time);
 const created = (row: Comment) => Date.parse(row.created_time);
 const parent = (row: Comment) => row.parent.block_id ?? row.parent.page_id ?? fail("not_connected");
 const key = (id: string) => id.split(":")[0] + ":" + compact(id.split(":")[1] ?? "");
-type Location = { page: string; block?: string };
-type Locations = Map<string, Location>;
+// discussion:<やり取り>:<ページ>[:<ブロック>] と block:<ブロック>:<ページ>。起動し直しても、どこにあるか分かる
+function place(id: string) {
+  const [type, ref, page = "", block] = id.split(":");
+  return { page, block: type === "block" ? ref : block };
+}
+const talk = (row: Comment, page: Page) =>
+  ["discussion", row.discussion_id, page.id, ...(row.parent.block_id ? [row.parent.block_id] : [])]
+    .map(compact)
+    .join(":");
 interface Stamp {
   id: string;
   edited: number;
@@ -127,17 +138,17 @@ function reader(api: Api, a: Credential) {
     const first = rows[0] ?? fail("not_found");
     const messages = [];
     for (const row of rows) messages.push(await comment(row, source));
-    return incoming(page, "discussion:" + first.discussion_id, messages, kind, {
+    return incoming(page, talk(first, page), messages, kind, {
       discussion: first.discussion_id,
       parent: parent(first),
       page: page.id
     });
   }
   async function block(page: Page, row: Block, previous?: Block, comments: Comment[] = []) {
-    const id = "block:" + row.id;
+    const id = "block:" + compact(row.id);
     const messages = [await message(row, id, plain(content(row)), previous)];
     for (const c of comments) messages.push(await comment(c, row));
-    return incoming(page, id, messages, "mention", { block: row.id, page: page.id });
+    return incoming(page, id + ":" + compact(page.id), messages, "mention", { block: row.id, page: page.id });
   }
   async function page(row: Page) {
     const id = "page:" + row.id;
@@ -195,17 +206,13 @@ async function activeBlock(api: Api, id: string) {
   if (row.in_trash) fail("not_found");
   return row;
 }
-async function pageFor(api: Api, row: Block) {
-  while (row.parent.block_id) row = await activeBlock(api, row.parent.block_id);
-  return api.page(row.parent.page_id ?? fail("not_found"));
-}
-
-function collector(api: Api, a: Credential, locations: Locations, open: Map<string, string>) {
+function collector(api: Api, a: Credential, open: Map<string, string>, now: number) {
   const read = reader(api, a);
   async function scan(page: Page, since: number, body: boolean, first: boolean) {
     const items: Incoming[] = [],
       closed: string[] = [],
       gone: string[] = [];
+    let writing = false;
     const markdown = await api.markdown(page.id);
     const hasMention = body && compact(markdown).includes("user://" + compact(a.user!));
 
@@ -218,11 +225,16 @@ function collector(api: Api, a: Credential, locations: Locations, open: Map<stri
     if (hasMention)
       for (const { row, previous } of blocks.values()) {
         if (edited(row) <= since || mine(a, row.last_edited_by.id) || !mentions(a, content(row))) continue;
+        // まだ書いている途中かもしれない。書き終わるのを待つ
+        if (edited(row) > now - 2 * minute) {
+          writing = true;
+          continue;
+        }
         items.push(await read.block(page, row, previous));
       }
-    const known = [...open].filter(([id]) => same(locations.get(id)?.page ?? "", page.id));
-    for (const [id] of known) {
-      const block = locations.get(id)?.block;
+    const known = [...open].filter(([, remote]) => same(place(remote).page, page.id));
+    for (const [, remote] of known) {
+      const { block } = place(remote);
       if (block) targets.add(compact(block));
     }
     for (const c of rows) if (c.parent.block_id) targets.add(compact(c.parent.block_id));
@@ -243,7 +255,6 @@ function collector(api: Api, a: Credential, locations: Locations, open: Map<stri
       const last = list.at(-1)!;
       const block = last.parent.block_id;
       if (block && missingBlocks.has(compact(block))) continue;
-      if (remote) locations.set(id, { page: page.id, block });
       const own = mine(a, last.created_by.id);
       const mention = list.some(
         (c) => !mine(a, c.created_by.id) && mentions(a, c.rich_text) && Date.parse(c.last_edited_time) > since
@@ -263,7 +274,7 @@ function collector(api: Api, a: Credential, locations: Locations, open: Map<stri
       items.push(item);
     }
     for (const [id, remote] of known) {
-      const block = locations.get(id)?.block;
+      const { block } = place(remote);
       if (block && missingBlocks.has(compact(block))) gone.push(remote);
       else if (id.startsWith("discussion:")) {
         if (!groups.has(id.slice(11))) closed.push(remote);
@@ -276,22 +287,14 @@ function collector(api: Api, a: Credential, locations: Locations, open: Map<stri
         if (last && created(last) >= edited(row) && mine(a, last.created_by.id)) closed.push(remote);
       }
     }
-    return { items, closed, gone };
+    return { items, closed, gone, writing };
   }
   return scan;
 }
 
 interface State {
-  locations: Locations;
   delivered: Map<string, number>;
   partial?: { id: string; started: number; cache: Map<string, unknown> };
-}
-function remember(state: State, item: Incoming) {
-  const meta = item.reply!.meta;
-  state.locations.set(key(item.id), {
-    page: meta.page!,
-    block: meta.block ?? (meta.parent && !same(meta.parent, meta.page!) ? meta.parent : undefined)
-  });
 }
 async function sync(api: Api, a: Credential, state: State, r: FetchRequest, now: number): Promise<Fetched> {
   const cursor: Cursor = r.cursor
@@ -308,39 +311,22 @@ async function sync(api: Api, a: Credential, state: State, r: FetchRequest, now:
     closed: string[] = [],
     gone: string[] = [];
   const delivered = new Map(state.delivered);
-  const scan = collector(api, a, state.locations, open);
-  const unknown = [...open.keys()].filter((id) => !state.locations.has(id));
+  const scan = collector(api, a, open, now);
   let complete = true;
   const until = cursor.until ?? now;
   let next: string | undefined;
   try {
     for await (const batch of api.search()) {
       for (const page of batch) {
-        if (pages.size >= 20 && edited(page) < cursor.since - minute) break;
+        if (pages.size >= watched && edited(page) < cursor.since - minute) break;
         if (!page.in_trash) pages.set(compact(page.id), page);
       }
-      if (pages.size >= 20 && batch.length && edited(batch.at(-1)!) < cursor.since - minute) break;
-    }
-    for (const id of unknown) {
-      if (!id.startsWith("block:")) continue;
-      try {
-        const block = await activeBlock(api, id.slice(6));
-        const page = await pageFor(api, block);
-        state.locations.set(id, { page: page.id, block: block.id });
-        pages.set(compact(page.id), page);
-      } catch (e) {
-        if (!missing(e)) throw e;
-        gone.push(open.get(id)!);
-      }
+      if (pages.size >= watched && batch.length && edited(batch.at(-1)!) < cursor.since - minute) break;
     }
     const needed = new Set<string>();
-    for (const id of open.keys()) {
-      const loc = state.locations.get(id);
-      if (loc) needed.add(compact(loc.page));
-    }
-    if (unknown.some((id) => id.startsWith("discussion:"))) for (const id of stamps.keys()) needed.add(id);
+    for (const id of r.open) needed.add(compact(place(id).page));
     if (state.partial) needed.add(state.partial.id);
-    const recent = new Set([...pages.keys()].slice(0, 20));
+    const recent = new Set([...pages.keys()].slice(0, watched));
     // 未読の先頭はページ ID で控え、検索の一時的なカーソルは保存しない。
     const ids = [...new Set([...pages.keys(), ...needed])];
     const start = cursor.next ? ids.indexOf(cursor.next) : -1;
@@ -354,7 +340,7 @@ async function sync(api: Api, a: Credential, state: State, r: FetchRequest, now:
       const stamp = stamps.get(id);
       let page = pages.get(id);
       const changed = !stamp || !page || edited(page) > stamp.edited || edited(page) >= stamp.read - minute;
-      if (stamp && now - stamp.read < pace) {
+      if (stamp && now - stamp.read < rest) {
         if (changed && !recent.has(id)) complete = false;
         continue;
       }
@@ -382,7 +368,6 @@ async function sync(api: Api, a: Credential, state: State, r: FetchRequest, now:
             overflow = true;
             break;
           }
-          remember(state, item);
           delivered.set(event, last.at);
           items.push(item);
         }
@@ -394,13 +379,18 @@ async function sync(api: Api, a: Credential, state: State, r: FetchRequest, now:
         state.partial = undefined;
         closed.push(...result.closed);
         gone.push(...result.gone);
-        stamps.set(id, { id: page.id, edited: edited(page), read: partial.started });
+        // 書いている途中のものがあれば、次の番に、同じところから読み直す
+        if (result.writing) complete = false;
+        stamps.set(id, {
+          id: page.id,
+          edited: result.writing ? 0 : edited(page),
+          read: result.writing ? Math.min(partial.started, since + 1) : partial.started
+        });
       } catch (e) {
         if (e instanceof Budget && page) state.partial = partial;
         else state.partial = undefined;
         if (!missing(e)) throw e;
-        for (const [remote, original] of open)
-          if (same(state.locations.get(remote)?.page ?? "", id)) gone.push(original);
+        gone.push(...r.open.filter((remote) => same(place(remote).page, id)));
         stamps.delete(id);
       } finally {
         api.resume();
@@ -424,35 +414,7 @@ async function sync(api: Api, a: Credential, state: State, r: FetchRequest, now:
   }
   state.delivered = delivered;
   cursor.pages = [...stamps.values()].sort((x, y) => y.read - x.read || y.edited - x.edited).slice(0, 200);
-  for (const [id, loc] of state.locations)
-    if (
-      !open.has(id) &&
-      compact(loc.page) !== state.partial?.id &&
-      !cursor.pages.some((p) => same(p.id, loc.page))
-    )
-      state.locations.delete(id);
   return { items, closed, gone, pace, wait: null, more: false, cursor: JSON.stringify(cursor) };
-}
-// 再起動直後は親 ID がまだないため、最近のページから探す。
-async function findDiscussion(api: Api, a: Credential, ref: string) {
-  const read = reader(api, a);
-  let count = 0;
-  for await (const batch of api.search(undefined, 20)) {
-    for (const page of batch) {
-      if (count++ === 20) fail("not_found");
-      const rows = await api.comments(page.id);
-      const markdown = await api.markdown(page.id);
-      if (markdown.includes("discussion-urls")) {
-        const blocks = await tree(api, page.id);
-        for (const id of inlineTargets(markdown, blocks)) rows.push(...(await api.comments(id)));
-      }
-      const list = discussions(rows).get(compact(ref));
-      if (!list) continue;
-      const block = list[0]!.parent.block_id;
-      return read.discussion(page, list, block ? await activeBlock(api, block) : undefined);
-    }
-  }
-  fail("not_found");
 }
 function target(out: Outgoing) {
   const { discussion, block } = out.meta;
@@ -466,7 +428,7 @@ export function notion(base = "https://api.notion.com", clock = Date.now): Conne
     const id = a.credential.bot!;
     let state = sessions.get(id);
     if (!state) {
-      state = { locations: new Map(), delivered: new Map() };
+      state = { delivered: new Map() };
       sessions.set(id, state);
     }
     return state;
@@ -508,25 +470,19 @@ export function notion(base = "https://api.notion.com", clock = Date.now): Conne
       return hits;
     },
     async read(a, id) {
-      const [type, ref, extra] = id.split(":");
-      if (!ref || extra !== undefined || !uuid.test(ref)) fail("not_found");
+      const [type, ref = ""] = id.split(":"),
+        { page, block } = place(id);
+      if (![ref, page || ref, block || ref].every((x) => uuid.test(x))) fail("not_found");
       const api = apiFor(a),
         read = reader(api, a.credential);
       if (type === "page") return read.page(await api.page(ref));
       if (type === "block") {
-        const block = await activeBlock(api, ref);
-        return read.block(await pageFor(api, block), block, undefined, await api.comments(ref));
+        const row = await activeBlock(api, ref);
+        return read.block(await api.page(page), row, undefined, await api.comments(ref));
       }
-      if (type !== "discussion") fail("not_found");
-      const loc = session(a).locations.get(key(id));
-      if (!loc) return findDiscussion(api, a.credential, ref);
-      const rows =
-        discussions(await api.comments(loc.block ?? loc.page)).get(compact(ref)) ?? fail("not_found");
-      return read.discussion(
-        await api.page(loc.page),
-        rows,
-        loc.block ? await activeBlock(api, loc.block) : undefined
-      );
+      if (type !== "discussion" || !page) fail("not_found");
+      const rows = discussions(await api.comments(block ?? page)).get(compact(ref)) ?? fail("not_found");
+      return read.discussion(await api.page(page), rows, block ? await activeBlock(api, block) : undefined);
     },
     async send(a, out) {
       if (!["comment", "send_reply"].includes(out.kind) || !out.body.trim() || out.files.length)
