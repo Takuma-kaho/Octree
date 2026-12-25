@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { fakeConnector, fakeOutside, incoming } from "../../app/main/connectors/testing/fake";
-import { RateLimited, type Incoming, type Fetched } from "../../app/main/connectors/types";
+import { RateLimited, type Fetched, type Incoming, type Sorter } from "../../app/main/connectors/types";
 import { all, one, run } from "../../app/main/db";
 import { createBackend } from "../../app/main/ops/entry";
 import { Failure } from "../../app/main/ops/context";
@@ -314,6 +314,28 @@ it("S5・S11 鍵と返信先はログ、エンジン、書き出しに渡さな�
   expect(f.secrets.size).toBe(0);
 });
 
+it("自動チェックの失敗は、文で書いた決まりがないかぎり AI に読ませずに出す", async () => {
+  const sort = vi.fn<Sorter["sort"]>(() => Promise.resolve(new Map()));
+  const mock = vi.spyOn(sorting, "createSorter").mockReturnValue({ sort, close: () => Promise.resolve() });
+  const f = fixture();
+  mock.mockRestore();
+  const ci = (id: string) => incoming(id, "build failed", { reply: null, kind: "ci" });
+  await f.connect(ci("a"));
+  expect(sort).not.toHaveBeenCalled();
+  expect(one(f.db, "SELECT state,ai_line,reason FROM items")).toMatchObject({
+    state: "needs_decision",
+    ai_line: "The automated check failed",
+    reason: "decision_needed"
+  });
+  // ほかのものは、これまでどおり読む
+  f.gmail.deliver(ci("b"), incoming("c", "hello"));
+  await f.check();
+  expect(sort.mock.calls.map(([r]) => r.map((x) => x.key))).toEqual([["c"]]);
+  f.call("save_rule", { id: null, text: "チェックの失敗は隠して", enabled: true });
+  f.gmail.deliver(ci("d"));
+  await f.check();
+  expect(sort.mock.calls.at(-1)![0].map((x) => x.key)).toEqual(["d"]);
+});
 it("範囲の選択を外部IDで引き継ぎ、全選択のときだけ新規も選ぶ", async () => {
   const f = fixture();
   await f.connect();

@@ -10,7 +10,7 @@ import { reviewWaiting } from "../ops/outbox";
 import { account, delay, expire, notify, refreshScopes } from "./accounts";
 import { intake, needsSort, refreshEvent, resolved } from "./intake";
 import { lookup } from "./lookup";
-import { matchRules } from "../ops/sorting";
+import { matchRules, readsWithAi } from "../ops/sorting";
 import { isLiveService, RateLimited, type Sorted, type LiveService } from "./types";
 // つながる先のまとめ役。取り込み・仕分け・送信・アーカイブを、順番に、二重にならないように進める
 import type { OpName } from "@shared/ops";
@@ -155,7 +155,10 @@ export function createHub(options: {
           const batch = items.slice(i, i + 10);
           const requests = batch
             .filter(
-              (x) => (every || !x.automatic) && c.agents_allowed && needsSort(db, key, service, x, every)
+              (x) =>
+                (every || readsWithAi(db, x, key, service)) &&
+                c.agents_allowed &&
+                needsSort(db, key, service, x, every)
             )
             .map((incoming) => ({
               key: incoming.id,

@@ -5,7 +5,7 @@ import { expand } from "../git";
 import { OPS } from "@shared/ops";
 import type { EventInfo } from "@shared/model/item";
 import type { Incoming, Rsvp, Sorted } from "../connectors/types";
-import { all, id, insert, one, run, update, type Db } from "../db";
+import { all, id, insert, one, run, update, type Db, type Row } from "../db";
 import { authorize } from "../db/access";
 import { saveDraft } from "../db/items";
 import { record } from "../db/receipts";
@@ -16,17 +16,10 @@ import { routineReview, routineTarget } from "../policy/routine";
 import { changed, getItem, type Context } from "./context";
 import { decide } from "./decisions";
 
-// 理由や別の条件もあるものは、同じ人というだけで当てない。
-export function matchRules(
-  db: Db,
-  incoming: Incoming,
-  connector?: string,
-  service?: string,
-  sorted?: Sorted | null
-) {
+// この届いたものに、当てはまるかもしれない決まり
+function rulesFor(db: Db, incoming: Incoming, connector?: string, service?: string) {
   const sender = incoming.messages.at(-1)?.from;
-  const ids = new Set(sorted?.rule_ids);
-  const rows = all(
+  return all(
     db,
     `SELECT id,kind,source,json_extract(effect,'$.priority') priority,
    json_extract(condition,'$.sender') sender,
@@ -41,11 +34,30 @@ export function matchRules(
     service ?? null,
     connector ?? null,
     incoming.scope
-  ).filter((r) => {
-    if (r.sender && r.sender !== sender?.name && r.sender !== sender?.address) return false;
-    if (r.sender && r.simple && r.source !== "written") return true;
-    return r.source !== "priority_change" && ids.has(String(r.id));
-  });
+  )
+    .filter((r) => !r.sender || r.sender === sender?.name || r.sender === sender?.address)
+    .map((r): Row => ({ ...r, sure: Number(!!r.sender && !!r.simple && r.source !== "written") }));
+}
+// 自動チェックの失敗は決まった知らせなので、AI に読ませない。文で書いた決まりがあるときだけ、当てはまるかを読む
+export function readsWithAi(db: Db, incoming: Incoming, connector: string, service: string): boolean {
+  if (incoming.automatic) return false;
+  if (incoming.kind !== "ci") return true;
+  return rulesFor(db, incoming, connector, service).some(
+    (r) => !r.sure && (r.source === "written" || r.kind === "hide")
+  );
+}
+// 理由や別の条件もあるものは、同じ人というだけで当てない。
+export function matchRules(
+  db: Db,
+  incoming: Incoming,
+  connector?: string,
+  service?: string,
+  sorted?: Sorted | null
+) {
+  const ids = new Set(sorted?.rule_ids);
+  const rows = rulesFor(db, incoming, connector, service).filter(
+    (r) => r.sure || (r.source !== "priority_change" && ids.has(String(r.id)))
+  );
   const direct = Priority.safeParse(rows.find((r) => r.kind === "priority" && r.priority)?.priority).data;
   const written = rows.some((r) => r.source === "written" && r.kind === "recommendation");
   const hide = rows.some((r) => r.kind === "hide") || (written && sorted?.need === "none");
@@ -244,7 +256,13 @@ export function applySorted(ctx: Context, item_id: string, incoming: Incoming, s
   update(db, "items", item_id, {
     ai_line:
       sorted?.line ??
-      (incoming.event?.cancelled ? "Cancelled" : incoming.event?.before ? "The time changed" : null),
+      (incoming.kind === "ci"
+        ? "The automated check failed"
+        : incoming.event?.cancelled
+          ? "Cancelled"
+          : incoming.event?.before
+            ? "The time changed"
+            : null),
     reason,
     project_id,
     ...(item.priority_source === "ai" && (priority || sorted)

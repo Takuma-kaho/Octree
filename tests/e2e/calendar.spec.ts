@@ -78,10 +78,18 @@ for (const scene of ["invite", "clash", "moved", "cancel", "day"]) {
       await expect(card).toContainText("重なっています");
       await expect(card.locator(".hit")).toHaveText("歯医者");
       await expect(page.locator(".itm-sendb")).toContainText("お願いする");
+      // ひとことは、招待された全員に見える
+      await expect(page.locator(".itm-draft .to")).toHaveText("宛先：佐藤 美咲 ほか2人");
     }
     if (scene === "invite") {
       await expect(page.locator(".itm-op .nm")).toHaveText(["出席する", "欠席する", "未定にする"]);
       await expect(page.locator(".itm-p").first()).toHaveText("Google Meet · ほか2人");
+      await page.keyboard.press("r");
+      await expect(page.locator("[data-replyin]")).toHaveAttribute(
+        "placeholder",
+        "佐藤 美咲 ほか2人 に返信…"
+      );
+      await page.keyboard.press("Escape");
       await page.locator(".itm-op.is-on").click();
       await expect(page.locator(".snd-toast, .snd-host").first()).toBeVisible();
     }
