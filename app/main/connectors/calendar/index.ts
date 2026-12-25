@@ -1,11 +1,12 @@
 import type { Screen } from "..";
-import { fail, Failure } from "../../ops/context";
-import type { Account, Connector, Incoming, Outgoing, Scope } from "../types";
+import { fail } from "../../ops/context";
+import type { Account, Connector, Incoming, Outgoing } from "../types";
 import { google, path, type Api, type Entry } from "./api";
+import { plan, send, lookup, organizes } from "./plans";
 import { changes, missing } from "./invites";
 import {
   date,
-  free,
+  openings,
   incoming,
   invited,
   link,
@@ -13,9 +14,11 @@ import {
   plain,
   schedule,
   self,
-  slot,
   title,
-  type Span
+  find,
+  local,
+  range,
+  available
 } from "./schedule";
 
 async function target(api: Api, out: Outgoing) {
@@ -33,34 +36,6 @@ async function target(api: Api, out: Outgoing) {
   if (!invited(e) || !me?.email) fail("send_failed");
   return { calendar, event, me };
 }
-async function find(api: Api, calendars: Scope[], id: string) {
-  for (const c of calendars) {
-    try {
-      const found = slot(await api.get(c.id, id), c);
-      if (found) return found;
-    } catch (e) {
-      if (!(e instanceof Failure && e.code === "not_found")) throw e;
-    }
-  }
-  fail("not_found");
-}
-const pad = (n: number) => String(n).padStart(2, "0");
-function local(at: number) {
-  const d = new Date(at);
-  return (
-    d.getFullYear() +
-    "-" +
-    pad(d.getMonth() + 1) +
-    "-" +
-    pad(d.getDate()) +
-    " " +
-    pad(d.getHours()) +
-    ":" +
-    pad(d.getMinutes())
-  );
-}
-const range = (s: Span) => local(s.start) + " – " + local(s.end);
-const available = (slots: Span[]) => "Available times: " + (slots.map(range).join(", ") || "none");
 export function calendar(screen: Screen, base?: string, clock = Date.now): Connector {
   const client = google(screen, clock, base);
   const apiFor = (a: Account) => client.session(a.credential);
@@ -84,25 +59,27 @@ export function calendar(screen: Screen, base?: string, clock = Date.now): Conne
       // 一覧から消えたものは、1つずつ見て確かめる。先の日に移っただけのこともある
       const found = new Map<string, Entry | null>();
       for (const { id, calendar } of missing(r.cursor, calendars, rows, now))
-        found.set(
-          id,
-          await api.get(calendar, id).catch((e: unknown) => {
-            if (e instanceof Failure && e.code === "not_found") return null;
-            throw e;
-          })
-        );
+        found.set(id, await api.optional(calendar, id));
       return changes(r, calendars, rows, now, found);
     },
+    async plan(a, request, scopes) {
+      return plan(apiFor(a), a.account, request, scopes, clock());
+    },
     async send(a, out) {
+      if (out.change) return send(apiFor(a), a.account, out, clock());
       const api = apiFor(a);
       const { calendar, event, me } = await target(api, out);
       await api.call(path(calendar, event) + "?sendUpdates=all", {
-        attendeesOmitted: true,
-        attendees: [{ email: me.email, responseStatus: out.rsvp ?? me.responseStatus, comment: out.body }]
+        method: "PATCH",
+        body: {
+          attendeesOmitted: true,
+          attendees: [{ email: me.email, responseStatus: out.rsvp ?? me.responseStatus, comment: out.body }]
+        }
       });
       return event;
     },
     async lookup(a, out) {
+      if (out.change) return lookup(apiFor(a), a.account, out);
       const { event, me } = await target(apiFor(a), out);
       return (!out.rsvp || me.responseStatus === out.rsvp) && (me.comment ?? "") === out.body ? event : null;
     },
@@ -133,10 +110,11 @@ export function calendar(screen: Screen, base?: string, clock = Date.now): Conne
       if (id.startsWith("day:")) {
         const start = date(id.slice(4)) ?? fail("invalid_request");
         const rows = await schedule(api, calendars, start, midnight(start, 1));
+        const weekday = (at: number) => new Date(at).toLocaleDateString("en-US", { weekday: "long" });
         const body = [
-          local(start),
+          `${id.slice(4)} ${weekday(start)} (now ${local(now)} ${weekday(now)})`,
           ...rows.map((s) => [range(s), title(s), s.raw.location].filter(Boolean).join(" ")),
-          available(free(start, 1800000, rows, now).filter((x) => x.start < midnight(start, 1)))
+          available(openings(start, rows, now), "Free between 9:00 and 18:00")
         ].join("\n");
         return {
           id,
@@ -160,6 +138,13 @@ export function calendar(screen: Screen, base?: string, clock = Date.now): Conne
       message.body = [
         range(s),
         message.body,
+        "You organize this event: " + (s.calendar.selected && organizes(s.raw) ? "yes" : "no"),
+        "Recurring occurrence: " + (s.raw.recurringEventId ? "yes" : "no"),
+        "Attendees: " +
+          (s.raw.attendees
+            ?.filter((g) => g.email && !g.resource)
+            .map((g) => (g.displayName || g.email) + " <" + g.email + ">")
+            .join(", ") || "none"),
         "Other events that day:",
         ...event.day.map((x) => range(x) + " " + x.title),
         available(event.free)

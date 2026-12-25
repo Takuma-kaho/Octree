@@ -4,12 +4,13 @@ import { Failure } from "./context";
 import { routineReview } from "../policy/routine";
 import { z } from "zod";
 import { Trust } from "@shared/codes";
-import { all, one, id, insert, json, update, transaction, type Db, type Row } from "../db";
+import { all, one, id, insert, json, run, update, transaction, type Db, type Row } from "../db";
 import { services } from "./services";
 import { currentRun, messageFromRow, saveDraft } from "../db/items";
 import { claim, complete } from "../db/effects";
 import { authorize, identify } from "../db/access";
 import { arrive, demoReview } from "../demo/arrival";
+import { writeMessage } from "./messages";
 import { undo } from "./undo";
 import { changed, getItem, required, type Context } from "./context";
 
@@ -201,6 +202,44 @@ function prepare(ctx: Context, owner: string) {
   return { key, send };
 }
 
+// 選ぶまでに、カレンダーのほうが変わっていた。古い案は引っこめて、見直すかを聞く
+function outdated(ctx: Context, item_id: string) {
+  const { db, now } = ctx;
+  const headline = "The calendar changed, so nothing was done";
+  const choice = currentRun(db, item_id)?.choice;
+  const { seq } = writeMessage(ctx, item_id, {
+    kind: "question",
+    author_kind: "agent",
+    engine: choice?.engine ?? null,
+    model: choice?.model ?? null,
+    failed: true,
+    headline,
+    body: null,
+    trust: "local_workspace"
+  });
+  run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", item_id);
+  const proposal_id = id("prp");
+  insert(db, "proposals", { id: proposal_id, item_id, question: headline, state: "open", created_at: now });
+  const options = [
+    ["Check the event again", "continue_work", "in_progress", "Working"],
+    ["Leave it", "other", "done", "Not changed"]
+  ] as const;
+  options.forEach(([label, next_kind, next_state, result_text], i) =>
+    insert(db, "options", {
+      id: id("opt"),
+      proposal_id,
+      seq: i + 1,
+      label,
+      next_kind,
+      next_state,
+      result_text,
+      recommended: !i
+    })
+  );
+  update(db, "items", item_id, { ai_line: headline, current_from_seq: seq, unread: true });
+  changed(ctx, item_id, true);
+}
+
 // 処理ロジック5-2。送信の前後でコミットを分け、期限切れの担当者には結果を書かせない。
 export function processOne(ctx: Context, sender: Sender, clock: () => number) {
   const { db, now, events } = ctx;
@@ -244,13 +283,13 @@ export function processOne(ctx: Context, sender: Sender, clock: () => number) {
       send.connector_id!,
       ref ?? null
     );
-  const finish = (external: string | null, expired = false) => {
+  const finish = (external: string | null, code: string | null = null) => {
     if (!owns()) return;
     const now = clock();
     ctx.now = now;
     transaction(db, () => {
       if (!complete(db, key, owner, external ? "succeeded" : "failed", now)) return;
-      if (expired && hub) expire(ctx, String(send.connector_id));
+      if (code === "auth_expired" && hub) expire(ctx, String(send.connector_id));
       const result = external ? "sent" : "failed";
       const itemId = String(send.item_id);
       const payload = z
@@ -267,6 +306,7 @@ export function processOne(ctx: Context, sender: Sender, clock: () => number) {
           saveDraft(db, getItem(db, itemId), payload.body, now, { actor: "user" });
         update(db, "outbound", String(send.id), { state: "waiting" });
         undo(ctx, String(send.id), true, true);
+        if (code === "duplicate") outdated(ctx, itemId);
       } else if (send.decided_by === "policy" || payload.op === "reply_by_voice") {
         update(db, "items", itemId, {
           state: "done",
@@ -324,10 +364,10 @@ export function processOne(ctx: Context, sender: Sender, clock: () => number) {
     const code = error instanceof Failure ? error.code : null;
     const handed = one(db, "SELECT state FROM outbound WHERE id=?", send.id!)?.state === "sending";
     if (
-      ["auth_expired", "send_failed", "invalid_request", "not_found"].includes(code ?? "") ||
+      ["auth_expired", "send_failed", "invalid_request", "not_found", "duplicate"].includes(code ?? "") ||
       (!handed && clock() - Number(send.send_after) > 600000)
     )
-      finish(null, code === "auth_expired");
+      finish(null, code);
   };
   const deliver = (found: string | null) => {
     if (!owns()) return;

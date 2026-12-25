@@ -3,7 +3,12 @@ import { createServer } from "node:http";
 import { expect, it, onTestFinished } from "vitest";
 import { calendar } from "../../app/main/connectors/calendar";
 import type { Entry, Guest } from "../../app/main/connectors/calendar/api";
-import { RateLimited, type Outgoing } from "../../app/main/connectors/types";
+import {
+  RateLimited,
+  type EventPlan,
+  type EventRequest,
+  type Outgoing
+} from "../../app/main/connectors/types";
 
 const account = "me@example.test",
   keys = { client_id: "client", client_secret: "confidential" };
@@ -31,6 +36,7 @@ async function fixture() {
     tokens: [] as URLSearchParams[],
     lists: [] as URL[],
     writes: [] as unknown[],
+    writeStatus: 0,
     status: 0,
     reason: "",
     refreshError: "",
@@ -84,6 +90,30 @@ async function fixture() {
             { id: "other", summary: "Other", accessRole: "reader" }
           ]
         });
+      if (req.method !== "GET" && (req.method !== "PATCH" || req.headers["if-match"])) {
+        const data = body ? (JSON.parse(body) as Entry) : undefined;
+        const id = data?.id ?? url.pathname.split("/").at(-1);
+        const current = state.rows.find((e) => e.id === id);
+        state.writes.push({
+          method: req.method,
+          id,
+          data,
+          match: req.headers["if-match"],
+          params: Object.fromEntries(url.searchParams)
+        });
+        if (state.writeStatus) return send({}, state.writeStatus);
+        if (req.method === "POST" && data) {
+          if (current) return send({}, 409);
+          state.rows.push(data);
+          return send(data);
+        }
+        if (!current) return send({}, 404);
+        if (req.method === "DELETE") {
+          state.rows.splice(state.rows.indexOf(current), 1);
+          return send(null, 204);
+        }
+        return send(Object.assign(current, data));
+      }
       if (url.pathname.endsWith("/events")) {
         state.lists.push(url);
         const tag =
@@ -145,7 +175,8 @@ async function fixture() {
     cursor = result.cursor;
     return result;
   }
-  return { state, connector, a, sync };
+  const plan = (r: EventRequest, scopes: string[] | null = [account]) => connector.plan!(a, r, scopes);
+  return { state, connector, a, sync, plan };
 }
 
 it("許可から返事、別の場所での返事、変更、中止までを重複なく取り込む", async () => {
@@ -246,7 +277,10 @@ it("繰り返しをまとめ、違う回、重なり、空き時間、日程だ�
   expect((await c.read(a, "i5")).messages[0]!.body).toMatch(
     /10:00.*\nSecret place[\s\S]*Work[\s\S]*Available times: 2026-01-05 11:00/
   );
-  expect((await c.read(a, "day:2026-01-05")).messages[0]!.body).toContain("Work");
+  // 1日を読むと、決まった数の枠ではなく、その日の空きが全部分かる
+  expect((await c.read(a, "day:2026-01-05")).messages[0]!.body).toMatch(
+    /^2026-01-05 Monday \(now 2026-01-05 08:00 Monday\)[\s\S]*Work[\s\S]*Free between 9:00 and 18:00: 2026-01-05 11:00 – 2026-01-05 13:00, 2026-01-05 14:00 – 2026-01-05 18:00$/
+  );
   await c.search(a, "Work", 1);
   expect(s.lists.at(-1)!.searchParams.get("q")).toBe("Work");
 });
@@ -382,4 +416,228 @@ it("同じ予定がほかのカレンダーにあっても、自分とは重な�
   });
   expect(items.map((x) => x.id)).toEqual(["same"]);
   expect(items[0]!.event!.day).toEqual([]);
+});
+
+function outgoing(change: EventPlan): Outgoing {
+  return {
+    key: "k",
+    kind: "comment",
+    action: null,
+    rsvp: null,
+    thread: null,
+    body: "",
+    subject: null,
+    to: [],
+    cc: [],
+    files: [],
+    meta: {},
+    change
+  };
+}
+const times = [10, 12, 14].map((h) => ({
+  start: "2026-01-05T" + h + ":00",
+  end: "2026-01-05T" + (h + 1) + ":00"
+}));
+const create: Extract<EventRequest, { action: "create" }> = {
+  action: "create",
+  title: "Meeting",
+  notes: "Notes",
+  guests: [],
+  place: null,
+  meet: false,
+  times
+};
+const own = (): Entry => ({ ...invite("own"), organizer: { self: true }, etag: '"v1"' });
+it("3案から選んだ予定だけを作る。再送時も同じIDとMeetを使う", async () => {
+  const { state: s, plan, connector: c, a } = await fixture();
+  const guests = [account, "A@example.test", "a@example.test"].map((address) => ({ name: "A", address }));
+  const plans = await plan({ ...create, guests, meet: true });
+  expect(plans.map((p) => p.info.start)).toEqual([at(10), at(12), at(14)]);
+  expect(s.writes).toEqual([]);
+  const out = outgoing(plans[1]!),
+    id = plans[1]!.target.event!;
+  expect(id).toMatch(/^[a-f0-9]{32}$/);
+  expect(out.change?.info).toMatchObject({ guests: 1, place: "Google Meet" });
+  expect(await c.lookup(a, out)).toBeNull();
+  await expect(c.send(a, { ...out, rsvp: "accepted" })).rejects.toMatchObject({ code: "invalid_request" });
+  s.writeStatus = 503;
+  await expect(c.send(a, out)).rejects.toMatchObject({ code: "not_connected" });
+  s.writeStatus = 0;
+  expect(await c.send(a, out)).toBe(id);
+  expect(await c.send(a, out)).toBe(id);
+  expect(s.rows).toHaveLength(1);
+  expect(s.rows[0]).not.toHaveProperty("location");
+  expect(s.writes[1]).toMatchObject({
+    method: "POST",
+    params: { sendUpdates: "all", conferenceDataVersion: "1" },
+    data: {
+      id,
+      summary: create.title,
+      description: create.notes,
+      start: { ...time(12), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+      attendees: [{ email: "a@example.test", displayName: "A" }],
+      conferenceData: { createRequest: { requestId: id, conferenceSolutionKey: { type: "hangoutsMeet" } } }
+    }
+  });
+  s.rows[0]!.status = "cancelled";
+  expect(await c.lookup(a, out)).toBe(id);
+  s.now = at(13);
+  await expect(c.send(a, out)).rejects.toMatchObject({ code: "duplicate" });
+});
+it("招待なしの終日は最後の日の翌日まで。今日の終日も作れる", async () => {
+  const { state: s, plan, connector: c, a } = await fixture();
+  expect(await plan({ ...create, times: [{ start: "2026-01-05", end: "2026-01-05" }] })).toHaveLength(1);
+  const [p] = await plan({ ...create, times: [{ start: "2026-01-06", end: "2026-01-07" }] });
+  await c.send(a, outgoing(p!));
+  expect(s.rows[0]).toMatchObject({
+    attendees: [],
+    start: { date: "2026-01-06" },
+    end: { date: "2026-01-08" }
+  });
+});
+it("重なる時間は本人指定だけ許し、別案のヒントには空き時間だけを出す", async () => {
+  const { state: s, plan } = await fixture();
+  s.rows = [invite("busy")];
+  await expect(plan(create)).rejects.toThrow(/^Available times: 2026-01-05 09:00(?!.*Secret)/);
+  expect((await plan({ ...create, times: times.slice(0, 1) }))[0]!.info.day[0]?.overlaps).toBe(true);
+  expect(await plan(create, [])).toHaveLength(3);
+});
+it("本人以外が主催、過去、不正な日付や招待先、同じ案は断る", async () => {
+  const { state: s, plan } = await fixture();
+  s.rows = [invite("other")];
+  await expect(plan({ action: "delete", id: "other" })).rejects.toMatchObject({ code: "not_allowed" });
+  await expect(plan({ ...create, times: [{ start: "2026-01-04", end: "2026-01-05" }] })).rejects.toThrow(
+    /2026-01-05 08:00 Monday/
+  );
+  for (const r of [
+    { times: [times[0]!, times[0]!] },
+    ...["2026-02-30", "2026-01-06T24:00", "2026-01-06T09:00"].map((start) => ({
+      times: [{ start, end: "2026-01-08" }]
+    })),
+    { times: [{ start: "2026-01-06", end: "2026-02-06" }] },
+    { title: "x\n" },
+    { place: "\u2069" },
+    ...["bad", "a@b", "a,b@c.d", "a@b.c\u202e", "a b@c.d"].map((address) => ({
+      guests: [{ name: "A", address }]
+    }))
+  ])
+    await expect(plan({ ...create, ...r })).rejects.toMatchObject({ code: "invalid_request" });
+});
+it("移動は直前の版を使い、出欠だけの変更は許し、予定の変更や競合は断る", async () => {
+  const { state: s, plan, connector: c, a } = await fixture();
+  const e = own();
+  e.attendees!.push(
+    { email: "guest@example.test", displayName: "Guest" },
+    { resource: true, email: "room@example.test" }
+  );
+  s.rows = [e];
+  expect((await c.read(a, e.id)).messages[0]!.body).toContain("Guest <guest@example.test>");
+  const [p] = await plan({ action: "move", id: e.id, times: times.slice(1) });
+  expect(p).toMatchObject({
+    guests: [{ name: "Guest", address: "guest@example.test" }],
+    info: { start: at(12), before: { start: at(10), end: at(11) }, day: [] }
+  });
+  const out = outgoing(p!);
+  expect(await c.lookup(a, out)).toBeNull();
+  e.location = "Changed";
+  await expect(c.send(a, out)).rejects.toMatchObject({ code: "duplicate" });
+  expect(s.writes).toHaveLength(0);
+  e.location = "Secret place";
+  e.attendees![1]!.responseStatus = "accepted";
+  e.etag = '"v2"';
+  s.writeStatus = 412;
+  await expect(c.send(a, out)).rejects.toMatchObject({ code: "duplicate" });
+  s.writeStatus = 0;
+  s.now = at(13);
+  await expect(c.send(a, out)).rejects.toMatchObject({ code: "duplicate" });
+  s.now = at(8);
+  await c.send(a, out);
+  expect(s.writes[1]).toMatchObject({
+    method: "PATCH",
+    match: e.etag,
+    params: { sendUpdates: "all" },
+    data: { start: { ...time(12), date: null }, end: { ...time(13), date: null } }
+  });
+  expect(await c.lookup(a, out)).toBe(e.id);
+});
+it.each(["この回", "最初から", "途中から", "終日"])(
+  "繰り返しを消し、結果を確かめ直す（%s）",
+  async (mode) => {
+    const { state: s, plan, connector: c, a } = await fixture();
+    const parent: Entry = {
+      ...own(),
+      id: "series",
+      etag: '"parent"',
+      recurrence: [
+        "RRULE:FREQ=DAILY;COUNT=8",
+        "RDATE;VALUE=DATE:20260101,20260109",
+        "EXDATE;VALUE=DATE:20260103"
+      ]
+    };
+    const e: Entry = {
+      ...own(),
+      recurringEventId: parent.id,
+      originalStartTime: mode === "最初から" ? parent.start : time(10, 7)
+    };
+    if (mode === "終日") {
+      parent.start = { date: "2026-01-05" };
+      e.start = e.originalStartTime = { date: "2026-01-07" };
+      e.end = { date: "2026-01-08" };
+    }
+    s.rows = [parent, e];
+    const choices = await plan({ action: "delete", id: e.id });
+    expect(choices.map((p) => p.action)).toEqual(["delete", "delete_following"]);
+    const out = outgoing(choices[mode === "この回" ? 0 : 1]!);
+    expect(await c.lookup(a, out)).toBeNull();
+    await c.send(a, out);
+    if (mode === "この回" || mode === "最初から") {
+      const removed = mode === "この回" ? e : parent;
+      expect(s.writes[0]).toMatchObject({
+        method: "DELETE",
+        id: removed.id,
+        match: removed.etag,
+        params: { sendUpdates: "all" }
+      });
+    } else {
+      const until =
+        mode === "終日"
+          ? "20260106"
+          : new Date(at(10, 7) - 1000).toISOString().replace(/[-:]/g, "").replace(".000", "");
+      expect(s.writes[0]).toMatchObject({
+        method: "PATCH",
+        id: parent.id,
+        match: parent.etag,
+        data: {
+          recurrence: [
+            "RRULE:FREQ=DAILY;UNTIL=" + until,
+            "RDATE;VALUE=DATE:20260101",
+            "EXDATE;VALUE=DATE:20260103"
+          ]
+        }
+      });
+    }
+    // Google は、決まりの項目の順を入れ替えて返すことがある
+    parent.recurrence = parent.recurrence!.map((r) =>
+      r.replace(/^RRULE:(FREQ=\w+);(UNTIL=\w+)$/, "RRULE:$2;$1")
+    );
+    expect(await c.lookup(a, out)).toBe(e.id);
+  }
+);
+it("移動で終日と時刻を切り替え、消えた予定には書かない", async () => {
+  const { state: s, plan, connector: c, a } = await fixture();
+  const e = own();
+  s.rows = [e];
+  const move = (times: { start: string; end: string }[]) =>
+    plan({ action: "move", id: e.id, times }).then((p) => outgoing(p[0]!));
+  await expect(move(times.slice(0, 1))).rejects.toMatchObject({ code: "invalid_request" });
+  const all = await move([{ start: "2026-01-06", end: "2026-01-06" }]);
+  await c.send(a, all);
+  expect(e.start).toMatchObject({ date: "2026-01-06", dateTime: null });
+  expect(await c.lookup(a, all)).toBe(e.id);
+  const timed = await move(times.slice(1, 2));
+  await c.send(a, timed);
+  expect(e.start).toMatchObject({ ...time(12), date: null });
+  s.rows = [];
+  await expect(c.send(a, timed)).rejects.toMatchObject({ code: "duplicate" });
+  expect(s.writes).toHaveLength(2);
 });

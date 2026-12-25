@@ -8,7 +8,7 @@ import { fail, required } from "../ops/context";
 import type { Sender } from "../ops/outbox";
 import { services } from "../ops/services";
 import { account } from "./accounts";
-import type { Outside, Outgoing } from "./types";
+import { EventPlan, type Outside, type Outgoing } from "./types";
 
 const person = z.object({ name: z.string(), address: z.string() });
 const target = z.object({
@@ -18,7 +18,15 @@ const target = z.object({
   cc: person.array(),
   meta: z.record(z.string(), z.string())
 });
-export function destination(db: Db, item: string, key: string) {
+// 予定の案は、会話への返事ではないので、宛先を持たない（だれに届くかは案の中にある）
+function planned(db: Db, key: string, option: unknown) {
+  return (
+    typeof option === "string" &&
+    !!one(db, "SELECT 1 FROM options WHERE id=? AND connector_id=? AND event IS NOT NULL", option, key)
+  );
+}
+export function destination(db: Db, item: string, key: string, option?: string) {
+  if (planned(db, key, option)) return { thread: null, subject: null, to: [], cc: [], meta: {} };
   const talk = conversation(db, item);
   if (!talk || talk.connector_id !== key) return null;
   return {
@@ -29,7 +37,13 @@ export function destination(db: Db, item: string, key: string) {
     meta: talk.reply?.meta ?? {}
   };
 }
+const payload = z.object({
+  body: z.string(),
+  option_id: z.string().optional(),
+  attachments: Attachment.array().default([])
+});
 export function sameTarget(db: Db, send: Row) {
+  if (planned(db, String(send.connector_id), payload.parse(json(send.payload)).option_id)) return true;
   const old = target.safeParse(json(send.destination));
   const current = destination(db, String(send.item_id), String(send.connector_id));
   if (!old.success || !current) return false;
@@ -37,11 +51,6 @@ export function sameTarget(db: Db, send: Row) {
     JSON.stringify([t.thread, t.to.map((p) => p.address), t.cc.map((p) => p.address)]);
   return addresses(old.data) === addresses(current);
 }
-const payload = z.object({
-  body: z.string(),
-  option_id: z.string().optional(),
-  attachments: Attachment.array().default([])
-});
 export function liveSender(db: Db, outside: Outside): Sender {
   function deliver(key: string, method: "lookup" | "send") {
     const send = required(
@@ -50,7 +59,7 @@ export function liveSender(db: Db, outside: Outside): Sender {
     const { service, auth } = account(db, String(send.connector_id));
     const data = payload.parse(json(send.payload));
     const option = data.option_id
-      ? one(db, "SELECT action,rsvp FROM options WHERE id=?", data.option_id)
+      ? one(db, "SELECT action,rsvp,event FROM options WHERE id=?", data.option_id)
       : undefined;
     const item = String(send.item_id);
     const views = replyViews(db, item, data.attachments);
@@ -61,6 +70,7 @@ export function liveSender(db: Db, outside: Outside): Sender {
       kind: z.enum(["send_reply", "post", "comment", "merge"]).parse(send.kind),
       action: option?.action === "approve" ? "approve" : null,
       rsvp: z.enum(["accepted", "declined", "tentative"]).nullish().parse(option?.rsvp) ?? null,
+      change: option?.event ? EventPlan.parse(json(option.event)) : null,
       body: data.body,
       files: views.map((v) => {
         if (!v.src?.startsWith("file:")) fail("send_failed");

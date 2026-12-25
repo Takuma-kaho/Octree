@@ -1,4 +1,4 @@
-import type { EventInfo } from "../../app/shared/model/item";
+import type { EventChange, EventInfo } from "../../app/shared/model/item";
 import { GOOGLE_API_URL, GOOGLE_CLIENT_URL } from "../../app/shared/model/connect";
 import { called, edit, enterInbox, expect, openSettings, row, shape, test } from "./app";
 
@@ -207,3 +207,175 @@ test("期限切れのカレンダーは鍵の小窓を開かずに許可を待�
   await page.locator("[data-st-calendar-stop]").click();
   await expect.poll(() => called(app, "stop_github_login")).toBe(1);
 });
+
+const meeting = "佐藤さんと打ち合わせ";
+const team = ["田中 健", "鈴木", "高橋", "山田"].map((name, i) => ({
+  name,
+  address: `team${i}@example.com`
+}));
+const block = (title: string, a: number, b: number) => ({ title, ...span(a, b), overlaps: false });
+const lunch = block("昼休み", 12, 13),
+  dentist = block("歯医者", 13.5, 14.5),
+  review = block("週次レビュー", 16.5, 17);
+const friday = [block("朝礼", 33, 33.5), block("昼休み", 36, 37)];
+function plans(scene: string): EventChange[] {
+  const base: EventChange = {
+    action: "create",
+    title: meeting,
+    guests: [{ name: "佐藤 美咲", address: "misaki@example.com" }],
+    notes: "",
+    info: { ...invite, guests: 1, day: [lunch, dentist, review] }
+  };
+  if (scene === "own")
+    return [
+      {
+        ...base,
+        title: dentist.title,
+        guests: [],
+        info: {
+          ...base.info,
+          ...span(13.5, 14.5),
+          guests: 0,
+          place: null,
+          day: [lunch, { ...block("面談", 14, 15), overlaps: true }]
+        }
+      }
+    ];
+  if (scene === "move")
+    return [
+      {
+        ...base,
+        title: "定例ミーティング",
+        guests: team,
+        action: "move",
+        info: {
+          ...invite,
+          ...span(35, 35.5),
+          guests: 4,
+          place: "会議室 A",
+          before: span(34, 34.5),
+          day: friday
+        }
+      }
+    ];
+  if (scene === "drop")
+    return (["delete", "delete_following"] as const).map((action) => ({
+      ...base,
+      action,
+      title: review.title,
+      guests: team.slice(0, 2),
+      info: { ...invite, ...span(16, 17), repeats: true, day: [lunch, dentist] }
+    }));
+  return [15, 16, 34].map((h) => ({
+    ...base,
+    info: { ...base.info, ...span(h, h + 0.5), day: h === 34 ? friday : base.info.day }
+  }));
+}
+for (const [scene, ask, skip] of [
+  ["make", "来週のどこかで、佐藤さんと30分の打ち合わせを入れて。", "Don’t create"],
+  ["own", "木曜の13時半に歯医者。1時間。", "Don’t create"],
+  ["move", "金曜の定例を1時間うしろにずらして。", "Don’t change"],
+  ["drop", "木曜の週次レビュー、なしにして。", "Keep it"],
+  ["done", "金曜の定例を1時間うしろにずらして。", "Don’t change"]
+] as const) {
+  test("予定の案 " + scene, async ({ app, page, dataDir }) => {
+    await enterInbox(page);
+    const done = scene === "done",
+      events = plans(done ? "move" : scene),
+      first = events[0]!;
+    const title = first.title + (first.action === "move" ? "を11時に" : scene === "drop" ? "を消す" : "");
+    edit(
+      dataDir,
+      `BEGIN;
+ UPDATE connectors SET service='google_calendar',feed='invites',connect_method='browser_login' WHERE id='con_01';
+ UPDATE items SET origin='user',source='claude_code',agent_id='agt_01',sender_name=NULL,connector_id=NULL,title='${title}',reason='decision_needed',prep='proposed',priority_source='ai',ai_line=NULL WHERE id='itm_D04';
+ UPDATE messages SET author_kind='user',body='${ask}' WHERE id='msg_D04_1';
+ UPDATE messages SET kind='proposal',headline='${first.title}',body='',at=${Date.now() - 1000} WHERE id='msg_D04_2';
+ DELETE FROM artifacts WHERE item_id='itm_D04';
+ DELETE FROM options WHERE proposal_id='prp_D04';
+ ${[...events, null].map((e, i) => `INSERT INTO options(id,proposal_id,seq,label,next_kind,next_state,result_text,recommended,connector_id,event) VALUES ('opt_cal_${i}','prp_D04',${i + 1},'${e ? "Fallback" : skip}','${e ? "comment" : "other"}','done','${e ? "Event moved" : "Not changed"}',${i ? 0 : 1},${e ? "'con_01'" : "NULL"},${e ? "'" + JSON.stringify(e) + "'" : "NULL"});`).join("")}
+ ${
+   done
+     ? `UPDATE items SET state='done',ai_line='Event moved, 4 people told' WHERE id='itm_D04';
+ UPDATE proposals SET state='accepted' WHERE id='prp_D04';
+ INSERT INTO decisions(id,item_id,proposal_id,option_id,kind,decided_by,commit_at,at) VALUES('dec_cal','itm_D04','prp_D04','opt_cal_0','approve','user',${Date.now()},${Date.now()});`
+     : ""
+ }
+ COMMIT;`
+    );
+    await page.reload();
+    if (done) await page.locator('.ibx-tab[data-tab="done"]').click();
+    await row(page, "itm_D04").click();
+    const card = page.locator(".itm-plan"),
+      names = page.locator(".itm-op .nm");
+    await expect(card).toHaveCount(1);
+    if (done) {
+      await expect(page.locator(".nt-you p").last()).toHaveText("変えて4人に知らせる");
+      await expect(card.locator(".invite")).toHaveText(first.title);
+      await expect(page.locator(".nt-tag.is-done")).toContainText("予定を変えて、4人に知らせました");
+      return;
+    }
+    await expect(page.locator(".itm-q")).toHaveCount(0);
+    if (scene === "make") {
+      await expect(names).toHaveText([
+        "木曜 15:00 で招待を送る",
+        "木曜 16:00 で招待を送る",
+        "金曜 10:00 で招待を送る",
+        "作らない"
+      ]);
+      await expect(card).toContainText("佐藤 美咲 misaki@example.com");
+      const scroll = page.locator(".itm-scroll");
+      const top = await scroll.evaluate((el) => el.scrollTop);
+      await page.keyboard.press("ArrowDown");
+      expect(await scroll.evaluate((el) => el.scrollTop)).toBe(top);
+      await expect(card).toContainText("16:00–16:30");
+    } else if (scene === "own") {
+      await expect(names).toHaveText(["作る", "作らない"]);
+      await expect(card).toContainText("自分だけの予定");
+      // 本人が決めた時間なら、重なりを見せたうえで出す
+      await expect(card).toContainText("重なっています");
+      await expect(card.locator(".hit")).toHaveText("面談");
+    } else if (scene === "move") {
+      await expect(names).toHaveText(["変えて4人に知らせる", "変えない"]);
+      await expect(card).toContainText("会議室 A · 田中 健 ほか3人");
+      await expect(card.locator(".old")).toHaveText("前の時間");
+      await card.locator("[data-full]").first().hover();
+      await expect(page.locator(".fp-tip")).toContainText("田中 健, 鈴木, 高橋, 山田");
+    } else {
+      await expect(names).toHaveText([
+        "この回だけ消して2人に知らせる",
+        "これから先も全部消して知らせる",
+        "残す"
+      ]);
+      await expect(card.locator(".old")).toHaveText(review.title);
+      await expect(card).toContainText("くり返し");
+    }
+    if (scene !== "make") {
+      await page.keyboard.press("Enter");
+      await expect(page.locator(".itm-toast b")).toHaveText(
+        scene === "own"
+          ? "予定を作ります"
+          : scene === "move"
+            ? "4人に変更を知らせます"
+            : "2人に中止を知らせます"
+      );
+      return;
+    }
+    await page.keyboard.press("3");
+    await expect(card).toContainText("7月10日（金）");
+    await names.last().click();
+    await expect(card).toContainText("15:00–15:30");
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(740, 490));
+    await page.reload();
+    await row(page, "itm_D04").click();
+    await expect(card.locator(".invite")).toBeVisible();
+    const bottom = () => card.locator(".invite").evaluate((el) => el.getBoundingClientRect().bottom);
+    const dock = await page.locator(".itm-dock").evaluate((el) => el.getBoundingClientRect().top);
+    expect(await bottom()).toBeLessThanOrEqual(dock);
+    await page.keyboard.press("ArrowDown");
+    await expect(card).toContainText("16:00–16:30");
+    expect(await bottom()).toBeLessThanOrEqual(dock);
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".itm-toast b")).toHaveText("佐藤 美咲 に招待を送ります");
+  });
+}

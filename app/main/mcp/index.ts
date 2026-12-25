@@ -48,7 +48,14 @@ export function toolsFor(level: AppLevel): Tool[] {
     if (schema.required) schema.required = schema.required.filter((k) => k !== "item_id");
     if (paged.has(name) && schema.properties)
       schema.properties.cursor = { type: "string", pattern: "^[0-9]{1,9}$" };
-    return [ToolSchema.parse({ name, description: def.about, inputSchema: schema })];
+    // エンジンが、読むだけの道具や、Octree の中で済む道具まで、1回ずつ審査しないように
+    const annotations =
+      def.effect === "read"
+        ? { readOnlyHint: true, openWorldHint: false }
+        : def.effect === "reversible"
+          ? { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+          : undefined;
+    return [ToolSchema.parse({ name, description: def.about, inputSchema: schema, annotations })];
   });
 }
 const Content = z.object({ kind: z.string(), path: z.unknown(), pages: z.unknown() }).partial();
@@ -72,8 +79,10 @@ export async function openGateway({
 }: Options): Promise<Gateway> {
   const keys = new Map<string, Grant>();
   const apps = new Map<string, Grant>();
-  const lists = { view: toolsFor("view"), suggest: toolsFor("suggest"), work: toolsFor("work") };
-  const tools = lists.work;
+  const tools = toolsFor("work");
+  // 予定の案は、Octree のスレッドの中でだけ出せる
+  const forApps = (level: AppLevel) => toolsFor(level).filter((t) => t.name !== "propose_event");
+  const lists = { view: forApps("view"), suggest: forApps("suggest"), work: forApps("work") };
   const available = new Set(tools.map((t) => t.name));
   function revoke(id: string) {
     keys.get(id)?.stop.abort();
@@ -118,7 +127,9 @@ export async function openGateway({
     for (;;) {
       if (signal.aborted || (app && !identify(db, actor))) return result(error("paused"), true);
       const reply = await call(name, parsed.data, actor);
-      if (!reply.ok) return result(error(reply.error.code), true);
+      // 予定の案だけは、直し方（空いている時間など）も渡す
+      if (!reply.ok)
+        return result(error(reply.error.code, name === "propose_event" ? reply.error.hint : undefined), true);
       const data = present(db, id, name, reply.value, offset, input, actor, clock());
       const left = until - Date.now();
       if (name !== "wait_for_decision" || !("state" in data) || data.state !== "waiting" || left <= 0)

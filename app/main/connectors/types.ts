@@ -2,10 +2,13 @@
 // - 部品（gmail・slack・github・calendar）は、データベースも案件も知らない。取り込み・仕分け・送信の側は、サービスごとの違いを知らない
 // - 鍵は、呼ばれるたびに渡される。部品は、ログ・エラー・返す値に、鍵も本文も入れない
 // - 失敗は Failure（ops/context）で投げる：auth_expired（鍵が効かない）、not_connected（網につながらない）、
-//   rate_limited（RateLimited で、いつまで待つかも）、timeout、send_failed（受け取りを断られたのが確かなときだけ）、not_found
+//   rate_limited（RateLimited で、いつまで待つかも）、timeout、send_failed（受け取りを断られたのが確かなときだけ）、not_found、
+//   duplicate（予定の案が古くなっていて、何もしなかったのが確かなとき）
 import type { Feed, NextKind, Service } from "@shared/codes";
 import type { ArtifactContent } from "@shared/model/artifact";
-import type { EventInfo } from "@shared/model/item";
+import { z } from "zod";
+import { EventChange, type EventInfo } from "@shared/model/item";
+import type { OpParsed } from "@shared/ops";
 import { Failure } from "../ops/context";
 
 export type LiveService = Extract<Service, "gmail" | "slack" | "github" | "google_calendar">;
@@ -107,6 +110,11 @@ export interface Fetched {
   // 次に聞いてよいまでの時間（相手が決めているとき）
   wait: number | null;
 }
+// 予定を作る・変える・消す頼み。中身は操作 propose_event のまま
+export type EventRequest = OpParsed<"propose_event">["change"];
+// 選択肢1つぶん。target は、実行するときに要るもの（画面にもエージェントにも出さない）
+export const EventPlan = EventChange.extend({ target: z.record(z.string(), z.string()) });
+export type EventPlan = z.infer<typeof EventPlan>;
 export type Rsvp = "accepted" | "declined" | "tentative";
 export interface Outgoing {
   // 同じ鍵のものは1回だけ届く。lookup で見分けられる形で、送るものに付ける
@@ -115,6 +123,8 @@ export interface Outgoing {
   action: "approve" | null;
   // 招待への返事。body は、主催者に添えるひとこと（空もある）
   rsvp: Rsvp | null;
+  // 予定を作る・変える・消す。本人が選んだもの
+  change?: EventPlan | null;
   // 返す会話。新しく送るときは null
   thread: string | null;
   to: Person[];
@@ -143,6 +153,9 @@ export interface Connector {
   fetch(account: Account, request: FetchRequest): Promise<Fetched>;
   search(account: Account, query: string, limit: number): Promise<Hit[]>;
   read(account: Account, id: string): Promise<Incoming>;
+  // 予定の案を、選択肢ごとに作る（カレンダーだけ）。書き込みはしない。scopes は選んでいる範囲で、null なら全部。
+  // 断るときの Failure の hint は、直し方としてエージェントに渡る
+  plan?(account: Account, request: EventRequest, scopes: string[] | null): Promise<EventPlan[]>;
   // 前に送れていれば、そのID。届いていないことが確かなときだけ null
   lookup(account: Account, out: Outgoing): Promise<string | null>;
   send(account: Account, out: Outgoing): Promise<string>;

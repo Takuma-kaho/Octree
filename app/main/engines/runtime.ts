@@ -1,3 +1,4 @@
+import { agentConnectors } from "../connectors/lookup";
 import { copyCleanup } from "./copies";
 import { bindFolder } from "../files/artifacts";
 import { checkScratch } from "../files/scratch";
@@ -367,7 +368,8 @@ export function createRuntime(
         if (!valid()) return;
         folder = undefined;
         const mcp = servers(db, gateway.url),
-          config = JSON.stringify({ cwd, choice, mcp });
+          octree_calendar = agentConnectors(db).some((c) => c.service === "google_calendar"),
+          config = JSON.stringify({ cwd, choice, mcp, octree_calendar });
         if (sessions.get(key)?.config !== config) {
           if (sessions.has(key)) await stop(key, false);
           if (!valid()) return;
@@ -380,6 +382,7 @@ export function createRuntime(
             session_id: typeof saved.session_id === "string" ? saved.session_id : null,
             purpose: "work",
             instructions: instructions(db),
+            octree_calendar,
             mcp: [
               { name: "octree", url: gateway.url, headers: { Authorization: "Bearer " + token } },
               ...servers(db, gateway.url, token)

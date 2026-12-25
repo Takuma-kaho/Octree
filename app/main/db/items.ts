@@ -120,6 +120,7 @@ function proposal(db: Db, key: string) {
   const options = all(db, "SELECT * FROM options WHERE proposal_id=? ORDER BY seq", p.id!).map((o) => ({
     ...o,
     recovery: json(o.recovery),
+    event: json(o.event),
     recommended: !!o.recommended,
     recommend_reason: o.recommend_reason
   }));
@@ -128,6 +129,18 @@ function proposal(db: Db, key: string) {
     options,
     recommend_reason: options.find((o) => o.recommended)?.recommend_reason ?? null
   });
+}
+// いちばん新しい提案の予定。選んだものがあればそれ、なければ1つめ
+function eventChange(db: Db, key: string) {
+  return json(
+    one(
+      db,
+      `SELECT o.event FROM options o LEFT JOIN decisions d ON d.option_id=o.id AND d.undone_at IS NULL
+       WHERE o.proposal_id=(SELECT id FROM proposals WHERE item_id=? ORDER BY rowid DESC LIMIT 1) AND o.event IS NOT NULL
+       ORDER BY d.id IS NULL,o.seq LIMIT 1`,
+      key
+    )?.event
+  );
 }
 export function detail(db: Db, row: Row) {
   const item = summary(row),
@@ -158,6 +171,7 @@ export function detail(db: Db, row: Row) {
         : null,
     cc: copies(db, key),
     event: talk?.event ?? null,
+    change: eventChange(db, key),
     decision:
       one(
         db,

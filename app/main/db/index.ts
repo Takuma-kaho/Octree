@@ -1,6 +1,7 @@
 import { routine } from "./migrations/015-routine";
 import { outside } from "./migrations/016-outside";
 import { calendar } from "./migrations/017-calendar";
+import { eventPlans } from "./migrations/018-event-plans";
 import { autoResume } from "./migrations/013-auto-resume";
 import { connections } from "./migrations/014-connections";
 import { consultation } from "./migrations/011-consultation";
@@ -87,7 +88,8 @@ export function openDatabase(
     connections,
     routine,
     outside,
-    calendar
+    calendar,
+    eventPlans
   ]
 ): Db {
   const existing = path !== ":memory:" && existsSync(path) && statSync(path).size > 0;

@@ -122,6 +122,19 @@ export function free(at: number, duration: number, rows: Slot[], now: number) {
   }
   return result;
 }
+// その日の 9:00〜18:00 の空きを、つなげて全部
+export function openings(at: number, rows: Slot[], now: number) {
+  const result: Span[] = [];
+  const until = new Date(at).setHours(18);
+  let start = Math.max(new Date(at).setHours(9), Math.ceil(now / 1800000) * 1800000);
+  for (const s of rows.filter((s) => busy(s) && !s.all_day && s.end > start)) {
+    if (s.start >= until) break;
+    if (s.start > start) result.push({ start, end: s.start });
+    start = Math.max(start, s.end);
+  }
+  if (start < until) result.push({ start, end: until });
+  return result;
+}
 export function incoming(
   s: Slot,
   id: string,
@@ -171,3 +184,30 @@ export function incoming(
     }
   };
 }
+
+export async function find(api: Api, calendars: Scope[], id: string) {
+  for (const c of calendars) {
+    const entry = await api.optional(c.id, id);
+    const found = entry && slot(entry, c);
+    if (found) return found;
+  }
+  fail("not_found");
+}
+const pad = (n: number) => String(n).padStart(2, "0");
+export function local(at: number) {
+  const d = new Date(at);
+  return (
+    d.getFullYear() +
+    "-" +
+    pad(d.getMonth() + 1) +
+    "-" +
+    pad(d.getDate()) +
+    " " +
+    pad(d.getHours()) +
+    ":" +
+    pad(d.getMinutes())
+  );
+}
+export const range = (s: Span) => local(s.start) + " – " + local(s.end);
+export const available = (slots: Span[], label = "Available times") =>
+  label + ": " + (slots.map(range).join(", ") || "none");

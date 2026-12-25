@@ -198,10 +198,16 @@ export function pause(ctx: Context, key: string) {
 export function finish(ctx: Context, s: Stream, error: Problem | null) {
   const { db, now } = ctx;
   const item = getItem(db, s.item);
-  const pending = one(db, "SELECT 1 FROM proposals WHERE item_id=? AND state='open'", s.item);
-  const background = item.mode === "background" && !error;
+  const pending = one(
+    db,
+    `SELECT EXISTS(SELECT 1 FROM options WHERE proposal_id=p.id AND event IS NOT NULL) event
+     FROM proposals p WHERE item_id=? AND state='open'`,
+    s.item
+  );
+  // 予定の案は、裏で進める作業でも、本人が選ぶまで待つ
+  const background = item.mode === "background" && !error && !pending?.event;
   const reported = hasRunOutput(db, s.run, s.since);
-  const notify = !error && (item.mode === "act_and_notify" || (!pending && reported));
+  const notify = !error && !pending?.event && (item.mode === "act_and_notify" || (!pending && reported));
   const last = display(s.cwd, s.last).trim() || "Done";
   const issue = error && failure(ctx, s, error);
   const schedule = issue?.actions.find(({ recovery }) => recovery.kind === "schedule")?.recovery;

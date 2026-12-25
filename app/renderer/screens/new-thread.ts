@@ -78,8 +78,8 @@ import { blurActive, esc, fieldAt, hits, inputAt, must, near, need, oneOf, targe
 import { moveHold, moveTo } from "../shell/move";
 import type { PickProject } from "../shell/project-add";
 import { projMark } from "../shell/project-mark";
-import { calendarHtml } from "./calendar";
-import { madeImage, triggerHtml } from "./item-view";
+import { calendarHtml, eventLabel, eventPlanHtml, skipEvent } from "./calendar";
+import { bodyHtml, madeImage, toggleBody, triggerHtml } from "./item-view";
 
 const IC = {
   ...BASE_IC,
@@ -169,6 +169,7 @@ type Entry =
       refs: Message["attachments"];
       notes: DiffComment[];
     }
+  | { k: "plan"; html: string }
   | { k: "head"; engine: Engine; model: string; at: number }
   | { k: "p" | "s"; text: string }
   | { k: "cmd"; text: string; res: string; out: string; bad: boolean }
@@ -191,12 +192,15 @@ interface Segment {
   list: (TextEntry | Extract<Entry, { k: "cmd" }>)[];
 }
 // 裏の1通を、並べる形に直す。エンジンの名前の行は、話し手が変わったところに足す
-function entries(messages: Message[], x: ItemSummary): Entry[] {
+function entries(messages: Message[], d: ItemDetail): Entry[] {
+  const x = d.item;
+  const change = d.proposal ? d.proposal.options.find((o) => o.event)?.event : d.change;
+  const proposal = change && d.messages.findLast((m) => m.kind === "proposal");
   const out: Entry[] = [];
   let speaking = false;
   for (const m of messages) {
     if (m.kind === "draft") continue;
-    const text = [m.headline, m.body].filter(Boolean).join("\n\n");
+    const text = [m === proposal ? null : m.headline, m.body].filter(Boolean).join("\n\n");
     if (x.app && (m.author_kind === "agent" || m.author_kind === "person")) {
       out.push({ k: "from", who: x.app.name, text, at: m.at });
       continue;
@@ -224,6 +228,8 @@ function entries(messages: Message[], x: ItemSummary): Entry[] {
       else if (m.image) out.push({ k: "img", id: m.id, ...m.image });
       else if (m.failed) out.push({ k: "s", text });
       else if (text) out.push({ k: m.kind === "work_log" ? "s" : "p", text });
+      if (m === proposal && change)
+        out.push({ k: "plan", html: eventPlanHtml(change, (text) => bodyHtml(m, text.split(/\n{2,}/))) });
       continue;
     }
     speaking = false;
@@ -252,20 +258,24 @@ function threadOf(d: ItemDetail): Entry[] {
   const { item: x, messages, decision, run } = d;
   const waits: Entry[] =
     x.work_state === "queued" && run?.waiting_for ? [{ k: "wait", text: run.waiting_for }] : [];
-  if (!decision || messages.some((m) => m.kind === "outcome")) return [...entries(messages, x), ...waits];
+  const change = !d.proposal && d.change;
+  if (!decision || (!change && messages.some((m) => m.kind === "outcome")))
+    return [...entries(messages, d), ...waits];
   const person = !x.app && !itemSource(x).engine;
   const asked = messages.filter((m) => m.kind !== "draft" && m.at < decision.at);
   const after = messages.filter((m) => m.kind !== "draft" && m.at >= decision.at);
   const last = asked.findLast((m) => (person ? m.author_kind === "person" : m.author_kind === "agent"));
   // 返信は、エンジンへ頼んだものなら1通として残っている（付けたものも一緒に）
   const said = after.find((m) => m.author_kind === "user" && m.body === (decision.reply_text ?? ""));
-  const question: Entry[] = person
-    ? [{ k: "from", who: x.sender ?? "", text: last?.body ?? x.title, at: x.arrived_at }]
-    : last
-      ? entries([{ ...last, body: last.headline ?? last.body, headline: null }], x)
-      : [];
+  const question: Entry[] = change
+    ? entries(asked, d)
+    : person
+      ? [{ k: "from", who: x.sender ?? "", text: last?.body ?? x.title, at: x.arrived_at }]
+      : last
+        ? entries([{ ...last, body: last.headline ?? last.body, headline: null }], d)
+        : [];
   const answer: Entry[] = said
-    ? entries([said], x)
+    ? entries([said], d)
     : decision.reply_text
       ? person
         ? [
@@ -282,7 +292,10 @@ function threadOf(d: ItemDetail): Entry[] {
             {
               k: "you",
               chosen: true,
-              text: decision.chosen_label,
+              text:
+                change && !skipEvent.includes(decision.chosen_label)
+                  ? eventLabel(change)
+                  : decision.chosen_label,
               at: decision.at,
               auto: false,
               refs: [],
@@ -300,11 +313,11 @@ function threadOf(d: ItemDetail): Entry[] {
         : [{ k: "s", text: x.ai_line ?? "Working" }];
   const original = d.trigger && asked.find((m) => m.author_kind === "user");
   return [
-    ...(original ? entries([original], x) : []),
+    ...(original && !change ? entries([original], d) : []),
     ...question,
     ...answer,
     ...result,
-    ...entries(later, x),
+    ...entries(later, d),
     ...waits
   ];
 }
@@ -585,6 +598,7 @@ export function initNewThread({
   const ago = (at: number): string => (minutesAgo(at) < 1 ? "just now" : timeLabel(at, { suffix: " ago" }));
   function entryHtml(e: Entry): string {
     // 相手からのメッセージ（Gmail・Slack など）と、あなたが送った返事
+    if (e.k === "plan") return e.html;
     if (e.k === "from")
       return `<div class="nt-you is-from"><div class="nt-who">${itemSource(T().item).mark}<b translate="no">${esc(e.who)}</b><span class="t">${ago(e.at)}</span></div>${e.calendar ?? `<p translate="no">${esc(e.text)}</p>`}</div>`;
     if (e.k === "sent")
@@ -1140,6 +1154,7 @@ ${esc(e.out)}</pre></details>`;
   root.addEventListener("click", (e) => {
     const t = targetOf(e);
     if (!t) return;
+    if (t.closest(".itm-plan")) return toggleBody(t);
     if (t.closest("[data-ak-model]")) {
       menu = menu === "model" ? null : "model";
       picker.open();

@@ -90,7 +90,11 @@ export function present(
         sender: item.sender,
         ...(detail
           ? {
-              proposal: detail.proposal,
+              // その日のほかの予定まで、案件を読むだけの相手に見せない
+              proposal: detail.proposal && {
+                ...detail.proposal,
+                options: detail.proposal.options.map((o) => ({ ...o, event: undefined }))
+              },
               draft: detail.draft?.body,
               messages: detail.messages
                 .slice()
