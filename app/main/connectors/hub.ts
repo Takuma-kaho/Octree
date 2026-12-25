@@ -16,8 +16,8 @@ import { isLiveService, RateLimited, type Sorted, type LiveService } from "./typ
 import type { OpName } from "@shared/ops";
 import type { OctreeEvent } from "@shared/events";
 import type { Repo } from "@shared/model/world";
-import type { Db } from "../db";
-import type { Connected, EventPlan, Hit, Incoming, Outside, Sorter } from "./types";
+import type { Db, Row } from "../db";
+import type { Account, Connected, Connector, EventPlan, Hit, Incoming, Outside, Sorter } from "./types";
 
 // 網の向こうとやり取りする操作は、書き込みの前に答えを用意する
 export interface Prepared {
@@ -302,18 +302,23 @@ export function createHub(options: {
     if (pending) void pending.then(start, start);
     else start();
   }
-  async function archive(key: string, item: string, remote: string, value: boolean, attempts: number) {
-    const version = versions.get(key);
+  // 決めたあとに、つながる先で片づけること。失敗したら、間を空けてやり直す
+  async function tidy(
+    row: Row,
+    work: (connector: Connector, auth: Account) => Promise<void> | undefined,
+    saved: string
+  ) {
+    const key = String(row.connector_id),
+      item = String(row.item_id),
+      version = versions.get(key);
     archiving.add(item);
     try {
-      const { auth } = account(db, key);
-      if (!outside.connectors.gmail.archive) fail("not_connected");
-      await outside.connectors.gmail.archive(auth, remote, value);
+      const { service, auth } = account(db, key);
+      await (work(outside.connectors[service], auth) ?? fail("not_connected"));
       if (current(key, version))
         run(
           db,
-          "UPDATE conversations SET archived=?,attempts=0,retry_at=0 WHERE item_id=? AND EXISTS(SELECT 1 FROM items WHERE id=? AND deleted_at IS NULL)",
-          Number(value),
+          `UPDATE conversations SET ${saved},attempts=0,retry_at=0 WHERE item_id=? AND EXISTS(SELECT 1 FROM items WHERE id=? AND deleted_at IS NULL)`,
           item,
           item
         );
@@ -325,7 +330,7 @@ export function createHub(options: {
         run(
           db,
           "UPDATE conversations SET attempts=attempts+1,retry_at=? WHERE item_id=?",
-          (error instanceof RateLimited ? error.until : null) ?? clock() + delay(attempts),
+          (error instanceof RateLimited ? error.until : null) ?? clock() + delay(Number(row.attempts)),
           item
         );
     } finally {
@@ -344,27 +349,45 @@ export function createHub(options: {
       const key = String(row.id);
       if ((next.get(key) ?? 0) <= now) void check(key).catch(() => {});
     }
-    // よそで返したものは、受信トレイに残っていても触らない。Octree で決めたものだけを片づける
+    // よそで返したものは、受信トレイに残っていても触らない。Octree で決めたものだけを片づける。
+    // Linear は知らせを既読にするだけなので、Gmail のような設定は持たない
     for (const row of all(
       db,
       `SELECT t.*,i.state FROM conversations t JOIN items i ON i.id=t.item_id JOIN connectors c ON c.id=t.connector_id
-    WHERE c.service='gmail' AND c.state='connected' AND c.enabled AND c.archive_since IS NOT NULL AND t.external_id IS NOT NULL AND t.retry_at<=? AND i.deleted_at IS NULL
-    AND ((i.state='done' AND i.state_changed_at>=c.archive_since AND i.state_changed_at<=? AND NOT t.archived) OR (i.state='needs_decision' AND t.archived))
+    WHERE (c.service='linear' OR (c.service='gmail' AND c.archive_since IS NOT NULL)) AND c.state='connected' AND c.enabled AND t.external_id IS NOT NULL AND t.retry_at<=? AND i.deleted_at IS NULL
+    AND ((i.state='done' AND i.state_changed_at>=coalesce(c.archive_since,0) AND i.state_changed_at<=? AND NOT t.archived) OR (i.state='needs_decision' AND t.archived))
     AND (i.outcome IS NOT NULL OR i.state!='done' OR NOT EXISTS(SELECT 1 FROM arrivals WHERE item_id=i.id AND at=i.arrived_at))
     AND (t.archived OR EXISTS(SELECT 1 FROM decisions WHERE item_id=i.id AND undone_at IS NULL AND at>=i.arrived_at))
     AND NOT EXISTS(SELECT 1 FROM outbound WHERE item_id=i.id AND state IN ('waiting','sending'))`,
       now,
       now - SEND_UNDO_MS
     )) {
+      const done = row.state === "done";
       if (!archiving.has(String(row.item_id)))
-        void archive(
-          String(row.connector_id),
-          String(row.item_id),
-          String(row.external_id),
-          row.state === "done",
-          Number(row.attempts)
+        void tidy(
+          row,
+          (c, auth) => c.archive?.(auth, String(row.external_id), done),
+          "archived=" + Number(done)
         );
     }
+    // エージェントに頼んだ Issue を、始まった状態に進める。引き受けてもらえるまでは、進めない
+    for (const row of all(
+      db,
+      `SELECT t.*,json_extract(t.reply,'$.meta.start') start FROM conversations t
+    JOIN items i ON i.id=t.item_id JOIN connectors c ON c.id=t.connector_id
+    WHERE json_extract(t.reply,'$.meta.start') IS NOT NULL AND c.state='connected' AND c.enabled AND t.external_id IS NOT NULL
+    AND t.retry_at<=? AND i.deleted_at IS NULL
+    AND EXISTS(SELECT 1 FROM decisions WHERE item_id=i.id AND kind='instruct' AND undone_at IS NULL AND at>=i.arrived_at)
+    AND EXISTS(SELECT 1 FROM items x JOIN runs r ON r.item_id=x.id JOIN effect_outbox e ON e.run_id=r.id
+      WHERE x.parent_item_id=i.id AND x.deleted_at IS NULL AND e.kind='prompt_engine' AND e.status='succeeded')`,
+      now
+    ))
+      if (!archiving.has(String(row.item_id)))
+        void tidy(
+          row,
+          (c, auth) => c.start?.(auth, String(row.external_id), String(row.start)),
+          "reply=json_remove(reply,'$.meta.start')"
+        );
   }
   // 前に見てから1分たっていれば、次の番を待たない。失敗したあとの待ち時間は守る
   function wake() {

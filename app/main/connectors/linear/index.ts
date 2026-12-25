@@ -23,6 +23,7 @@ import {
   LOOKUP,
   MOVE,
   CREATE,
+  READ,
   type Api,
   type Comment,
   type Issue,
@@ -58,16 +59,15 @@ function person(user: Result["creator"], source: Result | Comment | Notice) {
     address: user?.email || source.externalUser?.email || ""
   };
 }
-function move(i: Issue, user: string) {
-  if (i.assignee?.id !== user) return null;
-  const type =
-    i.state.type === "started"
-      ? "completed"
-      : ["triage", "backlog", "unstarted"].includes(i.state.type)
-        ? "started"
-        : null;
-  const next = i.team.states.nodes.filter((s) => s.type === type).sort((a, b) => a.position - b.position)[0];
-  return next ? { id: next.id, name: next.name } : null;
+const waiting = (state: State) => ["triage", "backlog", "unstarted"].includes(state.type);
+// 本人が担当の Issue で、これから進められる状態。それぞれ、チームの並びでいちばん前のもの
+function moves(i: Issue, user: string) {
+  if (i.assignee?.id !== user || finished(i.state)) return null;
+  const first = (type: string) => {
+    const s = i.team.states.nodes.filter((s) => s.type === type).sort((a, b) => a.position - b.position)[0];
+    return s ? { id: s.id, name: s.name } : null;
+  };
+  return { start: waiting(i.state) ? first("started") : null, done: first("completed") };
 }
 function incoming(i: Issue, user: string, kind: Incoming["kind"], text: string, notice?: Notice): Incoming {
   const comments = i.comments.nodes.slice(0, 20).reverse();
@@ -101,6 +101,7 @@ function incoming(i: Issue, user: string, kind: Incoming["kind"], text: string, 
       at: Date.parse(notice.createdAt),
       files: []
     });
+  const mine = moves(i, user);
   const others = [{ user: i.creator, botActor: i.botActor }, ...comments].filter((c) => c.user?.id !== user);
   return {
     id: i.id,
@@ -110,12 +111,18 @@ function incoming(i: Issue, user: string, kind: Incoming["kind"], text: string, 
     kind,
     messages,
     change: null,
-    move: move(i, user),
+    move: (waiting(i.state) ? mine?.start : mine?.done) ?? null,
+    task: !!mine,
     automatic: kind !== "assigned" && others.length > 0 && others.every((c) => c.user?.app || c.botActor),
     reply: {
       to: [{ name: i.identifier, address: i.identifier }],
       cc: [],
-      meta: { issue: i.id, parent: target?.parent?.id ?? target?.id ?? "" }
+      meta: {
+        issue: i.id,
+        parent: target?.parent?.id ?? target?.id ?? "",
+        ...(mine?.start ? { start: mine.start.id } : {}),
+        ...(mine?.done ? { done: mine.done.id, done_name: mine.done.name } : {})
+      }
     }
   };
 }
@@ -332,6 +339,21 @@ export function linear(screen: Screen, base = "https://api.linear.app/graphql", 
         at: Date.parse(i.updatedAt),
         url: link(i.url)
       }));
+    },
+    async start(a, id, stateId) {
+      const api = apiFor(a);
+      // 頼んだあとに、ほかの人が進めたり終わらせたりしていれば、戻さない
+      if (!waiting(await current(api, id))) return;
+      const { issueUpdate } = await api<{ issueUpdate: { success: boolean } }>(MOVE, { id, stateId });
+      if (!issueUpdate?.success) fail("not_connected");
+    },
+    async archive(a, id, done) {
+      // 新しい返信で戻ってきたものは、その知らせがもう未読になっている
+      if (!done) return;
+      const { notificationMarkReadAll: read } = await apiFor(a)<{
+        notificationMarkReadAll: { success: boolean };
+      }>(READ, { id, at: new Date(clock()).toISOString() });
+      if (!read?.success) fail("not_connected");
     },
     async lookup(a, out) {
       const api = apiFor(a);

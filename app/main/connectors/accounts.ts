@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { all, id, one, insert, run, update, type Db } from "../db";
+import { all, one, insert, run, update, type Db } from "../db";
 import { connectors, notices } from "../db/world";
 import { fail, required, type Context } from "../ops/context";
 import { services } from "../ops/services";
@@ -23,19 +23,15 @@ export function account(db: Db, key: string) {
 }
 const stored = (db: Db, ref: string): Credential =>
   z.record(z.string(), z.string()).parse(JSON.parse(required(services(db).secrets).get(ref)));
-// 新しい鍵を書き終えてから、指す先を変える。つなぎ直したあとに、前のつなぎの鍵で上書きしない
+// つなぎ直したあとに、前のつなぎの鍵で上書きしない。しまう場所は変えない（変えると、送っている途中のものが、つなぎ直しと見分けられない）
 function renew(db: Db, key: string, next: Credential, previous: Credential) {
-  const store = required(services(db).secrets);
-  const old = one(
+  const ref = one(
     db,
     "SELECT secret_ref FROM connectors WHERE id=? AND state!='disconnected'",
     key
   )?.secret_ref;
-  if (typeof old !== "string" || !isDeepStrictEqual(stored(db, old), previous)) return;
-  const fresh = id("key");
-  store.put(fresh, JSON.stringify(next));
-  run(db, "UPDATE connectors SET secret_ref=? WHERE id=?", fresh, key);
-  store.remove(old);
+  if (typeof ref !== "string" || !isDeepStrictEqual(stored(db, ref), previous)) return;
+  required(services(db).secrets).put(ref, JSON.stringify(next));
 }
 
 export function refreshScopes(db: Db, key: string, scopes: Scope[]) {

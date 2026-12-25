@@ -2,7 +2,7 @@ import { SEND_UNDO_MS } from "@shared/model/connect";
 import { destination } from "../connectors/sender";
 import { conversation } from "../db/conversations";
 import { Priority } from "@shared/codes";
-import { replaceFolder } from "./projects";
+import { holdsRepo, replaceFolder } from "./projects";
 import { getSettings } from "../db/settings";
 import { scratchPath } from "../files/scratch";
 import { available } from "./providers";
@@ -14,7 +14,7 @@ import { itemTrust } from "../db/access";
 import { detail, itemRow, appendMessage, saveDraft } from "../db/items";
 import { sourceName } from "../db/search";
 import { sendingChoice } from "../db/policies";
-import { waitingSends, engines } from "../db/world";
+import { projects, waitingSends, engines } from "../db/world";
 import { services } from "./services";
 import { enqueue } from "../db/effects";
 import { learnAnswer, learnHide, recordSend, learnPriority } from "./learning";
@@ -78,7 +78,11 @@ interface Plan {
   external?: NextKind;
   connector?: string;
   request?: string;
+  // 届いた Issue を、新しいスレッドでエージェントに頼む
+  handoff?: boolean;
 }
+// 「エージェントに頼む」。文は、頼む欄に書いてもらう
+const asks = (o: Option) => o.next_kind === "continue_work" && o.next_state === "needs_decision";
 // 差分に出ている行を指しているか
 const onDiff = (d: ItemDetail) => (c: DiffComment) => {
   const diff = d.artifacts.find((a) => a.id === c.artifact_id)?.content;
@@ -88,7 +92,7 @@ const onDiff = (d: ItemDetail) => (c: DiffComment) => {
   const start = c.side === "old" ? hunk.old_start : hunk.new_start;
   return c.line >= start && c.line < start + length;
 };
-function plan(db: Db, d: ItemDetail, op: Input): Plan {
+function plan(db: Db, d: ItemDetail, op: Input, human: boolean): Plan {
   const { item, proposal, request, draft } = d;
   if (item.state !== "needs_decision") fail("duplicate");
   // アプリからの問いは、続きの作業もアプリが受け持つ。
@@ -109,6 +113,25 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
         if (!body || (op.name === "reply" && (op.input.comments.length || op.input.attachments.length)))
           fail("invalid_request");
         return { kind: "reply", body, status: "Answered " + app.name, state: "done", outcome: "replied" };
+      }
+      if (
+        op.name === "reply" &&
+        op.input.choice &&
+        human &&
+        item.connector_id &&
+        proposal?.options.some(asks)
+      ) {
+        if (op.input.comments.length) fail("invalid_request");
+        if (!one(db, "SELECT 1 FROM connectors WHERE id=? AND agents_allowed", item.connector_id))
+          fail("not_allowed", "Allow agents to use this account first.");
+        return {
+          kind: "instruct",
+          body,
+          choice: op.input.choice,
+          status: "Started in " + sourceName({ ...item, source: op.input.choice.engine }),
+          state: "done",
+          handoff: true
+        };
       }
       const comments = op.name === "reply" ? op.input.comments : [];
       if (!body && !comments.length && (op.name !== "reply" || !op.input.attachments.length))
@@ -148,6 +171,22 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
         fail("human_only", "Use answer_request to answer this permission request.");
       const optionId = op.input.option_id;
       const option = required(proposal?.options.find((o) => o.id === optionId));
+      // 終わったことを、元の Issue にコメントする。文が要る
+      const comment =
+        op.name === "decide" && option.next_kind === "comment" && option.next_state === "needs_decision"
+          ? op.input.draft_body?.trim()
+          : undefined;
+      if (comment)
+        return {
+          kind: "approve",
+          option,
+          body: comment,
+          status: "Commented",
+          state: "done",
+          outcome: "replied",
+          external: "comment",
+          connector: accountOf(db, option)
+        };
       if (option.next_state === "needs_decision" || !option.result_text)
         fail("invalid_request", "Write a reply first.");
       if (app && op.name === "decide")
@@ -182,13 +221,23 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
       if (option.result_text === "Marked done") p.outcome = "marked_done";
       if (option.next_state === "done" && ["send_reply", "merge", "comment", "post"].includes(kind)) {
         p.external = kind;
-        const account = one(db, "SELECT connector_id FROM options WHERE id=?", option.id)?.connector_id;
-        if (typeof account !== "string") fail("not_connected", "Reconnect this account first.");
-        p.connector = account;
+        p.connector = accountOf(db, option);
       }
       return p;
     }
   }
+}
+
+function accountOf(db: Db, option: Option) {
+  const key = one(db, "SELECT connector_id FROM options WHERE id=?", option.id)?.connector_id;
+  if (typeof key !== "string") fail("not_connected", "Reconnect this account first.");
+  return key;
+}
+// GitHub の Issue なら、そのリポジトリのフォルダ。なければ、プロジェクトのはじめのフォルダ
+function workFolder(db: Db, item: ItemSummary) {
+  const folders = projects(db).find((p) => p.id === item.project_id)?.folders ?? [];
+  const repo = conversation(db, item.id)?.reply?.meta.repo ?? null;
+  return (folders.find((f) => holdsRepo(f, repo)) ?? folders[0])?.id ?? null;
 }
 
 function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: number, op: Input) {
@@ -252,13 +301,17 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
       started_by: "user",
       ...(run
         ? required(one(db, "SELECT folder_id,scratch_path,copy_path FROM runs WHERE id=?", run.id))
-        : { scratch_path: item.project_id ? null : scratchPath(ctx, key, item.title) }),
+        : {
+            scratch_path: item.project_id ? null : scratchPath(ctx, key, item.title),
+            folder_id: p.handoff ? workFolder(db, item) : null
+          }),
       trust,
       started_at: now,
       ...values
     });
   }
-  if (prev.child) {
+  // 頼んだ Issue の中身は、外から来たものとして、始めるときに読む（engines/runtime-prompt）
+  if (prev.child && !p.handoff) {
     const parentSummary = [
       item.title,
       ...d.messages
@@ -295,7 +348,7 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
     const message = appendMessage(db, key, {
       author_kind: "user",
       kind: "message",
-      body: p.body,
+      body: p.handoff ? p.body || null : p.body,
       comments,
       author_name: null,
       author_address: null,
@@ -444,7 +497,7 @@ export function decide(ctx: Context, op: Input) {
     fail("not_allowed");
   // 予定を作る・変える・消すのは、いつも本人が決める。任せる範囲があっても、ほかからは決めさせない
   if (caller.actor !== "user" && proposal?.options.some((o) => o.event)) fail("human_only");
-  const p = plan(db, d, op);
+  const p = plan(db, d, op, caller.actor === "user");
   const recovery = p.option?.recovery;
   if (recovery) {
     if (caller.actor !== "user" || op.name !== "decide" || !d.run || d.run.state !== "failed")

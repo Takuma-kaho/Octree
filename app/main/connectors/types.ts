@@ -64,6 +64,7 @@ export interface IncomingMessage {
 export interface ReplyTo {
   to: Person[];
   cc: Person[];
+  // task のものは、start（頼んだときに進める状態の ID）と、done・done_name（終わったときの状態）も持つことがある
   meta: Record<string, string>;
 }
 export interface Move {
@@ -93,6 +94,8 @@ export interface Incoming {
   event?: EventInfo & { free: { start: number; end: number }[] };
   // 本人が担当の Issue で、次に進められる状態。名前は、相手のチームが付けたもの
   move?: Move | null;
+  // エージェントに頼める仕事（開いている Issue で、本人のもの）
+  task?: boolean;
   // 招待や、その返事を運ぶメール。カレンダーをつないでいれば、そちらに任せる
   calendar?: boolean;
 }
@@ -177,7 +180,9 @@ export interface Connector {
   // 前に送れていれば、そのID。届いていないことが確かなときだけ null
   lookup(account: Account, out: Outgoing): Promise<string | null>;
   send(account: Account, out: Outgoing): Promise<string>;
-  // 受信トレイから出す・戻す（Gmail だけ）
+  // エージェントに頼んだ Issue を、始まった状態に進める。もう誰かが進めていたら、何もしない
+  start?(account: Account, id: string, state: string): Promise<void>;
+  // 決めたものを片づける・戻す。Gmail は受信トレイから出す、Linear は知らせを既読にする（戻すときは何もしない）
   archive?(account: Account, id: string, archived: boolean): Promise<void>;
   // ブラウザでの許可を待っているなら、やめる
   cancel?(): void;

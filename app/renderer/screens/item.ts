@@ -15,7 +15,7 @@
 import { eventLabel, eventNotice } from "./calendar";
 import { follow, locate } from "./page-pins";
 import type { Artifact } from "@shared/model/artifact";
-import type { ItemDetail, ItemSummary, Pin } from "@shared/model/item";
+import type { ItemDetail, ItemSummary, Option, Pin } from "@shared/model/item";
 import type { Priority } from "@shared/codes";
 import type { OpOutput } from "@shared/ops";
 import { appendSpeech, dictate, listen, voiceNotice, type Dictation, type Recording } from "../shell/voice";
@@ -145,6 +145,8 @@ interface Choice {
   needsReply: boolean;
   // 下書きを送るもの
   sends: boolean;
+  // 開いた欄でエージェントに頼むか、元の Issue にコメントする
+  opens: "ask" | "comment" | null;
   id: string | null;
 }
 // 上の帯に出すこと。show だけなら、案件の帯に切り替える
@@ -259,7 +261,12 @@ export function initItem({
       .filter((o) => o.recovery?.kind !== "folder" || x.project_id === o.recovery.project)
       .map((o): Choice => ({
         id: o.id,
-        label: o.event ? eventLabel(o.event, options) : o.label,
+        label: o.event
+          ? eventLabel(o.event, options)
+          : opens(o) === "ask"
+            ? `Give it to ${engineName(store.data.settings.default_model.engine)}`
+            : o.label,
+        opens: opens(o),
         recommended: o.recommended,
         needsReply: o.next_state === "needs_decision" || !o.result_text,
         sends: o.next_kind === "send_reply"
@@ -267,8 +274,13 @@ export function initItem({
     // 提案のない案件は、見たことにするだけ
     return first
       ? [first, ...more]
-      : [{ id: null, label: "Got it", recommended: true, needsReply: false, sends: false }];
+      : [{ id: null, label: "Got it", recommended: true, needsReply: false, sends: false, opens: null }];
   };
+  // 欄を開いてから決めるもの。ask はエージェントに頼む、comment は元の Issue にコメントする
+  function opens(o: Option): Choice["opens"] {
+    if (o.next_state !== "needs_decision") return null;
+    return o.next_kind === "continue_work" ? "ask" : o.next_kind === "comment" ? "comment" : null;
+  }
   const agentName = (x: ItemSummary): string => engineName(itemSource(x).engine ?? "claude_code");
   const replyTo = (x: ItemSummary): string => x.app?.name || detail(x).draft?.to || x.sender || agentName(x);
   const replyKey = (x: { id: string }): string => `reply:${x.id}`;
@@ -935,9 +947,16 @@ export function initItem({
   };
   const replyText = (x: ItemSummary): string => draftOf(replyKey(x)).text;
   const isAgent = (x: ItemSummary): boolean => itemSource(x).engine !== undefined;
+  // 返信の欄を、何のために開いているか（案件ごと）。何もなければ、ふつうの返信
+  let purpose: { item: string; option: string; opens: "ask" | "comment" } | null = null;
+  const purposeOf = (x: ItemSummary): "ask" | "comment" | null =>
+    purpose?.item === x.id && detail(x).proposal?.options.some((o) => o.id === purpose?.option)
+      ? purpose.opens
+      : null;
   function syncReplyPicker(x: ItemSummary): void {
     if (replyPickFor === x.id) return;
     replyPickFor = x.id;
+    if (!isAgent(x)) return replyPicker.start(store.data.settings.default_model);
     const choice = detail(x).run?.choice,
       engine = itemSource(x).engine ?? "claude_code";
     if (choice) replyPicker.restore(choice);
@@ -972,7 +991,8 @@ export function initItem({
       ((replyInput() === document.activeElement || covered()) &&
         (!!replyText(x).trim() || draftOf(replyKey(x)).refs.length > 0 || isReading(replyKey(x)))));
   function replyHtml(x: ItemSummary): string {
-    const agent = isAgent(x);
+    const why = purposeOf(x),
+      agent = why === "ask" || (isAgent(x) && why !== "comment");
     const anim = (replyMenu && !replyMenuShown) || (replyTray && !replyTrayShown);
     replyMenuShown = replyMenu;
     replyTrayShown = replyTray;
@@ -981,10 +1001,17 @@ export function initItem({
     // 入力欄は相談・新しいスレッドと同じ部品。人への返信ではモデルを出さない
     return composer({
       cls: "itm-replywrap",
-      recipients: detail(x).draft ? "" : ccHtml(detail(x)),
+      recipients: why || detail(x).draft ? "" : ccHtml(detail(x)),
       input: "data-replyin",
       text: replyText(x),
-      placeholder: `Reply to ${replyTo(x)}${also(detail(x).event?.guests ?? 0)}…`,
+      placeholder:
+        why === "ask"
+          ? "Anything to add?"
+          : why === "comment"
+            ? `Comment on ${detail(x).trigger?.title ?? ""}…`
+            : `Reply to ${replyTo(x)}${also(detail(x).event?.guests ?? 0)}…`,
+      // 頼むだけなら、何も書かなくてよい
+      ready: why === "ask" || undefined,
       refs: replyRefs(),
       rec: !!replyRec,
       tray: replyTray ? tray({ refs: replyOpts, anim }) : "",
@@ -1576,7 +1603,8 @@ export function initItem({
     if (t.matches("[data-replyin]")) {
       keepReply();
       const sb = root.querySelector<HTMLButtonElement>(".itm-replywrap [data-ak-send]");
-      if (sb) sb.disabled = !t.value.trim() && !replyRefs().length;
+      const x = item();
+      if (sb && !(x && purposeOf(x) === "ask")) sb.disabled = !t.value.trim() && !replyRefs().length;
       fitInput(t);
       if (e instanceof InputEvent && e.inputType === "insertText" && e.data === "@") {
         replyTray = true;
@@ -1746,6 +1774,8 @@ export function initItem({
     if (!x || !o || !canAct(x)) return;
     if (o.needsReply) {
       // 「自分で書く」などは、返答の欄を開く
+      if (o.opens && o.id) openFor(x, o.id, o.opens);
+      else purpose = null;
       mode = "reply";
       renderDock();
       return;
@@ -1802,6 +1832,13 @@ export function initItem({
     );
   }
 
+  function openFor(x: ItemSummary, option: string, opens: "ask" | "comment"): void {
+    purpose = { item: x.id, option, opens };
+    if (opens !== "comment" || replyText(x).trim()) return;
+    // コメントは、エージェントの最後の報告から書きはじめる
+    const last = detail(x).messages.findLast((m) => m.author_kind === "agent" && (m.headline || m.body));
+    setDraft(replyKey(x), { text: [last?.headline, last?.body].filter(Boolean).join("\n\n") });
+  }
   // 送るのは、押したときに画面に出ていた下書きの文だけ。返ったものは、送る直前に呼ぶ（null なら、送るのをやめる）
   function shownDraft(x: ItemSummary): () => Promise<string | null> {
     const mine = edits.has(x.id),
@@ -1953,9 +1990,12 @@ export function initItem({
     if (!x) return;
     // もう片づいたものに書き足していた。どうなったかだけを伝えて、文は残す
     if (!waits(x)) return void notify(x.title, x.ai_line ?? "Done");
-    if (!canAct(x) || (!replyText(x).trim() && !replyRefs().length && !isReading(replyKey(x)))) return;
+    const why = purposeOf(x),
+      empty = () => why !== "ask" && !replyText(x).trim() && !replyRefs().length && !isReading(replyKey(x));
+    if (!canAct(x) || empty()) return;
     syncReplyPicker(x);
-    const choice = isAgent(x) ? replyPicker.choice() : null;
+    const choice = why === "ask" || isAgent(x) ? replyPicker.choice() : null,
+      option_id = why === "comment" ? purpose?.option : undefined;
     // 見えている欄に書いたコメントは、追加していなくても一緒に送る。全部消してあれば、そのコメントは外す
     const lines = [...paneEl.querySelectorAll<HTMLTextAreaElement>("[data-difin]")].filter((t) =>
       t.checkVisibility({ visibilityProperty: true })
@@ -1965,20 +2005,27 @@ export function initItem({
       linesOf(x.id).delete(dataset.difin ?? "");
     }
     if (lines.length) renderPane(true);
-    if (!replyText(x).trim() && !replyRefs().length && !isReading(replyKey(x))) return renderDock(true);
+    if (empty()) return renderDock(true);
     // 欄のメニューと聞き取りは、押したときに閉じる。待ったあとに開いているものは、あとから開いたもの
     if (replyMenu || replyTray || replyRec) {
       replyRec?.keep();
       replyMenu = replyTray = false;
       renderDock();
     }
-    const sent = press(replyBox(x), { refs: replyRefs(), stay: here(look) });
+    // 頼むだけなら、文がなくても送る
+    const sent = press(
+      { ...replyBox(x), filled: () => why === "ask" },
+      { refs: replyRefs(), stay: here(look) }
+    );
     let refs: Ref[] = [];
     // 人への返事は送ったら Done。エンジンへの返事は、作業が続くので In progress（別のエンジンなら、新しいスレッド）
     void settle(
       x,
-      () => sendReply(x, sent, choice, (given) => (refs = given)),
-      replyAim(),
+      () =>
+        option_id
+          ? sent.send("decide", () => ({ item_id: x.id, option_id, draft_body: sent.text.trim() }))
+          : sendReply(x, sent, choice, (given) => (refs = given)),
+      why === "ask" ? { engine: choice?.engine } : replyAim(),
       0,
       sent.untouched,
       () => putBack(x, { text: sent.text, refs })
@@ -2410,6 +2457,7 @@ export function initItem({
     if (t.closest("[data-closeask]")) return closeAsk();
     if (t.closest("[data-reply]")) {
       if (!waits(item())) return;
+      purpose = null;
       mode = "reply";
       return renderDock();
     }
@@ -2559,6 +2607,7 @@ export function initItem({
       case "r":
         e.preventDefault();
         if (!waits(item())) break;
+        purpose = null;
         mode = "reply";
         renderDock();
         break;

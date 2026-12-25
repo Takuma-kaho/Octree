@@ -179,6 +179,7 @@ export async function thread(
     automatic,
     messages,
     reply: { to: [{ name: id, address: id }], cc: [], meta: { repo, number, pull: pr ? "1" : "0" } },
+    task: !pr && subject.state !== "closed",
     change
   };
   return { item, owner, done };
