@@ -67,6 +67,8 @@ export interface ComposerOptions {
   file?: string;
   accept?: string;
   noSend?: boolean;
+  // 送れるか。決めなければ、書いたものか付けたものがあるとき
+  ready?: boolean | undefined;
   // 送る（↑）の場所に出す ■・▶。出さないなら空
   halt?: string;
 }
@@ -83,7 +85,7 @@ export function composerHtml(o: ComposerOptions): string {
           ${o.picker ? o.picker.trigHtml(o.modelOn) : ""}
           <span class="grow"></span>
           ${micHtml(o.rec)}
-          ${o.noSend ? "" : o.halt && !text.trim() && !refs.length ? o.halt : sendHtml(!!text.trim() || refs.length > 0)}
+          ${o.noSend ? "" : o.halt && !text.trim() && !refs.length ? o.halt : sendHtml(o.ready ?? (!!text.trim() || refs.length > 0))}
         </div>
       </div>
       ${o.modelOn && o.picker ? o.picker.html(o.anim) : ""}

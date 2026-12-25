@@ -1,7 +1,4 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { Priority, type Engine } from "@shared/codes";
-import { expand } from "../git";
 import { OPS } from "@shared/ops";
 import type { EventInfo } from "@shared/model/item";
 import type { Incoming, Move, Rsvp, Sorted } from "../connectors/types";
@@ -15,6 +12,7 @@ import { projects, rules } from "../db/world";
 import { routineReview, routineTarget } from "../policy/routine";
 import { changed, getItem, type Context } from "./context";
 import { decide } from "./decisions";
+import { holdsRepo } from "./projects";
 
 // この届いたものに、当てはまるかもしれない決まり
 function rulesFor(db: Db, incoming: Incoming, connector?: string, service?: string) {
@@ -99,7 +97,8 @@ export function prepareReply(
   canReply = true,
   review = false,
   event: EventInfo | null = null,
-  move: Move | null = null
+  move: Move | null = null,
+  task = false
 ) {
   const { db, now } = ctx,
     item = getItem(db, item_id);
@@ -144,7 +143,7 @@ export function prepareReply(
       rsvp: answer?.rsvp ?? null,
       move: to?.id ?? null,
       next_state: result_text ? "done" : "needs_decision",
-      recommended: answer ? !!answer.best : seq === 1 && !action && !to,
+      recommended: answer ? !!answer.best : seq === 1 && !action && !to && next_kind !== "continue_work",
       connector_id: item.connector_id
     });
   }
@@ -155,26 +154,15 @@ export function prepareReply(
   else {
     if (hasDraft) option(label, "send_reply", "Sent to " + item.sender);
     if (review) option("Approve", "comment", "Approved", "approve");
+    // 名前は、いま使っているエンジンで画面が作る
+    if (task) option("Ask an agent", "continue_work", "");
     if (move) option("Move to " + move.name, "comment", "Moved to " + move.name, null, null, move);
     option("Write it myself", "other", "");
   }
   update(db, "items", item_id, {
-    prep: hasDraft ? "drafted" : (review || event || move) && canReply ? "proposed" : "none"
+    prep: hasDraft ? "drafted" : (review || event || move || task) && canReply ? "proposed" : "none"
   });
   return drafted;
-}
-
-// 同じリポジトリのフォルダを持つか。自分で選んだフォルダは、Git の設定を見る
-function holdsRepo(folder: { path: string; github_repo: string | null }, repo: string | null) {
-  if (!repo) return false;
-  const name = repo.toLowerCase();
-  if (folder.github_repo) return folder.github_repo.toLowerCase() === name;
-  try {
-    const config = readFileSync(join(expand(folder.path), ".git", "config"), "utf8").toLowerCase();
-    return [...config.matchAll(/github\.com[:/]([^\s]+?)(?:\.git)?\s*$/gm)].some((m) => m[1] === name);
-  } catch {
-    return false;
-  }
 }
 
 function delegate(ctx: Context, item_id: string, body: string, engine: Engine, model: string) {
@@ -296,7 +284,9 @@ export function applySorted(ctx: Context, item_id: string, incoming: Incoming, s
     !!incoming.reply,
     review,
     incoming.event,
-    incoming.move
+    incoming.move,
+    // つながる先を「エージェントが使える」にしているときだけ、中身を渡せる
+    !!incoming.task && !!one(db, "SELECT 1 FROM connectors WHERE id=? AND agents_allowed", item.connector_id)
   );
   if (hide && item.state !== "hidden") {
     update(db, "items", item_id, { state: "hidden", state_changed_at: now, unread: false });

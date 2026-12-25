@@ -5,6 +5,7 @@ import { all, id, insert, one, run, update, type Db } from "../db";
 import { setDoing } from "../demo/engine";
 import { getSettings } from "../db/settings";
 import { attachLoose, hasRunOutput } from "../ops/ai";
+import { finishIssue } from "../ops/issues";
 import { firstSentence } from "../ops/sentence";
 import { services } from "../ops/services";
 import { changed, getItem, type Context } from "../ops/context";
@@ -284,20 +285,23 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
     // 文の中で聞かれているときは、うっかり Enter で完了にしない
     const asked = /[?？]/.test(last);
     const proposal_id = proposal(ctx, s.item, question);
+    const source = finishIssue(db, s.item);
+    let seq = 0;
+    if (source) insert(db, "options", { id: id("opt"), proposal_id, seq: ++seq, ...source });
     insert(db, "options", {
       id: id("opt"),
       proposal_id,
-      seq: 1,
+      seq: ++seq,
       label: "Looks good",
       result_text: "Marked done",
       next_kind: "other",
       next_state: "done",
-      recommended: !asked
+      recommended: !asked && !source
     });
     insert(db, "options", {
       id: id("opt"),
       proposal_id,
-      seq: 2,
+      seq: seq + 1,
       label: "Write it myself",
       result_text: "",
       next_kind: "other",

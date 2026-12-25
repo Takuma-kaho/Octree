@@ -25,9 +25,12 @@ function planned(db: Db, key: string, option: unknown) {
     !!one(db, "SELECT 1 FROM options WHERE id=? AND connector_id=? AND event IS NOT NULL", option, key)
   );
 }
+export const startedFrom = (db: Db, item: string) =>
+  String(one(db, "SELECT parent_item_id id FROM items WHERE id=? AND automation_id IS NULL", item)?.id ?? "");
 export function destination(db: Db, item: string, key: string, option?: string) {
   if (planned(db, key, option)) return { thread: null, subject: null, to: [], cc: [], meta: {} };
-  const talk = conversation(db, item);
+  // Issue から始めたスレッドの「Done に移す」「コメントする」は、元の Issue に届ける
+  const talk = conversation(db, item) ?? conversation(db, startedFrom(db, item));
   if (!talk || talk.connector_id !== key) return null;
   return {
     thread: talk.external_id,

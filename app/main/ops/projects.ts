@@ -1,4 +1,4 @@
-import { lstatSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { folderName } from "@shared/model/folder-name";
 import { expand } from "../git";
 import { staging } from "../git/staging";
@@ -263,3 +263,16 @@ export const ruleOps: Operations<"save_rule" | "delete_rule"> = {
     return {};
   }
 };
+
+// 同じリポジトリのフォルダを持つか。自分で選んだフォルダは、Git の設定を見る
+export function holdsRepo(folder: { path: string; github_repo: string | null }, repo: string | null) {
+  if (!repo) return false;
+  const name = repo.toLowerCase();
+  if (folder.github_repo) return folder.github_repo.toLowerCase() === name;
+  try {
+    const config = readFileSync(join(expand(folder.path), ".git", "config"), "utf8").toLowerCase();
+    return [...config.matchAll(/github\.com[:/]([^\s]+?)(?:\.git)?\s*$/gm)].some((m) => m[1] === name);
+  } catch {
+    return false;
+  }
+}

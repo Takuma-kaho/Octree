@@ -191,9 +191,8 @@ export function detail(db: Db, row: Row) {
     trigger:
       one(
         db,
-        "SELECT i.id item_id,i.source,i.sender_name sender,i.title,i.arrived_at at FROM items i WHERE i.id=? AND i.deleted_at IS NULL AND i.origin='connector' AND ? IS NOT NULL",
-        row.parent_item_id ?? null,
-        row.automation_id ?? null
+        "SELECT i.id item_id,i.source,i.sender_name sender,i.title,i.arrived_at at FROM items i WHERE i.id=? AND i.deleted_at IS NULL AND i.origin='connector'",
+        row.parent_item_id ?? null
       ) ?? null,
     pins: all(db, "SELECT * FROM pins WHERE item_id=? ORDER BY n", key).map((p) => ({
       ...p,

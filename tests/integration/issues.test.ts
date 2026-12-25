@@ -222,7 +222,12 @@ it("本物の部品と、まねの Linear で通す：届く → 進める → �
   await expect.poll(() => server.writes).toEqual([{ method: "issueUpdate", id, stateId: "s2" }]);
   // Linear の受信箱でも、もう1度見なくて済むように既読にする。1回だけ
   await pass(1);
-  await expect.poll(() => server.read).toEqual([id]);
+  await expect
+    .poll(async () => {
+      await f.tick(0);
+      return server.read;
+    })
+    .toEqual([id]);
   await pass(1);
   expect(server.read).toEqual([id]);
   // すぐに見直せる。同じ通知を読み直しても、戻ってこない
@@ -248,7 +253,11 @@ it("本物の部品と、まねの Linear で通す：届く → 進める → �
   await f.check();
   const again = await f.call("get_item", { item_id: d.item.id });
   expect(again.item).toMatchObject({ state: "needs_decision", reason: "reply_needed" });
-  expect(again.proposal!.options.map((o) => o.label)).toEqual(["Move to Done", "Write it myself"]);
+  expect(again.proposal!.options.map((o) => o.label)).toEqual([
+    "Ask an agent",
+    "Move to Done",
+    "Write it myself"
+  ]);
   // 新しい返信は、返すまで未読のまま
   await pass(0);
   expect(server.read).toEqual([id]);
@@ -262,7 +271,12 @@ it("本物の部品と、まねの Linear で通す：届く → 進める → �
   const last = await f.call("get_item", { item_id: d.item.id });
   expect(last.item.state).toBe("done");
   await pass(1);
-  await expect.poll(() => server.read).toEqual([id, id]);
+  await expect
+    .poll(async () => {
+      await f.tick(0);
+      return server.read;
+    })
+    .toEqual([id, id]);
   expect(last.messages.filter((m) => m.body === "明日です")).toHaveLength(1);
   expect(await list()).toHaveLength(1);
   // 進み具合の記録に、鍵や中身を残さない
