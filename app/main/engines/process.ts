@@ -16,6 +16,8 @@ export interface HostOptions {
   chromeConnected?: () => boolean;
   adapter?: string;
   cli?: string;
+  // 本物のエンジンの試験で、本人が claude.ai や ChatGPT につないだものに触らせない
+  isolated?: boolean;
 }
 function environment() {
   const env = { ...process.env };

@@ -7,6 +7,7 @@ import { inspect, prepare } from "./session";
 import { Permissions, withdrawn } from "./permissions";
 import { fields, TurnEvents } from "./events";
 import { openCodeEnv, openCodeTool } from "./opencode";
+import { codexEnv } from "./own-connectors";
 
 // 鍵が道具の出力などに戻ったときだけ伏せ、確認の ID や状態は保つ
 const visibleFields = new Set(["text", "title", "detail", "line", "output", "path", "old_text", "new_text"]);
@@ -131,7 +132,11 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
     async function open() {
       const installation = await locate(start.engine, options);
       if (!installation || closed) throw Error("agent_unavailable");
-      child = launch(installation, start.cwd, open_code ? openCodeEnv(start) : {});
+      child = launch(
+        installation,
+        start.cwd,
+        open_code ? openCodeEnv(start) : start.engine === "codex" ? codexEnv(start, options) : {}
+      );
       connection = app.connect(child.stream);
       void child.exited.then(() => close(true));
       void connection.closed.then(() => close(true));
@@ -140,7 +145,8 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
         const session = await prepare(
           connection.agent,
           start,
-          options.chromeConnected ?? (options.adapter ? () => false : undefined)
+          options.chromeConnected ?? (options.adapter ? () => false : undefined),
+          options
         );
         if (closed) throw Error("agent_unavailable");
         sessionId = session.session_id;

@@ -270,8 +270,9 @@ function propose(
   return payload;
 }
 
+// 日本語の文や全角のカッコに続けて書いてあっても、住所だけを取り出す
 const addresses = (text: string) =>
-  text.toLowerCase().match(/[^\s@<>"'(),:;[\]\\]+@[^\s@<>"'(),:;[\]\\]+/g) ?? [];
+  text.toLowerCase().match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/g) ?? [];
 // 招待を送ってよい住所：本人が書いたもの、届いたものにあるもの、この作業がつながる先で読んだもの。
 // エージェントが思いついた住所は入らない
 function knownAddresses(db: Db, item_id: string, run_id: string) {
@@ -283,7 +284,7 @@ function knownAddresses(db: Db, item_id: string, run_id: string) {
     item_id,
     run_id
   );
-  return new Set(texts.flatMap((r) => addresses(String(r.text)).map((a) => a.replace(/[.。、]+$/, ""))));
+  return new Set(texts.flatMap((r) => addresses(String(r.text))));
 }
 // 控えに残す英語。画面は、いまの言葉と日付の書き方で名前を作る
 const eventRefusal = {

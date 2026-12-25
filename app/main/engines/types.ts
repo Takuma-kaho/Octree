@@ -24,6 +24,8 @@ export interface SessionStart {
   speed: Speed;
   permission: Permission;
   mcp: McpEntry[];
+  // Octree のカレンダーを使える作業。エンジンが自分で持っているカレンダーは切る
+  octree_calendar?: boolean;
   // 本プロダクトからの頼み方の決まり。エンジンのもとの指示に足す
   instructions: string;
 }

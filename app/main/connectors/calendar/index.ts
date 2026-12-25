@@ -6,7 +6,7 @@ import { plan, send, lookup, organizes } from "./plans";
 import { changes, missing } from "./invites";
 import {
   date,
-  free,
+  openings,
   incoming,
   invited,
   link,
@@ -113,7 +113,7 @@ export function calendar(screen: Screen, base?: string, clock = Date.now): Conne
         const body = [
           local(start),
           ...rows.map((s) => [range(s), title(s), s.raw.location].filter(Boolean).join(" ")),
-          available(free(start, 1800000, rows, now).filter((x) => x.start < midnight(start, 1)))
+          available(openings(start, rows, now), "Free between 9:00 and 18:00")
         ].join("\n");
         return {
           id,

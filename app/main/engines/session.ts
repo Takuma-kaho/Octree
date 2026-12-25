@@ -10,6 +10,8 @@ import type {
 } from "@agentclientprotocol/sdk/unstable";
 import { Effort } from "@shared/codes";
 import { OPENCODE_EFFORTS } from "./opencode";
+import { claudeOptions } from "./own-connectors";
+import type { HostOptions } from "./process";
 import type { EngineProbe, McpEntry, SessionStart } from "./types";
 
 function server(entry: McpEntry): McpServer {
@@ -110,7 +112,12 @@ function chromeConnected() {
     )
   );
 }
-export async function prepare(agent: ClientContext, start: SessionStart, connected = chromeConnected) {
+export async function prepare(
+  agent: ClientContext,
+  start: SessionStart,
+  connected = chromeConnected,
+  host: HostOptions = {}
+) {
   const init = await initialize(agent);
   const capabilities = init.agentCapabilities?.sessionCapabilities;
   const params: NewSessionRequest = { cwd: start.cwd, mcpServers: start.mcp.map(server) };
@@ -123,8 +130,12 @@ export async function prepare(agent: ClientContext, start: SessionStart, connect
         }
       }
     };
-  if (start.purpose === "work" && start.engine === "claude_code" && connected())
-    params._meta = { claudeCode: { options: { extraArgs: { chrome: null } } } };
+  const own = claudeOptions(start, host);
+  const chrome = start.purpose === "work" && start.engine === "claude_code" && connected();
+  if (chrome || Object.keys(own).length)
+    params._meta = {
+      claudeCode: { options: { ...own, ...(chrome ? { extraArgs: { chrome: null } } : {}) } }
+    };
   if (start.instructions && capabilities?.systemPrompt)
     params.systemPrompt = { mode: "append", content: [{ type: "text", text: start.instructions }] };
   let response: ResumeSessionResponse | undefined;

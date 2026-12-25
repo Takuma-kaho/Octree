@@ -277,7 +277,10 @@ it("繰り返しをまとめ、違う回、重なり、空き時間、日程だ�
   expect((await c.read(a, "i5")).messages[0]!.body).toMatch(
     /10:00.*\nSecret place[\s\S]*Work[\s\S]*Available times: 2026-01-05 11:00/
   );
-  expect((await c.read(a, "day:2026-01-05")).messages[0]!.body).toContain("Work");
+  // 1日を読むと、決まった数の枠ではなく、その日の空きが全部分かる
+  expect((await c.read(a, "day:2026-01-05")).messages[0]!.body).toMatch(
+    /Work[\s\S]*Free between 9:00 and 18:00: 2026-01-05 11:00 – 2026-01-05 13:00, 2026-01-05 14:00 – 2026-01-05 18:00$/
+  );
   await c.search(a, "Work", 1);
   expect(s.lists.at(-1)!.searchParams.get("q")).toBe("Work");
 });

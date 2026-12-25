@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createEngineHost } from "../../app/main/engines/host";
+import { codexEnv } from "../../app/main/engines/own-connectors";
 import type { EngineHost, EngineEvent, SessionStart } from "../../app/main/engines/types";
 
 const adapter = fileURLToPath(new URL("../../app/main/engines/testing/fake-agent.ts", import.meta.url));
@@ -270,6 +271,21 @@ it.each([
   await until("ended");
   expect(events[0]).toMatchObject({ text: JSON.stringify(expected) });
   expect(chromeConnected).toHaveBeenCalledTimes(purpose === "work" ? 1 : 0);
+});
+it("Octree のカレンダーを使う作業では、エンジンが自分で持っているカレンダーを切る", async () => {
+  const session = { ...start, octree_calendar: true };
+  await host.open({ ...session, engine: "claude_code" });
+  await prompt("meta");
+  await until("ended");
+  expect(events[0]).toMatchObject({
+    text: JSON.stringify({
+      claudeCode: {
+        options: { disallowedTools: ["mcp__claude_ai_Google_Calendar"], allowedTools: ["mcp__octree"] }
+      }
+    })
+  });
+  expect(codexEnv(session, {}).CODEX_CONFIG).toMatch(/^{"apps\.connector_\w+\.enabled":false}$/);
+  expect(codexEnv(start, {})).toEqual({});
 });
 it("仕分けでは読み取りの道具も渡さない", async () => {
   const run_id = "sort_test";

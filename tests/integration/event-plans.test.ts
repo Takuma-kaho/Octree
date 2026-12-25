@@ -175,7 +175,7 @@ async function fixture(
 }
 
 it("頼む → 案が並ぶ → 選ぶ → 10秒後に、選んだ案だけが届く", async () => {
-  const f = await fixture("ask_first", "佐藤さん misaki@example.com と打ち合わせを入れて");
+  const f = await fixture("ask_first", "佐藤さん（misaki@example.com）と打ち合わせを入れて");
   expect(await f.propose()).toMatchObject({ ok: true });
   await f.finish();
   const d = await f.detail();

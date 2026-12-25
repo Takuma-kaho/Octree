@@ -48,7 +48,14 @@ export function toolsFor(level: AppLevel): Tool[] {
     if (schema.required) schema.required = schema.required.filter((k) => k !== "item_id");
     if (paged.has(name) && schema.properties)
       schema.properties.cursor = { type: "string", pattern: "^[0-9]{1,9}$" };
-    return [ToolSchema.parse({ name, description: def.about, inputSchema: schema })];
+    // エンジンが、読むだけの道具や、Octree の中で済む道具まで、1回ずつ審査しないように
+    const annotations =
+      def.effect === "read"
+        ? { readOnlyHint: true, openWorldHint: false }
+        : def.effect === "reversible"
+          ? { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+          : undefined;
+    return [ToolSchema.parse({ name, description: def.about, inputSchema: schema, annotations })];
   });
 }
 const Content = z.object({ kind: z.string(), path: z.unknown(), pages: z.unknown() }).partial();
