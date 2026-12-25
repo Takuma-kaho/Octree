@@ -52,6 +52,21 @@ export function lookup(
       return { conversation };
     });
   }
+  if (name === "propose_event") {
+    const { connector_id, change } = OPS.propose_event.input.parse(input);
+    const { connector, auth, check } = access(connector_id);
+    if (!connector.plan) fail("invalid_request", "Use a connected Google Calendar account.");
+    const scopes = all(
+      db,
+      "SELECT remote_id,selected FROM connector_scopes WHERE connector_id=?",
+      connector_id
+    );
+    const chosen = scopes.filter((s) => s.selected).map((s) => String(s.remote_id));
+    return connector.plan(auth, change, chosen.length === scopes.length ? null : chosen).then((plans) => {
+      check();
+      return { plans };
+    });
+  }
   if (name !== "search_connector") return;
   const { query, limit, service } = OPS.search_connector.input.parse(input);
   const sources = agentConnectors(db).filter((c) => !service || c.service === service);

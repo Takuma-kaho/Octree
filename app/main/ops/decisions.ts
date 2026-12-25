@@ -170,7 +170,7 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
       if (
         kind === "comment" &&
         op.name === "decide" &&
-        !one(db, "SELECT coalesce(action,rsvp) alone FROM options WHERE id=?", option.id)?.alone
+        !one(db, "SELECT coalesce(action,rsvp,event) alone FROM options WHERE id=?", option.id)?.alone
       )
         p.body = op.input.draft_body?.trim() || draft?.body;
       if (kind === "merge") p.outcome = "merged";
@@ -370,7 +370,7 @@ function send(
     body: p.body ?? "",
     attachments: op.name === "reply" ? op.input.attachments : []
   };
-  const target = services(db).hub ? destination(db, item.id, account) : null;
+  const target = services(db).hub ? destination(db, item.id, account, p.option?.id) : null;
   if (services(db).hub && (!target || (p.external === "send_reply" && !target.to.length)))
     fail("invalid_request");
   insert(db, "outbound", {
@@ -442,6 +442,8 @@ export function decide(ctx: Context, op: Input) {
   const { item, proposal } = d;
   if (caller.actor !== "user" && op.name === "mark_done" && (item.reason !== "fyi" || d.request))
     fail("not_allowed");
+  // 予定を作る・変える・消すのは、いつも本人が決める。任せる範囲があっても、ほかからは決めさせない
+  if (caller.actor !== "user" && proposal?.options.some((o) => o.event)) fail("human_only");
   const p = plan(db, d, op);
   const recovery = p.option?.recovery;
   if (recovery) {

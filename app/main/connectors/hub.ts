@@ -17,7 +17,7 @@ import type { OpName } from "@shared/ops";
 import type { OctreeEvent } from "@shared/events";
 import type { Repo } from "@shared/model/world";
 import type { Db } from "../db";
-import type { Connected, Hit, Incoming, Outside, Sorter } from "./types";
+import type { Connected, EventPlan, Hit, Incoming, Outside, Sorter } from "./types";
 
 // 網の向こうとやり取りする操作は、書き込みの前に答えを用意する
 export interface Prepared {
@@ -26,6 +26,7 @@ export interface Prepared {
   connected?: Connected;
   hits?: (Hit & { connector_id: string; service: LiveService })[];
   conversation?: Incoming;
+  plans?: EventPlan[];
   login?: { state: "signed_in" | "waiting" | "unavailable"; code: string | null; url: string | null };
 }
 export interface Hub {

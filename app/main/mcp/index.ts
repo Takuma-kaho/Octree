@@ -72,8 +72,10 @@ export async function openGateway({
 }: Options): Promise<Gateway> {
   const keys = new Map<string, Grant>();
   const apps = new Map<string, Grant>();
-  const lists = { view: toolsFor("view"), suggest: toolsFor("suggest"), work: toolsFor("work") };
-  const tools = lists.work;
+  const tools = toolsFor("work");
+  // 予定の案は、Octree のスレッドの中でだけ出せる
+  const forApps = (level: AppLevel) => toolsFor(level).filter((t) => t.name !== "propose_event");
+  const lists = { view: forApps("view"), suggest: forApps("suggest"), work: forApps("work") };
   const available = new Set(tools.map((t) => t.name));
   function revoke(id: string) {
     keys.get(id)?.stop.abort();
@@ -118,7 +120,9 @@ export async function openGateway({
     for (;;) {
       if (signal.aborted || (app && !identify(db, actor))) return result(error("paused"), true);
       const reply = await call(name, parsed.data, actor);
-      if (!reply.ok) return result(error(reply.error.code), true);
+      // 予定の案だけは、直し方（空いている時間など）も渡す
+      if (!reply.ok)
+        return result(error(reply.error.code, name === "propose_event" ? reply.error.hint : undefined), true);
       const data = present(db, id, name, reply.value, offset, input, actor, clock());
       const left = until - Date.now();
       if (name !== "wait_for_decision" || !("state" in data) || data.state !== "waiting" || left <= 0)

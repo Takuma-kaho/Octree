@@ -2,6 +2,7 @@ import { automaticProject } from "../db/search";
 import { projects } from "../db/world";
 import { firstSentence } from "./sentence";
 import { agentConnector } from "../connectors/lookup";
+import type { EventPlan } from "../connectors/types";
 import { prepareReply } from "./sorting";
 import { Engine } from "@shared/codes";
 import type { OpParsed } from "@shared/ops";
@@ -230,7 +231,90 @@ function recommend(db: Db, work: Owner, { question, options }: Ask) {
   };
 }
 
-function publish(ctx: Context, work: Owner, input: Ask | OpParsed<"post_update">) {
+function priorAsk(db: Db, run_id: string, hash: string) {
+  return one(
+    db,
+    "SELECT payload FROM run_events WHERE run_id=? AND event_type='ask_decision' AND json_extract(payload,'$.hash')=?",
+    run_id,
+    hash
+  );
+}
+type Question = Omit<Ask, "options" | "request_key" | "item_id">;
+// 問いを1通にして、選択肢を並べる。前の問いは引っこめる
+function propose(
+  ctx: Context,
+  work: Owner,
+  input: Question,
+  hash: string,
+  options: Record<string, unknown>[]
+) {
+  const { db, now } = ctx;
+  const result = publish(ctx, work, input);
+  const { item_id } = result;
+  const request_id = id("prp");
+  run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", item_id);
+  insert(db, "proposals", {
+    id: request_id,
+    item_id,
+    question: input.question,
+    explain: input.explanation,
+    state: "open",
+    created_at: now
+  });
+  options.forEach((o, i) =>
+    insert(db, "options", { id: id("opt"), proposal_id: request_id, seq: i + 1, ...o })
+  );
+  const payload = { ...result, request_id, hash };
+  recordOutput(ctx, work, "ask_decision", payload);
+  changed(ctx, item_id, true);
+  return payload;
+}
+
+const addresses = (text: string) =>
+  text.toLowerCase().match(/[^\s@<>"'(),:;[\]\\]+@[^\s@<>"'(),:;[\]\\]+/g) ?? [];
+// 招待を送ってよい住所：本人が書いたもの、届いたものにあるもの、この作業がつながる先で読んだもの。
+// エージェントが思いついた住所は入らない
+function knownAddresses(db: Db, item_id: string, run_id: string) {
+  const texts = all(
+    db,
+    `SELECT coalesce(body,'')||' '||coalesce(author_address,'') text FROM messages
+     WHERE item_id=? AND author_kind IN ('user','person') AND kind!='draft'
+     UNION ALL SELECT payload FROM run_events WHERE run_id=? AND event_type='addresses'`,
+    item_id,
+    run_id
+  );
+  return new Set(texts.flatMap((r) => addresses(String(r.text)).map((a) => a.replace(/[.。、]+$/, ""))));
+}
+// 控えに残す英語。画面は、いまの言葉と日付の書き方で名前を作る
+const eventRefusal = {
+  create: ["Don’t create", "Not created"],
+  move: ["Don’t change", "Not changed"],
+  delete: ["Keep it", "Kept"]
+} as const;
+function eventWords({ action, guests, info }: EventPlan, many: boolean) {
+  const [first] = guests,
+    n = guests.length;
+  const people = n === 1 ? "1 person" : n + " people";
+  const when = many ? " at " + new Date(info.start).toString().slice(0, 21) : "";
+  if (action === "create")
+    return first
+      ? {
+          label: "Send the invite" + when,
+          result_text:
+            "Invited " + first.name + (n > 2 ? ` and ${n - 1} others` : n === 2 ? " and 1 other" : "")
+        }
+      : { label: "Create it" + when, result_text: "Event created" };
+  const move = action === "move";
+  return {
+    label:
+      (move ? "Change it" : action === "delete" ? "Delete it" : "Delete this and all following") +
+      when +
+      (n ? " and tell " + people : ""),
+    result_text: (move ? "Event moved" : "Event deleted") + (n ? `, ${people} told` : "")
+  };
+}
+
+function publish(ctx: Context, work: Owner, input: Question | OpParsed<"post_update">) {
   const { db, now } = ctx;
   const { item, engine, model, trust } = work;
   const item_id = item.id;
@@ -353,8 +437,12 @@ function decision(ctx: Context, { request_id }: OpParsed<"get_decision">) {
   });
 }
 
-function outside({ caller, db }: Context) {
-  if (caller.actor === "agent") update(db, "runs", caller.id, { trust: "external_untrusted" });
+function outside({ caller, db, now }: Context, shown: unknown) {
+  if (caller.actor !== "agent") return;
+  update(db, "runs", caller.id, { trust: "external_untrusted" });
+  const payload = [...new Set(addresses(JSON.stringify(shown)))];
+  if (payload.length)
+    insert(db, "run_events", { run_id: caller.id, event_type: "addresses", payload, at: now });
 }
 export const aiHandlers: Operations<keyof typeof aiOps> = {
   search_connector(ctx, { service, limit }) {
@@ -367,16 +455,15 @@ export const aiHandlers: Operations<keyof typeof aiOps> = {
       )
         fail("not_allowed");
     }
-    outside(ctx);
+    outside(ctx, hits);
     return { hits };
   },
   read_connector(ctx, { connector_id, id }) {
     agentConnector(ctx.db, connector_id);
     if (!ctx.conversation) fail("not_connected");
     if (ctx.conversation.id !== id) fail("not_found");
-    outside(ctx);
     const { title, url, messages } = ctx.conversation;
-    return {
+    const shown = {
       title,
       url,
       messages: messages.map(({ from, mine, body, at }) => ({
@@ -387,6 +474,8 @@ export const aiHandlers: Operations<keyof typeof aiOps> = {
         at
       }))
     };
+    outside(ctx, shown);
+    return shown;
   },
   draft_message(ctx, { connector_id, to, subject, body }) {
     const { db, now, caller } = ctx;
@@ -424,21 +513,48 @@ export const aiHandlers: Operations<keyof typeof aiOps> = {
     changed(ctx, item_id, true);
     return { item_id };
   },
-  propose_event() {
-    fail("not_connected");
+  propose_event(ctx, input) {
+    const { db, plans } = ctx;
+    const { connector_id, change, explanation } = input;
+    const work = owner(ctx, input.item_id);
+    if (agentConnector(db, connector_id).service !== "google_calendar") fail("invalid_request");
+    const hash = inputHash({ key: input.request_key });
+    const prior = priorAsk(db, work.runId, hash);
+    if (prior) return aiOps.propose_event.output.parse(json(prior.payload));
+    const [first] = plans ?? [];
+    if (!plans || !first) fail("not_connected");
+    if (change.action === "create") {
+      const seen = knownAddresses(db, work.item.id, work.runId);
+      const guessed = change.guests.filter((g) => !seen.has(g.address.toLowerCase()));
+      if (guessed.length)
+        fail(
+          "invalid_request",
+          "Not found in the user's words or in anything you read: " +
+            guessed.map((g) => g.address).join(", ") +
+            ". Look the address up with read_connector, or ask the user for it."
+        );
+    }
+    const many = change.action !== "delete" && plans.length > 1;
+    const [refuse, refused] = eventRefusal[change.action];
+    return propose(ctx, work, { question: first.title, explanation, artifacts: [], urgent: false }, hash, [
+      ...plans.map((plan, i) => ({
+        ...eventWords(plan, many),
+        connector_id,
+        next_kind: "comment",
+        next_state: "done",
+        recommended: !i,
+        event: plan
+      })),
+      { label: refuse, result_text: refused, next_kind: "other", next_state: "done", recommended: false }
+    ]);
   },
   ask_decision(ctx, input) {
-    const { db, now } = ctx;
+    const { db } = ctx;
     const app = ctx.caller.actor === "other_app" ? ctx.caller.id : null;
     const work = app ? null : owner(ctx, input.item_id);
     const hash = inputHash({ key: input.request_key });
     const prior = work
-      ? one(
-          db,
-          "SELECT payload FROM run_events WHERE run_id=? AND event_type='ask_decision' AND json_extract(payload,'$.hash')=?",
-          work.runId,
-          hash
-        )
+      ? priorAsk(db, work.runId, hash)
       : one(db, "SELECT payload FROM app_requests WHERE client_app_id=? AND hash=?", app, hash);
     if (prior) return aiOps.ask_decision.output.parse(json(prior.payload));
     if (
@@ -447,36 +563,21 @@ export const aiHandlers: Operations<keyof typeof aiOps> = {
     )
       fail("invalid_request");
     const target = work ?? newItem(ctx, input);
-    const result = publish(ctx, target, input);
-    const { item_id } = result;
-    const request_id = id("prp");
-    const { option, reason } = recommend(db, target, input);
-    run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", item_id);
-    insert(db, "proposals", {
-      id: request_id,
-      item_id,
-      question: input.question,
-      explain: input.explanation,
-      state: "open",
-      created_at: now
-    });
-    input.options.forEach((entry, i) =>
-      insert(db, "options", {
-        id: id("opt"),
-        proposal_id: request_id,
-        seq: i + 1,
+    const { option, reason } = recommend(ctx.db, target, input);
+    return propose(
+      ctx,
+      target,
+      input,
+      hash,
+      input.options.map((entry) => ({
         label: entry.label,
         next_kind: "continue_work",
         next_state: entry.next_state,
         result_text: entry.label,
         recommended: entry === option,
         recommend_reason: entry === option ? reason : null
-      })
+      }))
     );
-    const payload = { ...result, request_id, hash };
-    recordOutput(ctx, target, "ask_decision", payload);
-    changed(ctx, item_id, true);
-    return payload;
   },
   post_update(ctx, input) {
     const work = newItem(ctx, input);
