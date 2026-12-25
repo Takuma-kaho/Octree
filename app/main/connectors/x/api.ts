@@ -61,7 +61,12 @@ export function xApi(screen: Screen, base: string, clock: () => number, port: nu
         throw new RateLimited(Number.isFinite(reset) && reset > 0 ? reset * 1000 : null);
       }
       if (res.status === 401 || (url === token && [400, 403].includes(res.status))) fail("auth_expired");
-      if (sending && [400, 403].includes(res.status)) fail("send_failed");
+      if (res.status === 403) {
+        // 効かない鍵も 403 で返る。読むだけなのに断られるのは、鍵か、登録したアプリの設定のせい
+        const { type } = ((await res.json().catch(() => null)) as { type?: string } | null) ?? {};
+        fail(sending && !type?.endsWith("/unsupported-authentication") ? "send_failed" : "auth_expired");
+      }
+      if (sending && res.status === 400) fail("send_failed");
       if (res.status === 408) fail("timeout");
       if (!res.ok) fail("not_connected");
       return ((await res.json()) as T | null) ?? fail("not_connected");

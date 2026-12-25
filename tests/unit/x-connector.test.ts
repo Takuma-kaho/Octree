@@ -135,6 +135,16 @@ it("外でつなぎ直した鍵に切り替え、更新に失敗したら認証�
   now += 7200000;
   await expect(sync()).rejects.toMatchObject({ code: "auth_expired" });
 });
+it("効かない鍵の 403 は、更新してやり直す。だめなら認証切れ", async () => {
+  const type = "https://api.twitter.com/2/problems/unsupported-authentication";
+  server.faults.set("GET " + mentions, [{ status: 403, type }]);
+  await sync();
+  expect(saved.length).toBe(1);
+  server.faults.set("GET " + mentions, [{ status: 403 }, { status: 403 }]);
+  await expect(sync()).rejects.toMatchObject({ code: "auth_expired" });
+  server.faults.set("POST /2/tweets", [{ status: 403, type }]);
+  expect(await api.send(account, out())).toBe(server.own[0]?.id);
+});
 it("401は一度だけやり直す", async () => {
   server.faults.set("GET " + mentions, [{ status: 401 }, { status: 401 }]);
   await expect(sync()).rejects.toMatchObject({ code: "auth_expired" });

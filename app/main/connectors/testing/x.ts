@@ -6,6 +6,7 @@ interface Fault {
   status: number;
   reset?: number;
   drop?: boolean;
+  type?: string;
 }
 export async function fakeX(clock = Date.now) {
   const viewer = { id: "1", username: "me", name: "Me" };
@@ -34,7 +35,7 @@ export async function fakeX(clock = Date.now) {
       const fault = faults.get(method + " " + path)?.shift();
       if (fault && !fault.drop) {
         if (fault.reset) res.setHeader("x-rate-limit-reset", fault.reset);
-        return send({}, fault.status);
+        return send({ type: fault.type }, fault.status);
       }
       if (path === "/2/oauth2/token" && method === "POST") {
         const form = new URLSearchParams(raw);

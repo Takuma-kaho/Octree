@@ -44,7 +44,7 @@ X と Notion で自分に向けられたメンションが判断待ちに届き�
 - **send**：`POST /2/tweets`。`kind` は `send_reply` と `comment` だけ。`meta.post` がない・本文が空・ファイルがあるものは `send_failed`。答えの 400・403 は `send_failed`。届いたか分からない失敗は `not_connected`・`timeout`
 - **lookup**：本人の新しい投稿10件から、返信先が同じで文も同じもの（住所の部分は比べない）
 - **search**・**read**：最近のメンション（50件まで）の中だけを探す。全体の検索はしない（1件 $0.005）
-- 401 は1度だけ更新してやり直し、だめなら `auth_expired`。429 は `RateLimited`（`x-rate-limit-reset`）。402（クレジット切れ）は、取り込みでは `auth_expired`、つなぐときは `usage_exhausted`、返信では `send_failed`
+- 401 と、読むときの 403（効かない鍵も 403 で返る。本物の X ににせの鍵で確かめた）は、1度だけ更新してやり直し、だめなら `auth_expired`。429 は `RateLimited`（`x-rate-limit-reset`）。402（クレジット切れ）は、取り込みでは `auth_expired`、つなぐときは `usage_exhausted`、返信では `send_failed`
 
 ## 5. Notion の部品（`connectors/notion/`、`testing/notion.ts`）
 
