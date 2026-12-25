@@ -948,24 +948,11 @@ export function initItem({
   const replyText = (x: ItemSummary): string => draftOf(replyKey(x)).text;
   const isAgent = (x: ItemSummary): boolean => itemSource(x).engine !== undefined;
   // 返信の欄を、何のために開いているか（案件ごと）。何もなければ、ふつうの返信
-  let purpose: { item: string; option: string; opens: "ask" | "comment"; anywhere?: boolean } | null = null;
+  let purpose: { item: string; option: string; opens: "ask" | "comment" } | null = null;
   const purposeOf = (x: ItemSummary): "ask" | "comment" | null =>
     purpose?.item === x.id && detail(x).proposal?.options.some((o) => o.id === purpose?.option)
       ? purpose.opens
       : null;
-  // エージェントに頼むのに、どこで作業するかが決まっていない
-  const placeless = (x: ItemSummary): boolean =>
-    purposeOf(x) === "ask" && !x.project_id && !purpose?.anywhere && activeProjects().length > 0;
-  const activeProjects = () => store.data.projects.filter((p) => !p.archived);
-  const placesHtml = (x: ItemSummary): string =>
-    placeless(x)
-      ? `<div class="itm-places"><span>Where to work</span>${activeProjects()
-          .map(
-            (p) =>
-              `<button type="button" data-place="${esc(p.id)}">${projMark(p)}<span translate="no">${esc(p.name)}</span></button>`
-          )
-          .join("")}<button type="button" data-place="">No project</button></div>`
-      : "";
   function syncReplyPicker(x: ItemSummary): void {
     if (replyPickFor === x.id) return;
     replyPickFor = x.id;
@@ -1014,7 +1001,7 @@ export function initItem({
     // 入力欄は相談・新しいスレッドと同じ部品。人への返信ではモデルを出さない
     return composer({
       cls: "itm-replywrap",
-      recipients: why ? placesHtml(x) : detail(x).draft ? "" : ccHtml(detail(x)),
+      recipients: why || detail(x).draft ? "" : ccHtml(detail(x)),
       input: "data-replyin",
       text: replyText(x),
       placeholder:
@@ -1024,7 +1011,7 @@ export function initItem({
             ? `Comment on ${detail(x).trigger?.title ?? ""}…`
             : `Reply to ${replyTo(x)}${also(detail(x).event?.guests ?? 0)}…`,
       // 頼むだけなら、何も書かなくてよい
-      ready: why === "ask" ? !placeless(x) : undefined,
+      ready: why === "ask" || undefined,
       refs: replyRefs(),
       rec: !!replyRec,
       tray: replyTray ? tray({ refs: replyOpts, anim }) : "",
@@ -1852,21 +1839,6 @@ export function initItem({
     const last = detail(x).messages.findLast((m) => m.author_kind === "agent" && (m.headline || m.body));
     setDraft(replyKey(x), { text: [last?.headline, last?.body].filter(Boolean).join("\n\n") });
   }
-  // 作業する場所を選んだ。プロジェクトなら、案件もそこへ移す
-  async function choosePlace(project_id: string): Promise<void> {
-    const x = item();
-    if (!x || !purpose) return;
-    keepReply();
-    if (!project_id) purpose.anywhere = true;
-    else
-      await once(`item:${x.id}`, () => store.call("move_to_project", { item_id: x.id, project_id })).catch(
-        failed(x.title)
-      );
-    if (item()?.id !== x.id) return;
-    redrawDoc();
-    renderDock();
-  }
-
   // 送るのは、押したときに画面に出ていた下書きの文だけ。返ったものは、送る直前に呼ぶ（null なら、送るのをやめる）
   function shownDraft(x: ItemSummary): () => Promise<string | null> {
     const mine = edits.has(x.id),
@@ -2020,7 +1992,7 @@ export function initItem({
     if (!waits(x)) return void notify(x.title, x.ai_line ?? "Done");
     const why = purposeOf(x),
       empty = () => why !== "ask" && !replyText(x).trim() && !replyRefs().length && !isReading(replyKey(x));
-    if (!canAct(x) || empty() || placeless(x)) return;
+    if (!canAct(x) || empty()) return;
     syncReplyPicker(x);
     const choice = why === "ask" || isAgent(x) ? replyPicker.choice() : null,
       option_id = why === "comment" ? purpose?.option : undefined;
@@ -2489,8 +2461,6 @@ export function initItem({
       mode = "reply";
       return renderDock();
     }
-    const place = t.closest<HTMLElement>("[data-place]")?.dataset.place;
-    if (place !== undefined) return void choosePlace(place);
     if (t.closest(".itm-replywrap [data-ak-send]")) return replyNow();
     if (t.closest("[data-mic]")) return rec ? stopVoice(true) : startVoice(true);
     if (t.closest("[data-vsend]")) return stopVoice(true);

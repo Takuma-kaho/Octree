@@ -70,7 +70,6 @@ export const ITEM: readonly StringRow[] = [
   ["Give it to {x}", "{x} に頼む", "交给 {x}", "交給 {x}", "{x}에 맡기기", "Encargar a {x}", "Passar para {x}", "Confier à {x}", "An {x} übergeben"],
   ["Ask an agent", "エージェントに頼む", "交给代理", "交給代理", "에이전트에 맡기기", "Encargar a un agente", "Passar para um agente", "Confier à un agent", "An einen Agenten übergeben"],
   ["Anything to add?", "付け足すことがあれば書く…", "有要补充的吗？", "有要補充的嗎？", "덧붙일 내용이 있나요?", "¿Algo que añadir?", "Algo a acrescentar?", "Quelque chose à ajouter ?", "Noch etwas dazu?"],
-  ["Where to work", "作業する場所", "工作位置", "工作位置", "작업할 곳", "Dónde trabajar", "Onde trabalhar", "Où travailler", "Arbeitsort"],
   ["Comment on the issue", "Issue にコメントする", "在 Issue 中评论", "在 Issue 中留言", "이슈에 댓글 달기", "Comentar en la issue", "Comentar na issue", "Commenter le ticket", "Issue kommentieren"],
   ["Comment on {x}…", "{x} にコメント…", "评论 {x}…", "在 {x} 留言…", "{x}에 댓글…", "Comentar en {x}…", "Comentar em {x}…", "Commenter {x}…", "{x} kommentieren…"],
   ["Commented", "コメントしました", "已评论", "已留言", "댓글을 달았습니다", "Comentario enviado", "Comentário enviado", "Commentaire envoyé", "Kommentiert"],

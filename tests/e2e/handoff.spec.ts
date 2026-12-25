@@ -1,6 +1,6 @@
 import { edit, enterInbox, expect, get, itemsOf, row, test } from "./app";
 
-// 届いた Issue をエージェントに頼むところ。プロジェクトが決まっていなければ、先に作業する場所を選ぶ
+// 届いた Issue をエージェントに頼むところ。作業するのは、案件のプロジェクトのフォルダ
 const seed = (dir: string) =>
   edit(
     dir,
@@ -19,7 +19,7 @@ const seed = (dir: string) =>
  COMMIT;`
   );
 
-test("Issue をエージェントに頼む。作業する場所を選んで、何も書かずに始められる", async ({
+test("Issue をエージェントに頼む。プロジェクトは上から変えられて、何も書かずに始められる", async ({
   page,
   dataDir,
   problems
@@ -43,21 +43,20 @@ test("Issue をエージェントに頼む。作業する場所を選んで、�
   await page.locator(".itm-op").first().click();
   await page.keyboard.press("Enter");
   const field = page.locator("[data-replyin]"),
-    send = page.locator(".itm-replywrap [data-ak-send]"),
-    places = page.locator(".itm-places");
+    send = page.locator(".itm-replywrap [data-ak-send]");
   await expect(field).toHaveAttribute("placeholder", "付け足すことがあれば書く…");
   await expect(page.locator(".itm-replywrap [data-ak-model]")).toContainText("Opus");
-  await expect(places).toContainText("作業する場所");
-  await expect(send).toBeDisabled();
-  await page.keyboard.press("Enter");
-  expect((await get(page, "itm_D04")).item.state).toBe("needs_decision");
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: test.info().outputPath("place.png") });
-  await places.getByText("メモアプリ").click();
-  await expect(places).toHaveCount(0);
-  await expect(page.locator(".itm-meta")).toContainText("メモアプリ");
   await expect(send).toBeEnabled();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: test.info().outputPath("ask.png") });
+  // 書いている途中で移しても、頼む欄と文は残る
   await field.fill("テストも");
+  await page.locator("#itemMore").click();
+  await page.locator('[data-mm="proj"]').click();
+  await page.locator('[data-setproj="prj_01"]').click();
+  await expect(page.locator(".itm-meta")).toContainText("メモアプリ");
+  await expect(field).toHaveAttribute("placeholder", "付け足すことがあれば書く…");
+  await expect(field).toHaveValue("テストも");
   await field.fill("");
   await expect(send).toBeEnabled();
   await field.press("Enter");
@@ -66,6 +65,7 @@ test("Issue をエージェントに頼む。作業する場所を選んで、�
     (x) => x.title === "MEM-12 起動を速くする" && x.id !== "itm_D04"
   )!;
   expect(thread.state).toBe("in_progress");
+  expect(thread).toHaveProperty("project_id", "prj_01");
   await page.locator('[data-nav="inbox"]').first().click();
   await page.getByText("進行中").first().click();
   await page.locator(`[data-id="${thread.id}"]`).first().click();
