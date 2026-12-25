@@ -31,7 +31,7 @@
 | X | X API | 自分の API キー（X の開発者の契約は本人が結ぶ） | 5分ごと（本人の契約の上限に合わせて広げる） |
 | GitHub | REST API（知らせ、PR、Issue） | 手元の `gh auth login` のログイン（`gh auth token` で受け取る）。なければトークンを入れる | 2分ごと（知らせの最後の日時から） |
 | Notion | API | Notion の OAuth、または自分のトークン | 5分ごと |
-| Linear | GraphQL API | Linear の OAuth、または自分の API キー | 5分ごと |
+| Linear | GraphQL API（通知、Issue、コメント） | 自分の API キー。配るときに OAuth（PKCE）へ | 5分ごと |
 | OS | Electron の Notification、Dock、ログイン項目 | — | — |
 | 更新 | electron-updater（GitHub の Releases） | — | 1日に1回 |
 
@@ -141,7 +141,7 @@
 
 ### 5-1. 共通の形
 
-共通の型は `app/main/connectors/types.ts`。段階4は Gmail、Slack、GitHub に対応する。
+共通の型は `app/main/connectors/types.ts`。Gmail、Slack、GitHub、Google Calendar、Linear に対応する。
 
 - `connect(fields)` で本人と範囲を確認する。鍵は暗号化して別に保存し、呼び出すときだけ渡す。
 - `scopes` で範囲を更新し、`fetch` には選択範囲、進み具合、未完了の会話を渡す。`search` と `read` の結果も外部の文として扱う。
@@ -157,7 +157,7 @@
 | GitHub | 知らせのうち、レビューの依頼、メンション、失敗した CI（選んだリポジトリ） | コメント、レビュー、マージ、PR を作る。リポジトリの一覧を見て、手元に取り込む |
 | Google Calendar | 招待・変更・中止、同じ日の予定 | 出席・欠席・未定。別の時間のお願いは未定とコメント |
 | Notion | 自分へのメンションとコメント | コメント |
-| Linear | 自分が担当の Issue とメンション | コメント、状態を変える |
+| Linear | 通知のうち、担当になった・メンション・自分の Issue やスレッドへのコメント（選んだチーム） | コメント（スレッドに返す）、担当の Issue の状態を次に進める |
 
 - GitHub の失敗した CI は、「作業の名前と枝」ごとに1つの会話にする。本文は、コミットの題と、落ちた仕事・手順・GitHub が出した理由。10分ごとに見直し、あとの実行が通っていれば片づける
 - Slack は、メンション、DM、本人が2週間のうちに書いたスレッドだけを読む

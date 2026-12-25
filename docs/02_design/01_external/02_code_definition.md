@@ -179,7 +179,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | Notion | `mentions`：Mentions and comments / `off`：Nothing | `mentions` |
 | Linear | `assigned`：Assigned issues and mentions / `off`：Nothing | `assigned` |
 
-- 範囲（Gmail のラベル、Slack のチャンネル、GitHub のリポジトリ、Google Calendar のカレンダー）を選べる。はじめはすべて
+- 範囲（Gmail のラベル、Slack のチャンネル、GitHub のリポジトリ、Google Calendar のカレンダー、Linear のチーム）を選べる。はじめはすべて
 - エージェントが送るものは、つながる先にかかわらず、ユーザーの OK を待つ
 
 ## 10. 自動の作業
