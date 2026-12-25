@@ -100,7 +100,9 @@ export function fakeOutside() {
       slack: fakeConnector().connector,
       github: fakeConnector().connector,
       google_calendar: fakeConnector().connector,
-      linear: fakeConnector().connector
+      linear: fakeConnector().connector,
+      x: fakeConnector("@me").connector,
+      notion: fakeConnector("Workspace").connector
     },
     login: {
       start: () => Promise.resolve({ state: "signed_in" as const, code: null, url: null }),

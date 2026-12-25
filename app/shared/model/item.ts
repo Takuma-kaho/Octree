@@ -77,6 +77,8 @@ export const Message = z.object({
   headline: z.string().nullable(),
   // 本文。段落は空行で分ける。プロジェクトを移した記録（work は moved）では、移した先のフォルダ。名前は label
   body: z.string().nullable(),
+  // 何についての文か（コメントが付いた本文、返信された自分の投稿）
+  quote: z.string().nullable(),
   to: z.string().nullable(),
   failed: z.boolean(),
   command: z

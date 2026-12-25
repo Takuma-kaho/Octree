@@ -11,7 +11,10 @@ interface Login {
   authorize: string;
   token: string;
   client_id: string;
-  client_secret: string;
+  // 秘密を持てない種類（X の Native App）では、なし
+  client_secret?: string;
+  // 戻り先の番号まで登録するサービスで決めておく。なければ空いている番号
+  port?: number;
   scopes: string[];
   extra?: Record<string, string>;
 }
@@ -86,7 +89,7 @@ export function browserLogin(screen: Screen) {
     const server = createServer();
     let finish: ((ok: boolean) => void) | undefined;
     try {
-      server.listen(0, "127.0.0.1");
+      server.listen(config.port ?? 0, "127.0.0.1");
       await once(server, "listening", { signal });
       const address = server.address();
       if (!address || typeof address === "string") fail("not_connected");
@@ -136,7 +139,7 @@ export function browserLogin(screen: Screen) {
         config.token,
         {
           client_id,
-          client_secret,
+          ...(client_secret ? { client_secret } : {}),
           redirect_uri,
           code,
           code_verifier: verifier,

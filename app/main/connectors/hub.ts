@@ -38,6 +38,8 @@ export interface Hub {
   reset(): void;
   stopLogin(): void;
   tick(): void;
+  // 本人が Octree を前に出した
+  wake(): void;
   close(): Promise<void>;
 }
 export function createHub(options: {
@@ -234,8 +236,7 @@ export function createHub(options: {
               ctx,
               key,
               remote,
-              service === "slack" ||
-                service === "google_calendar" ||
+              ["slack", "google_calendar", "x"].includes(service) ||
                 page.items.some((x) => x.id === remote && x.messages.at(-1)?.mine)
                 ? "replied"
                 : service === "gmail"
@@ -365,10 +366,24 @@ export function createHub(options: {
         );
     }
   }
+  // 前に見てから1分たっていれば、次の番を待たない。失敗したあとの待ち時間は守る
+  function wake() {
+    for (const row of all(
+      db,
+      "SELECT id FROM connectors WHERE enabled AND state='connected' AND coalesce(checked_at,0)<=?",
+      clock() - 60000
+    ))
+      next.delete(String(row.id));
+  }
   async function connect(service: LiveService, method: string, input: Record<string, string>) {
     const fields: Record<string, string> = {};
     if (service === "github" && method === "browser_login") await outside.login.finished();
-    else if (method === "api_key" || method === "app_password" || service === "google_calendar") {
+    else if (
+      method === "api_key" ||
+      method === "app_password" ||
+      service === "google_calendar" ||
+      service === "x"
+    ) {
       if (method !== CONNECT_METHOD[service] && !(service === "github" && method === "api_key"))
         fail("invalid_request");
       for (const { name } of CONNECT_FIELDS[service]) {
@@ -429,6 +444,7 @@ export function createHub(options: {
         : lookup(db, outside.connectors, (id) => account(db, id).auth, name, input),
     refresh,
     tick,
+    wake,
     stopLogin,
     detach(key) {
       let saved;

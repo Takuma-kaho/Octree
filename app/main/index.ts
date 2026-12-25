@@ -239,6 +239,7 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
       )
     );
     win = mainWindow();
+    app.on("browser-window-focus", () => backend.wake());
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) win = mainWindow();
     });

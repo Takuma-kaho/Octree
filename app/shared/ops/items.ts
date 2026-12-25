@@ -229,8 +229,9 @@ export const itemOps = {
     errors: ["not_found"]
   }),
   open_in_source: defineOp({
-    about: "Open the item in the app it came from.",
-    input: ItemId,
+    about:
+      "Open the item in the app it came from. With reply, open the reply box there with the draft filled in.",
+    input: ItemId.extend({ reply: z.boolean().default(false) }),
     output: z.object({}),
     callers: HUMAN,
     effect: "reversible",

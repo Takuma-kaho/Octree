@@ -1,5 +1,5 @@
 // つながる先とのつなぎの約束（段階4の実装計画 3章）
-// - 部品（gmail・slack・github・calendar・linear）は、データベースも案件も知らない。取り込み・仕分け・送信の側は、サービスごとの違いを知らない
+// - 部品（gmail・slack・github・calendar・linear・x・notion）は、データベースも案件も知らない。取り込み・仕分け・送信の側は、サービスごとの違いを知らない
 // - 鍵は、呼ばれるたびに渡される。部品は、ログ・エラー・返す値に、鍵も本文も入れない
 // - 失敗は Failure（ops/context）で投げる：auth_expired（鍵が効かない）、not_connected（網につながらない）、
 //   rate_limited（RateLimited で、いつまで待つかも）、timeout、send_failed（受け取りを断られたのが確かなときだけ）、not_found、
@@ -11,13 +11,15 @@ import { EventChange, type EventInfo } from "@shared/model/item";
 import type { OpParsed } from "@shared/ops";
 import { Failure } from "../ops/context";
 
-export type LiveService = Extract<Service, "gmail" | "slack" | "github" | "google_calendar" | "linear">;
+export type LiveService = Service;
 export const LIVE_SERVICES = [
   "gmail",
   "slack",
   "github",
   "google_calendar",
-  "linear"
+  "linear",
+  "x",
+  "notion"
 ] as const satisfies readonly LiveService[];
 export const isLiveService = (service: string): service is LiveService =>
   (LIVE_SERVICES as readonly string[]).includes(service);
@@ -53,6 +55,8 @@ export interface IncomingMessage {
   mine: boolean;
   // 文字だけにしたもの。前の人の文の引用は外す
   body: string;
+  // 何についての文か（コメントが付いた本文、返信された自分の投稿）。これがないと判断できないときに入れる
+  quote?: string | null;
   at: number;
   files: IncomingFile[];
 }
@@ -157,6 +161,8 @@ export interface Hit {
 export interface Account {
   account: string;
   credential: Credential;
+  // 使うたびに新しくなる鍵を、しまい直す。previous がしまってあるものと同じときだけ入れ替わる
+  save?(next: Credential, previous: Credential): void;
 }
 export interface Connector {
   // 欄に入れたものを確かめる。GitHub は fields が空なら手元の gh を使う

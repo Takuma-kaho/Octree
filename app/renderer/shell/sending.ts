@@ -9,7 +9,7 @@ import type { WaitingSend } from "@shared/model/world";
 import { once, store } from "../store";
 import { ic, IC } from "./agent-ui";
 import { esc, must, near } from "./dom";
-import { undoFailed } from "./failure";
+import { failed, undoFailed } from "./failure";
 import { covered } from "./front";
 import { repaint } from "./paint";
 import { onePress } from "./press";
@@ -147,13 +147,22 @@ export function initSending({ layer, onOpen }: SendingOptions): { update: () => 
     if (change.type !== "send_failed") return;
     // 送れなかったものは、下書きつきで判断待ちに戻っている（E01）
     const x = store.item(change.id);
+    // X は、相手によっては外のアプリからの返信を受け取らない。下書きを入れた X の画面からなら送れる
+    const outside = x?.source === "x";
     toast(x?.title ?? change.to, `Couldn’t send to ${change.to}`, {
-      button: `<button type="button" data-sendretry="${esc(change.id)}">Try again</button>`
+      button: outside
+        ? `<button type="button" data-sendsource="${esc(change.id)}">Reply on X</button>`
+        : `<button type="button" data-sendretry="${esc(change.id)}">Try again</button>`
     });
   });
   layer.addEventListener("click", (e) => {
     const id = near(e, "[data-sendretry]")?.dataset.sendretry;
     if (id) onOpen(id);
+    const source = near(e, "[data-sendsource]")?.dataset.sendsource;
+    if (source)
+      store
+        .call("open_in_source", { item_id: source, reply: true })
+        .catch(failed(store.item(source)?.title ?? "X", { at: "X" }));
   });
   update();
   return { update };

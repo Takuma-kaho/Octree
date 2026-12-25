@@ -361,8 +361,9 @@ it("接続失敗時の鍵を残さず、未対応の接続を断る", async () =
   f.db.exec("CREATE TRIGGER reject_log BEFORE INSERT ON logs BEGIN SELECT RAISE(ABORT,'fail'); END");
   expect((await f.call("connect", login)).ok).toBe(false);
   expect(f.secrets.size).toBe(0);
+  // つなぎ方が決まりとちがう
   expect(await f.call("connect", { ...login, service: "x" })).toMatchObject({
-    error: { code: "not_connected" }
+    error: { code: "invalid_request" }
   });
 });
 it("GitHub はブラウザでの許可を待ち、gh で確かめ直す", async () => {

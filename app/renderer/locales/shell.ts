@@ -40,6 +40,8 @@ export const SHELL: readonly StringRow[] = [
   ["Remove", "外す", "移除", "移除", "제거", "Quitar", "Remover", "Retirer", "Entfernen"],
   ["Remove {x}?", "{x}を外しますか？", "移除 {x}？", "移除 {x}？", "{x}을(를) 제거할까요?", "¿Quitar {x}?", "Remover {x}?", "Retirer {x} ?", "{x} entfernen?"],
   ["This can’t be undone.", "この操作は元に戻せません。", "此操作无法撤销。", "此動作無法復原。", "이 작업은 되돌릴 수 없습니다.", "Esta acción no se puede deshacer.", "Esta ação não pode ser desfeita.", "Cette action est irréversible.", "Das lässt sich nicht rückgängig machen."],
+  ["Reply on X", "X で返信", "在 X 上回复", "在 X 上回覆", "X에서 답장", "Responder en X", "Responder no X", "Répondre sur X", "Auf X antworten"],
+  ["Copied", "コピーしました", "已复制", "已拷貝", "복사됨", "Copiado", "Copiado", "Copié", "Kopiert"],
   ["Copy", "コピー", "复制", "拷貝", "복사", "Copiar", "Copiar", "Copier", "Kopieren"],
   ["Show", "見る", "查看", "查看", "보기", "Ver", "Ver", "Voir", "Anzeigen"],
   ["Dismiss", "閉じる", "忽略", "忽略", "닫기", "Descartar", "Dispensar", "Ignorer", "Ausblenden"],

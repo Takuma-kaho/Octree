@@ -3,6 +3,7 @@ import { outside } from "./migrations/016-outside";
 import { calendar } from "./migrations/017-calendar";
 import { eventPlans } from "./migrations/018-event-plans";
 import { issueMoves } from "./migrations/019-issue-moves";
+import { messageQuotes } from "./migrations/020-message-quotes";
 import { autoResume } from "./migrations/013-auto-resume";
 import { connections } from "./migrations/014-connections";
 import { consultation } from "./migrations/011-consultation";
@@ -91,7 +92,8 @@ export function openDatabase(
     outside,
     calendar,
     eventPlans,
-    issueMoves
+    issueMoves,
+    messageQuotes
   ]
 ): Db {
   const existing = path !== ":memory:" && existsSync(path) && statSync(path).size > 0;

@@ -5,7 +5,9 @@ import {
   LINEAR_KEY_URL,
   SLACK_APP_URL,
   type CONNECT_FIELDS,
-  GOOGLE_CLIENT_URL
+  GOOGLE_CLIENT_URL,
+  NOTION_TOKEN_URL,
+  X_CONSOLE_URL
 } from "@shared/model/connect";
 import type { Repeat } from "@shared/model/world";
 import type { LogoKey } from "../shell/brand";
@@ -61,7 +63,7 @@ export const APPS: Record<Service, AppInfo> = {
   },
   x: {
     feeds: [
-      ["mentions", "Mentions and DMs"],
+      ["mentions", "Mentions"],
       ["off", "Nothing"]
     ],
     can: "Read mentions, write posts",
@@ -90,10 +92,11 @@ export const APPS: Record<Service, AppInfo> = {
   },
   notion: {
     feeds: [
-      ["mentions", "Mentions and comments"],
+      ["mentions", "Mentions"],
       ["off", "Nothing"]
     ],
-    can: "Search and read pages, write drafts"
+    can: "Search and read pages, write drafts",
+    many: true
   },
   linear: {
     feeds: [
@@ -121,17 +124,15 @@ export const KEY_FORMS: Record<
     url: "https://myaccount.google.com/apppasswords"
   },
   x: {
-    labels: [
-      ["API key", ""],
-      ["API secret", ""]
-    ],
-    link: "Open the X developer portal",
-    url: "https://developer.x.com/en/portal/dashboard",
+    labels: [["Paste the Client ID", ""]],
+    link: "Open X",
+    url: X_CONSOLE_URL,
     note: "The X API is paid."
   },
   slack: { labels: [["Paste the User OAuth Token", "xoxp-"]], link: "Open Slack", url: SLACK_APP_URL },
   github: { labels: [["Token", "ghp_"]], link: "Create a token", url: GITHUB_TOKEN_URL },
   linear: { labels: [["API key", "lin_api_"]], link: "Create an API key", url: LINEAR_KEY_URL },
+  notion: { labels: [["Token", "ntn_"]], link: "Create a token", url: NOTION_TOKEN_URL },
   google_calendar: {
     labels: [
       ["Client ID", ""],

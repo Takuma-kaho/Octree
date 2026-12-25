@@ -92,9 +92,10 @@ function material(db: Db, requests: SortRequest[], now: number) {
           }
         : {}),
       examples,
-      messages: x.messages.slice(-10).map(({ from, mine, body, at }) => ({
+      messages: x.messages.slice(-10).map(({ from, mine, body, quote, at }) => ({
         from: from.name,
         mine,
+        ...(quote ? { about: quote.slice(0, 2000) } : {}),
         body: body.slice(0, 4000),
         at: new Date(at).toString()
       }))
@@ -141,6 +142,11 @@ function material(db: Db, requests: SortRequest[], now: number) {
     ...(requests.some((r) => r.incoming.event)
       ? [
           "For a calendar invite (an entry with event), need is decision. Write a draft only when overlaps_another_event is true, cancelled is false and free is not empty: politely ask the organizer for another time, say only that you have another commitment without naming it, and offer one to three times taken from free and no others. Otherwise draft is null."
+        ]
+      : []),
+    ...(requests.some((r) => r.incoming.messages.some((m) => m.quote))
+      ? [
+          "about is the text a message is attached to or replies to. Use it to understand the message. If the answer is not in it, do not claim to have checked: leave draft null or ask."
         ]
       : []),
     ...(requests.some((r) => r.incoming.kind === "assigned")
