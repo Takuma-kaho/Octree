@@ -54,13 +54,18 @@ export function calendarHtml(
   const cancelled = !plan && e.cancelled;
   const status = cancelled ? "Event cancelled" : e.all_day ? "All day" : range(e);
   const labels = [status];
-  if (!cancelled && e.day.some((b) => b.overlaps)) labels.push("Overlapping");
+  // 消す予定が重なっていても、もう困らない
+  const clash = (b: { overlaps: boolean }) => !cancelled && !remove && b.overlaps;
+  if (e.day.some(clash)) labels.push("Overlapping");
   if (e.repeats) labels.push("Repeats");
   const notes = labels.map(t);
   const start = midnight(e.start),
     end = midnight(e.start, 1);
   const full = (b: Span) => b.start <= start && b.end >= end;
-  const blocks: Block[] = e.day.map((b) => ({ ...b, style: !plan && b.overlaps ? "hit" : "" }));
+  const blocks: Block[] = e.day.map((b) => ({
+    ...b,
+    style: clash(b) || (cancelled && b.overlaps) ? "hit" : ""
+  }));
   if (!cancelled) blocks.push({ start: e.start, end: e.end, title, style: remove ? "old" : "invite" });
   if (old && !cancelled && !full(old) && old.start >= start && old.start < end)
     blocks.push({ ...old, title: t("Previous time"), style: "old" });

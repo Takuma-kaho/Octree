@@ -1,4 +1,4 @@
-import type { EventChange, EventInfo, ItemDetail } from "../../app/shared/model/item";
+import type { EventChange, EventInfo } from "../../app/shared/model/item";
 import { GOOGLE_API_URL, GOOGLE_CLIENT_URL } from "../../app/shared/model/connect";
 import { called, edit, enterInbox, expect, openSettings, row, shape, test } from "./app";
 
@@ -232,7 +232,13 @@ function plans(scene: string): EventChange[] {
         ...base,
         title: dentist.title,
         guests: [],
-        info: { ...base.info, ...span(13.5, 14.5), guests: 0, place: null, day: [lunch, review] }
+        info: {
+          ...base.info,
+          ...span(13.5, 14.5),
+          guests: 0,
+          place: null,
+          day: [lunch, { ...block("面談", 14, 15), overlaps: true }]
+        }
       }
     ];
   if (scene === "move")
@@ -281,44 +287,22 @@ for (const [scene, ask, skip] of [
     edit(
       dataDir,
       `BEGIN;
+ UPDATE connectors SET service='google_calendar',feed='invites',connect_method='browser_login' WHERE id='con_01';
  UPDATE items SET origin='user',source='claude_code',agent_id='agt_01',sender_name=NULL,connector_id=NULL,title='${title}',reason='decision_needed',prep='proposed',priority_source='ai',ai_line=NULL WHERE id='itm_D04';
  UPDATE messages SET author_kind='user',body='${ask}' WHERE id='msg_D04_1';
  UPDATE messages SET kind='proposal',headline='${first.title}',body='',at=${Date.now() - 1000} WHERE id='msg_D04_2';
  DELETE FROM artifacts WHERE item_id='itm_D04';
  DELETE FROM options WHERE proposal_id='prp_D04';
- ${[...events, null].map((e, i) => `INSERT INTO options(id,proposal_id,seq,label,next_kind,next_state,result_text,recommended) VALUES ('opt_cal_${i}','prp_D04',${i + 1},'${e ? "Fallback" : skip}','other','done','Event moved',${i ? 0 : 1});`).join("")}
+ ${[...events, null].map((e, i) => `INSERT INTO options(id,proposal_id,seq,label,next_kind,next_state,result_text,recommended,connector_id,event) VALUES ('opt_cal_${i}','prp_D04',${i + 1},'${e ? "Fallback" : skip}','${e ? "comment" : "other"}','done','${e ? "Event moved" : "Not changed"}',${i ? 0 : 1},${e ? "'con_01'" : "NULL"},${e ? "'" + JSON.stringify(e) + "'" : "NULL"});`).join("")}
  ${
    done
      ? `UPDATE items SET state='done',ai_line='Event moved, 4 people told' WHERE id='itm_D04';
- UPDATE options SET event='${JSON.stringify(first)}' WHERE id='opt_cal_0';
  UPDATE proposals SET state='accepted' WHERE id='prp_D04';
  INSERT INTO decisions(id,item_id,proposal_id,option_id,kind,decided_by,commit_at,at) VALUES('dec_cal','itm_D04','prp_D04','opt_cal_0','approve','user',${Date.now()},${Date.now()});`
      : ""
  }
  COMMIT;`
     );
-    // 裏が予定を読み取れるようになるまでは、画面へ渡す予定だけを補う。
-    await app.evaluate(({ ipcMain }, events) => {
-      type Handler = (
-        e: unknown,
-        name: string,
-        input: unknown
-      ) => Promise<{ ok: boolean; value: ItemDetail }>;
-      const real = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers.get(
-        "octree:call"
-      )!;
-      ipcMain.removeHandler("octree:call");
-      ipcMain.handle("octree:call", async (e, name: string, input: unknown) => {
-        const out = await real(e, name, input);
-        if (name === "decide" && out.ok)
-          Object.assign(out.value, { undo: { id: "undo_calendar", until: Date.now() + 10000 } });
-        if (name === "get_item" && out.ok && out.value.item.id === "itm_D04") {
-          out.value.change = events[0]!;
-          out.value.proposal?.options.forEach((o, i) => (o.event = events[i] ?? null));
-        }
-        return out;
-      });
-    }, events);
     await page.reload();
     if (done) await page.locator('.ibx-tab[data-tab="done"]').click();
     await row(page, "itm_D04").click();
@@ -348,6 +332,9 @@ for (const [scene, ask, skip] of [
     } else if (scene === "own") {
       await expect(names).toHaveText(["作る", "作らない"]);
       await expect(card).toContainText("自分だけの予定");
+      // 本人が決めた時間なら、重なりを見せたうえで出す
+      await expect(card).toContainText("重なっています");
+      await expect(card.locator(".hit")).toHaveText("面談");
     } else if (scene === "move") {
       await expect(names).toHaveText(["変えて4人に知らせる", "変えない"]);
       await expect(card).toContainText("会議室 A · 田中 健 ほか3人");
