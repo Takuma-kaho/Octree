@@ -19,11 +19,10 @@ async function fixture(service: "x" | "notion") {
     secrets = new Map<string, string>(),
     opened: string[] = [];
   // 見に行くたびに、はじめに呼ばれる
-  const look = vi.fn(fake.connector.scopes);
+  const look = vi.spyOn(fake.connector, "scopes");
   // 本物と同じく、次は15分後でよいと答える
   const connector: Connector = {
     ...fake.connector,
-    scopes: look,
     fetch: async (a, r) => ({ ...(await fake.connector.fetch(a, r)), pace: 900000 })
   };
   outside.connectors[service] = connector;
