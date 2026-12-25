@@ -16,6 +16,7 @@ export const CONNECT_FIELDS = {
     { name: "client_id", secret: false },
     { name: "client_secret", secret: true }
   ],
+  linear: [{ name: "token", secret: true }],
   // 手元の gh がないときだけ
   github: [{ name: "token", secret: true }]
 } as const satisfies Partial<Record<Service, readonly { name: string; secret: boolean }[]>>;
@@ -28,7 +29,7 @@ export const CONNECT_METHOD: Record<Service, ConnectMethod> = {
   github: "cli_login",
   google_calendar: "browser_login",
   notion: "browser_login",
-  linear: "browser_login"
+  linear: "api_key"
 };
 
 // 自分用の Slack アプリを、中身を入れたまま作り始めるページ。会話を読み、本人として返すための許可だけを求める
@@ -62,6 +63,8 @@ export const GOOGLE_CLIENT_URL =
   "https://console.cloud.google.com/auth/overview/personal?apis=ws&clientType=desktop&isAgent=true";
 export const GOOGLE_API_URL =
   "https://console.cloud.google.com/flows/enableapi?apiid=calendar-json.googleapis.com";
+// Linear の「Security & access」。ここで自分用の鍵を作る
+export const LINEAR_KEY_URL = "https://linear.app/settings/account/security";
 export const GITHUB_TOKEN_URL = "https://github.com/settings/tokens/new?scopes=repo&description=Octree";
 
 // 人に送るものを、元に戻せる時間（承認制御設計 5章）

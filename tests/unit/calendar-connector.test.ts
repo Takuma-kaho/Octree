@@ -198,7 +198,7 @@ it("許可から返事、別の場所での返事、変更、中止までを重�
   const first = await sync();
   expect(first.items.map((x) => x.id)).toEqual(["a", "b", "d"]);
   expect(first.cursor).not.toMatch(/Secret|@|refresh-key|access1|confidential/);
-  expect(first.wait).toBe(300000);
+  expect(first).toMatchObject({ wait: null, pace: 300000 });
   expect((await sync()).items).toEqual([]);
   expect(s.hits).toBe(1);
   const out: Outgoing = {

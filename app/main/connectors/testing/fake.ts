@@ -99,7 +99,8 @@ export function fakeOutside() {
       gmail: fakeConnector().connector,
       slack: fakeConnector().connector,
       github: fakeConnector().connector,
-      google_calendar: fakeConnector().connector
+      google_calendar: fakeConnector().connector,
+      linear: fakeConnector().connector
     },
     login: {
       start: () => Promise.resolve({ state: "signed_in" as const, code: null, url: null }),

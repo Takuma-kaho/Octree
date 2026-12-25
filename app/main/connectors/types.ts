@@ -1,5 +1,5 @@
 // つながる先とのつなぎの約束（段階4の実装計画 3章）
-// - 部品（gmail・slack・github・calendar）は、データベースも案件も知らない。取り込み・仕分け・送信の側は、サービスごとの違いを知らない
+// - 部品（gmail・slack・github・calendar・linear）は、データベースも案件も知らない。取り込み・仕分け・送信の側は、サービスごとの違いを知らない
 // - 鍵は、呼ばれるたびに渡される。部品は、ログ・エラー・返す値に、鍵も本文も入れない
 // - 失敗は Failure（ops/context）で投げる：auth_expired（鍵が効かない）、not_connected（網につながらない）、
 //   rate_limited（RateLimited で、いつまで待つかも）、timeout、send_failed（受け取りを断られたのが確かなときだけ）、not_found、
@@ -11,12 +11,13 @@ import { EventChange, type EventInfo } from "@shared/model/item";
 import type { OpParsed } from "@shared/ops";
 import { Failure } from "../ops/context";
 
-export type LiveService = Extract<Service, "gmail" | "slack" | "github" | "google_calendar">;
+export type LiveService = Extract<Service, "gmail" | "slack" | "github" | "google_calendar" | "linear">;
 export const LIVE_SERVICES = [
   "gmail",
   "slack",
   "github",
-  "google_calendar"
+  "google_calendar",
+  "linear"
 ] as const satisfies readonly LiveService[];
 export const isLiveService = (service: string): service is LiveService =>
   (LIVE_SERVICES as readonly string[]).includes(service);
@@ -24,7 +25,7 @@ export const isLiveService = (service: string): service is LiveService =>
 // secrets/ に置くもの。GitHub で手元の gh を使うときは空（使うたびに gh から受け取る）
 export type Credential = Record<string, string>;
 export interface Scope {
-  // サービスの中の ID（ラベル、チャンネル、リポジトリ）。Slack の DM は "dm"
+  // サービスの中の ID（ラベル、チャンネル、リポジトリ、チーム）。Slack の DM は "dm"
   id: string;
   name: string;
   // つないだ直後に選んでおくか
@@ -61,6 +62,10 @@ export interface ReplyTo {
   cc: Person[];
   meta: Record<string, string>;
 }
+export interface Move {
+  id: string;
+  name: string;
+}
 // 1つの会話（メールのスレッド、Slack のスレッドか DM、PR や Issue）
 export interface Incoming {
   id: string;
@@ -68,7 +73,8 @@ export interface Incoming {
   title: string;
   // 元のアプリで開く住所。https だけ
   url: string | null;
-  kind: "message" | "mention" | "review" | "ci" | "notice" | "invite";
+  // assigned は、本人の担当になった知らせ
+  kind: "message" | "mention" | "review" | "ci" | "notice" | "invite" | "assigned";
   // 人が書いていないもの（お知らせ、メルマガ、no-reply）
   automatic: boolean;
   // 古い順。本人のものも入る
@@ -81,6 +87,8 @@ export interface Incoming {
   change: Extract<ArtifactContent, { kind: "code_change" }> | null;
   // 招待のとき。free は、別の時間をお願いするときに出してよい、空いている時間
   event?: EventInfo & { free: { start: number; end: number }[] };
+  // 本人が担当の Issue で、次に進められる状態。名前は、相手のチームが付けたもの
+  move?: Move | null;
   // 招待や、その返事を運ぶメール。カレンダーをつないでいれば、そちらに任せる
   calendar?: boolean;
 }
@@ -107,8 +115,10 @@ export interface Fetched {
   gone?: string[];
   // 会話は変わらず、予定の様子だけが変わったもの（その日のほかの予定が動いた）
   events?: { id: string; event: EventInfo }[];
-  // 次に聞いてよいまでの時間（相手が決めているとき）
+  // 次に聞いてよいまでの時間（相手が決めているとき）。「今すぐ確認」でも、これより早くは聞かない
   wait: number | null;
+  // こちらで決めた、次に見に行くまでの間隔。なければ2分。「今すぐ確認」では待たない
+  pace?: number;
 }
 // 予定を作る・変える・消す頼み。中身は操作 propose_event のまま
 export type EventRequest = OpParsed<"propose_event">["change"];
@@ -125,6 +135,8 @@ export interface Outgoing {
   rsvp: Rsvp | null;
   // 予定を作る・変える・消す。本人が選んだもの
   change?: EventPlan | null;
+  // Issue の状態を、この ID のものに進める。body は空
+  move?: string | null;
   // 返す会話。新しく送るときは null
   thread: string | null;
   to: Person[];

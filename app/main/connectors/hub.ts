@@ -120,7 +120,8 @@ export function createHub(options: {
       const initial = !cursor;
       const jobs = initial ? [] : conditions(key);
       const every = jobs.length > 0;
-      let wait = 0;
+      let wait = 0,
+        pace = 120000;
       const feed = Feed.parse(c.feed);
       while (feed !== "off") {
         valid();
@@ -139,6 +140,7 @@ export function createHub(options: {
         });
         valid();
         wait = Math.max(wait, page.wait ?? 0);
+        pace = page.pace ?? pace;
         // 招待のメールは、同じアカウントのカレンダーをつないでいれば、そちらに出るものにまとめる
         const planned = !!one(
           db,
@@ -181,8 +183,9 @@ export function createHub(options: {
           for (const x of batch) {
             valid();
             let result = results.get(x.id) ?? null;
-            // 招待は、いつも本人が決める
-            if (x.event && result) result = { ...result, need: "decision", routine: false };
+            // 招待と、担当になった知らせは、いつも本人が決める
+            if ((x.event || x.kind === "assigned") && result)
+              result = { ...result, need: "decision", routine: false };
             const matches = result?.automation_ids?.filter((id) => allowed.has(id)) ?? [];
             if ((x.aside || (x.automatic && feed !== "all")) && !matches.length && !x.messages.at(-1)?.mine)
               continue;
@@ -259,7 +262,7 @@ export function createHub(options: {
         update(db, "connectors", key, { checked_at: ctx.now });
         notify(ctx);
       });
-      next.set(key, clock() + Math.max(120000, wait));
+      next.set(key, clock() + Math.max(pace, wait));
     } catch (error) {
       valid();
       const code = error instanceof Failure ? error.code : "not_connected";

@@ -170,7 +170,7 @@ function plan(db: Db, d: ItemDetail, op: Input): Plan {
       if (
         kind === "comment" &&
         op.name === "decide" &&
-        !one(db, "SELECT coalesce(action,rsvp,event) alone FROM options WHERE id=?", option.id)?.alone
+        !one(db, "SELECT coalesce(action,rsvp,event,move) alone FROM options WHERE id=?", option.id)?.alone
       )
         p.body = op.input.draft_body?.trim() || draft?.body;
       if (kind === "merge") p.outcome = "merged";

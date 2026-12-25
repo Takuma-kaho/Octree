@@ -119,7 +119,7 @@
 | 表 | 項目 |
 |---|---|
 | `proposals` | `id`、`item_id`、`question`、`explain`、`state`（`open`・`accepted`・`rejected`・`replaced`）、`created_at` |
-| `options` | `id`、`proposal_id`、`seq`、`label`（英語の名前か中身の文）、`next_kind`（次の一手の種類）、`next_state`（決めたあとの状態）、`result_text`（決めたあとの知らせ）、`recommended`（bool）、`recommend_reason`（おすすめの一行）、`recovery`（失敗時の操作と引数）、`event`（json：予定を作る・変える・消す案。カードの中身と、実行に要る `target`） |
+| `options` | `id`、`proposal_id`、`seq`、`label`（英語の名前か中身の文）、`next_kind`（次の一手の種類）、`next_state`（決めたあとの状態）、`result_text`（決めたあとの知らせ）、`recommended`（bool）、`recommend_reason`（おすすめの一行）、`recovery`（失敗時の操作と引数）、`event`（json：予定を作る・変える・消す案。カードの中身と、実行に要る `target`）、`move`（Linear の Issue を進める先の、状態のID） |
 
 ### 3-4. `decisions`
 

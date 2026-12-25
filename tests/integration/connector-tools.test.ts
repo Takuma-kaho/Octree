@@ -25,7 +25,8 @@ function fixture() {
     gmail: gmail.connector,
     slack: slack.connector,
     github: github.connector,
-    google_calendar: fakeConnector().connector
+    google_calendar: fakeConnector().connector,
+    linear: fakeConnector().connector
   };
   const account = vi.fn((id: string) => ({
     account: String(one(db, "SELECT account_label FROM connectors WHERE id=?", id)?.account_label),
