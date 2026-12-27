@@ -140,7 +140,10 @@ for await (const line of createInterface({ input: process.stdin })) {
       break;
     case "session/set_config_option":
       selected[params.configId] = params.value;
-      reply(id, { configOptions });
+      // 本物と同じく、速さは選べるモデルのときだけ返す
+      reply(id, {
+        configOptions: configOptions.filter((o) => o.id !== "fast-mode" || selected.model !== "small")
+      });
       break;
     case "session/cancel":
       if (action !== "hang") end("cancelled");

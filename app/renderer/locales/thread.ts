@@ -66,7 +66,6 @@ export const THREAD: readonly StringRow[] = [
   ["tomorrow", "明日", "明天", "明天", "내일", "mañana", "amanhã", "demain", "morgen"],
   ["weekday", "平日", "工作日", "平日", "평일", "día laborable", "dia útil", "en semaine", "Werktag"],
   ["Reference", "参照", "引用", "引用", "참조", "Referencia", "Referência", "Référence", "Verweis"],
-  ["Image", "画像", "图片", "圖片", "이미지", "Imagen", "Imagem", "Image", "Bild"],
   ["File", "ファイル", "文件", "檔案", "파일", "Archivo", "Arquivo", "Fichier", "Datei"],
 
   // スレッドの中

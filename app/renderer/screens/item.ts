@@ -1018,8 +1018,7 @@ export function initItem({
       trayOn: replyTray,
       picker: agent ? replyPicker : null,
       modelOn: replyMenu,
-      anim,
-      accept: "image/*"
+      anim
     });
   }
 
@@ -1441,25 +1440,20 @@ export function initItem({
       renderDock();
     }
   });
-  async function addReplyImages(files: Iterable<File> | null | undefined): Promise<void> {
+  async function addReplyFiles(files: Iterable<File> | null | undefined): Promise<void> {
     const x = item();
     if (!x) return;
     // 読んでいるあいだにほかへ移っても、つけた欄に入れる
     const key = replyKey(x),
       stay = here(look);
-    await attachTo(
-      key,
-      files,
-      (add) => {
-        setDraft(key, { refs: [...draftOf(key).refs, ...add] });
-        whenTyped(() => {
-          if (item()?.id !== x.id || mode !== "reply") return;
-          renderDock(true);
-          if (stay()) replyInput()?.focus();
-        });
-      },
-      { imagesOnly: true }
-    );
+    await attachTo(key, files, (add) => {
+      setDraft(key, { refs: [...draftOf(key).refs, ...add] });
+      whenTyped(() => {
+        if (item()?.id !== x.id || mode !== "reply") return;
+        renderDock(true);
+        if (stay()) replyInput()?.focus();
+      });
+    });
     // 読めずに何も残らなかった。もう片づいた案件なら、空の欄を閉じる
     whenTyped(() => {
       const now = item();
@@ -1468,13 +1462,13 @@ export function initItem({
   }
   root.addEventListener("change", (e) => {
     const t = inputAt(e, ".itm-replywrap [data-ak-file]");
-    if (t) void addReplyImages(t.files);
+    if (t) void addReplyFiles(t.files);
   });
   root.addEventListener("paste", (e) => {
     const images = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
     if (!images.length || !hits(e, "[data-replyin]")) return;
     e.preventDefault();
-    void addReplyImages(images);
+    void addReplyFiles(images);
   });
   root.addEventListener("dragover", (e) => {
     const c = near(e, ".itm-replywrap [data-ak-comp]");
@@ -1489,7 +1483,7 @@ export function initItem({
   root.addEventListener("drop", (e) => {
     if (near(e, ".itm-replywrap [data-ak-comp]")) {
       e.preventDefault();
-      void addReplyImages(e.dataTransfer?.files);
+      void addReplyFiles(e.dataTransfer?.files);
     }
   });
   // 下書きを書きかえた。少し待ってから残し、欄を離れたらすぐ残す
@@ -2228,7 +2222,7 @@ export function initItem({
       replyTray = false;
       return renderDock();
     }
-    if (t.closest(".itm-replywrap [data-ak-image]")) {
+    if (t.closest(".itm-replywrap [data-ak-addfile]")) {
       keepReply();
       replyTray = false;
       renderDock();

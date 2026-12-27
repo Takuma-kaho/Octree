@@ -413,8 +413,7 @@ export function initNewThread({
   };
 
   // ---------- 部品 ----------
-  const trayHtml = (anim: boolean): string =>
-    tray({ anim, imgAttr: 'data-ntpick="image"', fileAttr: 'data-ntpick="file"' });
+  const trayHtml = (anim: boolean): string => tray({ anim });
 
   // 入力欄（右パネルと同じ部品）。hero は真ん中の大きい形、dock はスレッドの下に出る形
   function composerHtml(kind: "hero" | "dock", anim: boolean): string {
@@ -1035,23 +1034,18 @@ ${esc(e.out)}</pre></details>`;
   }
 
   // ---------- つけるもの ----------
-  async function addFiles(files: Iterable<File> | null | undefined, kind?: string): Promise<void> {
+  async function addFiles(files: Iterable<File> | null | undefined): Promise<void> {
     // 読んでいるあいだに画面を移っても、つけた箱に入れる
     const key = boxKey(),
       stay = here(look);
-    const work = attachTo(
-      key,
-      files,
-      (add) => {
-        setDraft(key, { refs: [...draftOf(key).refs, ...add] });
-        whenTyped(() => {
-          if (!isOpen() || key !== boxKey()) return;
-          if (stay()) render(true);
-          else quiet();
-        });
-      },
-      { imagesOnly: kind === "image" }
-    );
+    const work = attachTo(key, files, (add) => {
+      setDraft(key, { refs: [...draftOf(key).refs, ...add] });
+      whenTyped(() => {
+        if (!isOpen() || key !== boxKey()) return;
+        if (stay()) render(true);
+        else quiet();
+      });
+    });
     // 読んでいるあいだに閉じても、箱の下で選んだものは残す。読めずに何も残らなければ、消す
     keepChoices();
     await work;
@@ -1296,11 +1290,7 @@ ${esc(e.out)}</pre></details>`;
       menu = menu === "tray" ? null : "tray";
       return render();
     }
-    const pk = t.closest<HTMLElement>("[data-ntpick]");
-    if (pk) {
-      const input = need<HTMLInputElement>(root, "[data-ntfile]");
-      input.accept = pk.dataset.ntpick === "image" ? "image/*" : "";
-      input.dataset.kind = pk.dataset.ntpick;
+    if (t.closest("[data-ak-addfile]")) {
       menu = null;
       render();
       return need(root, "[data-ntfile]").click();
@@ -1362,14 +1352,14 @@ ${esc(e.out)}</pre></details>`;
   root.addEventListener("change", (e) => {
     const t = inputAt(e, "[data-ntfile]");
     if (!t) return;
-    void addFiles(t.files, t.dataset.kind);
+    void addFiles(t.files);
   });
   root.addEventListener("paste", (e) => {
     if (!hits(e, "[data-ntin]")) return;
     const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
     if (!files.length) return;
     e.preventDefault();
-    void addFiles(files, "image");
+    void addFiles(files);
   });
   root.addEventListener("dragover", (e) => {
     const c = near(e, "[data-ak-comp]");

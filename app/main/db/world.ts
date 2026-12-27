@@ -60,7 +60,10 @@ export function notices(db: Db) {
 export function engines(db: Db) {
   return all(db, "SELECT * FROM agents ORDER BY rowid").map((a) => {
     const hidden = z.array(z.string()).parse(json(a.hidden_models));
-    const models = z.array(z.object({ name: z.string(), label: z.string() })).parse(json(a.models));
+    // Fast を選べるかが分からないモデルは、選べることにしておく（エンジンが受けなければ、ふつうの速さで動く）
+    const models = z
+      .array(z.object({ name: z.string(), label: z.string(), fast: z.boolean().default(true) }))
+      .parse(json(a.models));
     return EngineInfo.parse({
       ...a,
       enabled: !!a.enabled,

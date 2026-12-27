@@ -166,14 +166,17 @@ it.skipIf(process.platform === "win32")("親が落ちてもコマンドを残さ
   }
   await gone(pid());
 });
-it("契約、使用量、選べるモデルと深さを返す", async () => {
+it("契約、使用量、選べるモデルと深さ、Fast を選べるかを返す", async () => {
   expect(await host.probe("codex")).toMatchObject({
     state: "available",
     account: "a@example.test",
     plan: "ChatGPT Plus",
     usage: [{ window: "daily", percent: 45 }],
     efforts: ["low", "high"],
-    models: [{ name: "small" }, { name: "large" }]
+    models: [
+      { name: "small", fast: false },
+      { name: "large", fast: true }
+    ]
   });
   // OpenCode は深さを返さないことがあるので、いつも同じものを出す
   expect(await host.probe("opencode")).toMatchObject({

@@ -9,6 +9,8 @@
 .nt-hero .in { width: 100%; max-width: 600px; margin: auto; }
 .nt-hero .in.is-entering { animation: itm-up .28s var(--ease) both; }
 .nt-hero h1 { margin: 0 0 20px; font-size: 28px; font-weight: 600; line-height: 1.3; letter-spacing: -.02em; text-align: center; }
+/* ＋ のトレイは見出しに重なる。後ろからはみ出して見えないようにする */
+.nt-hero:has(.ak-tray) h1 { opacity: 0; }
 
 .nt-cmp { margin: 0; }
 .nt-cmp.is-hero .ak-comp { border-color: color-mix(in srgb, var(--fg) 12%, transparent); border-radius: 16px; box-shadow: 0 12px 32px -20px rgba(0, 0, 0, .5); }

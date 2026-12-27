@@ -176,7 +176,7 @@
 .ak-rrow .d { margin-left: auto; color: var(--muted); font-size: 13px; }
 .ak-rrow .chk { margin-left: auto; font-size: 13.5px; }
 .ak-rrow .d + .chk { margin-left: 8px; }
-.ak-pop .bar { display: flex; grid-column: 1 / -1; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--hair); }
+.ak-pop .bar { display: flex; grid-column: 1 / -1; align-items: center; gap: 8px; min-height: 49px; padding: 8px 10px; border-top: 1px solid var(--hair); }
 
 /* 切り替え（Standard / Fast、許可）：下じきが滑って動く */
 .ak-seg { position: relative; display: flex; padding: 2px; border-radius: 9px; background: color-mix(in srgb, var(--fg) 6%, transparent); }

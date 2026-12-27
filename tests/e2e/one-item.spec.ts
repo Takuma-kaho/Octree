@@ -422,3 +422,41 @@ test("途中で切れた選択肢だけ、乗せると全体が出る。OS の�
   await openSettings(page, "providers");
   await expect(page.locator("#app [title]")).toHaveCount(0);
 });
+
+test("Fast を選べないモデルでは切り替えを出さず、戻すと選んだままになる", async ({ page }) => {
+  await enterInbox(page);
+  await page.keyboard.press("n");
+  const view = page.locator("#newThreadView"),
+    trigger = view.locator("[data-ak-model]"),
+    speed = view.locator("[data-ak-speed]");
+  await trigger.click();
+  await view.locator('[data-ak-tab="codex"]').click();
+  await view.locator('[data-ak-pick="codex|GPT-5-Codex"]').click();
+  await view.locator('[data-ak-speed="fast"]').click();
+  await expect(trigger.locator(".ak-bolt")).toBeVisible();
+  await view.locator('[data-ak-pick="codex|GPT-5-Codex mini"]').click();
+  await expect(speed).toHaveCount(0);
+  await expect(trigger.locator(".ak-bolt")).toHaveCount(0);
+  await expect(view.locator("[data-ak-permbtn]")).toBeVisible();
+  await view.locator('[data-ak-pick="codex|GPT-5-Codex"]').click();
+  await expect(view.locator('[data-ak-speed="fast"]')).toHaveClass("is-on");
+  await expect(trigger.locator(".ak-bolt")).toBeVisible();
+});
+
+test("＋ は File の1行だけで、画像もほかのファイルも付けられる", async ({ page }) => {
+  await enterInbox(page);
+  await page.keyboard.press("n");
+  const view = page.locator("#newThreadView");
+  await view.locator("[data-ak-attach]").click();
+  await expect(view.locator('.ak-tray [role="menuitem"]')).toHaveCount(1);
+  const chooser = page.waitForEvent("filechooser");
+  await view.locator("[data-ak-addfile]").click();
+  await (
+    await chooser
+  ).setFiles([
+    { name: "memo.txt", mimeType: "text/plain", buffer: Buffer.from("memo") },
+    { name: "shot.png", mimeType: "image/png", buffer: Buffer.from("png") }
+  ]);
+  await expect(view.locator(".ak-ref")).toContainText("memo.txt");
+  await expect(view.locator(".ak-thumb")).toHaveAttribute("aria-label", "shot.png");
+});

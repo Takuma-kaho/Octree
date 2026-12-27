@@ -116,7 +116,7 @@ export const agents = [
     models: [
       { name: "GPT-5.5", label: "GPT-5.5" },
       { name: "GPT-5-Codex", label: "GPT-5-Codex" },
-      { name: "GPT-5-Codex mini", label: "GPT-5-Codex mini" }
+      { name: "GPT-5-Codex mini", label: "GPT-5-Codex mini", fast: false }
     ],
     efforts: ["low", "medium", "high", "xhigh"],
     usage: [

@@ -1087,13 +1087,12 @@ export function initSettings({
         refs: [...a.kept, ...a.refs],
         unrefAttr: "data-st-unref",
         rec: !!a.rec,
-        tray: menu === "autotray" ? tray({ anim, imgAttr: "data-st-autoimg" }) : "",
+        tray: menu === "autotray" ? tray({ anim }) : "",
         trayOn: menu === "autotray",
         picker: autoPicker,
         modelOn: menu === "model",
         anim,
-        noSend: true,
-        accept: "image/*"
+        noSend: true
       }) +
       `<div class="st-card st-autorows">
         ${f(
@@ -2797,13 +2796,13 @@ export function initSettings({
       if (!newAuto) saveModel();
       return render();
     }
-    // 作る画面の書く欄：＋（画像）・マイク
+    // 作る画面の書く欄：＋（ファイル）・マイク
     if (newAuto) {
       if (at("[data-ak-attach]")) {
         menu = menu === "autotray" ? null : "autotray";
         return render();
       }
-      if (at("[data-st-autoimg]")) {
+      if (at("[data-ak-addfile]")) {
         menu = null;
         render();
         return root.querySelector<HTMLElement>("[data-ak-file]")?.click();
@@ -3292,29 +3291,24 @@ export function initSettings({
   });
   root.addEventListener("change", (e) => {
     const t = inputAt(e, "[data-ak-file]");
-    if (t) void addImages(t.files);
+    if (t) void addFiles(t.files);
   });
   root.addEventListener("paste", (e) => {
     if (!newAuto || !hits(e, "[data-st-autoin]")) return;
     const im = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
     if (!im.length) return;
     e.preventDefault();
-    void addImages(im);
+    void addFiles(im);
   });
-  async function addImages(files: Iterable<File> | null): Promise<void> {
+  async function addFiles(files: Iterable<File> | null): Promise<void> {
     const a = newAuto;
     if (!a) return;
     // 読んでいるあいだに一覧へ戻っても、残した書きかけ（autoKeep）は同じ並びを持っている
     const { refs } = a;
-    const work = attachTo(
-      refs,
-      files,
-      (add) => {
-        refs.push(...add);
-        if (newAuto?.refs === refs) quiet();
-      },
-      { imagesOnly: true }
-    );
+    const work = attachTo(refs, files, (add) => {
+      refs.push(...add);
+      if (newAuto?.refs === refs) quiet();
+    });
     // 読みはじめたら書きかけ。もう Schedule を押せる
     if (newAuto?.refs === refs) quiet();
     await work;
