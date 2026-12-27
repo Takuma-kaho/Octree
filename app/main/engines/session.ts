@@ -49,6 +49,8 @@ function option(options: SessionConfigOption[], category: string) {
       (category === "speed" && ["fast", "fast-mode"].includes(o.id))
   );
 }
+// Fast の呼び名は、エンジンによって違う
+const FAST = ["fast", "on"];
 async function configure(
   agent: ClientContext,
   sessionId: string,
@@ -63,7 +65,7 @@ async function configure(
   for (const [category, wanted] of [
     ["model", [start.model]],
     ["thought_level", [start.effort]],
-    ["speed", start.speed === "fast" ? ["fast", "on"] : ["standard", "off"]]
+    ["speed", start.speed === "fast" ? FAST : ["standard", "off"]]
   ] as const) {
     const config = option(options, category);
     const selectedModel = start.purpose === "ask" && category === "model";
@@ -178,6 +180,8 @@ export async function inspect(agent: ClientContext, cwd: string, probe: EnginePr
   });
   if (probe.engine === "opencode") {
     probe.efforts = OPENCODE_EFFORTS;
+    // 速さは選べない
+    probe.models = probe.models.map((m) => ({ ...m, fast: false }));
     // サインインの状態は返さない。使えるモデルがなければ、まだ何もつながっていない
     if (!probe.models.length) {
       probe.state = "signed_out";
@@ -201,4 +205,18 @@ export async function inspect(agent: ClientContext, cwd: string, probe: EnginePr
         ];
       })
     ) ?? [];
+  // 速さの選択肢は、いま選んでいるモデルの分しか返らない。1つずつ選んで確かめる（この会話は、このあと閉じる）
+  const model = option(options, "model");
+  if (!model || probe.engine === "opencode") return;
+  for (const m of probe.models) {
+    const chosen = await agent
+      .request("session/set_config_option", {
+        sessionId: session.sessionId,
+        configId: model.id,
+        value: m.name
+      })
+      .catch(() => null);
+    if (chosen?.configOptions?.length)
+      m.fast = values(option(chosen.configOptions, "speed")).some((o) => FAST.includes(o.value));
+  }
 }

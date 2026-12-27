@@ -306,7 +306,7 @@ export function initAsk({
     return `<div class="ak-empty"><b>Ask about this item</b><span class="ak-uses">Uses ${reads.split("、").map(esc).join(" · ")}</span><div class="ak-chips">${suggestions.map((c) => `<button type="button" data-ak-chip>${esc(c)}</button>`).join("")}</div></div>`;
   }
 
-  // ＋ のトレイ（共通の部品）。参照（ピン・成果物）と画像
+  // ＋ のトレイ（共通の部品）。参照（ピン・成果物）とファイル
   function trayHtml(anim: boolean): string {
     opts = refOptions();
     return tray({ refs: opts, anim });
@@ -327,7 +327,6 @@ export function initAsk({
       picker,
       modelOn: menu === "model",
       anim,
-      accept: "image/*",
       halt: haltHtml(x)
     });
   }
@@ -550,25 +549,20 @@ export function initAsk({
       return;
     setDraft(key(x), { refs: [...refs, r] });
   }
-  async function addImages(files: Iterable<File> | null | undefined): Promise<void> {
+  async function addFiles(files: Iterable<File> | null | undefined): Promise<void> {
     const x = item();
     if (!x) return;
     // 読んでいるあいだにほかへ移っても、つけた欄に入れる
     const box = key(x),
       stay = here(look);
-    await attachTo(
-      box,
-      files,
-      (add) => {
-        setDraft(box, { refs: [...draftOf(box).refs, ...add] });
-        whenTyped(() => {
-          if (!openFor(x.id)) return;
-          render(true);
-          if (stay()) focus();
-        });
-      },
-      { imagesOnly: true }
-    );
+    await attachTo(box, files, (add) => {
+      setDraft(box, { refs: [...draftOf(box).refs, ...add] });
+      whenTyped(() => {
+        if (!openFor(x.id)) return;
+        render(true);
+        if (stay()) focus();
+      });
+    });
   }
   function stripAt(): void {
     const x = item();
@@ -669,7 +663,7 @@ export function initAsk({
       render();
       return focus();
     }
-    if (t.closest("[data-ak-image]")) {
+    if (t.closest("[data-ak-addfile]")) {
       menu = null;
       render();
       return el.querySelector<HTMLElement>("[data-ak-file]")?.click();
@@ -749,7 +743,7 @@ export function initAsk({
   el.addEventListener("change", (e) => {
     const t = inputAt(e, "[data-ak-file]");
     if (!t) return;
-    void addImages(t.files);
+    void addFiles(t.files);
   });
 
   el.addEventListener("paste", (e) => {
@@ -757,7 +751,7 @@ export function initAsk({
     const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
     if (!files.length) return;
     e.preventDefault();
-    void addImages(files);
+    void addFiles(files);
   });
 
   el.addEventListener("dragover", (e) => {
@@ -772,7 +766,7 @@ export function initAsk({
     if (!c) return;
     e.preventDefault();
     c.classList.remove("is-drag");
-    void addImages(e.dataTransfer?.files);
+    void addFiles(e.dataTransfer?.files);
   });
 
   el.addEventListener("keydown", (e) => {

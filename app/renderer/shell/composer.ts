@@ -65,7 +65,6 @@ export interface ComposerOptions {
   anim: boolean;
   cls?: string;
   file?: string;
-  accept?: string;
   noSend?: boolean;
   // 送れるか。決めなければ、書いたものか付けたものがあるとき
   ready?: boolean | undefined;
@@ -89,7 +88,7 @@ export function composerHtml(o: ComposerOptions): string {
         </div>
       </div>
       ${o.modelOn && o.picker ? o.picker.html(o.anim) : ""}
-      <input type="file" multiple hidden ${o.file || "data-ak-file"}${o.accept ? ` accept="${o.accept}"` : ""}>
+      <input type="file" multiple hidden ${o.file || "data-ak-file"}>
     </div>`;
 }
 
@@ -128,25 +127,16 @@ export const commentsHtml = (list: DiffComment[]): string =>
     : "";
 
 // ＋ のトレイ（入力欄と同じ幅で、入力欄の後ろに重なる）
-// refs：つけられるもの（ピン・成果物）。imgAttr・fileAttr：画像・ファイルの行につける印（fileAttr がなければファイルの行は出さない）
+// refs：つけられるもの（ピン・成果物）。画像もファイルも「File」の1行から選ぶ
 export interface TrayOptions {
   refs?: (PinRef | ArtRef)[];
   anim: boolean;
   addAttr?: string;
-  imgAttr?: string;
-  fileAttr?: string;
 }
-export function trayHtml({
-  refs = [],
-  anim,
-  addAttr = "data-ak-addref",
-  imgAttr = "data-ak-image",
-  fileAttr = ""
-}: TrayOptions): string {
+export function trayHtml({ refs = [], anim, addAttr = "data-ak-addref" }: TrayOptions): string {
   return `<div class="ak-tray${anim ? " is-new" : ""}" role="menu">
       ${refs.length ? `<div class="sec">Reference</div>${refs.map((o, k) => `<button type="button" role="menuitem" ${addAttr}="${k}">${o.kind === "pin" ? `<span class="pin">${o.n}</span><span class="nm">Pin ${o.n} · ${esc(o.label)}</span>` : `${IC.doc}<span class="nm">${esc(o.label)}</span>`}</button>`).join("")}<div class="hr"></div>` : ""}
-      <button type="button" role="menuitem" ${imgAttr}>${IC.image}<span class="nm">Image</span><kbd>⌘V</kbd></button>
-      ${fileAttr ? `<button type="button" role="menuitem" ${fileAttr}>${IC.doc}<span class="nm">File</span></button>` : ""}
+      <button type="button" role="menuitem" data-ak-addfile>${IC.doc}<span class="nm">File</span></button>
     </div>`;
 }
 

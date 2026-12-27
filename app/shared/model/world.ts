@@ -63,7 +63,7 @@ export const EngineInfo = z.object({
   account: z.string().nullable(),
   plan: z.string().nullable(),
   default_permission: C.Permission,
-  models: z.array(z.object({ name: z.string(), label: z.string(), hidden: z.boolean() })),
+  models: z.array(z.object({ name: z.string(), label: z.string(), hidden: z.boolean(), fast: z.boolean() })),
   efforts: z.array(C.Effort),
   usage: z.array(
     z.object({ window: z.string(), percent: z.number(), resets: z.string(), resets_at: z.number().nullish() })

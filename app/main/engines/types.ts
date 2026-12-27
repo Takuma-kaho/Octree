@@ -82,7 +82,8 @@ export interface EngineProbe {
   version: string | null;
   account: string | null;
   plan: string | null;
-  models: { name: string; label: string }[];
+  // fast：Fast を選べるか。聞けなかったモデルにはない
+  models: { name: string; label: string; fast?: boolean }[];
   efforts: Effort[];
   usage: { window: string; percent: number; resets_at: number | null }[];
 }

@@ -26,7 +26,8 @@ export type KnownDifferenceId =
   | "practice-landscapes"
   | "setup-asks-notifications"
   | "practice-glow"
-  | "start-without-project";
+  | "start-without-project"
+  | "attach-file-only";
 
 export type KnownDifference = {
   id: KnownDifferenceId;
@@ -289,6 +290,15 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
       "左の一覧は入っているものだけ。「Add provider」は、対応しているエンジンのタイルを並べる",
     affectedScenes: ["settings-page-providers"],
     allowedSelectors: [".st-md-list:has([data-st-addprov])"]
+  },
+  {
+    id: "attach-file-only",
+    summary: "＋ のトレイは File の1行だけにする",
+    prototypeBehavior: "Image と File の2行が並ぶ",
+    intendedAppBehavior:
+      "画像も File から選ぶ。貼りつけ（⌘V）は今までどおり。後ろの見出しは、はみ出すので隠す",
+    affectedScenes: ["new-thread-menu-attach"],
+    allowedSelectors: ["#newThreadView .ak-tray", "#newThreadView .nt-hero h1"]
   },
   {
     id: "hidden-model-line",

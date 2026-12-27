@@ -12,10 +12,9 @@ const LIMIT = 10 * 1024 * 1024;
 export async function attachTo(
   owner: unknown,
   files: Iterable<File> | null | undefined,
-  add: (refs: FileRef[]) => void,
-  { imagesOnly = false }: { imagesOnly?: boolean } = {}
+  add: (refs: FileRef[]) => void
 ): Promise<void> {
-  const list = [...(files ?? [])].filter((f) => !imagesOnly || f.type.startsWith("image/"));
+  const list = [...(files ?? [])];
   const small = list.filter((f) => f.size <= LIMIT);
   if (small.length < list.length)
     toast(list.find((f) => f.size > LIMIT)?.name ?? "", "Files can be up to 10 MB");

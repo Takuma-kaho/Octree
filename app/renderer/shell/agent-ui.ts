@@ -6,7 +6,7 @@
 // - 入力欄のマイク・送るボタン
 // 画面ごとに別の動きは作らず、ここの部品を使う
 
-import type { Effort, Engine, Permission } from "@shared/codes";
+import type { Effort, Engine, Permission, Speed } from "@shared/codes";
 import type { ModelChoice } from "@shared/model/item";
 import type { Settings } from "@shared/model/settings";
 import type { EngineInfo } from "@shared/model/world";
@@ -31,9 +31,6 @@ export const IC = {
   chev: ic('<path d="M4 6l4 4 4-4"/>'),
   up: ic('<path d="M4 10l4-4 4 4"/>'),
   doc: ic('<rect x="3" y="2.5" width="10" height="11" rx="1.5"/><path d="M5.5 6h5M5.5 8.5h5M5.5 11h3"/>'),
-  image: ic(
-    '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><circle cx="6" cy="6.5" r="1.2"/><path d="M13.5 10.5 10 7.5l-6 5.5"/>'
-  ),
   chat: ic(
     '<path d="M13.5 7.8c0 2.8-2.5 5-5.5 5-.9 0-1.8-.2-2.5-.5l-3 1.2 1-2.6c-.6-.9-1-2-1-3.1 0-2.8 2.5-5 5.5-5s5.5 2.2 5.5 5Z"/>'
   ),
@@ -146,7 +143,10 @@ export interface ModelPicker {
   engine: Engine;
   model: string;
   effort: Effort;
+  // Fast を選んだか。選べないモデルのあいだも覚えておき、使うかどうかは speed で決める
   fast: boolean;
+  readonly canFast: boolean;
+  readonly speed: Speed;
   picked: Permission | null;
   readonly perm: Permission;
   permOpen: boolean;
@@ -176,6 +176,12 @@ export function createModelPicker(): ModelPicker {
     model: "",
     effort: DEFAULT_EFFORT,
     fast: false,
+    get canFast() {
+      return store.engine(this.engine)?.models.find((v) => v.name === this.model)?.fast ?? true;
+    },
+    get speed() {
+      return this.fast && this.canFast ? "fast" : "standard";
+    },
     picked: null, // 入力欄で選んだ権限。なければエンジンごとのはじめの値
     get perm() {
       return this.picked ?? store.engine(this.engine)?.default_permission ?? "ask";
@@ -190,7 +196,7 @@ export function createModelPicker(): ModelPicker {
       engine: m.engine,
       model: m.model,
       effort: m.effort,
-      speed: m.fast ? "fast" : "standard",
+      speed: m.speed,
       permission: m.perm
     }),
     restore: (c) => {
@@ -244,7 +250,7 @@ export function createModelPicker(): ModelPicker {
       <section class="ml"><label class="ms">${IC.search}<input type="search" placeholder="Search models…" value="${esc(m.mQuery)}" data-ak-mq></label><div class="mr" role="listbox">${m.rows()}</div></section>
       <section class="rs"><div class="rh">Reasoning<span>${esc(modelLabel(m.engine, m.model))}</span></div><div class="rr">${(store.engine(m.engine)?.efforts ?? []).map((e) => `<button type="button" class="ak-rrow" data-ak-effort="${e}">${EFFORT_NAME[e]}${e === DEFAULT_EFFORT ? '<span class="d">Default</span>' : ""}${m.effort === e ? '<span class="chk">✓</span>' : ""}</button>`).join("")}</div></section>
       <div class="bar">
-        <div class="ak-seg" data-seg="ak-speed"><button type="button" class="${m.fast ? "" : "is-on"}" data-ak-speed="standard">Standard</button><button type="button" class="${m.fast ? "is-on" : ""}" data-ak-speed="fast">${IC.bolt}Fast</button></div>
+        ${m.canFast ? `<div class="ak-seg" data-seg="ak-speed"><button type="button" class="${m.fast ? "" : "is-on"}" data-ak-speed="standard">Standard</button><button type="button" class="${m.fast ? "is-on" : ""}" data-ak-speed="fast">${IC.bolt}Fast</button></div>` : ""}
         <div class="perm">
           <button type="button" class="permbtn${m.permOpen ? " is-on" : ""}" data-ak-permbtn aria-expanded="${m.permOpen}">${pm.icon}<span>${pm.name}</span>${IC.up}</button>
           ${m.permOpen ? `<div class="ak-perm${permAnim ? " is-new" : ""}" data-cur="${m.perm}" role="dialog" aria-label="Permissions"><h5>Permissions</h5><div class="ak-seg is-icons" data-seg="ak-perm">${PERMS.map((p) => `<button type="button" class="${p.id === m.perm ? "is-on" : ""}" data-ak-perm="${p.id}" aria-label="${p.name}">${p.icon}</button>`).join("")}</div><div class="ak-perm-d">${PERMS.map((p) => `<div class="${p.id === m.perm ? "is-on" : ""}" data-perm-d="${p.id}"><div class="pname">${p.name}</div><div class="pdesc">${p.desc}</div></div>`).join("")}</div></div>` : ""}
@@ -260,7 +266,7 @@ export function createModelPicker(): ModelPicker {
         ? (e?.models.find((v) => v.name === m.model)?.label ?? engineName(m.engine))
         : m.model;
       const effort = e?.efforts.includes(m.effort) ? EFFORT_NAME[m.effort] : "";
-      return `<button type="button" class="ak-trig${open ? " is-on" : ""}" data-ak-model aria-expanded="${open}" aria-label="${esc(`${engineName(m.engine)} · ${model}${effort ? " · " + effort : ""}${m.fast ? " · Fast" : ""}`)}">${av(m.engine)}${m.fast ? IC.bolt : ""}<span class="nm" data-full>${esc(model)}</span><span class="ef">${effort}</span>${IC.chev}</button>`;
+      return `<button type="button" class="ak-trig${open ? " is-on" : ""}" data-ak-model aria-expanded="${open}" aria-label="${esc(`${engineName(m.engine)} · ${model}${effort ? " · " + effort : ""}${m.speed === "fast" ? " · Fast" : ""}`)}">${av(m.engine)}${m.speed === "fast" ? IC.bolt : ""}<span class="nm" data-full>${esc(model)}</span><span class="ef">${effort}</span>${IC.chev}</button>`;
     },
 
     open: () => {
