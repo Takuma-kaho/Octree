@@ -86,6 +86,7 @@ export const INBOX: readonly StringRow[] = [
   ["Send 1 reply", "返信1通を送る", "发送 1 条回复", "傳送 1 則回覆", "답장 1통 보내기", "Enviar 1 respuesta", "Enviar 1 resposta", "Envoyer 1 réponse", "1 Antwort senden"],
   ["Send {n} replies", "返信{n}通を送る", "发送 {n} 条回复", "傳送 {n} 則回覆", "답장 {n}통 보내기", "Enviar {n} respuestas", "Enviar {n} respostas", "Envoyer {n} réponses", "{n} Antworten senden"],
   ["Mark {n} done", "{n}件を完了にする", "将 {n} 项标记为完成", "將 {n} 項標記為完成", "{n}건 완료로 표시", "Marcar {n} como hechos", "Marcar {n} como concluídos", "Marquer {n} comme faits", "{n} als erledigt markieren"],
+  ["Sending replies", "返信を送っています", "正在发送回复", "正在傳送回覆", "답장을 보내는 중", "Enviando respuestas", "Enviando respostas", "Envoi des réponses", "Antworten werden gesendet"],
   ["Merging", "マージしています", "正在合并", "正在合併", "병합 중", "Fusionando", "Mesclando", "Fusion en cours", "Wird zusammengeführt"],
   ["Tell all of them…", "全員に伝える…", "告诉它们全部…", "告訴它們全部…", "모두에게 전하기…", "Decírselo a todos…", "Dizer a todos…", "Le dire à tous…", "Allen mitteilen …"],
   ["Sent to your agents", "エージェントに伝えました", "已发送给你的代理", "已傳送給你的代理", "에이전트에게 보냈습니다", "Enviado a tus agentes", "Enviado aos seus agentes", "Envoyé à vos agents", "An deine Agenten gesendet"],

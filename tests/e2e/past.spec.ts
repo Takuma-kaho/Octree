@@ -232,9 +232,44 @@ test("似た案件を束ねて、まとめて決めて、取り消せる", async
   // 全員に伝える
   await merge.locator(".ibx-line").click();
   await page.locator('.ibx-page [data-group="ask"]').click();
+  // ほかの返信と同じ入力欄。モデルは出さず、ファイルも全員に届く
+  const field = page.locator(".ibx-page textarea[data-askall]"),
+    send = page.locator(".ibx-page [data-ak-send]");
+  await expect(field).toBeFocused();
+  await expect(send).toBeDisabled();
+  await expect(page.locator(".ibx-page [data-ak-model]")).toHaveCount(0);
+  await page.locator(".ibx-page [data-ak-attach]").click();
+  await expect(page.locator(".ibx-page .ak-tray")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ibx-page .ak-tray")).toHaveCount(0);
+  await page
+    .locator(".ibx-page [data-ak-file]")
+    .setInputFiles({ name: "メモ.txt", mimeType: "text/plain", buffer: Buffer.from("memo") });
+  await expect(page.locator(".ibx-page .ak-ref")).toContainText("メモ.txt");
   await page.keyboard.type("テストを足してから");
+  await shot(page, "ask");
+  // Esc で閉じても、書きかけは残る
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveCount(0);
+  await page.locator('.ibx-page [data-group="ask"]').click();
+  await expect(field).toHaveValue("テストを足してから");
   await page.keyboard.press("Enter");
   await expect.poll(() => waiting(page)).toBe(all - 4);
-  expect((await get(page, "itm_D01")).messages.at(-1)?.body).toBe("テストを足してから");
+  for (const id of ["itm_D01", "itm_D07", "itm_D12"]) {
+    const last = (await get(page, id)).messages.findLast((m) => m.author_kind === "user");
+    expect(last).toMatchObject({ body: "テストを足してから", attachments: [{ name: "メモ.txt" }] });
+  }
+  // 取り消すと、伝えた文も欄に戻る。一覧の中でも同じ欄で、空なら外を押すと閉じる
+  await expect(page.locator(".itm-toast b")).toHaveText("3件");
+  await page.keyboard.press("z");
+  await expect.poll(() => waiting(page)).toBe(all - 1);
+  await page.locator('[data-key="k-merge"] [data-group="ask"]').click();
+  const inList = page.locator(".ibx-list textarea[data-askall]");
+  await expect(inList).toHaveValue("テストを足してから");
+  await shot(page, "ask-list");
+  await inList.fill("");
+  await page.locator('[data-key="k-merge"] [data-ak-unref]').click();
+  await page.locator(".ibx-bar").click({ position: { x: 380, y: 10 } });
+  await expect(inList).toHaveCount(0);
   expect(problems).toEqual([]);
 });

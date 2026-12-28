@@ -13,7 +13,7 @@ import { captureSegs, playSegs } from "../shell/seg";
 import { projMark } from "../shell/project-mark";
 import { learnedLine, PRI, PRI_NAME, PRI_ORDER, priMenu } from "../shell/pri-menu";
 import { haltBtn } from "../shell/agent-ui";
-import { esc, inputAt, keysOf, must, near, need, oneOf, targetOf } from "../shell/dom";
+import { esc, keysOf, must, near, need, oneOf, targetOf } from "../shell/dom";
 import { edits } from "../shell/edits";
 import { failed, failText, undoFailed } from "../shell/failure";
 import { FIELD, onKeys } from "../shell/front";
@@ -24,6 +24,7 @@ import { press } from "../shell/send";
 import { toast as notify } from "../shell/toast";
 import { newTurn } from "../shell/turn";
 import { askWhy, closeWhy } from "../shell/why";
+import { initAskAll, type Said } from "./ask-all";
 import { barHtml, blocksOf, groupHtml, KINDS, pageHtml, type Block } from "./inbox-groups";
 
 export type TabKey = "decide" | "progress" | "done";
@@ -137,10 +138,9 @@ export function initInbox({
   let project: string | null = null;
   // 「完了」のタブで、非表示の一覧を見ているか
   let hiddenOn = false;
-  // 開いているまとめ、中身を並べているまとめ、全員に伝える欄を出しているまとめ
+  // 開いているまとめと、中身を並べているまとめ
   const opened = readOpen();
   let page: BatchKind | null = null;
-  let asking: BatchKind | null = null;
   // まとめの画面のために取ってきた案件
   const loaded = new Set<string>(),
     waiting = new Set<string>();
@@ -419,7 +419,7 @@ export function initInbox({
           index,
           selected: index === sel,
           bars: barsOf(b.list),
-          asking: asking === b.kind && !page,
+          foot: ask.kind === b.kind && !page ? ask.html() : barHtml(b.kind, b.list),
           row: (x, end) => rowHtml(x, true, end)
         });
       }).join("")
@@ -674,7 +674,7 @@ export function initInbox({
   // ---------- 似た案件のまとめ ----------
   function fold(kind: string): void {
     if (!opened.delete(kind)) opened.add(kind);
-    if (asking === kind) asking = null;
+    if (ask.kind === kind) ask.open(null);
     try {
       localStorage.setItem(OPEN_KEY, JSON.stringify([...opened]));
     } catch {
@@ -691,7 +691,7 @@ export function initInbox({
   };
   function openPage(kind: BatchKind): void {
     page = kind;
-    asking = null;
+    ask.open(null);
     closeView();
     cardsEl.scrollTop = 0;
     render();
@@ -702,7 +702,7 @@ export function initInbox({
     loaded.clear();
     waiting.clear();
     page = null;
-    asking = null;
+    ask.open(null);
   }
   // 中身を取りに行くのは、画面に並べる案件だけ
   function renderPage(draw: Draw = paint): void {
@@ -731,12 +731,12 @@ export function initInbox({
       cardsEl,
       pageHtml(kind, list, (id) => store.detail(id), draftText)
     );
-    draw(pageDock, barHtml(kind, list, asking === kind, true));
+    draw(pageDock, ask.kind === kind ? ask.html() : barHtml(kind, list, true));
     cardsEl.scrollTop = top;
   }
   const draftText = (d: ItemDetail): string => edits.get(d.item.id) ?? d.draft?.body ?? "";
 
-  type Act = "go" | "done" | "hide" | { body: string };
+  type Act = "go" | "done" | "hide" | Said;
   type Settled = OpOutput<"decide">;
   // shown：まとめの画面で見ていた下書き。そのあと変わっていたら、送らない
   async function act(x: ItemSummary, how: Act, shown?: string): Promise<Settled | null> {
@@ -745,7 +745,7 @@ export function initInbox({
       return press(`batch-reply:${item_id}`).send("reply", () => ({
         item_id,
         body: how.body,
-        attachments: [],
+        attachments: how.attachments,
         comments: [],
         choice: null
       }));
@@ -757,14 +757,20 @@ export function initInbox({
     return press(`decide:${item_id}`).send("decide", () => ({ item_id, option_id, draft_body }));
   }
   const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
-  async function settleAll(kind: BatchKind, list: ItemSummary[], how: Act): Promise<void> {
-    if (busy || !list.length) return;
+  // putBack：取り消したとき、全員に伝えた文を欄に戻す。返すのは、全部うまくいったか
+  async function settleAll(
+    kind: BatchKind,
+    list: ItemSummary[],
+    how: Act,
+    putBack?: () => void
+  ): Promise<boolean> {
+    if (busy || !list.length) return false;
     const shown = new Map(
       list.map((x) => [x.id, page && kind === "draft" && how === "go" ? store.detail(x.id) : undefined])
     );
     // 中身がまだ出ていない下書きは、読まないまま送らない
-    if (page && kind === "draft" && how === "go" && [...shown.values()].some((d) => !d)) return;
-    asking = null;
+    if (page && kind === "draft" && how === "go" && [...shown.values()].some((d) => !d)) return false;
+    ask.open(null);
     busy = true;
     const undo: { id: string; until: number }[] = [];
     let wrong: { x: ItemSummary; error: unknown } | null = null,
@@ -806,7 +812,7 @@ export function initInbox({
     if (!undo.length) {
       if (problem) failed(problem.x.title)(problem.error);
       else if (changed) notify(title, "The draft changed. Check it again");
-      return;
+      return false;
     }
     const back = (): void => {
       void once(`undo:${kind}`, async () => {
@@ -815,6 +821,7 @@ export function initInbox({
       }).then((ok) => {
         if (!ok) return;
         said.close();
+        putBack?.();
         render();
       }, undoFailed(title));
     };
@@ -828,24 +835,26 @@ export function initInbox({
         undo: back
       }
     );
+    return !problem;
   }
-  function askAll(kind: BatchKind | null): void {
-    asking = kind;
+  // 全員に伝える欄
+  const ask = initAskAll({
+    root,
+    draw: (quiet) => {
+      renderList(false, quiet ? repaint : paint);
+      renderPage(quiet ? repaint : paint);
+    },
+    onSend: (kind, said, putBack) => settleAll(kind, inGroup(kind), said, putBack)
+  });
+  function askAll(kind: BatchKind): void {
+    ask.open(kind);
     renderList(false);
     renderPage();
-    root.querySelector<HTMLInputElement>("[data-askall]")?.focus();
-  }
-  function sendAll(): void {
-    const box = root.querySelector<HTMLInputElement>("[data-askall]"),
-      body = box?.value.trim();
-    if (!box || !asking || !body) return;
-    void settleAll(asking, inGroup(asking), { body });
+    ask.drawn(true);
   }
   // まとめて決める帯。押されたのがここなら true
   function onGroup(e: Event): boolean {
-    if (near(e, "[data-askcancel]")) askAll(null);
-    else if (near(e, "[data-asksend]")) sendAll();
-    else {
+    if (!ask.click(e)) {
       const b = near(e, "[data-group]"),
         kind = oneOf(keysOf(KINDS), near(e, "[data-kind]")?.dataset.kind),
         how = oneOf(["go", "ask", "done", "hide"], b?.dataset.group);
@@ -865,13 +874,7 @@ export function initInbox({
   });
   // まとめの画面と、全員に伝える欄のキー
   function onPageKey(e: KeyboardEvent): boolean {
-    const field = inputAt(e, "[data-askall]");
-    if (field && (e.key === "Enter" || e.key === "Escape")) {
-      e.preventDefault();
-      if (e.key === "Enter") sendAll();
-      else askAll(null);
-      return true;
-    }
+    if (ask.key(e)) return true;
     if (!page || near(e, FIELD)) return false;
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
@@ -985,7 +988,7 @@ export function initInbox({
 
   // J/K か上下の矢印で行を選び、Enter で開く
   onKeys("menu", (e) => {
-    if (e.key === "Escape" && (closePri() || closeView())) e.preventDefault();
+    if (e.key === "Escape" && (ask.closeTray() || closePri() || closeView())) e.preventDefault();
   });
   onKeys("screen", (e) => {
     if (root.hidden || onPageKey(e)) return;

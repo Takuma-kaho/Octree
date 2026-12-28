@@ -55,7 +55,7 @@ const save = (): void => {
   timer ||= window.setTimeout(flushDrafts, 300);
 };
 
-// key：reply:案件 / ask:案件 / thread:案件（スレッドの返信） / new
+// key：reply:案件 / ask:案件 / thread:案件（スレッドの返信） / batch:まとめの種類（全員に伝える） / new
 export const draftOf = (key: string): Draft => all.get(key) ?? { text: "", refs: [] };
 export function setDraft(key: string, change: Partial<Draft>): void {
   const before = draftOf(key),

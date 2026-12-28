@@ -27,7 +27,7 @@ export const KINDS: Record<BatchKind, Words> = {
     name: "Draft replies",
     count: (n) => (n === 1 ? "1 reply" : `${n} replies`),
     all: (n) => (n === 1 ? "Send 1 reply" : `Send ${n} replies`),
-    said: "Sending"
+    said: "Sending replies"
   },
   report: {
     name: "Reports",
@@ -62,12 +62,9 @@ const ICON = {
 // 人への返信に、同じ文を何人にも送らないように、まとめて返せるのはエージェントの案件だけのとき
 const canAsk = (list: ItemSummary[]): boolean => list.every((x) => !!itemSource(x).engine);
 
-const askHtml = (kind: BatchKind): string =>
-  `<div class="ibx-askall" data-kind="${kind}"><input type="text" data-askall placeholder="Tell all of them…" aria-label="Tell all of them…"><div><button type="button" data-askcancel>Cancel</button><button type="button" data-asksend>Send <kbd>↵</kbd></button></div></div>`;
 // まとめて決める帯。案件の下の帯と同じ部品。マイクと相談は1件ずつの操作なので、ここにはない
 // keys：中身を並べた画面だけ、⌘↵ で決められる
-export function barHtml(kind: BatchKind, list: ItemSummary[], asking: boolean, keys = false): string {
-  if (asking) return askHtml(kind);
+export function barHtml(kind: BatchKind, list: ItemSummary[], keys = false): string {
   return `<div class="itm-pill" data-kind="${kind}"><button type="button" class="itm-go${keys ? "" : " is-plain"}" data-group="go">${KINDS[kind].all(list.length)}${keys ? " <kbd>⌘↵</kbd>" : ""}</button>${canAsk(list) ? actBtn("reply", 'data-group="ask"') : ""}${kind === "report" ? "" : actBtn("done", 'data-group="done"')}${actBtn("hide", 'data-group="hide"')}</div>`;
 }
 
@@ -78,16 +75,17 @@ export interface GroupRow {
   index: number;
   selected: boolean;
   bars: string;
-  asking: boolean;
+  // 開いたときの、いちばん下。まとめて決める帯か、全員に伝える欄
+  foot: string;
   // 中の行。last なら、つなぐ線はここで終わる
   row: (x: ItemSummary, last: boolean) => string;
 }
-export function groupHtml({ kind, list, open, index, selected, bars, asking, row }: GroupRow): string {
+export function groupHtml({ kind, list, open, index, selected, bars, foot, row }: GroupRow): string {
   const [first] = list;
   if (!first) return "";
   const name = KINDS[kind].name,
     unread = list.some((x) => x.unread);
-  return `<li class="ibx-row is-group${open ? " is-open" : ""}${selected ? " is-sel" : ""}${unread ? " is-unread" : ""}" data-key="g-${kind}" data-i="${index}" data-kind="${kind}" style="--i:${index}"><button type="button" class="ibx-zone" data-fold="${kind}" aria-expanded="${open}" aria-label="${name}">${ICON.arrow}<span class="ibx-stack"><s></s><s></s><span class="ibx-mark">${itemSource(first).mark}</span><em>${list.length}</em></span></button><span class="ibx-name">${name}</span><span class="ibx-line"><span class="ibx-ai" translate="no">${list.map((x) => esc(x.title)).join("<i>·</i>")}</span></span><span class="ibx-end">${bars}<span class="ibx-time">${timeLabel(first.arrived_at)}</span></span></li><li class="ibx-kids${open ? " is-open" : ""}" data-key="k-${kind}"${open ? "" : " inert"}><div><ul role="list">${list.map((x, i) => row(x, i === list.length - 1)).join("")}</ul><div class="ibx-kidbar">${barHtml(kind, list, asking)}</div></div></li>`;
+  return `<li class="ibx-row is-group${open ? " is-open" : ""}${selected ? " is-sel" : ""}${unread ? " is-unread" : ""}" data-key="g-${kind}" data-i="${index}" data-kind="${kind}" style="--i:${index}"><button type="button" class="ibx-zone" data-fold="${kind}" aria-expanded="${open}" aria-label="${name}">${ICON.arrow}<span class="ibx-stack"><s></s><s></s><span class="ibx-mark">${itemSource(first).mark}</span><em>${list.length}</em></span></button><span class="ibx-name">${name}</span><span class="ibx-line"><span class="ibx-ai" translate="no">${list.map((x) => esc(x.title)).join("<i>·</i>")}</span></span><span class="ibx-end">${bars}<span class="ibx-time">${timeLabel(first.arrived_at)}</span></span></li><li class="ibx-kids${open ? " is-open" : ""}" data-key="k-${kind}"${open ? "" : " inert"}><div><ul role="list">${list.map((x, i) => row(x, i === list.length - 1)).join("")}</ul><div class="ibx-kidbar">${foot}</div></div></li>`;
 }
 
 // 中身を並べた画面。d がまだなら、題と一言だけを先に出す

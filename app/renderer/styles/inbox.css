@@ -356,10 +356,7 @@
 .is-leaving .ibx-kidbar { opacity: 0; pointer-events: none; }
 /* まとめて決める帯 */
 .itm-go.is-plain { padding: 0 14px; }
-.ibx-askall { width: 360px; padding: 12px 14px 9px; border: 1px solid var(--hair); border-radius: 16px; background: var(--popover); box-shadow: var(--pop-shadow); }
-.ibx-askall input { width: 100%; border: 0; outline: 0; background: none; color: var(--fg); font: inherit; font-size: 14.5px; }
-.ibx-askall div { display: flex; justify-content: space-between; margin-top: 12px; color: var(--muted); font-size: 13px; }
-.ibx-askall button:hover, .ibx-askall [data-asksend] { color: var(--fg); }
+.ibx-askwrap { width: min(440px, calc(100cqw - 120px)); }
 /* 中身を並べた画面 */
 .inbox.has-page > :not(.ibx-page) { display: none; }
 .ibx-page { position: relative; display: flex; flex: 1; min-height: 0; }
