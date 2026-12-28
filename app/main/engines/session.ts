@@ -11,6 +11,7 @@ import type {
 import { Effort } from "@shared/codes";
 import { OPENCODE_EFFORTS } from "./opencode";
 import { claudeOptions } from "./own-connectors";
+import { fields } from "./events";
 import type { HostOptions } from "./process";
 import type { EngineProbe, McpEntry, SessionStart } from "./types";
 
@@ -37,10 +38,10 @@ export function initialize(agent: ClientContext) {
     clientInfo: { name: "octree", version: "0.1.0" }
   });
 }
-function values(config?: SessionConfigOption) {
+export function values(config?: SessionConfigOption) {
   return config?.type === "select" ? config.options.flatMap((o) => ("options" in o ? o.options : [o])) : [];
 }
-function option(options: SessionConfigOption[], category: string) {
+export function option(options: SessionConfigOption[], category: string) {
   return options.find(
     (o) =>
       o.category === category ||
@@ -86,9 +87,12 @@ async function configure(
     start.engine === "opencode"
       ? // 許可は、起動のときに渡してある
         ["build"]
-      : start.engine === "claude_code"
-        ? ["default", "acceptEdits", "auto", "bypassPermissions"]
-        : ["read-only", "workspace-write", "agent", "agent-full-access"];
+      : start.engine === "antigravity"
+        ? // すべて任せるは、起動のときに渡してある
+          ["default", "accept-edits", "auto", "default"]
+        : start.engine === "claude_code"
+          ? ["default", "acceptEdits", "auto", "bypassPermissions"]
+          : ["read-only", "workspace-write", "agent", "agent-full-access"];
   const level = start.purpose === "ask" ? 0 : { ask: 0, edits: 1, auto: 2, full: 3 }[start.permission];
   for (const mode of modes.slice(0, level + 1).reverse()) {
     try {
@@ -140,6 +144,11 @@ export async function prepare(
     };
   if (start.instructions && capabilities?.systemPrompt)
     params.systemPrompt = { mode: "append", content: [{ type: "text", text: start.instructions }] };
+  const appended =
+    !!start.instructions &&
+    start.engine === "antigravity" &&
+    fields(fields(fields(init.agentCapabilities?._meta).antigravity).systemPrompt).append === true;
+  if (appended) params._meta = { antigravity: { systemPrompt: { append: start.instructions } } };
   let response: ResumeSessionResponse | undefined;
   let sessionId = start.session_id;
   if (sessionId) {
@@ -153,7 +162,11 @@ export async function prepare(
     sessionId = session.sessionId;
   }
   await configure(agent, sessionId, response, start);
-  return { session_id: sessionId, resumed, preamble: params.systemPrompt ? "" : start.instructions };
+  return {
+    session_id: sessionId,
+    resumed,
+    preamble: params.systemPrompt || appended ? "" : start.instructions
+  };
 }
 
 export async function inspect(agent: ClientContext, cwd: string, probe: EngineProbe) {

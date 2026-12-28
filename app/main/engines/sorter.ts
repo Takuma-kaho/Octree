@@ -6,6 +6,7 @@ import { Priority } from "@shared/codes";
 import type { Sorter, Sorted, SortRequest } from "../connectors/types";
 import { all, id, one, type Db } from "../db";
 import { getSettings } from "../db/settings";
+import { engines } from "../db/world";
 import { available } from "../ops/providers";
 import type { EngineHost } from "./types";
 
@@ -180,7 +181,18 @@ export function createSorter(db: Db, host: EngineHost, clock: () => number): Sor
       );
     }
     if (closed || !allowed()) return new Map();
-    const { engine, model: chosen } = getSettings(db).default_model;
+    const { engine: usual, model: chosen } = getSettings(db).default_model;
+    // 仕分けは、本人が頼まなくても届いたものの中身を渡す。改善に使われうる Antigravity には渡さず、ほかで仕分ける
+    const engine =
+      usual === "antigravity"
+        ? engines(db).find(
+            (e) =>
+              (e.engine === "claude_code" || e.engine === "codex") &&
+              e.enabled &&
+              ["available", "update_available"].includes(e.state)
+          )?.engine
+        : usual;
+    if (!engine) return new Map();
     const models = available(db, engine, true, clock()).models.filter((m) => !m.hidden);
     const preferred = engine === "claude_code" ? /sonnet/i : /mini/i;
     // OpenCode には、相手の会社が違うモデルが並ぶ。メールの中身を、選んでいない相手へ送らない

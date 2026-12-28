@@ -13,7 +13,12 @@ import { fakeGoogle } from "../../app/main/connectors/testing/google";
 import { createEngineHost } from "../../app/main/engines/host";
 import { openLive } from "../../app/main/live";
 
-const CHEAP = { claude_code: /haiku/i, codex: /luna|mini/i, opencode: /big-pickle/i };
+const CHEAP = {
+  claude_code: /haiku/i,
+  codex: /luna|mini/i,
+  opencode: /big-pickle/i,
+  antigravity: /hydrogen/i
+};
 const me = "me@example.com";
 const monday = new Date();
 monday.setDate(monday.getDate() + ((8 - monday.getDay()) % 7 || 7));

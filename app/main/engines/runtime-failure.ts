@@ -1,3 +1,4 @@
+import { limitsOf, ranOut } from "@shared/engines";
 import type { Option } from "@shared/model/item";
 import { engines } from "../db/world";
 import { sourceName } from "../db/search";
@@ -22,8 +23,7 @@ export function failure(ctx: Context, s: Stream, problem: Problem) {
       e.engine !== current.engine &&
       e.enabled &&
       ["available", "update_available"].includes(e.state) &&
-      e.models.some((m) => !m.hidden) &&
-      !e.usage.some((u) => u.percent >= 100 && (u.resets_at == null || u.resets_at > ctx.now))
+      e.models.some((m) => !m.hidden && !ranOut(e, m.name, ctx.now))
   );
   const actions: Action[] = [];
   const retry = () => actions.push({ label: "Try again now", recovery: { kind: "retry" } });
@@ -61,7 +61,9 @@ export function failure(ctx: Context, s: Stream, problem: Problem) {
   if (code === "usage_exhausted" || code === "rate_limited") {
     const at = Math.max(
       problem.resets_at ?? 0,
-      ...current.usage.filter((u) => u.percent >= 100).map((u) => u.resets_at ?? 0)
+      ...limitsOf(current, s.choice.model)
+        .filter((u) => u.percent >= 100)
+        .map((u) => u.resets_at ?? 0)
     );
     let line = "Try again when usage resets.";
     if (Number.isSafeInteger(at) && at > ctx.now && at <= 8640000000000000) {

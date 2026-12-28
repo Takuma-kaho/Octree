@@ -83,9 +83,11 @@ export interface EngineProbe {
   account: string | null;
   plan: string | null;
   // fast：Fast を選べるか。聞けなかったモデルにはない
-  models: { name: string; label: string; fast?: boolean }[];
+  // efforts：モデルごとに違うときだけ
+  models: { name: string; label: string; fast?: boolean; efforts?: Effort[] }[];
   efforts: Effort[];
-  usage: { window: string; percent: number; resets_at: number | null }[];
+  // group：枠が分かれているときの名前。models は、その枠を使うモデル
+  usage: { window: string; group?: string; percent: number; resets_at: number | null; models?: string[] }[];
 }
 export type ProviderAction = "sign_in_engine" | "sign_out_engine" | "update_engine";
 export interface FoundServer {

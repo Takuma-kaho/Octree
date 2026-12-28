@@ -63,10 +63,26 @@ export const EngineInfo = z.object({
   account: z.string().nullable(),
   plan: z.string().nullable(),
   default_permission: C.Permission,
-  models: z.array(z.object({ name: z.string(), label: z.string(), hidden: z.boolean(), fast: z.boolean() })),
+  models: z.array(
+    z.object({
+      name: z.string(),
+      label: z.string(),
+      hidden: z.boolean(),
+      fast: z.boolean(),
+      // なければ、エンジンの深さをどれでも選べる
+      efforts: z.array(C.Effort).optional()
+    })
+  ),
   efforts: z.array(C.Effort),
   usage: z.array(
-    z.object({ window: z.string(), percent: z.number(), resets: z.string(), resets_at: z.number().nullish() })
+    z.object({
+      window: z.string(),
+      percent: z.number(),
+      resets: z.string(),
+      resets_at: z.number().nullish(),
+      // なければ、どのモデルにも効く
+      models: z.array(z.string()).optional()
+    })
   ),
   install_command: z.string().nullable(),
   checked_at: Time.nullable()

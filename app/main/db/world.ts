@@ -1,3 +1,4 @@
+import { Effort } from "@shared/codes";
 import { z } from "zod";
 import {
   Notice,
@@ -62,7 +63,14 @@ export function engines(db: Db) {
     const hidden = z.array(z.string()).parse(json(a.hidden_models));
     // Fast を選べるかが分からないモデルは、選べることにしておく（エンジンが受けなければ、ふつうの速さで動く）
     const models = z
-      .array(z.object({ name: z.string(), label: z.string(), fast: z.boolean().default(true) }))
+      .array(
+        z.object({
+          name: z.string(),
+          label: z.string(),
+          fast: z.boolean().default(true),
+          efforts: z.array(Effort).optional()
+        })
+      )
       .parse(json(a.models));
     return EngineInfo.parse({
       ...a,

@@ -1,6 +1,7 @@
 // 手元のエンジンの状態を調べて、データベースの表に写す（外部インターフェース設計 3-1）
 import type { OctreeEvent } from "@shared/events";
 import { Engine } from "@shared/codes";
+import { effortsOf } from "@shared/engines";
 import { id, insert, run, one, transaction, update, type Db } from "../db";
 import { changeSettings, getSettings } from "../db/settings";
 import { engines, mcpLists } from "../db/world";
@@ -10,7 +11,8 @@ import type { EngineHost, EngineProbe, FoundServer, ProviderAction } from "./typ
 const INSTALL: Record<Engine, string> = {
   claude_code: "curl -fsSL https://claude.ai/install.sh | bash",
   codex: "npm install -g @openai/codex",
-  opencode: "curl -fsSL https://opencode.ai/install | bash"
+  opencode: "curl -fsSL https://opencode.ai/install | bash",
+  antigravity: "curl -fsSL https://antigravity.google/cli/install.sh | bash"
 };
 const WINDOWS: Record<string, string> = { PT5H: "Every 5 hours", P7D: "This week" };
 // 訳の表にある形にする
@@ -69,10 +71,11 @@ export function createStatus(
         ...(p.state === "available"
           ? {
               usage: p.usage.map((u) => ({
-                window: WINDOWS[u.window] ?? u.window,
+                window: (u.group ? u.group + " · " : "") + (WINDOWS[u.window] ?? u.window),
                 percent: u.percent,
                 resets_at: u.resets_at,
-                resets: resets(u.resets_at, now)
+                resets: resets(u.resets_at, now),
+                models: u.models
               }))
             }
           : {})
@@ -85,9 +88,10 @@ export function createStatus(
         first = mine?.models.find((m) => !m.hidden);
       // はじめのモデルが、手元のエンジンにない名前なら、エンジンのはじめのものにする
       const model = mine?.models.find((m) => !m.hidden && m.name === default_model.model) ?? first;
-      const effort = mine?.efforts.includes(default_model.effort)
+      const efforts = effortsOf(mine, model?.name ?? "");
+      const effort = efforts.includes(default_model.effort)
         ? default_model.effort
-        : (mine?.efforts[0] ?? default_model.effort);
+        : (efforts[0] ?? default_model.effort);
       if (
         mine &&
         model &&

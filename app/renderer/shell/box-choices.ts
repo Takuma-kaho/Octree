@@ -1,5 +1,6 @@
 // 新しいスレッドの箱で選んだもの（プロジェクト・フォルダ・優先度・任せ方・くり返し・モデル）。
 // 書きかけの文と一緒に窓に残し、開き直したら戻す（画面詳細設計 2-2）
+import { effortsOf } from "@shared/engines";
 import type { Effort, Mode, Permission, Speed } from "@shared/codes";
 import type { ModelChoice } from "@shared/model/item";
 import type { EngineInfo, Project, Repeat } from "@shared/model/world";
@@ -24,6 +25,7 @@ export interface BoxChoices {
 }
 
 const MODES = ["ask_first", "act_and_notify", "background"] as const satisfies Mode[];
+const EFFORTS = ["low", "medium", "high", "max", "xhigh"] as const satisfies Effort[];
 const SPEEDS = ["standard", "fast"] as const satisfies Speed[];
 const PERMISSIONS = ["ask", "edits", "auto", "full"] as const satisfies Permission[];
 
@@ -52,7 +54,9 @@ function readChoice(v: unknown, engines: EngineInfo[]): ModelChoice | null {
   const c = fields(v);
   const engine = engines.find((e) => e.engine === c?.engine);
   const model = engine?.models.find((m) => m.name === c?.model && !m.hidden);
-  const effort = oneOf<Effort>(engine?.efforts ?? [], text(c?.effort)),
+  const efforts = effortsOf(engine, model?.name ?? "");
+  // 深さを選べないモデルでは、残してあった値をそのまま持っておく
+  const effort = oneOf<Effort>(efforts.length ? efforts : EFFORTS, text(c?.effort)),
     speed = oneOf(SPEEDS, text(c?.speed)),
     permission = oneOf(PERMISSIONS, text(c?.permission));
   return engine?.enabled && model && effort && speed && permission

@@ -225,7 +225,7 @@ export const INDEX: [page: SettingsPage, name: string, keywords: string, pick?: 
   ["appearance", "Inbox rows", "density compact 行"],
   ["appearance", "Reduce motion", "animation 動き"],
   ["appearance", "Forest on New thread", "scenery pixel 森 ドット絵 飾り"],
-  ["providers", "Providers", "claude code codex engine version sign in エンジン"],
+  ["providers", "Providers", "claude code codex opencode antigravity gemini engine version sign in エンジン"],
   ["providers", "Usage", "limit plan 使用量"],
   ["providers", "Permissions", "ask before allow access install delete command 権限 許可 確認"],
   ["providers", "Models", "opus gpt hide モデル"],
@@ -961,7 +961,7 @@ export function initSettings({
       claude: "New threads switch to " + fallbackName("claude_code")
     }[v().fallback_model];
     const meter = ({ window: n, percent, resets }: EngineInfo["usage"][number]): string =>
-      `<div class="st-drow is-use"><div class="tx"><div class="st-use-h"><span class="st-tt">${esc(n)}</span><span class="st-ds">${percent}% used · ${esc(resets)}</span></div><div class="st-meter${percent >= 80 ? " is-hi" : ""}"><i style="width:${Math.min(100, percent)}%"></i></div></div></div>`;
+      `<div class="st-drow is-use"><div class="tx"><div class="st-use-h"><span class="st-tt">${esc(n)}</span><span class="st-ds">${percent}% used${resets ? " · " + esc(resets) : percent ? "" : " · Not used yet"}</span></div><div class="st-meter${percent >= 80 ? " is-hi" : ""}"><i style="width:${Math.min(100, percent)}%"></i></div></div></div>`;
     const update =
       busy === g.id
         ? think("Updating")
@@ -979,7 +979,7 @@ export function initSettings({
         ? `<div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-tt">Signed out</div><div class="st-ds">New threads can’t use it until you sign in.</div></div><div class="ctl">${busy === "in-" + g.id ? think("Waiting for your browser") : `<button type="button" class="st-btn is-sm is-pri" data-st-engin="${id}">Sign in</button>`}</div></div></div>`
         : `<div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-ds">Signed in as ${account} · ${plan}</div>${behind(g) ? `<div class="st-ds" style="color:color-mix(in srgb,var(--accent) 85%,var(--fg))">v${esc(g.latest_version ?? "")} is available</div>` : ""}</div><div class="ctl">${update}</div></div></div>
         <div class="st-dsec"><h3>Usage <small>· ${plan}</small></h3>${g.usage.map(meter).join("")}<div class="st-drow"><div class="tx"><div class="st-ds">When it runs out: ${esc(fb)}</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-page="threads">Fallback${IC.fwd}</button></div></div></div>
-        <div class="st-dsec"><h3>Account</h3><div class="st-drow"><div class="tx"><div class="st-tt">${account}</div><div class="st-ds">Uses the plan you already pay for. To use another account, sign out and sign in again.</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-engout="${id}">Sign out</button></div></div></div>`;
+        <div class="st-dsec"><h3>Account</h3><div class="st-drow"><div class="tx"><div class="st-tt">${account}</div><div class="st-ds">Uses the plan you already pay for. To use another account, sign out and sign in again.</div>${g.engine === "antigravity" ? '<div class="st-ds" style="margin-top:6px">What you ask may be used to improve Google products. You can turn this off in Antigravity settings.</div>' : ""}</div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-engout="${id}">Sign out</button></div></div></div>`;
     return `${backBtn("Providers")}<div class="st-dh">${pav(g)}<b>${engName(g)}</b><span class="grow"></span><span class="st-mono" style="color:var(--muted)">v${esc(g.version ?? "")}</span></div>
         ${own || status}
         <div class="st-dsec"><h3>Permissions</h3><div class="st-drow is-inline"><div class="tx"><div class="st-tt">New threads</div></div><div class="ctl">${dd(

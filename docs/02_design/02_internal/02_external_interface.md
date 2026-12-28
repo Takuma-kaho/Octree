@@ -45,6 +45,8 @@
 | Codex | 同じく `codex`。`codex --version` | 同上 |
 | OpenCode | 同じく `opencode`（`~/.opencode/bin` も見る）。自分で ACP を話すので、部品を挟まず `opencode acp` を動かす | 空の会話（`OPENCODE_DB=:memory:` で、履歴に残さない）でモデルを調べる。アカウントと使用量は返ってこない。モデルが1つもなければ、サインアウト中とみなす |
 
+| Antigravity | `agy` を探す。自分で ACP を話すので、`agy acp` を動かす | 空の会話でモデルと契約を調べ、終わったらその会話だけを `agy conversations clean` で消す（調べるたびに履歴に残るため）。アカウントは `agy login --status`、使用量は `agy usage --json`。最新の版は ACP の公開の一覧（`registry.json`）で見る |
+
 - つなぐ部品は `@agentclientprotocol/claude-agent-acp` と `@agentclientprotocol/codex-acp`。部品に付いてくるエンジンは使わず、見つけた手元のものを `CLAUDE_CODE_EXECUTABLE`・`CODEX_PATH` で渡す（ユーザーが入れて、ログインしたものをそのまま動かす）
 
 **OpenCode の許可**：何も渡さないと、確認なしで全部を実行する。`OPENCODE_CONFIG_CONTENT` で、4段階に合わせた決まりを起動のときに渡す（`engines/opencode.ts`）。
@@ -55,6 +57,16 @@
 - 考える深さはモデルごとに違う。低・中・高を出し、そのモデルにないものはモデルのはじめの深さで動く
 - サインインは相手を選ぶ画面がターミナルに出るので、`opencode auth login` を案内する
 - 仕分けには、ユーザーが選んでいるモデルだけを使う（ほかの会社のモデルへメールの中身を送らない）
+
+**Antigravity の違い**（`engines/antigravity.ts`）
+
+- コマンド・MCP の道具・作業リストの形がほかと違うので、受け取ったところで同じ形に直す
+- 「すべて任せる」は会話の途中では選べない。起動のときに `--dangerously-skip-permissions` を付ける
+- 許可の選択肢は「今回だけ」と「許可しない」だけのことが多い。そのまま見せる
+- 考える深さは、モデルごとに選べるものだけを出す。選べないモデルもある
+- 使用量の枠は、Gemini と、ほかの会社のモデル（Claude・GPT）で分かれている。使い切ったかどうかは、選んでいるモデルの枠だけで見る。使い切りを決まった番号で知らせないので、何も返らずに止まったときは使用量を聞いて見分ける
+- 勝手に更新させない（`AGY_CLI_DISABLE_AUTO_UPDATE`）。更新は、本人が「今すぐ更新」を押したときだけ
+- 頼んだ内容は、本人が設定で切らないかぎり、Google の改善に使われうる。設定の画面にそう出す。**届いたものの自動の仕分けには使わない**。新しいスレッドのモデルが Antigravity のときは、使える Claude Code か Codex で仕分け、どちらもなければ仕分けない
 
 ### 3-2. 作業の始め方
 
@@ -68,12 +80,12 @@
 
 #### 3-2-1. 許可の渡し方
 
-| 許可 | Claude Code | Codex | OpenCode（自動で許すもの） |
-|---|---|---|---|
-| 先に聞く | `default` | `read-only` | 読む・探す |
-| 編集は任せる | `acceptEdits` | `workspace-write` | ＋ フォルダの中の編集 |
-| 自動 | `auto` | `agent` | ＋ コマンド、ネットワーク |
-| すべて任せる | `bypassPermissions` | `agent-full-access` | すべて |
+| 許可 | Claude Code | Codex | OpenCode（自動で許すもの） | Antigravity |
+|---|---|---|---|---|
+| 先に聞く | `default` | `read-only` | 読む・探す | `default` |
+| 編集は任せる | `acceptEdits` | `workspace-write` | ＋ フォルダの中の編集 | `accept-edits` |
+| 自動 | `auto` | `agent` | ＋ コマンド、ネットワーク | `auto` |
+| すべて任せる | `bypassPermissions` | `agent-full-access` | すべて | 起動の引数 |
 
 - 選べない許可は厳しい側に寄せる。相談ではいちばん厳しい設定にし、確認はすべて断る
 - 「この作業のあいだ許可」は接続中の作業ごとに覚え、エンジンには「今回だけ」と答える。作業内のファイル変更、同じサーバーの同じ道具、同じコマンドが対象。ブラウザは同じサーバーの道具で共有し、別のサイトを開くときは聞き直す。コマンドの書き出しが示されたときは語の切れ目まで比べ、複合コマンドは完全一致に限る

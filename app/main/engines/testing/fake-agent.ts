@@ -175,6 +175,10 @@ for await (const line of createInterface({ input: process.stdin })) {
         end();
         break;
       }
+      if (action === "silent") {
+        end();
+        break;
+      }
       if (action === "crash") {
         startChild();
         process.exit(1);

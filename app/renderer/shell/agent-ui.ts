@@ -6,6 +6,7 @@
 // - 入力欄のマイク・送るボタン
 // 画面ごとに別の動きは作らず、ここの部品を使う
 
+import { effortsOf } from "@shared/engines";
 import type { Effort, Engine, Permission, Speed } from "@shared/codes";
 import type { ModelChoice } from "@shared/model/item";
 import type { Settings } from "@shared/model/settings";
@@ -248,7 +249,15 @@ export function createModelPicker(): ModelPicker {
           .join("")}
       </nav>
       <section class="ml"><label class="ms">${IC.search}<input type="search" placeholder="Search models…" value="${esc(m.mQuery)}" data-ak-mq></label><div class="mr" role="listbox">${m.rows()}</div></section>
-      <section class="rs"><div class="rh">Reasoning<span>${esc(modelLabel(m.engine, m.model))}</span></div><div class="rr">${(store.engine(m.engine)?.efforts ?? []).map((e) => `<button type="button" class="ak-rrow" data-ak-effort="${e}">${EFFORT_NAME[e]}${e === DEFAULT_EFFORT ? '<span class="d">Default</span>' : ""}${m.effort === e ? '<span class="chk">✓</span>' : ""}</button>`).join("")}</div></section>
+      <section class="rs"><div class="rh">Reasoning<span>${esc(modelLabel(m.engine, m.model))}</span></div><div class="rr">${effortsOf(
+        store.engine(m.engine),
+        m.model
+      )
+        .map(
+          (e) =>
+            `<button type="button" class="ak-rrow" data-ak-effort="${e}">${EFFORT_NAME[e]}${e === DEFAULT_EFFORT ? '<span class="d">Default</span>' : ""}${m.effort === e ? '<span class="chk">✓</span>' : ""}</button>`
+        )
+        .join("")}</div></section>
       <div class="bar">
         ${m.canFast ? `<div class="ak-seg" data-seg="ak-speed"><button type="button" class="${m.fast ? "" : "is-on"}" data-ak-speed="standard">Standard</button><button type="button" class="${m.fast ? "is-on" : ""}" data-ak-speed="fast">${IC.bolt}Fast</button></div>` : ""}
         <div class="perm">
@@ -265,7 +274,7 @@ export function createModelPicker(): ModelPicker {
       const model = store.data.live
         ? (e?.models.find((v) => v.name === m.model)?.label ?? engineName(m.engine))
         : m.model;
-      const effort = e?.efforts.includes(m.effort) ? EFFORT_NAME[m.effort] : "";
+      const effort = effortsOf(e, m.model).includes(m.effort) ? EFFORT_NAME[m.effort] : "";
       return `<button type="button" class="ak-trig${open ? " is-on" : ""}" data-ak-model aria-expanded="${open}" aria-label="${esc(`${engineName(m.engine)} · ${model}${effort ? " · " + effort : ""}${m.speed === "fast" ? " · Fast" : ""}`)}">${av(m.engine)}${m.speed === "fast" ? IC.bolt : ""}<span class="nm" data-full>${esc(model)}</span><span class="ef">${effort}</span>${IC.chev}</button>`;
     },
 
@@ -277,7 +286,7 @@ export function createModelPicker(): ModelPicker {
       m.permOpen = m.permShown = false;
     },
     pick: (engine, name) => {
-      const efforts = store.engine(engine)?.efforts ?? [];
+      const efforts = effortsOf(store.engine(engine), name);
       if (!efforts.includes(m.effort))
         m.effort = efforts.includes(DEFAULT_EFFORT) ? DEFAULT_EFFORT : (efforts[0] ?? DEFAULT_EFFORT);
       m.engine = m.tab = engine;
@@ -305,7 +314,7 @@ export function createModelPicker(): ModelPicker {
       }
       const ef = t.closest<HTMLElement>("[data-ak-effort]");
       if (ef) {
-        m.effort = oneOf(store.engine(m.engine)?.efforts ?? [], ef.dataset.akEffort) ?? m.effort;
+        m.effort = oneOf(effortsOf(store.engine(m.engine), m.model), ef.dataset.akEffort) ?? m.effort;
         return true;
       }
       const sp = t.closest<HTMLElement>("[data-ak-speed]");

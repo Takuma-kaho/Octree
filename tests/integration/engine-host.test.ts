@@ -299,3 +299,22 @@ it("仕分けでは読み取りの道具も渡さない", async () => {
     text: JSON.stringify({ claudeCode: { options: { tools: [], strictMcpConfig: true } } })
   });
 });
+
+it("Antigravity は許可を会話のモードで渡し、何も返さずに終わったら失敗にする", async () => {
+  await host.open({ ...start, engine: "antigravity", permission: "ask", instructions: "" });
+  await prompt("stream");
+  await until("ended");
+  expect(JSON.parse((events[0] as { text: string }).text)).toMatchObject({ mode: "default", model: "large" });
+  await prompt("silent");
+  await until("ended", 2);
+  expect(events.at(-1)).toEqual({ type: "ended", reason: "failed", error: "agent_unavailable" });
+  await prompt("git status");
+  await until("permission");
+  await answer();
+  await until("ended", 3);
+  await host.close("run");
+  await host.open({ ...start, engine: "antigravity", purpose: "ask", permission: "full" });
+  await prompt("git status");
+  await until("ended", 4);
+  expect(events.at(-2)).toMatchObject({ text: "deny" });
+});

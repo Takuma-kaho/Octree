@@ -147,3 +147,17 @@ it("何についての文かを渡し、確かめていないことを書かせ�
   };
   expect(untrusted_text[0]!.messages[0]!.about).toHaveLength(2000);
 });
+it("いつものモデルが Antigravity でも、届いたものは渡さない。ほかで仕分け、なければ仕分けない", async () => {
+  const { sorter, open, db } = fixture(JSON.stringify([row]));
+  run(db, "UPDATE agents SET engine='antigravity',state='available' WHERE engine='antigravity'");
+  run(
+    db,
+    `INSERT INTO settings(key,value,updated_at) VALUES ('default_model','{"engine":"antigravity","model":"gemini-4-neon","effort":"low","speed":"standard"}',1)
+     ON CONFLICT(key) DO UPDATE SET value=excluded.value`
+  );
+  expect((await sorter.sort([request])).size).toBe(1);
+  expect(open.mock.calls[0]![0]).toMatchObject({ engine: "claude_code" });
+  run(db, "UPDATE agents SET enabled=0 WHERE engine IN ('claude_code','codex')");
+  expect((await sorter.sort([request])).size).toBe(0);
+  expect(open).toHaveBeenCalledTimes(1);
+});

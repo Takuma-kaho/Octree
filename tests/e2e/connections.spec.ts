@@ -199,3 +199,63 @@ test("プロバイダーを追加から、まだのものの入れ方が開き�
   await expect(page.locator(".st-dlg .st-tile:disabled")).toHaveCount(3);
   expect(problems).toEqual([]);
 });
+
+test("Antigravity は、使用量が枠ごとに分かれ、考える深さは選んだモデルのものだけ出る", async ({
+  page,
+  dataDir,
+  problems
+}) => {
+  await enterInbox(page);
+  const gemini = ["gemini-4-neon", "gemini-pro-orchestrator"];
+  const meter = (window: string, percent: number, resets: string, models: string[]) => ({
+    window,
+    percent,
+    resets,
+    models
+  });
+  const models = [
+    { name: "gemini-4-neon", label: "Gemini Neon", fast: false, efforts: ["low", "medium", "high", "xhigh"] },
+    { name: "gemini-pro-orchestrator", label: "Orchestrator (Carbon)", fast: false, efforts: [] },
+    { name: "claude-opus-5-5", label: "Claude Opus 5.5", fast: false, efforts: ["low", "medium", "high"] }
+  ];
+  const usage = [
+    meter("Gemini · Every 5 hours", 22, "Resets at 18:05", gemini),
+    meter("Gemini · This week", 100, "Resets 1/4 12:55", gemini),
+    meter("Claude, GPT · Every 5 hours", 0, "", ["claude-opus-5-5"]),
+    meter("Claude, GPT · This week", 8, "Resets 1/4 12:55", ["claude-opus-5-5"])
+  ];
+  edit(
+    dataDir,
+    `UPDATE agents SET state='available',version='1.6.4',latest_version='1.6.4',checked_at=1,enabled=1,account='a@example.test',
+      plan_label='Google AI Pro',efforts='["low","medium","high","xhigh"]',models='${JSON.stringify(models)}',
+      usage='${JSON.stringify(usage)}' WHERE engine='antigravity'`
+  );
+  await page.reload();
+  await openSettings(page, "providers");
+  await page.locator(".st-md-list [data-st-prov]", { hasText: "Antigravity" }).click();
+  const detail = page.locator(".st-md-detail");
+  await expect(detail.locator(".st-use-h .st-tt")).toHaveText([
+    "Gemini · 5時間ごと",
+    "Gemini · 今週",
+    "Claude・GPT · 5時間ごと",
+    "Claude・GPT · 今週"
+  ]);
+  await expect(detail.locator(".st-use-h .st-ds").nth(2)).toHaveText("0% 使用 · まだ使っていません");
+  await expect(detail).toContainText("頼んだ内容は、Google の改善に使われることがあります。");
+  await closeSettings(page);
+  await page.locator("#newThreadTop").click();
+  await page.locator("#newThreadView [data-ak-model]").click();
+  await page.locator('.ak-pop [data-ak-tab="antigravity"]').click();
+  const efforts = page.locator(".ak-pop [data-ak-effort]");
+  await page.locator('[data-ak-pick="antigravity|gemini-4-neon"]').click();
+  await expect(efforts).toHaveCount(4);
+  await page.locator('[data-ak-effort="xhigh"]').click();
+  // 選べない深さのモデルに替えると、選べるものに戻る
+  await page.locator('[data-ak-pick="antigravity|claude-opus-5-5"]').click();
+  await expect(efforts).toHaveCount(3);
+  await expect(page.locator(".ak-pop .ak-rrow", { has: page.locator(".chk") })).toContainText("中");
+  await page.locator('[data-ak-pick="antigravity|gemini-pro-orchestrator"]').click();
+  await expect(efforts).toHaveCount(0);
+  await expect(page.locator(".ak-pop [data-ak-speed]")).toHaveCount(0);
+  expect(problems).toEqual([]);
+});

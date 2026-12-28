@@ -14,7 +14,7 @@ export function providerCli(options: HostOptions, signal: AbortSignal) {
     try {
       const result = await execute(cli.executable, args, {
         cwd: tmpdir(),
-        env: cli.env,
+        env: args[0] === "update" ? { ...cli.env, AGY_CLI_DISABLE_AUTO_UPDATE: undefined } : cli.env,
         timeout,
         signal,
         killSignal: "SIGKILL"
@@ -41,17 +41,26 @@ export function providerCli(options: HostOptions, signal: AbortSignal) {
     },
     async latest(engine: Engine) {
       if (options.adapter) return null;
+      const npm = engine !== "antigravity";
       const pkg = {
         claude_code: "@anthropic-ai%2fclaude-code",
         codex: "@openai%2fcodex",
-        opencode: "opencode-ai"
+        opencode: "opencode-ai",
+        antigravity: "antigravity-acp"
       }[engine];
-      const response = await fetch("https://registry.npmjs.org/" + pkg + "/latest", {
-        redirect: "error",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(8000)])
-      });
+      // Antigravity は npm にない。ACP の公開の一覧に、いまの版が載っている
+      const response = await fetch(
+        npm
+          ? "https://registry.npmjs.org/" + pkg + "/latest"
+          : "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json",
+        { redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) }
+      );
       if (!response.ok) return null;
-      const version = fields(await response.json()).version;
+      const found: unknown = await response.json();
+      const { agents } = fields(found);
+      const { version } = npm
+        ? fields(found)
+        : ((Array.isArray(agents) ? agents : []).map(fields).find((a) => a.id === pkg) ?? {});
       return typeof version === "string" && /^\d+\.\d+\.\d+$/.test(version) ? version : null;
     },
     async discover(engine: Engine) {
@@ -97,6 +106,11 @@ export function discovered(engine: Engine, output: string) {
       if (url) add(name, url);
       else if (typeof command === "string" && Array.isArray(args) && args.every((v) => typeof v === "string"))
         add(name, [command, ...args].join(" "));
+    }
+  } else if (engine === "antigravity") {
+    for (const line of output.split(/\r?\n/)) {
+      const m = /^(\S+) +\S+ +(?:enabled|disabled) +(.+)$/.exec(line.trim());
+      if (m) add(m[1], m[2]);
     }
   } else
     for (const line of output.split(/\r?\n/)) {
