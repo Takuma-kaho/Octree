@@ -6,6 +6,7 @@ import type { Project } from "@shared/model/world";
 import type { OpInput, OpOutput } from "@shared/ops";
 import { APPS, SOURCES } from "../data/labels";
 import { once, store } from "../store";
+import { ACT } from "../shell/item-acts";
 import { itemSource, sourceMark } from "../shell/item-source";
 import { prefs, resumeTime, timeLabel } from "../shell/prefs";
 import { captureSegs, playSegs } from "../shell/seg";
@@ -52,16 +53,14 @@ const SORTS: { decide: [SortKey, string][]; other: [Settings["sort_others"], str
   ]
 };
 const GROUPS: [GroupKey, string][] = [
-  ["similar", "Similar"],
   ["none", "None"],
+  ["similar", "Similar"],
   ["project", "Project"],
   ["source", "Source"]
 ];
 
 const ICON = {
   priority: '<svg viewBox="0 0 16 16"><path d="M4 13V3M4 3h7l-1.5 2.5L11 8H4"/></svg>',
-  done: '<svg viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5"/></svg>',
-  hide: '<svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z"/><circle cx="8" cy="8" r="1.8"/><path d="M3 13 13 3"/></svg>',
   eye: '<svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z"/><circle cx="8" cy="8" r="1.8"/></svg>',
   back: '<svg class="ak-ic" viewBox="0 0 16 16"><path d="M5.5 4 3 6.5 5.5 9M3 6.5h6a3.5 3.5 0 0 1 0 7H7"/></svg>',
   close: '<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
@@ -390,8 +389,8 @@ export function initInbox({
           tab === "decide"
             ? `<span class="ibx-hover">
                 <button type="button" class="ibx-hb${priFor === x.id ? " is-on" : ""}" aria-label="Change priority" aria-haspopup="menu" data-act="pri">${ICON.priority}</button>
-                <button type="button" class="ibx-hb" aria-label="Mark done" data-act="done">${ICON.done}</button>
-                <button type="button" class="ibx-hb" aria-label="Hide" data-act="hide">${ICON.hide}</button>
+                <button type="button" class="ibx-hb" aria-label="Mark done" data-act="done">${ACT.done}</button>
+                <button type="button" class="ibx-hb" aria-label="Hide" data-act="hide">${ACT.hide}</button>
               </span>`
             : canHalt(x)
               ? `<span class="ibx-hover">${haltBtn(x.work_state === "stopped", "ibx-hb", 'data-act="halt"')}</span>`

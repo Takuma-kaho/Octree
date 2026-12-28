@@ -4,6 +4,7 @@
 import type { BatchKind } from "@shared/codes";
 import type { ItemDetail, ItemSummary } from "@shared/model/item";
 import { esc } from "../shell/dom";
+import { actBtn } from "../shell/item-acts";
 import { itemSource } from "../shell/item-source";
 import { timeLabel } from "../shell/prefs";
 import { ago, answerHtml } from "./item-view";
@@ -55,10 +56,6 @@ export function blocksOf(items: ItemSummary[], last: boolean): Block[] {
 
 const ICON = {
   arrow: '<svg class="cv" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></svg>',
-  reply:
-    '<svg viewBox="0 0 16 16"><path d="M13.5 7.8c0 2.8-2.5 5-5.5 5-.9 0-1.8-.2-2.5-.5l-3 1.2 1-2.6c-.6-.9-1-2-1-3.1 0-2.8 2.5-5 5.5-5s5.5 2.2 5.5 5Z"/></svg>',
-  done: '<svg viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5"/></svg>',
-  hide: '<svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z"/><circle cx="8" cy="8" r="1.8"/><path d="M3 13 13 3"/></svg>',
   open: '<svg viewBox="0 0 16 16"><path d="M5.5 3.5h7v7M12.5 3.5 4 12"/></svg>'
 };
 
@@ -67,14 +64,11 @@ const canAsk = (list: ItemSummary[]): boolean => list.every((x) => !!itemSource(
 
 const askHtml = (kind: BatchKind): string =>
   `<div class="ibx-askall" data-kind="${kind}"><input type="text" data-askall placeholder="Tell all of them…" aria-label="Tell all of them…"><div><button type="button" data-askcancel>Cancel</button><button type="button" data-asksend>Send <kbd>↵</kbd></button></div></div>`;
-// まとめて決める帯。big：中身を並べた画面の下に出す形（印だけ）
-export function barHtml(kind: BatchKind, list: ItemSummary[], asking: boolean, big = false): string {
+// まとめて決める帯。案件の下の帯と同じ部品。マイクと相談は1件ずつの操作なので、ここにはない
+// keys：中身を並べた画面だけ、⌘↵ で決められる
+export function barHtml(kind: BatchKind, list: ItemSummary[], asking: boolean, keys = false): string {
   if (asking) return askHtml(kind);
-  const side = (act: string, name: string, icon: string): string =>
-    big
-      ? `<button type="button" class="itm-ib" data-group="${act}" aria-label="${name}" data-tip="${name}">${icon}</button>`
-      : `<button type="button" class="ibx-gb" data-group="${act}">${icon}<span>${name}</span></button>`;
-  return `<div class="itm-pill ibx-pill" data-kind="${kind}"><button type="button" class="itm-go${big ? "" : " is-plain"}" data-group="go">${KINDS[kind].all(list.length)}${big ? " <kbd>⌘↵</kbd>" : ""}</button>${canAsk(list) ? side("ask", "Reply", ICON.reply) : ""}${kind === "report" ? "" : side("done", "Done", ICON.done)}${side("hide", "Hide", ICON.hide)}</div>`;
+  return `<div class="itm-pill" data-kind="${kind}"><button type="button" class="itm-go${keys ? "" : " is-plain"}" data-group="go">${KINDS[kind].all(list.length)}${keys ? " <kbd>⌘↵</kbd>" : ""}</button>${canAsk(list) ? actBtn("reply", 'data-group="ask"') : ""}${kind === "report" ? "" : actBtn("done", 'data-group="done"')}${actBtn("hide", 'data-group="hide"')}</div>`;
 }
 
 export interface GroupRow {
@@ -119,8 +113,10 @@ export function pageHtml(
             : "Send"
           : kind === "report"
             ? "Mark done"
-            : esc(option?.label ?? "Merge it");
-      return `<article class="ibx-card" data-key="${esc(x.id)}" data-id="${esc(x.id)}">${head}${body}<div class="itm-pill ibx-pill"><button type="button" class="itm-go is-plain" data-card="go"${d ? "" : " disabled"}>${go}</button><button type="button" class="itm-ib" data-card="open" aria-label="Reply" data-tip="Reply">${ICON.reply}</button>${kind === "report" ? "" : `<button type="button" class="itm-ib" data-card="done" aria-label="Mark done" data-tip="Done">${ICON.done}</button>`}<button type="button" class="itm-ib" data-card="hide" aria-label="Hide" data-tip="Hide">${ICON.hide}</button></div></article>`;
+            : option && option.label === option.result_text
+              ? `<span translate="no">${esc(option.label)}</span>`
+              : esc(option?.label ?? "Merge it");
+      return `<article class="ibx-card" data-key="${esc(x.id)}" data-id="${esc(x.id)}">${head}${body}<div class="itm-pill"><button type="button" class="itm-go is-plain" data-card="go"${d ? "" : " disabled"}>${go}</button>${actBtn("reply", 'data-card="open"')}${kind === "report" ? "" : actBtn("done", 'data-card="done"')}${actBtn("hide", 'data-card="hide"')}</div></article>`;
     })
     .join("")}</div>`;
 }

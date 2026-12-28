@@ -199,10 +199,10 @@ export function detail(db: Db, row: Row) {
     todo: plan?.steps.map((s) => ({ text: s.name, done: s.estimate !== "" })) ?? [],
     picks: all(
       db,
-      `SELECT o.label,d.at FROM decisions d JOIN options o ON o.id=d.option_id
+      `SELECT o.label,o.label=o.result_text own,d.at FROM decisions d JOIN options o ON o.id=d.option_id
        WHERE d.item_id=? AND d.undone_at IS NULL AND d.reply_text IS NULL ORDER BY d.rowid`,
       key
-    ),
+    ).map((p) => ({ ...p, own: !!p.own })),
     proposal: proposal(db, key),
     request: request ? { ...request, answers: json(request.engine_options) } : null,
     draft: draft ?? null,

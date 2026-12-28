@@ -299,24 +299,32 @@ export function triggerHtml(trigger: ItemDetail["trigger"]): string {
 function triggerFor(m: Message, d: ItemDetail): string {
   return d.trigger && m === d.messages.find((x) => x.author_kind === "user") ? triggerHtml(d.trigger) : "";
 }
+type Step = { m: Message; at: number } | { pick: ItemDetail["picks"][number]; at: number };
+// 前のやり取りを、選んだボタンも入れて、時刻の順に並べる
+function stepsOf(d: ItemDetail): Step[] {
+  const [now] = current(d);
+  const steps: Step[] = earlier(d).map((m) => ({ m, at: m.at }));
+  for (const pick of d.picks) {
+    if (now && pick.at > now.at) continue;
+    const i = steps.findIndex((s) => s.at > pick.at);
+    steps.splice(i < 0 ? steps.length : i, 0, { pick, at: pick.at });
+  }
+  return steps;
+}
+const isMine = (s: Step): boolean => "pick" in s || s.m.author_kind === "user";
 // 前のやり取り：自分の入力（と、選んだボタン）ごとに分ける。答えがいまの回にある最後の入力は、入力だけになる
 export function past(d: ItemDetail): Exchange[] {
-  const [now] = current(d);
-  type Step = { m: Message; at: number } | { pick: string; at: number };
-  const steps: Step[] = earlier(d).map((m) => ({ m, at: m.at }));
-  for (const { label, at } of d.picks) {
-    if (now && at > now.at) continue;
-    const i = steps.findIndex((s) => s.at > at);
-    steps.splice(i < 0 ? steps.length : i, 0, { pick: label, at });
-  }
+  const [now] = current(d),
+    steps = stepsOf(d);
   const list: Exchange[] = [];
   for (const s of steps) {
     if ("pick" in s) {
+      const { label, own } = s.pick;
       list.push({
-        said: { text: s.pick, at: s.at, own: false },
+        said: { text: label, at: s.at, own },
         at: s.at,
         engine: undefined,
-        html: bubbleHtml(clockLabel(s.at), `<p>${esc(s.pick)}</p>`)
+        html: bubbleHtml(clockLabel(s.at), `<p${own ? ' translate="no"' : ""}>${esc(label)}</p>`)
       });
       continue;
     }
@@ -346,18 +354,15 @@ export function past(d: ItemDetail): Exchange[] {
   if (end) end.engine ??= now?.engine ?? undefined;
   return list;
 }
-export const pastCount = (d: ItemDetail): number => {
-  const [now] = current(d);
-  return earlier(d).length + d.picks.filter((p) => !now || p.at <= now.at).length;
-};
-// 話している人とエンジンの印（自分・最近のエンジンの順）
-export function pastMarks(d: ItemDetail): string[] {
-  const list = earlier(d),
+// 前のやり取りの数と、話している人とエンジンの印（自分・最近のエンジンの順）
+// 最新の答えのもとになった入力は、いまの1往復のものなので、数えない。それしかなければ 0
+export function pastSummary(d: ItemDetail): { count: number; marks: string[] } {
+  const steps = stepsOf(d),
+    list = steps.slice(0, steps.findLastIndex((s) => !isMine(s)) + 1),
     marks = new Set<string>();
-  if (d.picks.length || list.some((m) => m.author_kind === "user"))
-    marks.add('<span class="itm-hme"></span>');
-  for (const m of list) if (m.author_kind !== "user") marks.add(markOf(m, d.item));
-  return [...marks].slice(0, 4);
+  if (list.some(isMine)) marks.add('<span class="itm-hme"></span>');
+  for (const s of list) if ("m" in s && !isMine(s)) marks.add(markOf(s.m, d.item));
+  return { count: list.length, marks: [...marks].slice(0, 4) };
 }
 const markOf = (m: Message, x: ItemSummary): string =>
   !x.app && m.author_kind === "person"

@@ -269,8 +269,8 @@ export const ItemDetail = z.object({
   artifacts: z.array(Artifact),
   // エンジンが立てた計画の、いちばん新しいもの
   todo: z.array(z.object({ text: z.string(), done: z.boolean() })).default([]),
-  // 本人が選んだ選択肢。文は残らないので、やり取りをさかのぼるときに使う
-  picks: z.array(z.object({ label: z.string(), at: Time })).default([]),
+  // 本人が選んだ選択肢。文は残らないので、やり取りをさかのぼるときに使う。own は、エージェントが書いた名前（訳さない）
+  picks: z.array(z.object({ label: z.string(), own: z.boolean(), at: Time })).default([]),
   proposal: Proposal.nullable(),
   request: EngineRequest.nullable(),
   draft: Draft.nullable(),

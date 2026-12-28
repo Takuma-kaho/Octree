@@ -109,6 +109,8 @@ test("過去はボタン1つで全部開き、目次から探せる。読んで�
   await expect(page.locator("#item .is-clamp")).toHaveCount(0);
   await expect(page.locator("#item .pst-side h6")).toHaveText(["判断待ち", "進行中", "完了"]);
   await expect(page.locator("#item .pst-head")).toContainText("6件中 3件 完了");
+  // 最新の答えのもとになった入力は、前のやり取りに数えない
+  await expect(page.locator("#item .pst-btn")).toContainText("前のやり取り 12件");
   await shot(page, "item");
 
   await page.locator("#item [data-pst-open]").click();
@@ -162,10 +164,40 @@ test("似た案件を束ねて、まとめて決めて、取り消せる", async
   await expect(merge.locator("em")).toHaveText("3");
   await expect(kids.first()).not.toBeInViewport();
   await shot(page, "list");
+  // 乗せたときの印は、優先度と時刻と同じ縦の列に並び、題の幅は変わらない
+  const one = page.locator('.ibx-row[data-id="itm_D02"]'),
+    edges = (sel: string): Promise<{ left: number; right: number }> =>
+      one.locator(sel).evaluate((el) => {
+        const { left, right } = el.getBoundingClientRect();
+        return { left, right };
+      });
+  const [bars, time, line] = [await edges(".pri-bars"), await edges(".ibx-time"), await edges(".ibx-line")];
+  await one.hover();
+  const [flag, eye] = [await edges('[data-act="pri"] svg'), await edges('[data-act="hide"] svg')];
+  expect(Math.abs((flag.left + flag.right) / 2 - (bars.left + bars.right) / 2)).toBeLessThan(1);
+  expect(Math.abs(eye.right - time.right)).toBeLessThan(1);
+  expect(await edges(".ibx-line")).toEqual(line);
+  await shot(page, "hover");
+  await page.locator("#viewOptions").click();
+  await expect(page.locator("[data-vgroup]")).toHaveText(["なし", "似たもの", "プロジェクト", "来たところ"]);
+  await shot(page, "menu");
+  await page.keyboard.press("Escape");
   await merge.locator("[data-fold]").click();
   await expect(kids.first()).toBeInViewport();
   await merge.locator("[data-fold]").hover();
   await shot(page, "open");
+  // 1往復だけの案件には、前のやり取りのボタンを出さない
+  edit(
+    dataDir,
+    `UPDATE messages SET seq=seq+100 WHERE item_id='itm_D12';
+     UPDATE items SET current_from_seq=current_from_seq+100 WHERE id='itm_D12';
+     INSERT INTO messages(id,item_id,seq,author_kind,kind,body,comments,attachments,trust,failed,at)
+     VALUES ('one','itm_D12',1,'user','message','作り方を考えて','[]','[]','user',0,1)`
+  );
+  await row(page, "itm_D12").click();
+  await expect(page.locator("#item .itm-turn").first()).toBeVisible();
+  await expect(page.locator("#item [data-pst-open]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   // 開閉は残る。キーでも閉じられる
   await page.reload();
   await expect(kids.first()).toBeInViewport();

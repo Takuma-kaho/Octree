@@ -292,6 +292,7 @@ export const INBOX_GROUP: ParityGroup = {
       run: async (page) => {
         await page.locator(either("data-vsort", "new", "newest")).click();
         await page.keyboard.press("Escape");
+        await page.mouse.move(640, 798); // メニューの幅が違うので、閉じたあとに乗る場所も違う
       }
     },
     {
@@ -300,6 +301,7 @@ export const INBOX_GROUP: ParityGroup = {
         await page.locator("#viewOptions").click();
         await page.locator(either("data-vsort", "old", "oldest")).click();
         await page.keyboard.press("Escape");
+        await page.mouse.move(640, 798); // メニューの幅が違うので、閉じたあとに乗る場所も違う
       }
     },
     {
@@ -310,6 +312,7 @@ export const INBOX_GROUP: ParityGroup = {
         await page.locator('[data-vgroup="project"]').click();
         await page.keyboard.press("Escape");
         await page.locator(".ibx-group").first().waitFor({ state: "visible" });
+        await page.mouse.move(640, 798); // メニューの幅が違うので、閉じたあとに乗る場所も違う
       }
     },
     {
@@ -318,6 +321,7 @@ export const INBOX_GROUP: ParityGroup = {
         await page.locator("#viewOptions").click();
         await page.locator('[data-vgroup="source"]').click();
         await page.keyboard.press("Escape");
+        await page.mouse.move(640, 798); // メニューの幅が違うので、閉じたあとに乗る場所も違う
       }
     },
     {
@@ -327,6 +331,7 @@ export const INBOX_GROUP: ParityGroup = {
         await page.locator('[data-vgroup="none"]').click();
         await page.locator("[data-vfyi]").click();
         await page.keyboard.press("Escape");
+        await page.mouse.move(640, 798); // メニューの幅が違うので、閉じたあとに乗る場所も違う
       }
     },
     {

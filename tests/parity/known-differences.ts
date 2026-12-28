@@ -29,7 +29,8 @@ export type KnownDifferenceId =
   | "start-without-project"
   | "attach-file-only"
   | "similar-in-group-menu"
-  | "past-as-bubbles";
+  | "past-as-bubbles"
+  | "hover-icons-in-columns";
 
 export type KnownDifference = {
   id: KnownDifferenceId;
@@ -304,10 +305,27 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     id: "similar-in-group-menu",
     summary: "まとめ方に「似たもの」を足す",
     prototypeBehavior: "None・Project・Source の3つ",
-    intendedAppBehavior: "Similar を先頭に足す（はじめの値。見本のデータだけは None で始める）",
+    intendedAppBehavior: "None の次に Similar を足す（はじめの値。見本のデータだけは None で始める）",
     affectedScenes: ["inbox-sort-menu"],
     // 項目が1つ増えて幅が広がり、影が後ろの一覧にもかかる
     allowedSelectors: [".ibx-view", ".chrome", ".shell"]
+  },
+  {
+    id: "hover-icons-in-columns",
+    summary: "行に乗せたときの印を、優先度と時刻と同じ縦の列に置く",
+    prototypeBehavior: "3つの印を詰めて並べ、題の幅も変わる。完了は ✓",
+    intendedAppBehavior:
+      "旗は優先度の棒、右はしの印は時刻の右はしにそろえる。題の幅は変わらない。完了は案件の画面と同じ ✓✓",
+    affectedScenes: ["inbox-row-hover", "inbox-hide-reason-dialog"],
+    allowedSelectors: [".ibx-hover", ".ibx-end", ".ibx-row:hover .ibx-line"]
+  },
+  {
+    id: "hover-icons-in-columns",
+    summary: "優先度のメニューは旗の下に出るので、旗と一緒にずれる",
+    prototypeBehavior: "旗が時刻の左に詰めて並ぶ",
+    intendedAppBehavior: "旗は優先度の棒の位置。メニューの影は後ろの行にもかかる",
+    affectedScenes: ["inbox-priority-menu"],
+    allowedSelectors: [".pri-menu", ".ibx-list"]
   },
   {
     id: "past-as-bubbles",

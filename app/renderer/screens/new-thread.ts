@@ -204,9 +204,9 @@ function entries(messages: Message[], d: ItemDetail, picks: ItemDetail["picks"] 
   const waiting = [...picks];
   const pick = (until: number): void => {
     while (waiting[0] && waiting[0].at < until) {
-      const { label, at } = waiting.shift()!;
+      const { label, own, at } = waiting.shift()!;
       speaking = false;
-      out.push({ k: "you", chosen: true, text: label, at, auto: false, refs: [], notes: [] });
+      out.push({ k: "you", chosen: !own, text: label, at, auto: false, refs: [], notes: [] });
     }
   };
   for (const m of messages) {

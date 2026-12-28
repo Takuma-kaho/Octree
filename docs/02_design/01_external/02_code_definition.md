@@ -77,7 +77,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 |---|---|---|---|---|
 | 並べ方（判断待ち） | `priority` / `newest` / `oldest` | Priority / Newest / Oldest | 優先度 / 新しい順 / 古い順 | `priority` |
 | 並べ方（進行中・完了） | `newest` / `oldest` | Newest / Oldest | 新しい順 / 古い順 | `newest` |
-| まとめ方 | `similar` / `none` / `project` / `source` | Similar / None / Project / Source | 似たもの / なし / プロジェクト / 来たところ | `similar` |
+| まとめ方 | `none` / `similar` / `project` / `source` | None / Similar / Project / Source | なし / 似たもの / プロジェクト / 来たところ | `similar` |
 | 似たものの種類 | `merge` / `draft` / `report` | Ready to merge / Draft replies / Reports | マージ待ち / 返信の下書き / 報告だけ | — |
 | FYI を出すか | `true` / `false` | Show FYI | お知らせも出す | `true` |
 
