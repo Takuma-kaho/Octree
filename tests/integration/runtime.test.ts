@@ -190,7 +190,8 @@ it("頼む、流れる、確認、答える、停止、移動、再開、返信�
   const d = t.detail();
   expect(d.messages[2]?.body).toBe("Read 2 files");
   expect(d.messages[4]?.command?.output.split("\n")).toHaveLength(2000);
-  expect(d.artifacts.map((a) => a.content.kind)).toEqual(["code_change", "report"]);
+  expect(d.artifacts.map((a) => a.content.kind)).toEqual(["code_change"]);
+  expect(d.todo).toEqual([{ text: "one", done: true }]);
   expect(d.run?.state).toBe("waiting_user");
   expect(d.item.priority).toBe("high");
   expect(d.proposal?.options.map((o) => o.recommended)).toEqual([false, true]);
@@ -410,7 +411,7 @@ it("確認の非表示を解除しても、止めたプロセスの確認は戻�
     item: { work_state: "stopped" }
   });
 });
-it("別のエンジンに引き継ぐときは題と直近のやり取りを先に渡す", async () => {
+it("別のエンジンに替えても同じ案件で続け、これまでのやり取りを一度だけ先に渡す", async () => {
   const b = fixture(),
     t = b.start();
   await b.tick();
@@ -424,10 +425,16 @@ it("別のエンジンに引き継ぐときは題と直近のやり取りを先�
     attachments: []
   });
   await b.tick(4000);
-  expect(result.new_item_id).toBeTruthy();
+  expect(result).toMatchObject({ new_item_id: null, item: { id: t.key.item_id, source: "claude_code" } });
   expect(b.opens[1]).toMatchObject({ engine: "claude_code", session_id: null });
   expect(JSON.stringify(b.prompts[1])).toContain("Latest report.");
   expect(b.prompts[1]?.at(-1)).toEqual({ type: "text", text: "Go on" });
+  const run_id = b.opens[1]!.run_id;
+  b.send(run_id, { type: "text", message_id: "second", text: "Second report." });
+  b.send(run_id, done);
+  b.call("reply", { ...t.key, choice: null, body: "More", comments: [], attachments: [] });
+  await b.tick(4000);
+  expect(b.prompts[2]).toEqual([{ type: "text", text: "More" }]);
 });
 it("作業中は許可を引き上げず、閉じるときは取り消しを待つ", async () => {
   const b = fixture(),
@@ -624,7 +631,7 @@ it("プロジェクトの2番目のフォルダを選び直して元の依頼を
   ]);
 });
 
-it("上限で止まったら別のエンジンに要約と作業場所を渡す", async () => {
+it("上限で止まったら、同じ案件のまま別のエンジンにやり取りと作業場所を渡す", async () => {
   const b = fixture(),
     t = b.start({ project_id: "none" });
   await b.tick();
@@ -635,7 +642,11 @@ it("上限で止まったら別のエンジンに要約と作業場所を渡す"
   b.call("decide", { ...t.key, option_id: options[1]!.id, draft_body: null });
   await b.tick(4000);
   expect(b.opens[1]).toMatchObject({ engine: "claude_code", cwd: b.opens[0]?.cwd, session_id: null });
-  expect(b.prompts[1]?.[0]).toHaveProperty("text", expect.stringContaining(input.text));
+  expect(b.prompts[1]?.[0]).toHaveProperty(
+    "text",
+    expect.stringContaining(JSON.stringify(input.text).slice(1, -1))
+  );
+  expect(t.detail()).toMatchObject({ item: { source: "claude_code", state: "in_progress" } });
 });
 
 it("開始前に使い切った場合も、指定時刻に最初の依頼を送る", async () => {

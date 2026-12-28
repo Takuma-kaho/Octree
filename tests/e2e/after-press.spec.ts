@@ -188,7 +188,11 @@ test("変換の途中で答えが届いても、確定した文だけが欄に�
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Backspace");
   await page.keyboard.type("続けて確認して");
-  await expect(page.locator(".nt-you", { hasText: "続けて" })).toHaveCount(2);
+  // 見せるのは最後の入力から。前の1通は、過去を開くと出る
+  await expect(page.locator(".nt-you", { hasText: "続けて" })).toHaveCount(1);
+  await expect
+    .poll(async () => (await get(page, "itm_P01")).messages.filter((m) => m.body === "続けて").length)
+    .toBe(2);
   await page.waitForTimeout(250);
   await expect(field(page)).toHaveValue("続けて確認して");
 });

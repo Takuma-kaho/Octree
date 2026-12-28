@@ -50,6 +50,7 @@ import {
 import { failed, undoFailed, type Aim } from "../shell/failure";
 import { covered, FIELD, onKeys } from "../shell/front";
 import { fillField, keepFocus, paint, repaint, typed, whenTyped } from "../shell/paint";
+import { exchangesHtml, initPast, LATEST } from "../shell/past";
 import { onePress } from "../shell/press";
 import { isReading, press, type Box, type Press, type Written } from "../shell/send";
 import { toast as notify, TOAST_MS } from "../shell/toast";
@@ -74,9 +75,11 @@ import {
   current,
   DEVICE,
   pageNames,
-  histHtml,
   isKind,
   paneCanvas,
+  past as pastOf,
+  pastCount,
+  pastMarks,
   shotHtml,
   turnHtml,
   toggleBody,
@@ -226,9 +229,10 @@ export function initItem({
 
   root.innerHTML = `
     <div class="itm-left">
-      <div class="itm-scroll"><div class="itm-doc"></div></div>
+      <div class="itm-scroll"><div class="pst-frame"><div class="itm-doc"></div><div class="pst-box"></div></div></div>
       <div class="itm-fade"></div>
       <div class="itm-dock"></div>
+      ${LATEST}
       <div class="itm-zoom" hidden></div>
     </div>
     <button type="button" class="itm-sash" data-sash="doc" role="separator" aria-orientation="vertical" aria-label="Item width"></button>
@@ -237,11 +241,13 @@ export function initItem({
     <aside class="itm-ask" aria-label="Ask"></aside>`;
   const docEl = need(root, ".itm-doc");
   const scrollEl = need(root, ".itm-scroll");
+  const sideEl = need(root, ".pst-box");
   const dockEl = need(root, ".itm-dock");
   const zoomEl = need(root, ".itm-zoom");
   const paneEl = need(root, ".itm-pane");
   const askEl = need(root, ".itm-ask");
   const leftEl = need(root, ".itm-left");
+  const past = initPast({ root: leftEl, scroll: () => scrollEl, redraw: () => redrawDoc() });
   const sashDoc = need(root, '[data-sash="doc"]');
   const sashAsk = need(root, '[data-sash="ask"]');
 
@@ -736,10 +742,11 @@ export function initItem({
     const d = detail(x);
     const ctx: ArtContext = { arts: [], open: paneIdx, sel: selIdx(x) };
     const rule = d.proposal?.recommend_reason;
+    docEl.classList.toggle("is-past", past.open);
     const html = `
       <h1 class="itm-title" translate="no">${esc(x.title)}</h1>
       ${metaHtml(x)}
-      ${histHtml(d)}
+      ${past.open ? `<div class="pst-log">${exchangesHtml(pastOf(d), true)}</div>` : ""}
       <div class="itm-thread">${current(d)
         .map((m) => turnHtml(m, d, ctx))
         .join("")}</div>
@@ -748,10 +755,16 @@ export function initItem({
     paneArts = ctx.arts;
     return html;
   }
+  function drawSide(x: ItemSummary): void {
+    const d = detail(x);
+    repaint(sideEl, past.side(d, past.open ? pastOf(d).flatMap((e) => e.said ?? []) : []));
+  }
   function redrawDoc(): void {
     const x = item();
     if (!x) return;
     repaint(docEl, docHtml(x));
+    drawSide(x);
+    past.sync();
     // 作業が進んで、開いていた成果物が並びからなくなったら、空のパネルを残さない
     if (paneIdx !== null && !paneArts[paneIdx]) closePane();
     // カーソルのある下書きは描き直さない（書いている途中の文を壊さないため）。まだ直していないなら、新しい文にする
@@ -790,6 +803,7 @@ export function initItem({
     paneTab = "art";
     page = 0;
     pageMenu = false;
+    past.reset();
     closeZoom();
     paint(paneEl, "");
   }
@@ -808,6 +822,7 @@ export function initItem({
       renderMenu();
     }
     paint(docEl, docHtml(x));
+    drawSide(x);
     scrollEl.scrollTop = 0;
     if (anim) {
       docEl.classList.remove("is-entering");
@@ -1328,7 +1343,7 @@ export function initItem({
   // 題の下の行：プロジェクト · 優先度（押すと変えられる）
   function metaHtml(x: ItemSummary): string {
     const pj = store.project(x.project_id);
-    return `<div class="itm-meta">${projMark(pj)}${pj ? `<span translate="no">${esc(pj.name)}</span>` : "<span>No project</span>"}<span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${menu === "metapri" ? " is-on" : ""}" data-primenu aria-haspopup="menu">${priBars(x.priority)}${PRI_NAME[x.priority]}</button></span>${x.priority_source === "learned" ? '<span class="sep">·</span>learned' : ""}</div>`;
+    return `<div class="itm-meta">${projMark(pj)}${pj ? `<span translate="no">${esc(pj.name)}</span>` : "<span>No project</span>"}<span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${menu === "metapri" ? " is-on" : ""}" data-primenu aria-haspopup="menu">${priBars(x.priority)}${PRI_NAME[x.priority]}</button></span>${x.priority_source === "learned" ? '<span class="sep">·</span>learned' : ""}${past.button(pastCount(detail(x)), pastMarks(detail(x)))}</div>`;
   }
   // ---------- 右上の ⋯（その他）と、優先度・プロジェクトのメニュー ----------
   // menu：null | more | pri | proj（⋯ から） | metapri（題の下の優先度から）
@@ -2462,21 +2477,7 @@ export function initItem({
     if (t.closest("[data-vedit]")) return editVoice();
     if (t.closest("[data-done]")) return done();
     if (t.closest("[data-hide]")) return openWhy();
-    const hm = t.closest<HTMLElement>("[data-hmore]");
-    if (hm) {
-      hm.parentElement?.querySelectorAll<HTMLElement>("[data-hrow][hidden]").forEach((r) => {
-        r.hidden = false;
-      });
-      hm.remove();
-      return;
-    }
-    const hl = t.closest<HTMLElement>("[data-hl]");
-    const f = hl?.nextElementSibling;
-    if (hl && f instanceof HTMLElement) {
-      f.hidden = !f.hidden;
-      hl.classList.toggle("is-open", !f.hidden);
-      return;
-    }
+    if (past.click(t)) return;
     toggleBody(t);
   });
 
@@ -2558,6 +2559,13 @@ export function initItem({
       return;
     }
 
+    // 過去を読んでいて選択肢が見えていないあいだは、決めない。↵ で、いちばん新しいところへ戻る
+    if (past.away && mode === "pill" && /^([1-9]|Enter|ArrowUp|ArrowDown)$/.test(e.key)) {
+      if (e.key.startsWith("Arrow")) return;
+      e.preventDefault();
+      past.latest();
+      return;
+    }
     if (/^[1-9]$/.test(e.key)) {
       const n = Number(e.key) - 1,
         x = item();

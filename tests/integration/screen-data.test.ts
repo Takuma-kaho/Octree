@@ -83,6 +83,8 @@ it("設定は変えたものだけを残し、ほかは今のはじめの値で�
   expect(call("set_setting", { changes: { default_model: model } }).settings.default_model).toEqual(model);
   expect(all(db, "SELECT key FROM settings ORDER BY key").map((r) => r.key)).toEqual([
     "default_model",
+    // 見本だけは、束ねずに始める
+    "group_by",
     "language"
   ]);
 });
@@ -124,4 +126,21 @@ it.each([1, 28, "last"] as const)("毎月 %s 日の自動の作業を作れて�
     enabled: true
   });
   expect(automation.repeat).toEqual(repeat);
+});
+
+it("取り込み待ち・返信の下書き・報告だけを、まとめて決められる印つきで返す", () => {
+  const { call, db } = fixture();
+  const batch = (item_id: string) => call("get_item", { item_id }).item.batch;
+  expect(batch("itm_D01")).toEqual({ kind: "merge", option_id: "opt_D01_1" });
+  expect(batch("itm_D04")).toMatchObject({ kind: "draft" });
+  expect(batch("itm_W01")).toEqual({ kind: "report", option_id: null });
+  // 選ぶもの、許可を聞いているもの、もう決めたものは束ねない
+  expect([batch("itm_D02"), batch("itm_D03"), batch("itm_P01")]).toEqual([null, null, null]);
+  db.exec(
+    "UPDATE options SET rsvp='accepted' WHERE proposal_id IN (SELECT id FROM proposals WHERE item_id='itm_D04')"
+  );
+  expect(batch("itm_D04")).toBeNull();
+  call("decide", { item_id: "itm_D01", option_id: "opt_D01_1", draft_body: null });
+  expect(batch("itm_D01")).toBeNull();
+  expect(call("get_item", { item_id: "itm_D01" }).picks).toMatchObject([{ label: "Merge it" }]);
 });

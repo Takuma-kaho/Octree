@@ -250,34 +250,47 @@ test("前の問いが受けられるのを待つあいだに書いた次の問�
   await expect(field).toHaveValue("ふたつめ");
 });
 
-test("待っている送信は、2件あっても両方が見えて、1件ずつ止められる", async ({ page, dataDir }) => {
+test("待っている送信は、2件あっても出るのは1つ。「1 / 2」で替えられて、1件ずつ止められる", async ({
+  page,
+  dataDir
+}) => {
   await enterInbox(page);
   await arrive(page, dataDir, 2);
   const front = page.locator(".snd-toast"),
     rest = page.locator(".snd-rest .row");
   await expect(front).toHaveCount(1);
   await expect(front.locator(".snd-n")).toHaveText("1 / 2");
-  await expect(rest).toHaveCount(1);
-  await expect(rest).toContainText("佐藤 美咲");
-  await expect(rest).toContainText(/0:[12]\d/);
+  await expect(rest).toHaveCount(0);
+  const first = await front.getAttribute("data-send");
+  await front.locator(".snd-n").click();
+  await expect(front.locator(".snd-n")).toHaveText("2 / 2");
+  await expect(front).toHaveCount(1);
+  await page.screenshot({ path: test.info().outputPath("one.png") });
+  const second = await front.getAttribute("data-send");
+  expect(second).not.toBe(first);
+  await page.waitForTimeout(450); // 続けて押したものとして止められないように
+  await front.locator(".snd-n").click();
+  await expect(front).toHaveAttribute("data-send", first ?? "");
 
-  // ほかの知らせや、理由の小窓が出ているあいだも、待っているものは全部見える
+  // ほかの知らせや、理由の小窓が出ているあいだは、その下に1行だけ
   await row(page, "itm_D02").hover();
   await row(page, "itm_D02").locator('[data-act="done"]').click();
   await expect(page.locator(".itm-toast")).toContainText("完了にしました");
-  await expect(rest).toHaveCount(2);
+  await expect(rest).toHaveCount(1);
+  await expect(rest).toContainText("佐藤 美咲");
+  await expect(rest).toContainText(/0:[12]\d/);
+  await expect(rest.locator(".snd-n")).toHaveText("1 / 2");
   await page.keyboard.press("z");
   await expect(row(page, "itm_D02")).toHaveCount(1);
   await expect(front).toHaveCount(1);
   await row(page, "itm_D02").hover();
   await row(page, "itm_D02").locator('[data-act="hide"]').click();
-  await expect(rest).toHaveCount(2);
+  await expect(rest).toHaveCount(1);
   await expect(page.locator("[data-iwhyin]")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(front).toHaveCount(1);
 
   // 設定を重ねているあいだ、O は後ろで何も開かない。Z は、見えている送信を止める
-  const [first, second] = [await front.getAttribute("data-send"), await rest.getAttribute("data-send")];
   await openSettings(page, "general");
   await expect(page.locator(".toast-layer")).toHaveClass(/is-over/);
   await expect(front.locator("[data-sendopen]")).toBeHidden();

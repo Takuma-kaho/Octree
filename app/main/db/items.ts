@@ -10,6 +10,13 @@ function clientApp(value: unknown) {
   const app = json(value) as { kind: string; name: string } | null;
   return app?.kind ? app : null;
 }
+function batch(r: Row) {
+  if (r.state !== "needs_decision" || r.asking) return null;
+  const option = json(r.batch_option) as { id: string; kind: string } | null;
+  if (option?.kind === "merge") return { kind: "merge", option_id: option.id };
+  if (option) return r.prep === "drafted" && r.connector_id ? { kind: "draft", option_id: option.id } : null;
+  return r.reason === "fyi" ? { kind: "report", option_id: null } : null;
+}
 export function summary(r: Row) {
   // 許可待ちの間だけ高く見せる。取り消し・中断でも元の値は失わない。
   const priority = r.temporary_high && r.priority !== "urgent" ? "high" : r.priority;
@@ -18,12 +25,19 @@ export function summary(r: Row) {
     priority,
     sender: r.sender_name,
     unread: !!r.unread,
+    batch: batch(r),
     app: clientApp(r.app)
   });
 }
 // 一覧と変更のお知らせには、いまの作業の予約だけを載せる。
 export const itemColumns = `items.*, EXISTS(SELECT 1 FROM requests WHERE item_id=items.id AND state='pending'
  AND json_extract(detail,'$.temporary_high')=1) AS temporary_high,
+ EXISTS(SELECT 1 FROM requests WHERE item_id=items.id AND state='pending') AS asking,
+ CASE WHEN items.state='needs_decision' THEN (SELECT json_object('id',o.id,'kind',o.next_kind) FROM proposals p
+  JOIN options o ON o.proposal_id=p.id WHERE p.item_id=items.id AND p.state='open' AND o.next_kind IN ('merge','send_reply')
+  AND o.next_state!='needs_decision' AND o.result_text!='' AND coalesce(o.action,o.rsvp,o.event,o.move) IS NULL
+  AND NOT EXISTS(SELECT 1 FROM conversations WHERE item_id=items.id AND event IS NOT NULL)
+  ORDER BY o.seq LIMIT 1) END AS batch_option,
  (SELECT json_object('kind',kind,'name',name) FROM client_apps WHERE id=items.client_app_id AND items.origin='other_app') AS app, CASE WHEN work_state='stopped' THEN
   (SELECT resume_at FROM runs WHERE item_id=items.id ORDER BY rowid DESC LIMIT 1) END AS resume_at`;
 export function itemRow(db: Db, key: string) {
@@ -164,11 +178,31 @@ export function detail(db: Db, row: Row) {
     key
   );
   const talk = conversation(db, key);
+  const plans = "SELECT id||'_report' FROM runs WHERE item_id=?";
+  const plan = json(
+    one(
+      db,
+      "SELECT a.data FROM artifacts a JOIN runs r ON a.id=r.id||'_report' WHERE r.item_id=? ORDER BY r.rowid DESC LIMIT 1",
+      key
+    )?.data
+  ) as { steps: { name: string; estimate: string }[] } | null;
   return ItemDetail.parse({
     item,
     messages: messages(db, key),
     current_from_seq: row.current_from_seq,
-    artifacts: all(db, "SELECT * FROM artifacts WHERE item_id=? ORDER BY rowid", key).map(artifact),
+    artifacts: all(
+      db,
+      `SELECT * FROM artifacts WHERE item_id=? AND id NOT IN (${plans}) ORDER BY rowid`,
+      key,
+      key
+    ).map(artifact),
+    todo: plan?.steps.map((s) => ({ text: s.name, done: s.estimate !== "" })) ?? [],
+    picks: all(
+      db,
+      `SELECT o.label,d.at FROM decisions d JOIN options o ON o.id=d.option_id
+       WHERE d.item_id=? AND d.undone_at IS NULL AND d.reply_text IS NULL ORDER BY d.rowid`,
+      key
+    ),
     proposal: proposal(db, key),
     request: request ? { ...request, answers: json(request.engine_options) } : null,
     draft: draft ?? null,

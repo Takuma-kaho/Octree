@@ -13,7 +13,7 @@ import type { DiffComment, Doing, ItemDetail, ItemSummary, Message } from "@shar
 import { dictate, type Dictation } from "../shell/voice";
 import { DOING, SUGGESTIONS, THINK_STATES } from "../data/labels";
 import { once, store } from "../store";
-import { itemSource } from "../shell/item-source";
+import { itemSource, sourceMark } from "../shell/item-source";
 import { captureSegs, playSegs } from "../shell/seg";
 import { PRI_NAME, PRI_ORDER, priBars, newProjectRow, tellLearned } from "../shell/pri-menu";
 import { readBoxChoices, type BoxSettings } from "../shell/box-choices";
@@ -35,6 +35,7 @@ import { mountScene } from "../shell/pixel-scene";
 import { COLS } from "../locales/strings";
 import { CANCEL_RESUME } from "../locales/thread";
 import { isSendKey, minutesAgo, prefs, resumeTime, timeLabel } from "../shell/prefs";
+import { bubbleHtml, exchangesHtml, initPast, LATEST, type Exchange, type Said } from "../shell/past";
 import { onePress } from "../shell/press";
 import { isReading, press, type Press } from "../shell/send";
 import { toast, toastShown } from "../shell/toast";
@@ -171,7 +172,8 @@ type Entry =
     }
   | { k: "plan"; html: string }
   | { k: "head"; engine: Engine; model: string; at: number }
-  | { k: "p" | "s"; text: string }
+  // q：大きく出す一文（問い、報告の題）。text には入れない
+  | { k: "p" | "s"; text: string; q?: string }
   | { k: "cmd"; text: string; res: string; out: string; bad: boolean }
   // 作業中に作った画像。src が null のあいだは、描いている途中
   | { k: "browser"; id: string; text: string; steps: string[]; src: string | null }
@@ -192,14 +194,24 @@ interface Segment {
   list: (TextEntry | Extract<Entry, { k: "cmd" }>)[];
 }
 // 裏の1通を、並べる形に直す。エンジンの名前の行は、話し手が変わったところに足す
-function entries(messages: Message[], d: ItemDetail): Entry[] {
+// picks：選んだボタン。文は残らないので、選んだ時刻のところに入れる
+function entries(messages: Message[], d: ItemDetail, picks: ItemDetail["picks"] = []): Entry[] {
   const x = d.item;
   const change = d.proposal ? d.proposal.options.find((o) => o.event)?.event : d.change;
   const proposal = change && d.messages.findLast((m) => m.kind === "proposal");
   const out: Entry[] = [];
   let speaking = false;
+  const waiting = [...picks];
+  const pick = (until: number): void => {
+    while (waiting[0] && waiting[0].at < until) {
+      const { label, at } = waiting.shift()!;
+      speaking = false;
+      out.push({ k: "you", chosen: true, text: label, at, auto: false, refs: [], notes: [] });
+    }
+  };
   for (const m of messages) {
     if (m.kind === "draft") continue;
+    pick(m.at);
     const text = [m === proposal ? null : m.headline, m.body].filter(Boolean).join("\n\n");
     if (x.app && (m.author_kind === "agent" || m.author_kind === "person")) {
       out.push({ k: "from", who: x.app.name, text, at: m.at });
@@ -227,6 +239,8 @@ function entries(messages: Message[], d: ItemDetail): Entry[] {
         out.push({ k: "browser", id: m.id, text, steps: m.work.steps ?? [], src: m.image?.src ?? null });
       else if (m.image) out.push({ k: "img", id: m.id, ...m.image });
       else if (m.failed) out.push({ k: "s", text });
+      else if (m !== proposal && m.kind !== "work_log" && m.headline && m.body)
+        out.push({ k: "p", q: m.headline, text: m.body });
       else if (text) out.push({ k: m.kind === "work_log" ? "s" : "p", text });
       if (m === proposal && change)
         out.push({ k: "plan", html: eventPlanHtml(change, (text) => bodyHtml(m, text.split(/\n{2,}/))) });
@@ -251,6 +265,7 @@ function entries(messages: Message[], d: ItemDetail): Entry[] {
       );
     else if (text) out.push({ k: "s", text });
   }
+  pick(Infinity);
   return out;
 }
 // 開いた案件のスレッド。この画面で決めた案件なら、「問い → 決めたこと → そのあと」を並べる
@@ -259,6 +274,23 @@ function threadOf(d: ItemDetail): Entry[] {
   const waits: Entry[] =
     x.work_state === "queued" && run?.waiting_for ? [{ k: "wait", text: run.waiting_for }] : [];
   const change = !d.proposal && d.change;
+  // エンジンの案件は、やり取りを全部並べる（ふだん見せるのは、最後の入力から。logHtml）
+  if (itemSource(x).engine && !change) {
+    const quiet =
+      !!decision &&
+      !messages.some((m) => m.kind === "outcome") &&
+      messages.filter((m) => m.kind !== "draft" && m.at >= decision.at).length <=
+        (decision.reply_text === null ? 0 : 1);
+    return [
+      ...entries(messages, d, d.picks),
+      ...(quiet && x.state === "done"
+        ? [{ k: "done" as const, text: x.ai_line ?? "Marked done", at: x.state_changed_at }]
+        : quiet
+          ? [{ k: "s" as const, text: x.ai_line ?? "Working" }]
+          : []),
+      ...waits
+    ];
+  }
   if (!decision || (!change && messages.some((m) => m.kind === "outcome")))
     return [...entries(messages, d), ...waits];
   const person = !x.app && !itemSource(x).engine;
@@ -324,6 +356,13 @@ function threadOf(d: ItemDetail): Entry[] {
 
 // スレッドに並ぶもの。増えたら、下へ送る
 const LINES = ".nt-p, .nt-step, .nt-cmd, .nt-you, .nt-who, .nt-img";
+const isMine = (e: Entry): e is Extract<Entry, { k: "you" | "sent" }> => e.k === "you" || e.k === "sent";
+// ふだん見せるのは、最後の自分の入力から。終わった案件で、そのあとに答えがなければ、答えのあるところから
+function shownFrom(items: Entry[], done: boolean): number {
+  const last = items.findLastIndex(isMine);
+  const answered = items.slice(last + 1).some((e) => ["p", "from", "img", "browser", "plan"].includes(e.k));
+  return Math.max(0, done && !answered ? items.slice(0, Math.max(0, last)).findLastIndex(isMine) : last);
+}
 type ButtonMenu = "proj" | "pri" | "mode" | "folder";
 type MenuKey = "tray" | "model" | ButtonMenu;
 const BUTTON_MENUS: ButtonMenu[] = ["proj", "pri", "mode", "folder"];
@@ -384,6 +423,11 @@ export function initNewThread({
   let repPage: RepeatPage | null = null; // 頻度の小窓で、同じ場所に切り替えて出している一覧
 
   const isOpen = (): boolean => !root.hidden;
+  const past = initPast({
+    root,
+    scroll: () => root.querySelector<HTMLElement>(".nt-scroll"),
+    redraw: () => render()
+  });
   // 新しく頼む画面の飾り（ドット絵の景色）。描き直しで消えないよう、画面の外側に置く
   const sceneHost = document.createElement("div");
   sceneHost.className = "nt-scene";
@@ -601,7 +645,7 @@ export function initNewThread({
     if (e.k === "from")
       return `<div class="nt-you is-from"><div class="nt-who">${itemSource(T().item).mark}<b translate="no">${esc(e.who)}</b><span class="t">${ago(e.at)}</span></div>${e.calendar ?? `<p translate="no">${esc(e.text)}</p>`}</div>`;
     if (e.k === "sent")
-      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">To ${esc(e.to)} · ${ago(e.at)}</span></div><p translate="no">${esc(e.text)}</p></div>`;
+      return bubbleHtml(`To ${esc(e.to)} · ${ago(e.at)}`, `<p translate="no">${esc(e.text)}</p>`, " nt-you");
     // 終わったときの一行（Merged・Replied など）と、順番待ちの理由
     if (e.k === "done")
       return `<div class="nt-end is-done">${IC.check}<span>${esc(e.text)}</span><span class="t">${ago(e.at)}</span></div>`;
@@ -609,7 +653,13 @@ export function initNewThread({
     if (e.k === "moved")
       return `<div class="nt-end">${projMark(store.data.projects.find((p) => p.name === e.name))}<span>Moved to ${esc(e.name)}</span><code>${esc(e.path)}</code><span>Works here from your next message</span></div>`;
     if (e.k === "you")
-      return `<div class="nt-you"><div class="nt-who"><span class="nt-me"></span><b>You</b><span class="t">${e.auto ? "Automation · " : ""}${ago(e.at)}</span></div>${e.refs.length ? `<div class="ak-attrow">${e.refs.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("")}</div>` : ""}${e.text ? `<p${e.chosen ? "" : ' translate="no"'}>${esc(e.text)}</p>` : ""}${commentsHtml(e.notes)}${triggerHtml(e.trigger ?? null)}</div>`;
+      return (
+        bubbleHtml(
+          `${e.auto ? "Automation · " : ""}${ago(e.at)}`,
+          `${e.refs.length ? `<div class="ak-attrow">${e.refs.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("")}</div>` : ""}${e.text ? `<p${e.chosen ? "" : ' translate="no"'}>${esc(e.text)}</p>` : ""}${commentsHtml(e.notes)}`,
+          " nt-you"
+        ) + triggerHtml(e.trigger ?? null)
+      );
     if (e.k === "browser") {
       const url = imageUrl(e.src);
       const shot = url ? `<img class="nt-shot" data-key="${esc(e.id)}" data-shot="${esc(url)}" alt="">` : "";
@@ -636,12 +686,60 @@ ${esc(e.out)}</pre></details>`;
 
   // 作業の記録は流さない。エンジンの最新の一文だけを「いま」として出し、ほかの記録は1行にたたむ（押すと全部）。
   // 作業中は、いちばん下に「いま何をしているか」を出す（中身は showNow が入れる）
+  const itemsOf = (d: ItemDetail, st: ThreadStatus): Entry[] =>
+    threadOf(d).filter((e) => st !== "done" || e.k !== "done");
+  const saidIn = (items: Entry[]): Said[] =>
+    items.filter(isMine).map((e) => ({
+      text: e.text || (e.k === "you" ? (e.refs[0]?.name ?? e.notes[0]?.body ?? "") : ""),
+      at: e.at,
+      own: e.k === "sent" || !e.chosen
+    }));
+  // 開閉のボタン。前のやり取りがなければ、何も出さない
+  function pastButton(d: ItemDetail, st: ThreadStatus): string {
+    const items = itemsOf(d, st),
+      before = items.slice(0, shownFrom(items, st === "done"));
+    const marks = new Set<string>();
+    for (const e of before) {
+      if (isMine(e)) marks.add('<span class="nt-me"></span>');
+      else if (e.k === "from") marks.add(itemSource(d.item).mark);
+      else if (e.k === "head") marks.add(sourceMark(e.engine));
+    }
+    return past.button(before.filter((e) => isMine(e) || e.k === "from" || e.k === "head").length, [
+      ...marks
+    ]);
+  }
   function logHtml(d: ItemDetail, st: ThreadStatus): string {
-    const items = threadOf(d).filter((e) => st !== "done" || e.k !== "done");
+    const items = itemsOf(d, st);
     const last = items.findLast((e) => e.k === "from");
     if (last && d.event) last.calendar = calendarHtml(d.event, d.item.title, last.text);
     const first = items.find((e) => e.k === "you");
     if (first) first.trigger = d.trigger;
+    const groups: Entry[][] = [];
+    for (const e of past.open ? items : items.slice(shownFrom(items, st === "done"))) {
+      const group = groups.at(-1);
+      if (group && !isMine(e)) group.push(e);
+      else groups.push([e]);
+    }
+    const html = exchangesHtml(
+      groups.map((list): Exchange => {
+        const [mine] = list,
+          at = list.find((e) => "at" in e);
+        return {
+          said: mine && isMine(mine) ? { text: mine.text, at: mine.at, own: true } : null,
+          at: at && "at" in at ? at.at : d.item.arrived_at,
+          engine: list.find((e): e is HeadEntry => e.k === "head")?.engine,
+          html: partsHtml(list)
+        };
+      }),
+      past.open
+    );
+    if (st === "stopped" && d.item.resume_at) {
+      const cancel = CANCEL_RESUME[COLS.indexOf(prefs().language)]!;
+      return `${html}<div class="nt-end is-wait">${IC.clock}<span>Continues at ${esc(resumeTime(d.item.resume_at))}</span><button type="button" class="st-btn is-sm is-ghost" data-nt-cancel-resume translate="no">${esc(cancel)}</button></div>`;
+    }
+    return working(d) ? `${html}<div class="nt-think"></div>` : html;
+  }
+  function partsHtml(items: Entry[]): string {
     const parts: (Segment | { entry: Entry })[] = [];
     let seg: Segment | null = null;
     for (const e of items) {
@@ -658,12 +756,7 @@ ${esc(e.out)}</pre></details>`;
       parts.push({ entry: e });
       if (e.k === "img" || e.k === "browser") parts.push((seg = { head: null, list: [] }));
     }
-    const html = parts.map((x) => ("head" in x ? segHtml(x) : entryHtml(x.entry))).join("");
-    if (st === "stopped" && d.item.resume_at) {
-      const cancel = CANCEL_RESUME[COLS.indexOf(prefs().language)]!;
-      return `${html}<div class="nt-end is-wait">${IC.clock}<span>Continues at ${esc(resumeTime(d.item.resume_at))}</span><button type="button" class="st-btn is-sm is-ghost" data-nt-cancel-resume translate="no">${esc(cancel)}</button></div>`;
-    }
-    return working(d) ? `${html}<div class="nt-think"></div>` : html;
+    return parts.map((x) => ("head" in x ? segHtml(x) : entryHtml(x.entry))).join("");
   }
   function segHtml(seg: Segment): string {
     const ps = seg.list.filter((e): e is TextEntry => e.k === "p");
@@ -677,7 +770,14 @@ ${esc(e.out)}</pre></details>`;
           : `<span${e.k === "p" ? ' translate="no"' : ""}>${esc(e.text)}</span>`
       )
       .join("<i>·</i>");
-    const nowHtml = now ? `<p class="nt-p nt-now" translate="no"><span>${esc(now.text)}</span></p>` : "";
+    // 段落や箇条書きのある答えは、整えて出す
+    const nowHtml = !now
+      ? ""
+      : `${now.q ? `<p class="itm-q" translate="no">${esc(now.q)}</p>` : ""}${
+          rich(now.text) || now.text.trim().includes("\n")
+            ? `<div class="nt-p nt-now md-report" translate="no">${markdown(now.text)}</div>`
+            : `<p class="nt-p nt-now" translate="no"><span>${esc(now.text)}</span></p>`
+        }`;
     const restHtml = rest.length
       ? `<details class="nt-steps"><summary><span class="ln">${sum}</span>${IC.chev}</summary><div class="nt-steps-in">${rest.map(entryHtml).join("")}</div></details>`
       : "";
@@ -713,12 +813,12 @@ ${esc(e.out)}</pre></details>`;
           : st === "stopped"
             ? '<span class="nt-tag is-stopped">Stopped</span>'
             : '<span class="nt-tag is-status">In progress</span>';
-    return `<div class="nt-scroll"><div class="nt-doc${entering ? " is-entering" : ""}">
+    return `<div class="nt-scroll"><div class="pst-frame"><div class="nt-doc${past.open ? " is-past" : ""}${entering ? " is-entering" : ""}">
         <h1 class="nt-title" translate="no">${esc(x.title)}</h1>
-        <div class="nt-tags">${tag}${b.pri}${b.proj}${person ? "" : b.mode}${auto && auto.repeat.kind !== "similar" ? `<button type="button" class="nt-tag is-repeat" data-ntautolink>${IC.repeat}${esc(repeatShort(auto.repeat))}</button>` : ""}</div>
+        <div class="nt-tags">${tag}${b.pri}${b.proj}${person ? "" : b.mode}${auto && auto.repeat.kind !== "similar" ? `<button type="button" class="nt-tag is-repeat" data-ntautolink>${IC.repeat}${esc(repeatShort(auto.repeat))}</button>` : ""}${pastButton(t, st)}</div>
         <div class="nt-log">${logHtml(t, st)}</div>
-      </div></div>
-      <div class="nt-dock">${dock}</div>`;
+      </div>${past.side(t, past.open ? saidIn(itemsOf(t, st)) : [])}</div></div>
+      <div class="nt-dock">${dock}</div>${past.open ? LATEST : ""}`;
   }
 
   // モデルの小窓は、窓に入る高さまで縮める。はみ出すと、画面ごとスクロールしてしまう
@@ -798,7 +898,11 @@ ${esc(e.out)}</pre></details>`;
     const prev = captureSegs(root);
     if (view === "thread" && !thread()) return;
     keepChoices();
+    // 同じスレッドを描き直すだけなら、読んでいた場所のままにする
+    const top = entering ? 0 : (root.querySelector(".nt-scroll")?.scrollTop ?? 0);
     drawThread(() => paint(root, view === "new" ? heroHtml(anim) : threadHtml(anim)));
+    const sc = root.querySelector(".nt-scroll");
+    if (sc) sc.scrollTop = top;
     playSegs(root, prev);
     picker.afterRender(root);
     centerCurrent(root.querySelector<HTMLElement>("[data-ntlist].is-scroll"));
@@ -822,6 +926,7 @@ ${esc(e.out)}</pre></details>`;
     chrome();
     syncScene();
     syncThink();
+    past.sync();
   }
   function chrome(): void {
     onChrome({
@@ -855,6 +960,7 @@ ${esc(e.out)}</pre></details>`;
       // 下の近くを見ているときだけ、新しいものに合わせて下へ送る
       const after = root.querySelectorAll(LINES).length;
       if (near && after !== before) scrollEnd();
+      past.sync();
     });
   }
   function fit(t: HTMLElement): void {
@@ -1076,6 +1182,7 @@ ${esc(e.out)}</pre></details>`;
     rec?.cancel();
     if (cur !== null) store.release(cur);
     cur = null;
+    past.reset();
   }
   type ThreadStatus = "done" | "queued" | "stopped" | "progress";
   function statusOf(id: string | null): ThreadStatus {
@@ -1149,6 +1256,7 @@ ${esc(e.out)}</pre></details>`;
     const t = targetOf(e);
     if (!t) return;
     if (t.closest(".itm-plan")) return toggleBody(t);
+    if (past.click(t)) return;
     if (t.closest("[data-ak-model]")) {
       menu = menu === "model" ? null : "model";
       picker.open();

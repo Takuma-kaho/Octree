@@ -147,27 +147,12 @@ it("本文だけの返信を渡す前に止めても、続けたら一度だけ�
   advance(1000);
   expect(one(db, "SELECT count(*) n FROM run_events")?.n).toBe(1);
 });
-it("別のエンジンへ渡す要約に、差分へのコメントも入れ、中身のない1通は数えない", () => {
-  const { call, db } = fixture();
-  const comments = JSON.stringify([line]);
-  const add = db.prepare(
-    `INSERT INTO messages(id,item_id,seq,author_kind,kind,body,comments,attachments,trust,failed,at)
-    VALUES (?,'itm_D01',?,'user','message','',?,'[]','user',0,1)`
-  );
-  add.run("msg_old_1", 101, comments);
-  for (const n of [2, 3, 4]) add.run("msg_old_" + n, 100 + n, "[]");
-  const choice = call("get_item", { item_id: "itm_P02" }).run!.choice;
-  const sent = call("reply", { ...feedback, comments: [], body: "続きを", choice });
-  const summary = call("get_item", { item_id: sent.new_item_id! }).messages[0]!.body!;
-  expect(summary).toContain("src/sync/queue.ts:13 重複を避けて");
-  // 題のほかに、中身のある3通
-  expect(summary.split("\n\n").length).toBeGreaterThan(3);
-});
 it("コメントだけで別のエンジンに頼み、停止中は渡さず再開後に一度渡す", () => {
   const { call, db, advance } = fixture();
   const choice = call("get_item", { item_id: "itm_P02" }).run!.choice;
   const sent = call("reply", { ...feedback, choice });
-  const key = { item_id: sent.new_item_id! };
+  const key = { item_id: feedback.item_id };
+  expect(sent).toMatchObject({ new_item_id: null, item: { source: choice.engine, state: "in_progress" } });
   expect(call("get_item", key).messages.at(-1)).toMatchObject({ body: "", comments: feedback.comments });
   expect(call("search", { query: line.body }).items.map((h) => h.item.id)).toEqual([key.item_id]);
   call("stop_run", key);
@@ -245,15 +230,12 @@ it("隠しているあいだに届いた提案・1通・確認の期限切れを
 it("決まりが隠した案件は理由を出さず、復元記録がなくても判断待ちに戻す", () => {
   const { call, db, invoke } = fixture();
   const key = { item_id };
-  const sent = call("reply", { ...feedback, choice: call("get_item", { item_id: "itm_P02" }).run!.choice });
-  call("undo", { undo_id: sent.undo!.id });
   db.exec(`UPDATE items SET state='hidden' WHERE id='itm_D04';
     INSERT INTO decisions(id,item_id,kind,decided_by,reply_text,at,commit_at)
     VALUES ('dec_auto','itm_D04','hide','policy','自動',1,1)`);
   expect(call("list_hidden", {}).items).toMatchObject([{ item: { id: item_id }, by: "rule", reason: null }]);
   expect(call("unhide", key).item.state).toBe("needs_decision");
   expect(call("get_item", key).decision).toBeNull();
-  expect(invoke("unhide", { item_id: sent.new_item_id })).toMatchObject({ error: { code: "not_found" } });
   const hidden = call("hide", { ...key, reason: "非表示" });
   call("unhide", key);
   expect(invoke("undo", { undo_id: hidden.undo!.id })).toMatchObject(timeout);

@@ -577,7 +577,7 @@ export const aiHandlers: Operations<keyof typeof aiOps> = {
       hash,
       input.options.map((entry) => ({
         label: entry.label,
-        next_kind: "continue_work",
+        next_kind: entry.merges && entry.next_state === "in_progress" ? "merge" : "continue_work",
         next_state: entry.next_state,
         result_text: entry.label,
         recommended: entry === option,

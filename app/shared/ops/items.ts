@@ -97,7 +97,7 @@ export const itemOps = {
       attachments: z.array(Attachment),
       // 差分へのコメント。何か所か書いたものを、まとめて1回で送る。エンジンへの返信だけ
       comments: z.array(DiffComment).default([]),
-      // エンジンへの返信だけ。別のエンジンなら、要約を渡して新しいスレッドになる
+      // エンジンへの返信だけ。別のエンジンなら、これまでのやり取りを渡して、同じ案件で続ける
       choice: ModelChoice.nullable()
     }),
     output: Changed.extend({ route: C.ReplyRoute, new_item_id: z.string().nullable() }),

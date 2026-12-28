@@ -42,7 +42,7 @@
 
 /* ---------- 送ったあと：スレッドの画面 ---------- */
 .nt-scroll { flex: 1; min-height: 0; overflow-y: auto; }
-.nt-doc { max-width: 640px; margin: 0 auto; padding: 32px 32px 220px; }
+.nt-doc { padding: 32px 32px 220px; }
 .nt-doc.is-entering { animation: itm-up .28s var(--ease) both; }
 .nt-title { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.35; letter-spacing: -.02em; }
 .nt-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
@@ -71,10 +71,9 @@ button.nt-tag:hover, .nt-tag.is-on { background: var(--hover); border-color: var
 
 .nt-log { margin-top: 22px; }
 .nt-log .is-new { animation: itm-up .25s var(--ease) both; }
-.nt-you { padding: 13px 16px 14px; border: 1px solid var(--hair); border-radius: 14px; }
-.nt-log > * + .nt-you { margin-top: 22px; }
-.nt-you p { margin: 7px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.nt-you .ak-attrow { padding: 8px 0 0; }
+.nt-you.is-from { padding: 13px 16px 14px; border: 1px solid var(--hair); border-radius: 14px; }
+.pst-ex > * + .nt-you { margin-top: 22px; }
+.nt-you.is-from p { margin: 7px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .nt-who { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .nt-who b { font-weight: 600; }
 .nt-who .t { color: var(--muted); font-size: 13px; }

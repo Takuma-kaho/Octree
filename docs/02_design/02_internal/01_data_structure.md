@@ -68,7 +68,7 @@
 | `agent_id` | text | | エンジンの案件のとき |
 | `client_app_id` | text | | ほかのアプリから来たとき |
 | `automation_id` | text | | 自動の作業で始まったとき |
-| `parent_item_id` | text | | 別のエンジンで続けたとき、届いた Issue を頼んだとき、自動の作業が始まったときの元の案件 |
+| `parent_item_id` | text | | 届いた Issue などを頼んだとき、自動の作業が始まったときの元の案件 |
 | `external_id` | text | | 外部サービスでのID（スレッドのIDなど） |
 | `sender_name` | text | | 相手の名前 |
 | `title` | text | 必 | 題 |

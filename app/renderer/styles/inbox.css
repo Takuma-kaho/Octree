@@ -153,11 +153,12 @@
 .ibx-row {
   position: relative;
   display: grid;
-  grid-template-columns: 26px 128px minmax(0, 1fr) auto;
+  grid-template-columns: 30px 128px minmax(0, 1fr) auto;
   gap: 14px;
   align-items: center;
   height: 48px;
-  padding: 0 16px 0 24px;
+  /* 左は、まとめを開く矢印の列 */
+  padding: 0 16px 0 48px;
   border-bottom: 1px solid var(--hair);
   cursor: pointer;
   transition: background-color .12s;
@@ -168,7 +169,7 @@
 .ibx-unread {
   position: absolute;
   top: 50%;
-  left: 10px;
+  left: 22px;
   width: 6px;
   height: 6px;
   margin-top: -3px;
@@ -287,7 +288,7 @@
 @container (max-width: 640px) {
   .ibx-bar { padding: 0 12px 0 16px; gap: 12px; }
   .ibx-tabs { gap: 14px; }
-  .ibx-row { grid-template-columns: 24px 84px minmax(0, 1fr) auto; gap: 10px; padding: 0 12px 0 20px; }
+  .ibx-row { grid-template-columns: 30px 84px minmax(0, 1fr) auto; gap: 10px; padding: 0 12px 0 48px; }
 }
 
 /* Sort and view：右上のボタンから出るメニュー（ほかのメニューと同じ部品） */
@@ -321,3 +322,69 @@
 
 .ibx-work.is-stopped::before { border-radius: 1.5px; background: var(--muted); animation: none; }
 .ibx-hb.is-halt svg { fill: currentColor; stroke: none; }
+
+/* ---------- 似た案件のまとめ（inbox-groups.ts） ---------- */
+.ibx-row.is-group { --edge: color-mix(in srgb, var(--fg) 24%, var(--card)); }
+.ibx-row.is-group.is-open { border-bottom-color: transparent; }
+.ibx-row.is-group .ibx-name { grid-column: 2; color: var(--fg); font-weight: 600; }
+.ibx-row.is-group .ibx-ai i { margin: 0 6px; font-style: normal; opacity: .6; }
+.ibx-row.is-group:hover .ibx-end { display: flex; }
+/* 矢印と、重なった印。押すと開閉する。行のほうが光るので、ここには背景を付けない */
+.ibx-zone { position: absolute; top: 0; bottom: 0; left: 0; width: 86px; color: var(--muted); }
+.ibx-zone:hover, .ibx-zone:focus-visible { color: var(--fg); }
+.ibx-zone:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; border-radius: 10px; }
+.ibx-zone .cv { position: absolute; top: 17px; left: 18px; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s var(--ease), color .12s; }
+.ibx-zone:hover .cv { transform: translateX(2px); }
+.is-open > .ibx-zone .cv { transform: rotate(90deg); }
+.is-open > .ibx-zone:hover .cv { transform: rotate(90deg) translateX(2px); }
+.ibx-stack { position: absolute; top: 11.5px; left: 48px; width: 26px; height: 26px; }
+.ibx-stack > s { position: absolute; inset: 0; border: 1px solid var(--edge); border-radius: 7px; background: var(--card); }
+.ibx-stack > s:nth-child(1) { opacity: .55; transform: translate(-5px, -5px); }
+.ibx-stack > s:nth-child(2) { opacity: .8; transform: translate(-2.5px, -2.5px); }
+.ibx-stack > .ibx-mark { position: absolute; inset: 0; background: var(--card); }
+.ibx-stack em { position: absolute; right: -8px; bottom: -6px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 99px; background: color-mix(in srgb, var(--fg) 17%, var(--card)); color: var(--fg); font-size: 10.5px; font-style: normal; font-variant-numeric: tabular-nums; font-weight: 500; line-height: 17px; text-align: center; }
+/* 中の行。下の行が先に動き、上から順に出る。線は、重なった印の下から枝分かれする */
+.ibx-kids { --edge: color-mix(in srgb, var(--fg) 24%, var(--card)); display: grid; grid-template-rows: 0fr; transition: grid-template-rows .34s cubic-bezier(.22, .8, .24, 1); }
+.ibx-kids.is-open { grid-template-rows: 1fr; border-bottom: 1px solid var(--hair); }
+.ibx-kids > div { min-height: 0; overflow: hidden; }
+.ibx-kids ul { margin: 0; padding: 0; list-style: none; }
+.ibx-row.is-kid { height: 42px; padding-left: 92px; border: 0; opacity: 0; transform: translateY(-8px); transition: opacity .2s, transform .28s cubic-bezier(.22, .8, .24, 1), background-color .12s; }
+.ibx-kids.is-open .is-kid { opacity: 1; transform: none; }
+.ibx-kids.is-open .is-kid.is-low { opacity: 1; }
+.is-kid .ibx-unread { display: none; }
+.is-kid::before { position: absolute; top: 0; bottom: 0; left: 61px; width: 1px; background: var(--edge); content: ""; }
+.is-kid.is-end::before { bottom: auto; height: 12px; }
+.is-kid::after { position: absolute; top: 10px; left: 61px; width: 27px; height: 11px; border: solid var(--edge); border-width: 0 0 1px 1px; border-bottom-left-radius: 9px; content: ""; }
+.ibx-kids .is-kid.is-out { opacity: 0; transform: translateX(26px); }
+.ibx-kidbar { display: flex; padding: 8px 0 16px 92px; opacity: 0; transform: translateY(-10px); transition: opacity .2s, transform .28s cubic-bezier(.22, .8, .24, 1); }
+.is-open .ibx-kidbar { opacity: 1; transform: none; transition-delay: .08s; }
+.is-leaving .ibx-kidbar { opacity: 0; pointer-events: none; }
+/* まとめて決める帯 */
+.itm-go.is-plain { padding: 0 14px; }
+.ibx-gb { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px 0 10px; border-radius: 99px; color: var(--muted); font-size: 14px; }
+.ibx-gb:hover { background: var(--hover); color: var(--fg); }
+.ibx-gb svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ibx-askall { width: 360px; padding: 12px 14px 9px; border: 1px solid var(--hair); border-radius: 16px; background: var(--popover); box-shadow: var(--pop-shadow); }
+.ibx-askall input { width: 100%; border: 0; outline: 0; background: none; color: var(--fg); font: inherit; font-size: 14.5px; }
+.ibx-askall div { display: flex; justify-content: space-between; margin-top: 12px; color: var(--muted); font-size: 13px; }
+.ibx-askall button:hover, .ibx-askall [data-asksend] { color: var(--fg); }
+/* 中身を並べた画面 */
+.inbox.has-page > :not(.ibx-page) { display: none; }
+.ibx-page { position: relative; display: flex; flex: 1; min-height: 0; }
+.ibx-page[hidden] { display: none; }
+.ibx-dock { position: absolute; bottom: 16px; left: 50%; z-index: 4; transform: translateX(-50%); }
+.ibx-pagein { flex: 1; min-width: 0; overflow-y: auto; }
+.ibx-cards { max-width: 800px; margin: 0 auto; padding: 32px 32px 150px; }
+.ibx-count { margin: 6px 0 0; color: var(--muted); }
+.ibx-card { margin-top: 16px; padding: 16px 18px 14px; border: 1px solid var(--hair); border-radius: 14px; transition: opacity .2s, transform .2s, border-color .12s; }
+.ibx-card:hover { border-color: var(--faint); }
+.ibx-card.is-out { opacity: 0; transform: translateX(26px); }
+.ibx-card .itm-q { font-size: 16.5px; }
+.ibx-card .itm-th b { overflow: hidden; text-overflow: ellipsis; }
+.ibx-card .icon-btn { margin: -3px -6px -3px 2px; }
+.ibx-card .icon-btn svg { width: 15px; height: 15px; }
+.ibx-card .itm-draft { border-style: dashed; }
+.ibx-card .itm-pill { width: fit-content; margin-top: 14px; padding: 3px; box-shadow: none; }
+.ibx-card .itm-go { height: 30px; font-size: 14px; }
+.ibx-card .itm-ib { width: 30px; height: 30px; }
+.ibx-card .itm-ib svg { width: 16px; height: 16px; }

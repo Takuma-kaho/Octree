@@ -268,7 +268,6 @@ export const ITEM: readonly StringRow[] = [
   ["Reactions", "反応", "互动", "互動", "반응", "Reacciones", "Reações", "Réactions", "Reaktionen"],
   ["last 4 weeks", "この4週間", "最近 4 周", "最近 4 週", "최근 4주", "últimas 4 semanas", "últimas 4 semanas", "4 dernières semaines", "letzte 4 Wochen"],
   ["Show all", "すべて表示", "显示全部", "顯示全部", "모두 보기", "Mostrar todo", "Mostrar tudo", "Tout afficher", "Alle anzeigen"],
-  ["Show {n} more", "あと {n} 件を表示", "再显示 {n} 条", "再顯示 {n} 則", "{n}개 더 보기", "Mostrar {n} más", "Mostrar mais {n}", "Afficher {n} de plus", "{n} weitere anzeigen"],
   ["Asked for more tests", "テストを足すよう伝えました", "已要求补充测试", "已要求補充測試", "테스트 추가를 요청했습니다", "Se pidieron más pruebas", "Pedido de mais testes enviado", "Demande de tests supplémentaires", "Mehr Tests angefordert"],
   ["GitHub", "GitHub", "GitHub", "GitHub", "GitHub", "GitHub", "GitHub", "GitHub", "GitHub"],
   ["Opens in your browser", "ブラウザで開きます", "将在浏览器中打开", "將在瀏覽器中開啟", "브라우저에서 열립니다", "Se abre en tu navegador", "Abre no seu navegador", "S’ouvre dans votre navigateur", "Öffnet sich im Browser"],
@@ -298,5 +297,18 @@ export const ITEM: readonly StringRow[] = [
   ["Last {n} went out unchanged", "直近の{n}通は、直さずに送りました", "最近 {n} 封都未修改就发送了", "最近 {n} 封都未修改就傳送了", "최근 {n}통은 수정 없이 보냈습니다", "Los últimos {n} salieron sin cambios", "Os últimos {n} saíram sem mudanças", "Les {n} derniers envoyés tels quels", "Die letzten {n} gingen unverändert raus"],
   ["Next replies to {x}", "{x} への次からの返信", "以后给 {x} 的回复", "之後給 {x} 的回覆", "다음부터 {x} 님께 보내는 답장", "Próximas respuestas a {x}", "Próximas respostas a {x}", "Prochaines réponses à {x}", "Nächste Antworten an {x}"],
   ["Replied for you", "代わりに返信しました", "已替你回复", "已替你回覆", "대신 답장했습니다", "Respondido por ti", "Respondido por você", "Répondu pour vous", "Für dich beantwortet"],
-  ["Sending in", "送信まで", "发送倒计时", "傳送倒數", "보내기까지", "Se envía en", "Envia em", "Envoi dans", "Senden in"]
+  ["Sending in", "送信まで", "发送倒计时", "傳送倒數", "보내기까지", "Se envía en", "Envia em", "Envoi dans", "Senden in"],
+
+  // 前のやり取り・目次・残りの作業
+  ["1 earlier message", "前のやり取り 1件", "之前的 1 条消息", "先前的 1 則訊息", "이전 메시지 1개", "1 mensaje anterior", "1 mensagem anterior", "1 message précédent", "1 frühere Nachricht"],
+  ["{n} earlier messages", "前のやり取り {n}件", "之前的 {n} 条消息", "先前的 {n} 則訊息", "이전 메시지 {n}개", "{n} mensajes anteriores", "{n} mensagens anteriores", "{n} messages précédents", "{n} frühere Nachrichten"],
+  ["Hide earlier messages", "前のやり取りを閉じる", "收起之前的消息", "收起先前的訊息", "이전 메시지 숨기기", "Ocultar mensajes anteriores", "Ocultar mensagens anteriores", "Masquer les messages précédents", "Frühere Nachrichten ausblenden"],
+  ["Today", "今日", "今天", "今天", "오늘", "Hoy", "Hoje", "Aujourd’hui", "Heute"],
+  ["Yesterday", "昨日", "昨天", "昨天", "어제", "Ayer", "Ontem", "Hier", "Gestern"],
+  ["{x} took over", "ここから {x}", "由 {x} 接手", "由 {x} 接手", "{x}가 이어받음", "{x} tomó el relevo", "{x} assumiu", "{x} a pris le relais", "{x} hat übernommen"],
+  ["Your messages", "自分の入力", "你的消息", "你的訊息", "내 메시지", "Tus mensajes", "Suas mensagens", "Vos messages", "Deine Nachrichten"],
+  ["Latest", "最新へ", "最新", "最新", "최신으로", "Lo último", "Mais recente", "Le plus récent", "Neueste"],
+  ["{n} of {x} done", "{x}件中 {n}件 完了", "已完成 {n}/{x}", "已完成 {n}/{x}", "{x}개 중 {n}개 완료", "{n} de {x} hechos", "{n} de {x} concluídos", "{n} sur {x} terminés", "{n} von {x} erledigt"],
+  ["Not done", "未完了", "未完成", "未完成", "미완료", "Sin terminar", "Não concluído", "Non terminé", "Nicht erledigt"],
+  ["Mark thread done", "この案件を完了にする", "将此会话标记为完成", "將此對話標記為完成", "이 스레드를 완료로 표시", "Marcar el hilo como hecho", "Marcar a conversa como concluída", "Marquer le fil comme terminé", "Thread als erledigt markieren"]
 ];

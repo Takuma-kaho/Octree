@@ -36,6 +36,8 @@ export const ItemSummary = z.object({
   resume_at: Time.nullable().default(null),
   outcome: C.Outcome.nullable(),
   unread: z.boolean(),
+  // 似た案件のまとめ。option_id は、まとめて決めるときに選ぶもの（報告だけなら null で、完了にする）
+  batch: z.object({ kind: C.BatchKind, option_id: z.string().nullable() }).nullable().default(null),
   arrived_at: Time,
   state_changed_at: Time
 });
@@ -265,6 +267,10 @@ export const ItemDetail = z.object({
   // この番号より前は「前のやり取り」にたたむ
   current_from_seq: z.number().int(),
   artifacts: z.array(Artifact),
+  // エンジンが立てた計画の、いちばん新しいもの
+  todo: z.array(z.object({ text: z.string(), done: z.boolean() })).default([]),
+  // 本人が選んだ選択肢。文は残らないので、やり取りをさかのぼるときに使う
+  picks: z.array(z.object({ label: z.string(), at: Time })).default([]),
   proposal: Proposal.nullable(),
   request: EngineRequest.nullable(),
   draft: Draft.nullable(),

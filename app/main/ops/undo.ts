@@ -1,3 +1,4 @@
+import type { SQLOutputValue } from "node:sqlite";
 import { services } from "./services";
 import type { ItemSummary } from "@shared/model/item";
 import { id as newId, insert, update, one, json, run, type Row } from "../db";
@@ -9,7 +10,7 @@ import { changed, fail, getItem, required, type Context } from "./context";
 import type { Learning } from "./learning";
 
 export interface Change extends Learning {
-  item: Partial<ItemSummary>;
+  item: Partial<ItemSummary> & { agent_id?: SQLOutputValue };
   proposal?: string;
   request?: string;
   run?: Row;

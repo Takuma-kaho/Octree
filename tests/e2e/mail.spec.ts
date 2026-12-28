@@ -30,9 +30,9 @@ test("人の前のメールはたたみ、CC を外した人数で送信の残�
     });
   });
   await row(page, "itm_D04").click();
-  await expect(page.locator(".itm-hfull")).toBeHidden();
-  await page.locator("[data-hl]").click();
-  await expect(page.locator(".itm-hfull")).toHaveText("前のメール");
+  await expect(page.locator(".pst-turn")).toHaveCount(0);
+  await page.locator("[data-pst-open]").click();
+  await expect(page.locator(".pst-turn .itm-p")).toHaveText("前のメール");
   const cc = page.getByRole("button", { name: /ren@example.com/ });
   await cc.click();
   await expect(cc).toHaveAttribute("aria-pressed", "false");
