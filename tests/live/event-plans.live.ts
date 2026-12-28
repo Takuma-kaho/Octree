@@ -17,7 +17,8 @@ const CHEAP = {
   claude_code: /haiku/i,
   codex: /luna|mini/i,
   opencode: /big-pickle/i,
-  antigravity: /hydrogen/i
+  antigravity: /hydrogen/i,
+  grok: /composer|4\.5|fast/i
 };
 const me = "me@example.com";
 const monday = new Date();

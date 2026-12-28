@@ -154,6 +154,21 @@ export const agents = [
     efforts: [],
     usage: [],
     install_command: "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+  },
+  {
+    id: "agt_05",
+    engine: "grok",
+    state: "not_installed",
+    version: null,
+    latest_version: null,
+    account: null,
+    plan_label: null,
+    enabled: false,
+    hidden_models: [],
+    models: [],
+    efforts: [],
+    usage: [],
+    install_command: "curl -fsSL https://x.ai/cli/unified/install.sh | bash"
   }
 ];
 export const servers = [

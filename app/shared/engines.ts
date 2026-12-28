@@ -7,7 +7,8 @@ export const ENGINE_NAMES: Record<Engine, string> = {
   claude_code: "Claude Code",
   codex: "Codex",
   opencode: "OpenCode",
-  antigravity: "Antigravity"
+  antigravity: "Antigravity",
+  grok: "Grok"
 };
 
 // モデルごとに選べる深さが違うエンジンでは、そのモデルの分だけ
@@ -15,7 +16,10 @@ export function effortsOf(e: EngineInfo | undefined, model: string): Effort[] {
   return e?.models.find((m) => m.name === model)?.efforts ?? e?.efforts ?? [];
 }
 // モデルによって枠が分かれているエンジンでは、そのモデルに効くものだけ
-export function limitsOf(e: Pick<EngineInfo, "usage">, model?: string | null) {
+export function limitsOf<T extends { models?: string[] | undefined }>(
+  e: { usage: T[] },
+  model?: string | null
+) {
   return e.usage.filter((u) => !model || !u.models || u.models.includes(model));
 }
 export function ranOut(e: Pick<EngineInfo, "usage">, model: string | null, now: number) {

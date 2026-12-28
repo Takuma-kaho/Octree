@@ -225,7 +225,11 @@ export const INDEX: [page: SettingsPage, name: string, keywords: string, pick?: 
   ["appearance", "Inbox rows", "density compact 行"],
   ["appearance", "Reduce motion", "animation 動き"],
   ["appearance", "Forest on New thread", "scenery pixel 森 ドット絵 飾り"],
-  ["providers", "Providers", "claude code codex opencode antigravity gemini engine version sign in エンジン"],
+  [
+    "providers",
+    "Providers",
+    "claude code codex opencode antigravity gemini grok cursor engine version sign in エンジン"
+  ],
   ["providers", "Usage", "limit plan 使用量"],
   ["providers", "Permissions", "ask before allow access install delete command 権限 許可 確認"],
   ["providers", "Models", "opus gpt hide モデル"],
@@ -977,9 +981,9 @@ export function initSettings({
     const status =
       g.state === "signed_out"
         ? `<div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-tt">Signed out</div><div class="st-ds">New threads can’t use it until you sign in.</div></div><div class="ctl">${busy === "in-" + g.id ? think("Waiting for your browser") : `<button type="button" class="st-btn is-sm is-pri" data-st-engin="${id}">Sign in</button>`}</div></div></div>`
-        : `<div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-ds">Signed in as ${account} · ${plan}</div>${behind(g) ? `<div class="st-ds" style="color:color-mix(in srgb,var(--accent) 85%,var(--fg))">v${esc(g.latest_version ?? "")} is available</div>` : ""}</div><div class="ctl">${update}</div></div></div>
-        <div class="st-dsec"><h3>Usage <small>· ${plan}</small></h3>${g.usage.map(meter).join("")}<div class="st-drow"><div class="tx"><div class="st-ds">When it runs out: ${esc(fb)}</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-page="threads">Fallback${IC.fwd}</button></div></div></div>
-        <div class="st-dsec"><h3>Account</h3><div class="st-drow"><div class="tx"><div class="st-tt">${account}</div><div class="st-ds">Uses the plan you already pay for. To use another account, sign out and sign in again.</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-engout="${id}">Sign out</button></div></div></div>`;
+        : `<div class="st-dsec"><h3>Status</h3><div class="st-drow"><div class="tx"><div class="st-ds">${g.account ? `Signed in as ${account}` : "Signed in"}${plan ? ` · ${plan}` : ""}</div>${behind(g) ? `<div class="st-ds" style="color:color-mix(in srgb,var(--accent) 85%,var(--fg))">v${esc(g.latest_version ?? "")} is available</div>` : ""}</div><div class="ctl">${update}</div></div></div>
+        ${g.usage.length || plan ? `<div class="st-dsec"><h3>Usage${plan ? ` <small>· ${plan}</small>` : ""}</h3>${g.usage.map(meter).join("")}<div class="st-drow"><div class="tx"><div class="st-ds">When it runs out: ${esc(fb)}</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-page="threads">Fallback${IC.fwd}</button></div></div></div>` : ""}
+        <div class="st-dsec"><h3>Account</h3><div class="st-drow"><div class="tx">${g.account ? `<div class="st-tt">${account}</div>` : ""}<div class="st-ds">Uses the plan you already pay for. To use another account, sign out and sign in again.</div></div><div class="ctl"><button type="button" class="st-btn is-sm is-ghost" data-st-engout="${id}">Sign out</button></div></div></div>`;
     return `${backBtn("Providers")}<div class="st-dh">${pav(g)}<b>${engName(g)}</b><span class="grow"></span><span class="st-mono" style="color:var(--muted)">v${esc(g.version ?? "")}</span></div>
         ${own || status}
         <div class="st-dsec"><h3>Permissions</h3><div class="st-drow is-inline"><div class="tx"><div class="st-tt">New threads</div></div><div class="ctl">${dd(

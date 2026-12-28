@@ -12,9 +12,10 @@ const INSTALL: Record<Engine, string> = {
   claude_code: "curl -fsSL https://claude.ai/install.sh | bash",
   codex: "npm install -g @openai/codex",
   opencode: "curl -fsSL https://opencode.ai/install | bash",
-  antigravity: "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+  antigravity: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+  grok: "curl -fsSL https://x.ai/cli/unified/install.sh | bash"
 };
-const WINDOWS: Record<string, string> = { PT5H: "Every 5 hours", P7D: "This week" };
+const WINDOWS: Record<string, string> = { PT5H: "Every 5 hours", P7D: "This week", P1M: "This month" };
 // 訳の表にある形にする
 function resets(at: number | null, now: number) {
   if (at === null) return "";

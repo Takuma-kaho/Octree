@@ -183,9 +183,9 @@ export function createSorter(db: Db, host: EngineHost, clock: () => number): Sor
     const { engine, model: chosen } = getSettings(db).default_model;
     const models = available(db, engine, true, clock(), chosen).models.filter((m) => !m.hidden);
     const preferred = engine === "claude_code" ? /sonnet/i : /mini/i;
-    // OpenCode と Antigravity には、相手の会社が違うモデルが並ぶ。メールの中身を、選んでいない相手へ送らない
+    // 部品を挟まないエンジンには、相手の会社が違うモデルが並ぶ。メールの中身を、選んでいない相手へ送らない
     const model = (
-      engine === "opencode" || engine === "antigravity"
+      engine !== "claude_code" && engine !== "codex"
         ? models.find((m) => m.name === chosen)
         : (models.find((m) => preferred.test(m.name + " " + m.label)) ?? models[0])
     )?.name;

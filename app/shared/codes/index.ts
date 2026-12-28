@@ -65,7 +65,7 @@ export const RequestState = z.enum(["pending", "answered", "expired", "cancelled
 export const RequestAnswer = z.enum(["allow_once", "allow_session", "deny"]);
 
 // ---------- 7章 エンジン ----------
-export const Engine = z.enum(["claude_code", "codex", "opencode", "antigravity"]);
+export const Engine = z.enum(["claude_code", "codex", "opencode", "antigravity", "grok"]);
 export const EngineState = z.enum(["available", "update_available", "signed_out", "not_installed", "error"]);
 export const Effort = z.enum(["low", "medium", "high", "max", "xhigh"]);
 export const Speed = z.enum(["standard", "fast"]);

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type {
   ClientContext,
   NewSessionRequest,
+  NewSessionResponse,
   ResumeSessionResponse,
   SessionConfigOption,
   McpServer
@@ -90,9 +91,12 @@ async function configure(
       : start.engine === "antigravity"
         ? // すべて任せるは、起動のときに渡してある
           ["default", "accept-edits", "auto", "default"]
-        : start.engine === "claude_code"
-          ? ["default", "acceptEdits", "auto", "bypassPermissions"]
-          : ["read-only", "workspace-write", "agent", "agent-full-access"];
+        : start.engine === "grok"
+          ? // 許可は、起動のときに渡してある。相談では、読む以外を Grok 自身に断らせる
+            [start.purpose === "ask" ? "ask" : "default"]
+          : start.engine === "claude_code"
+            ? ["default", "acceptEdits", "auto", "bypassPermissions"]
+            : ["read-only", "workspace-write", "agent", "agent-full-access"];
   const level = start.purpose === "ask" ? 0 : { ask: 0, edits: 1, auto: 2, full: 3 }[start.permission];
   for (const mode of modes.slice(0, level + 1).reverse()) {
     try {
@@ -146,9 +150,14 @@ export async function prepare(
     params.systemPrompt = { mode: "append", content: [{ type: "text", text: start.instructions }] };
   const appended =
     !!start.instructions &&
-    start.engine === "antigravity" &&
-    fields(fields(fields(init.agentCapabilities?._meta).antigravity).systemPrompt).append === true;
-  if (appended) params._meta = { antigravity: { systemPrompt: { append: start.instructions } } };
+    (start.engine === "grok" ||
+      (start.engine === "antigravity" &&
+        fields(fields(fields(init.agentCapabilities?._meta).antigravity).systemPrompt).append === true));
+  if (appended)
+    params._meta =
+      start.engine === "grok"
+        ? { rules: start.instructions }
+        : { antigravity: { systemPrompt: { append: start.instructions } } };
   let response: ResumeSessionResponse | undefined;
   let sessionId = start.session_id;
   if (sessionId) {
@@ -167,6 +176,25 @@ export async function prepare(
     resumed,
     preamble: params.systemPrompt || appended ? "" : start.instructions
   };
+}
+
+// 深さは、いま選んでいるモデルの分しか返らない。1つずつ選んで確かめる（この会話は、このあと消す）
+export async function eachEfforts(agent: ClientContext, session: NewSessionResponse, probe: EngineProbe) {
+  const model = option(session.configOptions ?? [], "model");
+  for (const m of model ? probe.models : []) {
+    const chosen = await agent
+      .request("session/set_config_option", {
+        sessionId: session.sessionId,
+        configId: model!.id,
+        value: m.name
+      })
+      .catch(() => null);
+    if (chosen?.configOptions?.length)
+      m.efforts = values(option(chosen.configOptions, "thought_level")).flatMap(
+        (o) => Effort.safeParse(o.value).data ?? []
+      );
+  }
+  probe.efforts = Effort.options.filter((e) => probe.models.some((m) => m.efforts?.includes(e)));
 }
 
 export async function inspect(agent: ClientContext, cwd: string, probe: EngineProbe) {

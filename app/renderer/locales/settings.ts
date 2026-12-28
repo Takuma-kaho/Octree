@@ -133,6 +133,7 @@ export const SETTINGS: readonly StringRow[] = [
   ["Usage", "使用量", "用量", "用量", "사용량", "Uso", "Uso", "Utilisation", "Nutzung"],
   ["Every 5 hours", "5時間ごと", "每 5 小时", "每 5 小時", "5시간마다", "Cada 5 horas", "A cada 5 horas", "Toutes les 5 heures", "Alle 5 Stunden"],
   ["This week", "今週", "本周", "本週", "이번 주", "Esta semana", "Esta semana", "Cette semaine", "Diese Woche"],
+  ["This month", "今月", "本月", "本月", "이번 달", "Este mes", "Este mês", "Ce mois-ci", "Diesen Monat"],
   ["{n}% used", "{n}% 使用", "已用 {n}%", "已用 {n}%", "{n}% 사용", "{n}% usado", "{n}% usado", "{n} % utilisé", "{n} % genutzt"],
   ["Resets at {t}", "{t} に戻ります", "{t} 重置", "{t} 重設", "{t}에 초기화", "Se restablece a las {t}", "Renova às {t}", "Réinitialisé à {t}", "Wird um {t} zurückgesetzt"],
   ["Resets {x}", "{x}に戻ります", "{x}重置", "{x}重設", "{x}에 초기화", "Se restablece {x}", "Renova {x}", "Réinitialisé {x}", "Wird am {x} zurückgesetzt"],

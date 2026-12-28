@@ -1,3 +1,4 @@
+import { limitsOf } from "@shared/engines";
 import { providerCli } from "./provider-cli";
 import { tmpdir } from "node:os";
 import { client, RequestError, type PromptResponse } from "@agentclientprotocol/sdk/unstable";
@@ -6,15 +7,7 @@ import { launch, locate, versionOf, type HostOptions, type Installation } from "
 import { inspect, prepare } from "./session";
 import { Permissions, withdrawn } from "./permissions";
 import { fields, TurnEvents } from "./events";
-import {
-  antigravityArgs,
-  antigravityTool,
-  antigravityUpdate,
-  asksQuestion,
-  forget,
-  inspectAntigravity,
-  usedUp
-} from "./antigravity";
+import { DIALECTS } from "./dialect";
 import { openCodeEnv, openCodeTool } from "./opencode";
 import { codexEnv } from "./own-connectors";
 
@@ -81,7 +74,8 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
     const permissions = new Permissions(start, emit);
     const servers = start.mcp.map((entry) => entry.name);
     const open_code = start.engine === "opencode",
-      antigravity = start.engine === "antigravity";
+      dialect = DIALECTS[start.engine],
+      reader = dialect?.reader(start.cwd);
     let installed: Installation | null = null;
     // この頼みに、文か道具が1つでも返ってきたか
     let answered = false;
@@ -102,23 +96,32 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
           if (typeof rate.resetsAt === "number" && rate.status !== "allowed") reset = rate.resetsAt * 1000;
         }
         const { update } = params;
-        const event = turn.update(
-          open_code && (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update")
-            ? openCodeTool(update, servers)
-            : antigravity
-              ? antigravityUpdate(update)
-              : update
-        );
         if (["agent_message_chunk", "tool_call", "tool_call_update"].includes(update.sessionUpdate))
           answered = true;
+        const read = reader ? reader.update(update) : update;
+        const event =
+          read &&
+          turn.update(
+            open_code && (read.sessionUpdate === "tool_call" || read.sessionUpdate === "tool_call_update")
+              ? openCodeTool(read, servers)
+              : read
+          );
         if (event) accept(event);
       })
       .onRequest("session/request_permission", ({ params, signal }) => {
         if (params.sessionId !== sessionId || !turn || cancelling) return withdrawn;
-        if (antigravity)
-          return asksQuestion(params.toolCall)
-            ? withdrawn
-            : permissions.request({ ...params, toolCall: antigravityTool(params.toolCall) }, signal, turn);
+        if (reader) {
+          const request = reader.permission(params);
+          if (!request) return withdrawn;
+          const { denied } = reader;
+          return Promise.resolve(permissions.request(request, signal, turn)).then((response) => {
+            const { outcome } = response;
+            const chosen =
+              outcome.outcome === "selected" &&
+              params.options.find((o) => o.optionId === outcome.optionId)?.kind;
+            return denied && chosen === "reject_once" ? { ...response, _meta: denied } : response;
+          });
+        }
         if (!open_code) return permissions.request(params, signal, turn);
         turn.keep(params.toolCall);
         return permissions.request(
@@ -151,9 +154,9 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
       }
       const stopped = child?.stop() ?? Promise.resolve();
       // 仕分けた中身を、本人の会話の履歴に残さない
-      if (!antigravity || !installed || !sessionId || !id.startsWith("sort_")) return stopped;
+      if (!dialect || !installed || !sessionId || !id.startsWith("sort_")) return stopped;
       const installation = installed;
-      return (forgotten ??= stopped.then(() => forget(installation, sessionId)));
+      return (forgotten ??= stopped.then(() => dialect.forget(installation, sessionId)));
     }
     async function open() {
       const installation = await locate(start.engine, options);
@@ -163,7 +166,7 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
         installation,
         start.cwd,
         open_code ? openCodeEnv(start) : start.engine === "codex" ? codexEnv(start, options) : {},
-        antigravity ? antigravityArgs(start) : []
+        dialect?.args(start)
       );
       connection = app.connect(child.stream);
       void child.exited.then(() => close(true));
@@ -192,23 +195,18 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
       const prompt = parts.map(block);
       if (preamble) prompt.unshift({ type: "text", text: preamble });
       preamble = "";
-      // Antigravity は、枠を使い切っても決まった番号で知らせない。止まったときに、使用量を聞いて見分ける
+      // 枠を使い切ったことを、決まった番号で知らせないエンジンがある。止まったときに、使用量を聞いて見分ける
       async function limited(error: unknown) {
-        const full = !cancelling && installed && errorCode(error) !== "auth_expired";
-        const out = full ? await usedUp(installed!, start.model) : null;
-        if (!out) return error;
-        if (turn === current) reset = out.resets_at;
+        if (!dialect || !installed || cancelling || errorCode(error) === "auth_expired") return error;
+        const meters = await dialect.usage(installed, [start.model]);
+        const full = limitsOf({ usage: meters }, start.model).filter((m) => m.percent >= 100);
+        if (!full.length) return error;
+        if (turn === current) reset = Math.max(0, ...full.map((m) => m.resets_at ?? 0)) || null;
         return new RequestError(-32003, "usage");
       }
       void connection.agent.request<PromptResponse>("session/prompt", { sessionId, prompt }).then(
         async (result) => {
-          if (
-            antigravity &&
-            turn === current &&
-            !cancelling &&
-            result.stopReason !== "cancelled" &&
-            !answered
-          ) {
+          if (dialect && turn === current && !cancelling && result.stopReason !== "cancelled" && !answered) {
             const error = await limited(null);
             if (turn === current) finish(cancelling ? "cancelled" : "failed", error);
             return;
@@ -224,7 +222,7 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
         },
         async (error: unknown) => {
           if (turn !== current) return;
-          if (antigravity) error = await limited(error);
+          if (dialect) error = await limited(error);
           else if (error instanceof RequestError && errorCode(error) === "usage_exhausted") {
             const at = Date.parse(String(fields(error.data).resetsAt));
             if (Number.isFinite(at)) reset = at;
@@ -309,7 +307,13 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
         }
         result.version = await versionOf(installation);
         if (disposed) return result;
-        const child = launch(installation, tmpdir(), engine === "opencode" ? openCodeEnv() : {});
+        const dialect = DIALECTS[engine];
+        const child = launch(
+          installation,
+          tmpdir(),
+          engine === "opencode" ? openCodeEnv() : {},
+          dialect?.args()
+        );
         const connection = client()
           .onRequest("session/request_permission", () => withdrawn)
           .connect(child.stream);
@@ -322,20 +326,14 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
         void child.exited.then(() => connection.close());
         let session: string | undefined;
         try {
-          if (engine === "antigravity")
-            await inspectAntigravity(
-              connection.agent,
-              installation,
-              tmpdir(),
-              result,
-              (id) => (session = id)
-            );
+          if (dialect)
+            await dialect.inspect(connection.agent, installation, tmpdir(), result, (id) => (session = id));
           else await inspect(connection.agent, tmpdir(), result);
         } finally {
           clearTimeout(timer);
           probes.delete(stop);
           await stop();
-          if (session) await forget(installation, session);
+          if (session) await dialect?.forget(installation, session);
         }
       } catch (error) {
         if (errorCode(error) === "auth_expired") result.state = "signed_out";

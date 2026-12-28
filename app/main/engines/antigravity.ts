@@ -1,20 +1,19 @@
 // Antigravity（agy）だけの違い。自分で ACP を話すが、道具の形・許可・使用量の聞き方がほかと違う
-import { execFile } from "node:child_process";
-import { tmpdir } from "node:os";
-import { promisify } from "node:util";
 import type { ClientContext, SessionUpdate, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
-import { Effort } from "@shared/codes";
+import type { Dialect } from "./dialect";
 import { fields } from "./events";
-import type { Installation } from "./process";
-import { initialize, option, values } from "./session";
+import { command, type Installation } from "./process";
+import { eachEfforts, initialize, option, values } from "./session";
 import type { EngineProbe, SessionStart } from "./types";
 
-const execute = promisify(execFile);
 type Meter = EngineProbe["usage"][number];
 
 // 確認なしで動かすのは、起動のときにだけ選べる。ほかの3段階は、会話のモードで渡す（session.ts）
 export function antigravityArgs(start?: SessionStart) {
-  return start?.purpose === "work" && start.permission === "full" ? ["--dangerously-skip-permissions"] : [];
+  return [
+    "acp",
+    ...(start?.purpose === "work" && start.permission === "full" ? ["--dangerously-skip-permissions"] : [])
+  ];
 }
 // 道具の形を、ほかのエンジンとそろえる。作業リストだけは、道具ではなく計画として届ける
 export function antigravityTool<T extends ToolCallUpdate>(call: T): T {
@@ -61,17 +60,8 @@ export function antigravityUpdate(update: SessionUpdate): SessionUpdate {
   };
 }
 // エンジンが自分で聞く質問も、許可と同じ形で届く。許可として見せず、断って ask_decision を使わせる
-export const asksQuestion = (call: ToolCallUpdate) => call.toolCallId.startsWith("interaction_");
+const asksQuestion = (call: ToolCallUpdate) => call.toolCallId.startsWith("interaction_");
 
-// 会話の外で聞くもの。取れなくても、エンジンは使える
-async function ask({ env, executable, adapter }: Installation, args: string[]) {
-  if (adapter) return "";
-  const options = { cwd: tmpdir(), env, timeout: 15000, killSignal: "SIGKILL" } as const;
-  return execute(executable, args, options).then(
-    (r) => r.stdout,
-    () => ""
-  );
-}
 const WINDOWS: Record<string, string> = { "5h": "PT5H", weekly: "P7D" };
 // Gemini と、ほかの会社のモデルで、枠が分かれている
 export function readUsage(output: string, models: string[]): Meter[] {
@@ -106,15 +96,10 @@ export function readUsage(output: string, models: string[]): Meter[] {
       })
   );
 }
-// 止まったとき、選んでいたモデルの枠を使い切っていたか。戻る時刻を返す
-export async function usedUp(installation: Installation, model: string) {
-  const full = readUsage(await ask(installation, ["usage", "--json"]), [model]).filter(
-    (m) => m.percent >= 100 && m.models?.includes(model)
-  );
-  return full.length ? { resets_at: Math.max(0, ...full.map((m) => m.resets_at ?? 0)) || null } : null;
-}
+const usage = async (installation: Installation, models: string[]) =>
+  readUsage(await command(installation, ["usage", "--json"]), models);
 
-export async function inspectAntigravity(
+async function inspect(
   agent: ClientContext,
   installation: Installation,
   cwd: string,
@@ -123,37 +108,40 @@ export async function inspectAntigravity(
 ) {
   await initialize(agent);
   const session = await agent.request("session/new", { cwd, mcpServers: [] });
-  const { sessionId } = session;
-  opened(sessionId);
+  opened(session.sessionId);
   const { tier } = fields(fields(session._meta).antigravity);
   const plan = fields(tier).name;
-  const model = option(session.configOptions ?? [], "model");
   probe.plan = typeof plan === "string" ? plan : null;
-  probe.models = values(model).map((o) => ({ name: o.value, label: o.name, fast: false }));
-  // 深さは、いま選んでいるモデルの分しか返らない。1つずつ選んで確かめる（この会話は、このあと消す）
-  for (const m of model ? probe.models : []) {
-    const chosen = await agent
-      .request("session/set_config_option", { sessionId, configId: model!.id, value: m.name })
-      .catch(() => null);
-    if (chosen?.configOptions?.length)
-      m.efforts = values(option(chosen.configOptions, "thought_level")).flatMap(
-        (o) => Effort.safeParse(o.value).data ?? []
-      );
-  }
-  probe.efforts = Effort.options.filter((e) => probe.models.some((m) => m.efforts?.includes(e)));
-  const [signedIn, usage] = await Promise.all([
-    ask(installation, ["login", "--status"]),
-    ask(installation, ["usage", "--json"])
+  probe.models = values(option(session.configOptions ?? [], "model")).map((o) => ({
+    name: o.value,
+    label: o.name,
+    fast: false
+  }));
+  await eachEfforts(agent, session, probe);
+  const [signedIn, meters] = await Promise.all([
+    command(installation, ["login", "--status"]),
+    usage(
+      installation,
+      probe.models.map((m) => m.name)
+    )
   ]);
   probe.account = /^Signed in as (\S+@\S+)/m.exec(signedIn)?.[1] ?? null;
-  probe.usage = readUsage(
-    usage,
-    probe.models.map((m) => m.name)
-  );
+  probe.usage = meters;
   probe.state = "available";
 }
 // 調べるために始めた空の会話だけを、本人の履歴から消す
-export async function forget(installation: Installation, sessionId: string) {
+async function forget(installation: Installation, sessionId: string) {
   if (/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(sessionId))
-    await ask(installation, ["conversations", "clean", "-y", sessionId]);
+    await command(installation, ["conversations", "clean", "-y", sessionId]);
 }
+
+export const antigravity: Dialect = {
+  args: antigravityArgs,
+  reader: () => ({
+    update: antigravityUpdate,
+    permission: (r) => (asksQuestion(r.toolCall) ? null : { ...r, toolCall: antigravityTool(r.toolCall) })
+  }),
+  inspect,
+  usage,
+  forget
+};
