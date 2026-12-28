@@ -145,7 +145,7 @@ export interface NewThreadOptions {
   onOpenSettings: (page: "automations") => void;
 }
 export interface NewThread {
-  open: (o?: { proj?: string | undefined }) => void;
+  open: (o?: { proj?: string | undefined; near?: string | null }) => void;
   openThread: (id: string) => void;
   // 裏からできごとが届いたとき。変わったところだけを直す
   update: () => void;
@@ -1160,7 +1160,8 @@ ${esc(e.out)}</pre></details>`;
 
   // ---------- 開く・閉じる ----------
   // proj：プロジェクトの右クリック（New thread here）から来たとき、そのプロジェクトを選んでおく
-  function open({ proj }: { proj?: string | undefined } = {}): void {
+  // near：見ていたプロジェクト。書きかけでもう別のプロジェクトを選んでいたら、そちらのまま
+  function open({ proj, near }: { proj?: string | undefined; near?: string | null } = {}): void {
     newTurn();
     leave();
     view = "new";
@@ -1170,7 +1171,8 @@ ${esc(e.out)}</pre></details>`;
     if (!store.data.projects.some((p) => !p.archived)) set.proj = "none";
     if (kept?.choice) picker.restore(kept.choice);
     else picker.start(prefs().default_model);
-    if (proj) Object.assign(set, { proj, folder: null });
+    const from = proj ?? (set.proj === "auto" ? near : null);
+    if (from) Object.assign(set, { proj: from, folder: null });
     menu = null;
     dockOpen = false;
     entering = true;
