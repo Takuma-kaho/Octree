@@ -19,7 +19,7 @@ export interface Dialogs {
   focus?(): void;
   openExternal?(url: string): void;
   openNotificationSettings?(): void;
-  chooseFolder(): string | null | Promise<string | null>;
+  chooseFolder(near?: string): string | null | Promise<string | null>;
   saveExport(name: string): string | null | Promise<string | null>;
   createFolder(path: string): Promise<void>;
   listRepos(now: number): Promise<Repo[]>;
@@ -93,7 +93,7 @@ function size(path: string): number {
 }
 
 // 同じフォルダには、窓の部品（Chromium）が使うものも入る。数えるのは自分で作ったものだけ
-const OWN_SETTINGS = new Set(["window.json", "secrets"]);
+const OWN_SETTINGS = new Set(["window.json", "folders.json", "secrets"]);
 
 // 最初のスレッドと自動の作業が同じファイルを参照する場合がある。
 const references = `SELECT file_path path FROM artifacts WHERE file_path IS NOT NULL

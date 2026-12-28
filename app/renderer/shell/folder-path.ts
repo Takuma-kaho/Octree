@@ -20,6 +20,10 @@ export function folderHtml(path: string, cls = ""): string {
   return `<span class="fp st-mono${cls ? ` ${cls}` : ""}" tabindex="0" data-path="${esc(path)}" aria-label="${esc(path)}" translate="no"><span><bdi>${esc(head)}</bdi></span><b>${head || cut || path.startsWith("/") ? "/" : ""}${esc(last)}</b></span>`;
 }
 
+// 選び直すときに、はじめに開く場所（いまのフォルダの隣）
+export const beside = (path: string | undefined): { near?: string } =>
+  path ? { near: path.replace(/[/\\][^/\\]+[/\\]?$/, "") || "/" } : {};
+
 export function initFolderPath(app: HTMLElement): void {
   const tip = document.createElement("div");
   tip.className = "fp-tip";

@@ -36,5 +36,6 @@ export const SETTING_DEFAULTS: Omit<Settings, "language"> = {
   sort_to_decide: "priority",
   sort_others: "newest",
   group_by: "similar",
-  show_fyi: true
+  show_fyi: true,
+  project_folder: "~/Octree/Projects"
 };

@@ -10,7 +10,7 @@ import { esc, hits, inputAt, near } from "./dom";
 import { failText } from "./failure";
 import { onKeys } from "./front";
 import { paint, repaint, whenTyped } from "./paint";
-import { agoLabel } from "./prefs";
+import { agoLabel, prefs } from "./prefs";
 import { closes, dialogHtml, IC, step, tell } from "./project-edit";
 import { NEW_LOOK } from "./project-mark";
 import { hold, press, wrote, type Hold } from "./send";
@@ -53,6 +53,8 @@ interface Adding {
   // 一覧を取れなかった理由。unlinked・expired か、そのまま出す文
   trouble: string | null;
   error: string;
+  // 今回だけの保存先。null なら、設定の場所
+  to: string | null;
   made: Made | null;
 }
 
@@ -79,15 +81,32 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
   const option = (attrs: string, icon: string, name: string, desc: string, end = FWD): string =>
     `<button type="button" class="pe-op" ${attrs}><span class="bx">${icon}</span><span class="tx">${name}<small>${desc}</small></span>${end}</button>`;
   // もう使っている名前なら、裏と同じように番号を付けて見せる
-  function pathFor({ name, made }: Adding): string {
+  const baseOf = ({ to }: Adding): string => (to ?? prefs().project_folder).replace(/[/\\]$/, "");
+  function pathFor(cur: Adding): string {
+    const { page, made } = cur,
+      url = cur.url.trim(),
+      root = baseOf(cur);
     if (made?.from === "new" && !made.held?.rewritten) return made.path;
-    if (!name.trim()) return "~/Developer/…";
+    const name =
+      page === "new"
+        ? cur.name.trim() && folderName(cur.name)
+        : isGitUrl(url) &&
+          (url
+            .replace(/\/$/, "")
+            .replace(/\.git$/, "")
+            .split(/[/:]/)
+            .pop() ??
+            "");
+    if (!name) return `${root}/…`;
     const used = new Set(store.data.projects.flatMap((p) => p.folders.map((f) => f.path))),
-      base = `~/Developer/${folderName(name)}`;
+      base = `${root}/${name}`;
     let path = base;
     for (let n = 2; used.has(path); n++) path = `${base}-${n}`;
     return path;
   }
+  // 保存先と、今回だけ変えるボタン
+  const place = (path: string): string =>
+    `<div class="pe-to"><p class="pe-path st-mono" translate="no">${esc(path)}</p><button type="button" class="st-btn is-sm is-ghost" data-pe-to${busy ? " disabled" : ""}>Change</button></div>`;
   const foot = (cur: Adding, hint: string, button: string, off: boolean): string =>
     `<p class="${cur.error ? "st-err" : "pe-hint"}"${cur.error ? ' role="alert"' : ""}>${cur.error || hint}</p>${busy && cur.page !== "github" ? matrix() : ""}<button type="button" class="st-btn is-pri" data-pe-go${off || busy ? " disabled" : ""}>${button}</button>`;
   function reposHtml({ repos, trouble, query }: Adding): string {
@@ -120,10 +139,10 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
     if (cur.page === "start")
       return `<div class="pe-ls">${option('data-pe-from="folder"', IC.folder, "Folder on this Mac", "Choose one you already have")}${option('data-pe-from="new"', IC.plus, "Create new", "Start from an empty folder")}${option('data-pe-from="github"', logo("github"), "From GitHub", "Choose one of your repositories")}${option('data-pe-from="url"', LINK, "Git URL", "Paste a URL to copy it here")}</div>${cur.error ? `<p class="st-err" role="alert">${cur.error}</p>` : ""}`;
     if (cur.page === "new")
-      return `<div class="st-dlg-b">${field("name", "", "Project name")}<p class="pe-path st-mono">${esc(pathFor(cur))}</p><div class="pe-foot">${foot(cur, cur.name.trim() ? "" : "Enter a name", "Create", !cur.name.trim())}</div></div>`;
+      return `<div class="st-dlg-b">${field("name", "", "Project name")}${place(pathFor(cur))}<div class="pe-foot">${foot(cur, cur.name.trim() ? "" : "Enter a name", "Create", !cur.name.trim())}</div></div>`;
     if (cur.page === "url")
-      return `<div class="st-dlg-b">${field("url", "", "Git URL", "https://…")}<div class="pe-foot">${foot(cur, "", "Copy to this Mac", !isGitUrl(cur.url.trim()))}</div></div>`;
-    return `${cur.trouble ? "" : `<div class="pe-find">${field("query", "", "Search repositories")}</div>`}<div class="pe-ls">${reposHtml(cur)}</div>${cur.error ? `<p class="st-err" role="alert">${cur.error}</p>` : ""}`;
+      return `<div class="st-dlg-b">${field("url", "", "Git URL", "https://…")}${place(pathFor(cur))}<div class="pe-foot">${foot(cur, "", "Copy to this Mac", !isGitUrl(cur.url.trim()))}</div></div>`;
+    return `${cur.trouble ? "" : `<div class="pe-find">${field("query", "", "Search repositories")}</div>`}<div class="pe-ls">${reposHtml(cur)}</div>${cur.error ? `<p class="st-err" role="alert">${cur.error}</p>` : ""}${cur.trouble ? "" : `<div class="pe-end">${place(baseOf(cur))}</div>`}`;
   }
   // 書いている欄は、そのまま残る（欄の文は HTML に入れない）
   function draw(fresh = false): void {
@@ -140,7 +159,7 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
   // ページを移ると、書いたものは残さない
   function go(page: Page): void {
     st?.made?.held?.end();
-    st = { page, name: "", url: "", query: "", repos: null, trouble: null, error: "", made: null };
+    st = { page, name: "", url: "", query: "", repos: null, trouble: null, error: "", to: null, made: null };
     draw(true);
     if (page === "github") void loadRepos();
   }
@@ -179,7 +198,11 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
           ? "unlinked"
           : code === "auth_expired"
             ? "expired"
-            : failText(error, { at: "GitHub" });
+            : error instanceof OpError &&
+                error.code === "not_found" &&
+                (error.op === "create_folder" || error.op === "clone_repo")
+              ? "That folder is gone. Choose another place to save in."
+              : failText(error, { at: "GitHub" });
     }
     if (st === cur) whenTyped(draw);
   }
@@ -261,14 +284,30 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
       const { path } = await store.call("choose_folder", {});
       return path === null ? null : { path, name: path.split(/[/\\]/).filter(Boolean).pop() ?? path };
     });
+  const parent = (): { parent?: string } => (st?.to ? { parent: st.to } : {});
+  // 今回だけ、別の場所にする
+  async function changePlace(): Promise<void> {
+    const cur = st;
+    if (!cur) return;
+    try {
+      const out = await once("folder", () => store.call("choose_folder", { near: baseOf(cur) }));
+      if (!out?.short || st !== cur) return;
+      // もう作ってあったものは使わず、選んだ場所に作る
+      cur.made?.held?.end();
+      Object.assign(cur, { to: out.short, made: null, error: "" });
+    } catch (error) {
+      cur.error = failText(error);
+    }
+    if (st === cur) whenTyped(draw);
+  }
   // 鍵の入った住所かもしれないので、番号は窓に残さない
   const clone = (url: string): void =>
-    start(url, () => press(KEY, { secret: true }).send("clone_repo", () => ({ url })));
+    start(url, () => press(KEY, { secret: true }).send("clone_repo", () => ({ url, ...parent() })));
   function create(): void {
     const name = st?.name.trim();
     if (!name) return;
     start("new", async () => {
-      const out = await press(KEY, { secret: true }).send("create_folder", () => ({ name }));
+      const out = await press(KEY, { secret: true }).send("create_folder", () => ({ name, ...parent() }));
       return out && { path: out.path, name };
     });
   }
@@ -289,6 +328,7 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
     else if (from === "new" || from === "github" || from === "url") go(from);
     else if (repo !== undefined) clone(repo);
     else if (b.hasAttribute("data-pe-back")) go("start");
+    else if (b.hasAttribute("data-pe-to")) void changePlace();
     else if (b.hasAttribute("data-pe-go")) submit();
     else if (b.hasAttribute("data-pe-again")) void loadRepos();
     else if (b.hasAttribute("data-pe-link")) {

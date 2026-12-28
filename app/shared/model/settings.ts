@@ -41,7 +41,9 @@ export const Settings = z.object({
   sort_to_decide: z.enum(["priority", "newest", "oldest"]),
   sort_others: z.enum(["newest", "oldest"]),
   group_by: z.enum(["similar", "none", "project", "source"]),
-  show_fyi: z.boolean()
+  show_fyi: z.boolean(),
+  // 新しいプロジェクトを作る・取り込む場所
+  project_folder: z.string().regex(/^(?:~?\/|[a-z]:\\)/i)
 });
 export type Language = z.infer<typeof Language>;
 export type Settings = z.infer<typeof Settings>;

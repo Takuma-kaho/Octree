@@ -17,6 +17,7 @@ import {
   type IpcMainEvent,
   type IpcMainInvokeEvent
 } from "electron";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import type { OctreeEvent } from "@shared/events";
 import { IPC_CALL, IPC_COPY, IPC_EVENT } from "@shared/ipc";
@@ -26,6 +27,7 @@ import { startClock } from "./clock";
 import { openLive } from "./live";
 import { createBackend } from "./ops/entry";
 import { isOwnOrigin } from "./ipc-sender";
+import { lastFolders } from "./files/last-folders";
 import { dataPath, useDataDir } from "./paths";
 import { servePages } from "./pages";
 import { registerScheme, serveRenderer } from "./protocol";
@@ -100,7 +102,12 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
     // Dock から開くと、gh などの置き場所が PATH に入っていない
     if (app.isPackaged) process.env.PATH = await searchPath(process.env);
     try {
+      const folders = lastFolders(dataPath("folders.json"));
       const options: NonNullable<Parameters<typeof createBackend>[0]> = {
+        // 開発で別のデータを使うときは、本人の ~/Octree に混ぜない
+        ...(live && (app.isPackaged || process.env["OCTREE_DATA_DIR"] === undefined)
+          ? { threadsDir: join(homedir(), "Octree", "Threads") }
+          : {}),
         path: dataPath("app.db"),
         clock: startClock(process.env["OCTREE_START_TIME"], app.isPackaged),
         version: app.getVersion(),
@@ -110,16 +117,24 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
           openExternal: (url) => {
             void shell.openExternal(url).catch(() => {});
           },
-          chooseFolder: async () => {
-            const result = await dialog.showOpenDialog({ properties: ["openDirectory"] });
-            return result.canceled ? null : (result.filePaths[0] ?? null);
+          chooseFolder: async (near) => {
+            const defaultPath = near === undefined ? folders.last("chosen") : folders.near(near);
+            const { canceled, filePaths } = await dialog.showOpenDialog({
+              properties: ["openDirectory", "createDirectory"],
+              ...(defaultPath ? { defaultPath } : {})
+            });
+            const path = canceled ? null : (filePaths[0] ?? null);
+            if (path !== null && near === undefined) folders.remember("chosen", path);
+            return path;
           },
-          saveExport: async (defaultPath) => {
-            const result = await dialog.showSaveDialog({
-              defaultPath,
+          saveExport: async (name) => {
+            const { canceled, filePath } = await dialog.showSaveDialog({
+              defaultPath: join(folders.last("exported") ?? app.getPath("downloads"), name),
               filters: [{ name: "ZIP", extensions: ["zip"] }]
             });
-            return result.canceled ? null : (result.filePath ?? null);
+            if (canceled || !filePath) return null;
+            folders.remember("exported", filePath);
+            return filePath;
           }
         },
         language: Language.catch("en").parse(

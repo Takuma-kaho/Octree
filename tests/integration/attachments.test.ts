@@ -92,7 +92,7 @@ it("添付を独立したファイルとして表示・書き出しし、判断�
     dialogs: { saveExport: () => zip, chooseFolder: () => dir }
   });
   try {
-    expect(await b.call("choose_folder", {})).toEqual({ ok: true, value: { path: dir } });
+    expect(await b.call("choose_folder", {})).toEqual({ ok: true, value: { path: dir, short: dir } });
     const result = b.call("ask", ask);
     if (!result.ok) throw Error(result.error.code);
     const src = OPS.ask.output.parse(result.value).turn.attachments[0]!.src!.slice(5);

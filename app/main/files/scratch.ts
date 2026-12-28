@@ -6,7 +6,7 @@ import { services } from "../ops/services";
 
 export function scratchPath({ db, now }: Context, key: string, title: string) {
   if (!services(db).live) return null;
-  const root = join(services(db).storage.dir, "scratch");
+  const root = services(db).threadsDir;
   const date = new Date(now);
   const day = new Date(now - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const slug =

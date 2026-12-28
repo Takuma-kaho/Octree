@@ -21,7 +21,10 @@ export interface Services {
   // 本物の MCP サーバーの共有。見本では null
   servers: Servers | null;
   secrets: import("../engines/mcp-config").Secrets | undefined;
-  developerDir: string;
+  // 設定の保存先が、はじめの値のときに使う場所
+  projectsDir: string;
+  // プロジェクトなしの仕事をする場所。なければ、データのフォルダの中
+  threadsDir: string;
 
   dialogs: Dialogs;
   version: string;

@@ -1,12 +1,15 @@
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, readFileSync, statSync } from "node:fs";
 import { folderName } from "@shared/model/folder-name";
 import { expand } from "../git";
 import { staging } from "../git/staging";
+import { shortPath } from "../files/last-folders";
 import { join } from "node:path";
 import type { OpParsed } from "@shared/ops";
 import type { Project } from "@shared/model/world";
 import { type Db, all, id, insert, one, run, update } from "../db";
+import { getSettings } from "../db/settings";
 import { projects, rules } from "../db/world";
+import { SETTING_DEFAULTS } from "@shared/model/setting-defaults";
 import { reindex } from "../db/search";
 import { fail, required, type Context } from "./context";
 import { services, type Operations } from "./services";
@@ -21,7 +24,7 @@ function archive(ctx: Context, key: string, state: "active" | "archived") {
   return projectList(ctx, key);
 }
 function availablePath(db: Db, base: string) {
-  // 日本語だけの名前は同じ候補になる。未登録の実フォルダも上書きしない。
+  // 未登録の実フォルダも上書きしない。
   for (let i = 1; ; i++) {
     const suffix = i === 1 ? "" : "-" + i;
     const path = base + suffix;
@@ -79,20 +82,27 @@ export function reserveJob(
   input: Record<string, unknown>,
   now: number
 ) {
-  const { dialogs, developerDir, live } = services(db);
+  const { dialogs, projectsDir, live } = services(db);
+  function parent() {
+    const chosen = typeof input.parent === "string" ? input.parent : getSettings(db).project_folder;
+    if (chosen === SETTING_DEFAULTS.project_folder) return projectsDir;
+    // 自分で選んだ場所がなくなっていたら（外付けのディスクなど）、作り直さずに知らせる
+    if (live && !statSync(expand(chosen), { throwIfNoEntry: false })?.isDirectory())
+      fail("not_found", "Choose another place to save in.");
+    return chosen;
+  }
   const token = id("job");
   let path: string | null = null,
     github_repo: string | null = null;
   if (name === "list_repos") checkGithub(db);
   else if (name === "create_folder") {
     const raw = String(input.name).trim();
-    if (!raw || /[/\\\0]/.test(raw) || /^\.{1,2}$/.test(raw) || raw.startsWith("-"))
-      fail("invalid_request", "Choose a folder name.");
-    path = availablePath(db, join(developerDir, folderName(raw)));
+    if (!raw) fail("invalid_request", "Choose a folder name.");
+    path = availablePath(db, join(parent(), folderName(raw)));
   } else {
     const repo = repoAddress(String(input.url));
     if (!repo) fail("invalid_request", "Use an HTTPS or git@ repository address without credentials.");
-    path = availablePath(db, join(developerDir, repo.name));
+    path = availablePath(db, join(parent(), repo.name));
     github_repo = repo.github_repo;
   }
   insert(db, "folder_jobs", { op_id: key, token, path, github_repo });
@@ -184,7 +194,8 @@ export const projectOps: Operations<
   | "clone_repo"
 > = {
   choose_folder({ selectedPath }) {
-    return { path: selectedPath ?? null };
+    const path = selectedPath ?? null;
+    return { path, short: path && shortPath(path) };
   },
   create_folder({ selectedPath }) {
     return { path: required(selectedPath) };

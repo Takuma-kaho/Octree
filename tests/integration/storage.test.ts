@@ -230,7 +230,7 @@ it.each(["export_data", "choose_folder"] as const)(
       b.tick();
       expect(one(b.db, "SELECT state FROM outbound WHERE item_id='itm_D01'")?.state).toBe("sent");
       dialog.resolve(null);
-      expect(await pending).toEqual({ ok: true, value: { path: null } });
+      expect(await pending).toMatchObject({ ok: true, value: { path: null } });
       expect(one(b.db, "SELECT 1 FROM logs WHERE op=?", name)).toBeUndefined();
       expect(one(b.db, "SELECT 1 FROM op_receipts WHERE op_id='op_dialog'")).toBeUndefined();
     } finally {

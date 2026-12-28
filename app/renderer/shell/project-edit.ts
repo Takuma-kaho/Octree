@@ -6,7 +6,7 @@ import { once, store } from "../store";
 import { IC as BASE_IC, ic } from "./agent-ui";
 import { esc, must, near, need, targetOf } from "./dom";
 import { failText } from "./failure";
-import { folderHtml } from "./folder-path";
+import { folderHtml, beside } from "./folder-path";
 import { onKeys } from "./front";
 import { paint, repaint, whenTyped } from "./paint";
 import { onePress } from "./press";
@@ -120,7 +120,7 @@ export function initProjectEditor({ app, onNewThread }: ProjectEditorOptions): P
   }
   async function addFolder({ id }: Open): Promise<void> {
     try {
-      const path = (await once("folder", () => store.call("choose_folder", {})))?.path;
+      const path = (await once("folder", () => store.call("choose_folder", beside(foldersOf(id)[0]))))?.path;
       if (path && !foldersOf(id).includes(path))
         await change(id, () => ({ folders: [...foldersOf(id).filter((p) => p !== path), path] }));
     } catch (error) {
