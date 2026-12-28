@@ -16,7 +16,8 @@ const CHEAP = {
   claude_code: /haiku/i,
   codex: /luna|mini/i,
   opencode: /big-pickle/i,
-  antigravity: /hydrogen/i
+  antigravity: /hydrogen/i,
+  grok: /grok/i
 };
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 

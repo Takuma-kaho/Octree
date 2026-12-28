@@ -131,7 +131,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 
 | コード | 値 | 画面（英語） | 日本語 |
 |---|---|---|---|
-| エンジン | `claude_code` / `codex` / `opencode` / `antigravity` | Claude Code / Codex / OpenCode / Antigravity | （同じ） |
+| エンジン | `claude_code` / `codex` / `opencode` / `antigravity` / `grok` | Claude Code / Codex / OpenCode / Antigravity / Grok | （同じ） |
 | エンジンの状態 | `available` / `update_available` / `signed_out` / `not_installed` / `error` | （版の番号）/ v{x} is available / Signed out / Not installed / （出さない） | 使える / 新しい版がある / サインアウト中 / 入っていない / うまく動いていない |
 | 考える深さ | `low` / `medium` / `high` / `max`（Claude Code）・`xhigh`（Codex） | Low / Medium / High / Max / XHigh | 低 / 中 / 高 / 最大 / 最大 |
 | 速さ | `standard` / `fast` | Standard / Fast | 標準 / 高速 |

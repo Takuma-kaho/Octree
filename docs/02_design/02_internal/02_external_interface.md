@@ -47,6 +47,8 @@
 
 | Antigravity | `agy` を探す。自分で ACP を話すので、`agy acp` を動かす | 空の会話でモデルと契約を調べ、終わったらその会話だけを `agy conversations clean` で消す（調べるたびに履歴に残るため）。アカウントは `agy login --status`、使用量は `agy usage --json`。最新の版は ACP の公開の一覧（`registry.json`）で見る |
 
+| Grok | `grok` を探す（`~/.grok/bin` も見る）。自分で ACP を話すので、`grok agent stdio` を動かす | 空の会話でモデルを調べ、終わったら `grok sessions delete` で消す。アカウントは `grok whoami --format json`、使用量と契約は、つないだまま `_x.ai/account/usage` で聞く（`grok usage --json` は5秒ほどかかるので、作業が止まったあとだけ使う）。最新の版は `https://x.ai/cli/unified/latest` |
+
 - つなぐ部品は `@agentclientprotocol/claude-agent-acp` と `@agentclientprotocol/codex-acp`。部品に付いてくるエンジンは使わず、見つけた手元のものを `CLAUDE_CODE_EXECUTABLE`・`CODEX_PATH` で渡す（ユーザーが入れて、ログインしたものをそのまま動かす）
 
 **OpenCode の許可**：何も渡さないと、確認なしで全部を実行する。`OPENCODE_CONFIG_CONTENT` で、4段階に合わせた決まりを起動のときに渡す（`engines/opencode.ts`）。
@@ -68,6 +70,19 @@
 - 勝手に更新させない（`AGY_CLI_DISABLE_AUTO_UPDATE`）。更新は、本人が「今すぐ更新」を押したときだけ
 - 仕分けには、ほかのエンジンと同じく、ユーザーが選んでいるモデルを使う。仕分けの会話は、終わったら履歴から消す
 
+**Grok の違い**（`engines/grok.ts`）
+
+- 許可は、起動の引数 `--permission-mode` で渡す。本人の Grok の設定より、ここで選んだほうが勝つ。許可を下げて続きを頼むと、ちゃんと聞き直してくる
+- 相談では、さらに Grok 自身の `ask` のモードにする。書きこみとコマンドは、Grok が断る
+- 許可しないときは、答えに一言（`_meta.followup_message`）を添える。添えないと、断ったところで作業ごと止まる
+- 編集の知らせには、変えたところだけが届く。書き終えたファイルから、変える前の全体を組み立て直す。もう別の変更が重なっていたら、届いた分だけを見せる
+- 消すときは毎回聞いてくる。「変更をこの作業のあいだ許可」には含めない
+- Grok が自分で聞く質問（`ask_user_question`）には答えられない。断って、`ask_decision` を使わせる
+- サインインは、Grok にブラウザを開かせず（`NO_OPEN_BROWSER`）、書き出された住所を1回だけ開く
+- 考える深さ・勝手な更新・使い切りの見分け方・仕分けは、Antigravity と同じ
+
+Antigravity と Grok の違いは、`engines/dialect.ts` の形にそろえて host に渡す。
+
 ### 3-2. 作業の始め方
 
 1. スレッドを始めるとき、つなぐ部品のプロセスを動かす（作業ごとに1つ。終わって10分使わなければ閉じる）
@@ -80,12 +95,12 @@
 
 #### 3-2-1. 許可の渡し方
 
-| 許可 | Claude Code | Codex | OpenCode（自動で許すもの） | Antigravity |
-|---|---|---|---|---|
-| 先に聞く | `default` | `read-only` | 読む・探す | `default` |
-| 編集は任せる | `acceptEdits` | `workspace-write` | ＋ フォルダの中の編集 | `accept-edits` |
-| 自動 | `auto` | `agent` | ＋ コマンド、ネットワーク | `auto` |
-| すべて任せる | `bypassPermissions` | `agent-full-access` | すべて | 起動の引数 |
+| 許可 | Claude Code | Codex | OpenCode（自動で許すもの） | Antigravity | Grok |
+|---|---|---|---|---|---|
+| 先に聞く | `default` | `read-only` | 読む・探す | `default` | `default` |
+| 編集は任せる | `acceptEdits` | `workspace-write` | ＋ フォルダの中の編集 | `accept-edits` | `acceptEdits` |
+| 自動 | `auto` | `agent` | ＋ コマンド、ネットワーク | `auto` | `auto` |
+| すべて任せる | `bypassPermissions` | `agent-full-access` | すべて | 起動の引数 | `bypassPermissions` |
 
 - 選べない許可は厳しい側に寄せる。相談ではいちばん厳しい設定にし、確認はすべて断る
 - 「この作業のあいだ許可」は接続中の作業ごとに覚え、エンジンには「今回だけ」と答える。作業内のファイル変更、同じサーバーの同じ道具、同じコマンドが対象。ブラウザは同じサーバーの道具で共有し、別のサイトを開くときは聞き直す。コマンドの書き出しが示されたときは語の切れ目まで比べ、複合コマンドは完全一致に限る

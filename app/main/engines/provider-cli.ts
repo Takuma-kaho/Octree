@@ -12,14 +12,31 @@ export function providerCli(options: HostOptions, signal: AbortSignal) {
     const cli = await locate(engine, options);
     if (!cli || signal.aborted || (options.adapter && !options.cli)) throw Error("agent_unavailable");
     try {
-      const result = await execute(cli.executable, args, {
+      const signing = engine === "grok" && args[0] === "login";
+      const work = execute(cli.executable, args, {
         cwd: tmpdir(),
-        env: args[0] === "update" ? { ...cli.env, AGY_CLI_DISABLE_AUTO_UPDATE: undefined } : cli.env,
+        env:
+          args[0] === "update"
+            ? { ...cli.env, AGY_CLI_DISABLE_AUTO_UPDATE: undefined, GROK_DISABLE_AUTOUPDATER: undefined }
+            : signing
+              ? { ...cli.env, NO_OPEN_BROWSER: "1" }
+              : cli.env,
         timeout,
         signal,
         killSignal: "SIGKILL"
       });
-      return result.stdout;
+      if (signing) {
+        // Grok は、ターミナルの外ではブラウザを開かず、住所を書くだけ。代わりに1回だけ開く
+        let text = "",
+          open = options.openUrl;
+        work.child.stderr?.on("data", (part) => {
+          text += String(part);
+          const url = signInUrl(text);
+          if (url) open?.(url);
+          if (url) open = undefined;
+        });
+      }
+      return (await work).stdout;
     } catch (error) {
       return Promise.reject(Error(fields(error).killed ? "timeout" : "agent_unavailable"));
     }
@@ -41,6 +58,13 @@ export function providerCli(options: HostOptions, signal: AbortSignal) {
     },
     async latest(engine: Engine) {
       if (options.adapter) return null;
+      const get = (url: string) =>
+        fetch(url, { redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+      if (engine === "grok") {
+        const response = await get("https://x.ai/cli/unified/latest");
+        const version = response.ok ? (await response.text()).trim() : "";
+        return /^\d+\.\d+\.\d+$/.test(version) ? version : null;
+      }
       const npm = engine !== "antigravity";
       const pkg = {
         claude_code: "@anthropic-ai%2fclaude-code",
@@ -49,11 +73,10 @@ export function providerCli(options: HostOptions, signal: AbortSignal) {
         antigravity: "antigravity-acp"
       }[engine];
       // Antigravity は npm にない。ACP の公開の一覧に、いまの版が載っている
-      const response = await fetch(
+      const response = await get(
         npm
           ? "https://registry.npmjs.org/" + pkg + "/latest"
-          : "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json",
-        { redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) }
+          : "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"
       );
       if (!response.ok) return null;
       const found: unknown = await response.json();
@@ -66,10 +89,17 @@ export function providerCli(options: HostOptions, signal: AbortSignal) {
     async discover(engine: Engine) {
       if (engine === "opencode") return discovered(engine, await invoke(engine, ["debug", "config"], 20000));
       const args = ["mcp", "list"];
-      if (engine === "codex") args.push("--json");
+      if (engine === "codex" || engine === "grok") args.push("--json");
       return discovered(engine, await invoke(engine, args, 20000));
     }
   };
+}
+
+// 行の終わりまで届いてから読む。知っている相手のほかは開かない
+export function signInUrl(text: string) {
+  const line = /^\s*(https:\/\/\S+)\s*\n/m.exec(text)?.[1];
+  const host = line && URL.parse(line)?.hostname;
+  return host && /(?:^|\.)(?:cursor\.com|grok\.com|x\.ai)$/.test(host) ? line : null;
 }
 
 // 既存設定のヘッダー・環境変数・自由な引数は取り込まない。
@@ -106,6 +136,12 @@ export function discovered(engine: Engine, output: string) {
       if (url) add(name, url);
       else if (typeof command === "string" && Array.isArray(args) && args.every((v) => typeof v === "string"))
         add(name, [command, ...args].join(" "));
+    }
+  } else if (engine === "grok") {
+    const list: unknown = JSON.parse(output);
+    for (const { name, url, command, args } of (Array.isArray(list) ? list : []).map(fields)) {
+      const rest: unknown[] = Array.isArray(args) ? args : [];
+      add(name, url ?? (typeof command === "string" ? [command, ...rest].join(" ") : null));
     }
   } else if (engine === "antigravity") {
     for (const line of output.split(/\r?\n/)) {

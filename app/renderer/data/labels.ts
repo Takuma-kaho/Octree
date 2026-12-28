@@ -19,6 +19,7 @@ export const SOURCES: Record<Source, { name: string }> = {
   codex: { name: ENGINE_NAMES.codex },
   opencode: { name: ENGINE_NAMES.opencode },
   antigravity: { name: ENGINE_NAMES.antigravity },
+  grok: { name: ENGINE_NAMES.grok },
   gmail: { name: "Gmail" },
   slack: { name: "Slack" },
   github: { name: "GitHub" },

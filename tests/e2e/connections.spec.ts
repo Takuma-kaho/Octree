@@ -258,3 +258,35 @@ test("Antigravity は、使用量が枠ごとに分かれ、考える深さは�
   await expect(page.locator(".ak-pop [data-ak-speed]")).toHaveCount(0);
   expect(problems).toEqual([]);
 });
+
+test("Grok は、契約も使用量も分からなければ、その欄を出さない", async ({ page, dataDir, problems }) => {
+  await enterInbox(page);
+  await openSettings(page, "providers");
+  await page.locator("[data-st-addprov]").click();
+  await page.locator(".st-dlg .st-tile", { hasText: "Grok" }).click();
+  await expect(page.locator(".st-md-detail")).toContainText("https://x.ai/cli/unified/install.sh");
+  const ready = (more: string) =>
+    edit(
+      dataDir,
+      `UPDATE agents SET state='available',version='2.0.25',latest_version='2.0.25',checked_at=1,enabled=1,
+        models='[{"name":"grok-4.7","label":"Grok 4.7","fast":false,"efforts":["low","high"]}]',efforts='["low","high"]'${more} WHERE engine='grok'`
+    );
+  const show = async () => {
+    await page.reload();
+    await openSettings(page, "providers");
+    await page.locator(".st-md-list [data-st-prov]", { hasText: "Grok" }).click();
+  };
+  const headings = page.locator(".st-md-detail .st-dsec h3");
+  ready("");
+  await show();
+  await expect(headings.first()).toHaveText("状態");
+  await expect(headings.nth(1)).toHaveText("アカウント");
+  await expect(page.locator(".st-md-detail .st-dsec").first()).toContainText("サインイン中");
+  ready(
+    `,account='a@example.test',usage='[{"window":"This month","percent":12,"resets":"Resets 1/20 9:00"}]'`
+  );
+  await show();
+  await expect(headings.nth(1)).toHaveText("使用量");
+  await expect(page.locator(".st-use-h .st-tt")).toHaveText(["今月"]);
+  expect(problems).toEqual([]);
+});

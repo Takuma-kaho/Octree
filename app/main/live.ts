@@ -15,7 +15,7 @@ type Options = NonNullable<Parameters<typeof createBackend>[0]>;
 export async function openLive(
   options: Omit<Options, "live" | "mode">,
   dataDir: string,
-  host: EngineHost = createEngineHost(),
+  host: EngineHost = createEngineHost({ openUrl: (url) => options.dialogs?.openExternal?.(url) }),
   port?: number,
   secrets?: import("./engines/mcp-config").Secrets,
   outside?: Outside

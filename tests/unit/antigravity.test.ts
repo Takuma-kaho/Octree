@@ -14,11 +14,11 @@ import type { SessionStart } from "../../app/main/engines/types";
 
 const start = { purpose: "work", permission: "full" } as SessionStart;
 it("確認なしで動かすのは、作業で「すべて任せる」を選んだときだけ", () => {
-  expect(antigravityArgs(start)).toEqual(["--dangerously-skip-permissions"]);
+  expect(antigravityArgs(start)).toEqual(["acp", "--dangerously-skip-permissions"]);
   for (const permission of ["ask", "edits", "auto"] as const)
-    expect(antigravityArgs({ ...start, permission })).toEqual([]);
-  expect(antigravityArgs({ ...start, purpose: "ask" })).toEqual([]);
-  expect(antigravityArgs()).toEqual([]);
+    expect(antigravityArgs({ ...start, permission })).toEqual(["acp"]);
+  expect(antigravityArgs({ ...start, purpose: "ask" })).toEqual(["acp"]);
+  expect(antigravityArgs()).toEqual(["acp"]);
 });
 it("コマンドは、出力の前の説明を除いて、ほかのエンジンと同じ形にする", () => {
   const tool = (output: string, exit_code: number) =>

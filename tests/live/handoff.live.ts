@@ -16,7 +16,8 @@ const CHEAP = {
   claude_code: /haiku/i,
   codex: /luna|mini/i,
   opencode: /big-pickle/i,
-  antigravity: /hydrogen/i
+  antigravity: /hydrogen/i,
+  grok: /grok/i
 };
 const engines = (process.env["OCTREE_HANDOFF"] ?? "").split(",").filter(Boolean) as Engine[];
 it.concurrent.for(engines)(

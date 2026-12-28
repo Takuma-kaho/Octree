@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { Readable, Writable } from "node:stream";
@@ -18,6 +18,8 @@ export interface HostOptions {
   cli?: string;
   // 本物のエンジンの試験で、本人が claude.ai や ChatGPT につないだものに触らせない
   isolated?: boolean;
+  // サインインの画面を、ブラウザで開く
+  openUrl?: (url: string) => void;
 }
 function environment() {
   const env = { ...process.env };
@@ -48,6 +50,7 @@ export async function searchPath(env: NodeJS.ProcessEnv) {
         ...(await loginPath).split(delimiter),
         join(home, ".local/bin"),
         join(home, ".opencode/bin"),
+        join(home, ".grok/bin"),
         "/opt/homebrew/bin",
         "/usr/local/bin",
         join(home, ".npm-global/bin"),
@@ -76,6 +79,11 @@ export async function locate(engine: Engine, options: HostOptions) {
     delete env.GEMINI_API_KEY;
     delete env.GOOGLE_API_KEY;
   }
+  if (engine === "grok") {
+    env.GROK_DISABLE_AUTOUPDATER = "1";
+    delete env.XAI_API_KEY;
+    delete env.GROK_CODE_XAI_API_KEY;
+  }
   for (const dir of env.PATH.split(delimiter)) {
     const executable = join(dir, name + (windows ? ".exe" : ""));
     try {
@@ -85,7 +93,8 @@ export async function locate(engine: Engine, options: HostOptions) {
       continue;
     }
     // 自分で ACP を話すもの
-    if (engine === "opencode" || engine === "antigravity") return { env, executable, adapter: null };
+    if (engine === "opencode" || engine === "antigravity" || engine === "grok")
+      return { env, executable, adapter: null };
     env[claude ? "CLAUDE_CODE_EXECUTABLE" : "CODEX_PATH"] = executable;
     const pkg = claude ? "claude-agent-acp" : "codex-acp";
     const adapter = join(
@@ -105,6 +114,16 @@ export async function versionOf({ env, executable }: Installation) {
   return stdout.match(/\d+\.\d+\.\d+(?:[-+][\w.-]+)?/)?.[0] ?? null;
 }
 
+// 会話の外で、エンジンのコマンドに聞く。取れなくても、エンジンは使える
+export async function command({ env, executable, adapter }: Installation, args: string[]) {
+  if (adapter) return "";
+  const options = { cwd: tmpdir(), env, timeout: 15000, killSignal: "SIGKILL" } as const;
+  return execute(executable, args, options).then(
+    (r) => r.stdout,
+    () => ""
+  );
+}
+
 // 段階2の計画 2章。管の書き手は親だけ。子に、別の組で動くコマンドを片付ける時間を渡す
 const guard = `{ trap '' TERM; read -r _ <&3; kill -TERM 0; sleep 5; kill -KILL 0; } </dev/null >/dev/null 2>&1 &
 exec "$@" 3<&-`;
@@ -121,9 +140,9 @@ export function launch(
   { env, executable, adapter }: Installation,
   cwd: string,
   extra: NodeJS.ProcessEnv = {},
-  options: string[] = []
+  own: string[] = ["acp"]
 ) {
-  const [program, ...args] = adapter ? [process.execPath, adapter] : [executable, "acp", ...options];
+  const [program, ...args] = adapter ? [process.execPath, adapter] : [executable, ...own];
   const child = spawn(
     windows ? program : "/bin/sh",
     windows ? args : ["-c", guard, "octree", program, ...args],
