@@ -143,29 +143,35 @@ export class GrokTools {
 }
 
 const WINDOWS: Record<string, string> = { weekly: "P7D", monthly: "P1M" };
-export function readGrokUsage(output: string): Meter[] {
-  const found: Meter[] = [];
-  function look(value: unknown) {
-    const { usedPercent: percent, period, resetsAtMs: resets } = fields(value);
-    const window = WINDOWS[String(period)];
-    if (typeof percent === "number" && window)
-      found.push({
-        window,
-        // 残りがあるうちは、100% と見せない（使い切ったとみなして止めるため）
-        percent: Math.min(100, Math.max(0, Math.floor(percent))),
-        resets_at: Number(resets) > 0 ? Number(resets) : null
-      });
-    else Object.values(fields(value)).forEach(look);
-  }
-  try {
-    look(JSON.parse(output));
-  } catch {
-    /* サインインの前や、使用量のない契約 */
-  }
-  return found;
+// 契約の名前と使用量は、同じ返事に入っている。契約によっては、期間が空で、戻る日時だけが届く
+export function readGrokUsage(answer: unknown): { plan: string | null; usage: Meter[] } {
+  const { plan, period, usedPercent: percent, resetsAt, resetsAtMs } = fields(answer);
+  // コマンドは日時の文、つないだままなら数で返る
+  const resets = typeof resetsAt === "string" ? Date.parse(resetsAt) : Number(resetsAtMs || NaN);
+  return {
+    plan: typeof plan === "string" ? plan : null,
+    usage:
+      typeof percent === "number"
+        ? [
+            {
+              window: WINDOWS[String(period)] ?? "Until it resets",
+              // 残りがあるうちは、100% と見せない（使い切ったとみなして止めるため）
+              percent: Math.min(100, Math.max(0, Math.floor(percent))),
+              resets_at: Number.isFinite(resets) ? resets : null
+            }
+          ]
+        : []
+  };
 }
-const usage = async (installation: Installation) =>
-  readGrokUsage(await command(installation, ["usage", "--json"]));
+// 止まったあとは、つなぎ直さずにコマンドで聞く
+async function usage(installation: Installation) {
+  const output = await command(installation, ["usage", "--json"]);
+  try {
+    return readGrokUsage(JSON.parse(output)).usage;
+  } catch {
+    return [];
+  }
+}
 
 async function inspect(
   agent: ClientContext,
@@ -183,13 +189,16 @@ async function inspect(
     fast: false
   }));
   await eachEfforts(agent, session, probe);
-  const [account, meters] = await Promise.all([
+  const [account, answer] = await Promise.all([
     command(installation, ["whoami", "--format", "json"]),
-    usage(installation)
+    // コマンドだと5秒ほどかかる
+    agent.request("_x.ai/account/usage", { sessionId: session.sessionId }).catch(() => null)
   ]);
   const email = /"email":\s*"([^"\s]+@[^"\s]+)"/.exec(account)?.[1];
   probe.account = email ?? null;
-  probe.usage = meters;
+  const read = readGrokUsage(answer);
+  probe.plan = read.plan;
+  probe.usage = read.usage;
   probe.state = "available";
 }
 // 調べる・仕分けるために始めた会話だけを、本人の履歴から消す

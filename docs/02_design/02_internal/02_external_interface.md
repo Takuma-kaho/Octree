@@ -47,7 +47,7 @@
 
 | Antigravity | `agy` を探す。自分で ACP を話すので、`agy acp` を動かす | 空の会話でモデルと契約を調べ、終わったらその会話だけを `agy conversations clean` で消す（調べるたびに履歴に残るため）。アカウントは `agy login --status`、使用量は `agy usage --json`。最新の版は ACP の公開の一覧（`registry.json`）で見る |
 
-| Grok | `grok` を探す（`~/.grok/bin` も見る）。自分で ACP を話すので、`grok agent stdio` を動かす | 空の会話でモデルを調べ、終わったら `grok sessions delete` で消す。アカウントは `grok whoami --format json`、使用量は `grok usage --json`。最新の版は `https://x.ai/cli/unified/latest` |
+| Grok | `grok` を探す（`~/.grok/bin` も見る）。自分で ACP を話すので、`grok agent stdio` を動かす | 空の会話でモデルを調べ、終わったら `grok sessions delete` で消す。アカウントは `grok whoami --format json`、使用量と契約は、つないだまま `_x.ai/account/usage` で聞く（`grok usage --json` は5秒ほどかかるので、作業が止まったあとだけ使う）。最新の版は `https://x.ai/cli/unified/latest` |
 
 - つなぐ部品は `@agentclientprotocol/claude-agent-acp` と `@agentclientprotocol/codex-acp`。部品に付いてくるエンジンは使わず、見つけた手元のものを `CLAUDE_CODE_EXECUTABLE`・`CODEX_PATH` で渡す（ユーザーが入れて、ログインしたものをそのまま動かす）
 

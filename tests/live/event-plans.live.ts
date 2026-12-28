@@ -18,7 +18,7 @@ const CHEAP = {
   codex: /luna|mini/i,
   opencode: /big-pickle/i,
   antigravity: /hydrogen/i,
-  grok: /composer|4\.5|fast/i
+  grok: /grok/i
 };
 const me = "me@example.com";
 const monday = new Date();

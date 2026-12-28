@@ -125,16 +125,31 @@ it("確認には書く前の違いを添え、許可の範囲を読みちがえ�
     ask({ rawInput: { variant: "MCPTool", tool_name: "octree__ask_decision", tool_input: {} } }).toolCall.name
   ).toBe("mcp__octree__ask_decision");
 });
-it("使用量を読み、契約がなければ空にする", () => {
-  const limit = { period: "weekly", usedPercent: 41.8, resetsAtMs: 1800000000000 };
-  expect(readGrokUsage(JSON.stringify({ status: "planUsage", planUsage: limit }))).toEqual([
-    { window: "P7D", percent: 41, resets_at: 1800000000000 }
+it("使用量と契約を読み、サインインの前は空にする", () => {
+  // 本物の無料の契約が返した形
+  const free = {
+    status: "ok",
+    plan: "Free",
+    period: null,
+    usedPercent: 41.8,
+    resetsAt: "2027-01-03T04:06:57Z",
+    payAsYouGo: { mode: "disabled" },
+    partialFailure: null
+  };
+  const resets_at = Date.parse("2027-01-03T04:06:57Z");
+  expect(readGrokUsage(free)).toEqual({
+    plan: "Free",
+    usage: [{ window: "Until it resets", percent: 41, resets_at }]
+  });
+  expect(readGrokUsage({ ...free, period: "weekly", usedPercent: 99.9 }).usage).toEqual([
+    { window: "P7D", percent: 99, resets_at }
   ]);
-  expect(readGrokUsage(JSON.stringify({ status: "limited", ...limit, period: "monthly" }))).toMatchObject([
-    { window: "P1M" }
+  // つないだまま聞いたとき
+  expect(readGrokUsage({ ...free, resetsAt: undefined, resetsAtMs: resets_at }).usage).toEqual([
+    { window: "Until it resets", percent: 41, resets_at }
   ]);
-  for (const none of ["", '{"status":"modelEndpoint"}', "Error: Not signed in."])
-    expect(readGrokUsage(none)).toEqual([]);
+  for (const none of [null, { status: "modelEndpoint" }, "Error: Not signed in."])
+    expect(readGrokUsage(none)).toEqual({ plan: null, usage: [] });
 });
 it("Grok の設定から MCP サーバーを見つける", () => {
   expect(
