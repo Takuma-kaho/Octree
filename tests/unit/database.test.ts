@@ -5,7 +5,8 @@ import { expect, it } from "vitest";
 import { createBackend } from "../../app/main/ops/entry";
 import { initial } from "../../app/main/db/migrations/001-initial";
 import { sending } from "../../app/main/db/migrations/002-sending";
-import { openDatabase, one } from "../../app/main/db";
+import { all, openDatabase, one } from "../../app/main/db";
+import { engineList } from "../../app/main/db/migrations/022-engine-list";
 
 it("既存のDBを更新前にコピーし失敗時は全体を戻す", () => {
   const dir = mkdtempSync(join(tmpdir(), "octree-"));
@@ -83,6 +84,41 @@ it("旧版の操作IDは引数を照合できないため再実行せず、保�
     } finally {
       backend.close();
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("エンジンの一覧を表から外しても、案件・作業・設定とのつながりと並びが残る", () => {
+  const dir = mkdtempSync(join(tmpdir(), "octree-"));
+  const path = join(dir, "app.db");
+  try {
+    const demo = createBackend({ path });
+    demo.close();
+    const read = (db: ReturnType<typeof openDatabase>) => ({
+      agents: all(db, "SELECT * FROM agents ORDER BY rowid").map((r) => ({ ...r })),
+      items: all(db, "SELECT id,source,agent_id FROM items ORDER BY rowid"),
+      runs: all(db, "SELECT id,agent_id FROM runs ORDER BY rowid"),
+      messages: all(db, "SELECT id,engine FROM messages ORDER BY rowid"),
+      automations: all(db, "SELECT id,engine FROM automations ORDER BY rowid"),
+      turns: all(db, "SELECT id,engine FROM ask_turns ORDER BY rowid")
+    });
+    const db = openDatabase(path);
+    const before = read(db);
+    expect(before.agents.length).toBeGreaterThan(2);
+    expect(before.runs.length).toBeGreaterThan(0);
+    // もう一度かけても同じ（中身を写し替えるだけ）
+    db.exec("BEGIN IMMEDIATE");
+    db.exec(engineList);
+    db.exec("COMMIT");
+    expect(read(db)).toEqual(before);
+    expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+    expect(() => db.exec("DELETE FROM agents")).toThrow();
+    expect(() =>
+      db.exec("INSERT INTO agents(id,engine,state,enabled) SELECT 'x',engine,state,1 FROM agents LIMIT 1")
+    ).toThrow();
+    db.exec("INSERT INTO agents(id,engine,state,enabled) VALUES ('new','later','not_installed',1)");
+    db.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -1,4 +1,5 @@
 import type { Engine } from "@shared/codes";
+import { ENGINE_NAMES } from "@shared/engines";
 import type { EngineInfo } from "@shared/model/world";
 import { afterTransaction, id, insert, one, run, update, type Db } from "../db";
 import { clientApps, engines } from "../db/world";
@@ -69,9 +70,9 @@ export const providerOps: Operations<
 };
 // ターミナルから使うものは、Octree の中で動くエンジンと見分けられる名前にする
 const names = {
-  claude_code: "Claude Code (Terminal)",
-  codex: "Codex (Terminal)",
-  opencode: "OpenCode (Terminal)",
+  claude_code: ENGINE_NAMES.claude_code + " (Terminal)",
+  codex: ENGINE_NAMES.codex + " (Terminal)",
+  opencode: ENGINE_NAMES.opencode + " (Terminal)",
   cursor: "Cursor",
   claude_desktop: "Claude Desktop",
   other: "Other"

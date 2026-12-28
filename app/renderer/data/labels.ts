@@ -1,5 +1,6 @@
 // 画面に出す名前と見た目だけの表。値そのもの（案件、つながる先の状態など）は、裏から届いたもの（store.ts）を使う
 import type { AppKind, AppLevel, DoingKind, Engine, Feed, Mode, Service, Source } from "@shared/codes";
+import { ENGINE_NAMES } from "@shared/engines";
 import {
   GITHUB_TOKEN_URL,
   LINEAR_KEY_URL,
@@ -14,9 +15,9 @@ import type { LogoKey } from "../shell/brand";
 
 // 並びは、Inbox の絞り込みに出す順
 export const SOURCES: Record<Source, { name: string }> = {
-  claude_code: { name: "Claude Code" },
-  codex: { name: "Codex" },
-  opencode: { name: "OpenCode" },
+  claude_code: { name: ENGINE_NAMES.claude_code },
+  codex: { name: ENGINE_NAMES.codex },
+  opencode: { name: ENGINE_NAMES.opencode },
   gmail: { name: "Gmail" },
   slack: { name: "Slack" },
   github: { name: "GitHub" },
@@ -193,7 +194,7 @@ export const APP_LOGO = {
 } satisfies Record<AppKind, LogoKey | null>;
 export const LEVEL_KEYS = ["view", "suggest", "work"] as const satisfies AppLevel[];
 export const MODE_KEYS = ["ask_first", "act_and_notify", "background"] as const satisfies Mode[];
-export const ENGINE_KEYS = ["claude_code", "codex", "opencode"] as const satisfies Engine[];
+export const ENGINE_KEYS = Object.keys(ENGINE_NAMES) as Engine[];
 
 // 自動の作業の例。「Use」で、このまま作る
 const at = (kind: Repeat["kind"], more: Partial<Repeat> = {}): Repeat => ({

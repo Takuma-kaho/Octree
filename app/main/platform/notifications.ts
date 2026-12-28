@@ -1,3 +1,5 @@
+import { ENGINE_NAMES } from "@shared/engines";
+import type { Engine } from "@shared/codes";
 import type { OctreeEvent } from "@shared/events";
 import { COLS, STOPPED, WAITING } from "@shared/notifications";
 import { all, one, type Db } from "../db";
@@ -40,7 +42,7 @@ function minutes(time: string) {
 
 export function notifications(db: Db, desktop: Desktop, clock = Date.now) {
   let prefs = getSettings(db);
-  const waiting = new Map<string, { title: string; body: string; engine: string; urgent: boolean }>();
+  const waiting = new Map<string, { title: string; body: string; engine: Engine | null; urgent: boolean }>();
   const visible = new Map<string | null, () => void>();
   let lastDay = "";
   function quiet(at: number) {
@@ -72,7 +74,7 @@ export function notifications(db: Db, desktop: Desktop, clock = Date.now) {
     return {
       title: short(String(row?.question ?? "")) || body,
       body,
-      engine: String(row?.engine ?? ""),
+      engine: (row?.engine ?? null) as Engine | null,
       urgent: priority === "high" || priority === "urgent"
     };
   }
@@ -125,10 +127,7 @@ export function notifications(db: Db, desktop: Desktop, clock = Date.now) {
       return;
     const notice: Notice = { title: next.title, body: next.body, silent: !prefs.sound };
     if (next.engine)
-      notice.subtitle = STOPPED[COLS.indexOf(prefs.language)]!.replace(
-        "{x}",
-        next.engine === "codex" ? "Codex" : next.engine === "opencode" ? "OpenCode" : "Claude Code"
-      );
+      notice.subtitle = STOPPED[COLS.indexOf(prefs.language)]!.replace("{x}", ENGINE_NAMES[next.engine]);
     visible.set(id, desktop.show(notice, id));
   }
   function tick() {
