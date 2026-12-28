@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { SETTING_DEFAULTS } from "@shared/model/setting-defaults";
 import { aiHandlers } from "./ai";
 import type { Language } from "@shared/model/settings";
 import { threadHandlers } from "./threads";
@@ -44,7 +46,8 @@ export interface RuntimeOptions {
   random?: () => number;
   version?: string;
   mode?: "live" | "demo";
-  developerDir?: string;
+  projectsDir?: string;
+  threadsDir?: string;
   dialogs?: Partial<Dialogs>;
   schedule?: (tick: () => void) => () => void;
 }
@@ -112,7 +115,8 @@ export function register(
     secrets: options.live?.secrets,
     language: options.language ?? "en",
     engine: live ?? options.engine ?? demoEngine(core.db, options.random, clock()),
-    developerDir: options.developerDir ?? "~/Developer",
+    projectsDir: options.projectsDir ?? SETTING_DEFAULTS.project_folder,
+    threadsDir: options.threadsDir ?? join(storage.dir, "scratch"),
     dialogs: {
       ...demoDialogs,
       ...(options.mode === "live" ? githubDialogs(() => connectedGithub(core.db)) : {}),

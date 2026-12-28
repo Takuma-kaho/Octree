@@ -354,7 +354,9 @@
 .pe-op small { display: block; overflow: hidden; color: var(--muted); font-size: 12.5px; text-overflow: ellipsis; }
 .pe-op > .ak-ic { color: var(--muted); }
 .pe-find { padding: 14px 18px 4px; }
-.pe-path { margin: 9px 2px 0; color: var(--muted); overflow-wrap: anywhere; }
+.pe-to { display: flex; align-items: center; gap: 10px; min-height: 30px; margin: 9px 0 0 2px; }
+.pe-path { flex: 1; min-width: 0; margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.pe-end { padding: 0 18px 10px; border-top: 1px solid var(--hair); }
 .pe-foot { display: flex; align-items: center; gap: 12px; min-height: 32px; margin-top: 14px; }
 .pe-dlg .pe-foot p { flex: 1; padding: 0; }
 .pe-hint { margin: 0; color: var(--muted); font-size: 13px; }

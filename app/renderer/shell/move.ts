@@ -2,6 +2,7 @@
 // - エンジンが作業していないもの（メールなど）は、押したらすぐ移す
 // - 作業があるものは、止まっているときだけ。作業するフォルダが変わるので、1枚はさむ
 // - 移した先にフォルダがなければ、足すところから
+import { beside } from "./folder-path";
 import type { ItemDetail } from "@shared/model/item";
 import { once, store } from "../store";
 import { confirm } from "./confirm";
@@ -37,9 +38,9 @@ async function move({ item }: ItemDetail, to: string): Promise<boolean> {
   return true;
 }
 async function addFolder(to: string): Promise<boolean> {
-  const path = (await once("folder", () => store.call("choose_folder", {})))?.path;
-  if (!path) return false;
   const old = store.project(to)?.folders.map((f) => f.path) ?? [];
+  const path = (await once("folder", () => store.call("choose_folder", beside(old[0]))))?.path;
+  if (!path) return false;
   await store.call("update_project", {
     project_id: to,
     changes: { folders: [...old.filter((p) => p !== path), path] }

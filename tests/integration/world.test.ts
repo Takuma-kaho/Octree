@@ -157,14 +157,18 @@ it("10分のうちに許さなかったアプリは、待つのをやめる", ()
 it("プロジェクトの保存、フォルダの順序、アーカイブ、復元", async () => {
   const { call, invoke } = fixture();
   const input = { name: "My App" };
-  expect(await invoke("choose_folder", {})).toEqual({ ok: true, value: { path: null } });
+  expect(await invoke("choose_folder", {})).toEqual({ ok: true, value: { path: null, short: null } });
   const { path } = await folderCall(invoke, "create_folder", input);
-  expect(path).toBe("~/Developer/my-app");
-  expect(await folderCall(invoke, "create_folder", input)).toEqual({ path: "~/Developer/my-app-2" });
-  expect(await invoke("create_folder", { ...input, name: "../bad" })).toMatchObject(invalid);
+  expect(path).toBe("~/Octree/Projects/My App");
+  expect(await folderCall(invoke, "create_folder", input)).toEqual({ path: "~/Octree/Projects/My App-2" });
+  // 名前に区切りが入っていても、保存先の外には作らない
+  expect(await folderCall(invoke, "create_folder", { name: "../a/b" })).toEqual({
+    path: "~/Octree/Projects/a-b"
+  });
+  expect(await invoke("create_folder", { name: " " })).toMatchObject(invalid);
   call("disconnect", { connector_id: "con_04" });
   expect(await folderCall(invoke, "create_folder", { name: "another" })).toEqual({
-    path: "~/Developer/another"
+    path: "~/Octree/Projects/another"
   });
   const p = { name: "My app", icon: "dot", color: "#ffffff", folders: [path, "~/Other"] };
   const { project } = call("create_project", p);
@@ -201,8 +205,8 @@ it("書き込み失敗時は接続情報も更新の通知も残らない", () =
 
 it("日本語名が重なったときはディスクと登録済みの両方を避けて連番にする", async () => {
   const dir = mkdtempSync(join(tmpdir(), "octree-folder-"));
-  const path = join(dir, "new-project");
-  const b = createBackend({ developerDir: dir });
+  const path = join(dir, "新規");
+  const b = createBackend({ projectsDir: dir });
   try {
     const input = { name: "新規" };
     expect(await b.call("create_folder", input)).toMatchObject({ ok: true, value: { path } });
@@ -215,7 +219,7 @@ it("日本語名が重なったときはディスクと登録済みの両方を�
         color: "#ffffff"
       }).ok
     ).toBe(true);
-    expect(await b.call("create_folder", { ...input, name: "開発" })).toMatchObject({
+    expect(await b.call("create_folder", input)).toMatchObject({
       ok: true,
       value: { path: path + "-4" }
     });
@@ -240,9 +244,9 @@ it("接続中だけGitHubの一覧を新しい順で返し、取り込み先が�
   ]);
   const url = repos[0]!.url;
   const clone = await folderCall(invoke, "clone_repo", { url });
-  expect(clone).toEqual({ name: "memo-app", path: "~/Developer/memo-app-2" });
+  expect(clone).toEqual({ name: "memo-app", path: "~/Octree/Projects/memo-app" });
   const other = await folderCall(invoke, "clone_repo", { url: "git@git.example.org:project/memo-app.git" });
-  expect(other.path).toBe("~/Developer/memo-app-3");
+  expect(other.path).toBe("~/Octree/Projects/memo-app-2");
   const { project } = call("create_project", {
     name: clone.name,
     color: "#112233",

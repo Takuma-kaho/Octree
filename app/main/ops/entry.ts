@@ -265,10 +265,14 @@ export function createBackend(options: Options = {}) {
       const date = new Date(checked.now);
       const day = new Date(checked.now - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
       const selected =
-        name === "choose_folder" ? dialogs.chooseFolder() : dialogs.saveExport("export-" + day + ".zip");
+        name === "choose_folder"
+          ? dialogs.chooseFolder(typeof input.near === "string" ? input.near : undefined)
+          : dialogs.saveExport("export-" + day + ".zip");
       return Promise.resolve(selected)
         .then((path): OpReply =>
-          path === null ? { ok: true, value: { path: null } } : execute({ selectedPath: path })
+          path === null
+            ? { ok: true, value: name === "choose_folder" ? { path, short: null } : { path } }
+            : execute({ selectedPath: path })
         )
         .catch(operationError);
     } catch (error) {

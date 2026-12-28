@@ -2,6 +2,7 @@
 
 export type KnownDifferenceId =
   | "add-provider-dialog"
+  | "save-location"
   | "hidden-model-line"
   | "outside-apps-and-arrivals"
   | "settings-input-focus"
@@ -300,6 +301,14 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
       "左の一覧は入っているものだけ。「Add provider」は、対応しているエンジンのタイルを並べる",
     affectedScenes: ["settings-page-providers"],
     allowedSelectors: [".st-md-list:has([data-st-addprov])"]
+  },
+  {
+    id: "save-location",
+    summary: "新しいプロジェクトの保存先を、設定で選べる",
+    prototypeBehavior: "いつも ~/Developer に作り、変えられない",
+    intendedAppBehavior: "設定の Projects に「Save location」を足し、下の一覧がその分だけ下がる",
+    affectedScenes: ["settings-page-projects"],
+    allowedSelectors: [".st-doc"]
   },
   {
     id: "similar-in-group-menu",

@@ -383,19 +383,22 @@ export const worldOps = {
   }),
   choose_folder: defineOp({
     about: "Let the user choose a folder.",
-    input: Empty,
-    output: z.object({ path: z.string().nullable() }),
+    // near：はじめに開く場所。なければ、前に選んだところ
+    input: z.object({ near: z.string().optional() }),
+    // short：ホームの中なら ~/ で始まる形
+    output: z.object({ path: z.string().nullable(), short: z.string().nullable() }),
     callers: HUMAN,
     effect: "read",
     errors: []
   }),
   create_folder: defineOp({
     about: "Create a new empty folder for a project.",
-    input: z.object({ name: z.string().min(1) }),
+    // parent：今回だけの保存先。なければ設定の場所
+    input: z.object({ name: z.string().min(1), parent: z.string().optional() }),
     output: z.object({ path: z.string() }),
     callers: HUMAN,
     effect: "root",
-    errors: ["invalid_request", "not_connected", "timeout", "duplicate", "busy"]
+    errors: ["invalid_request", "not_found", "not_connected", "timeout", "duplicate", "busy"]
   }),
   list_repos: defineOp({
     about: "List the GitHub repositories the user can copy to this computer, most recently updated first.",
@@ -408,12 +411,13 @@ export const worldOps = {
   clone_repo: defineOp({
     about: "Copy a Git repository to a new folder on this computer.",
     // https:// か git@ の住所。住所に入った鍵（user:password@）は断る
-    input: z.object({ url: z.string().min(1) }),
+    input: z.object({ url: z.string().min(1), parent: z.string().optional() }),
     output: z.object({ path: z.string(), name: z.string() }),
     callers: HUMAN,
     effect: "root",
     errors: [
       "invalid_request",
+      "not_found",
       "not_connected",
       "auth_expired",
       "not_found",

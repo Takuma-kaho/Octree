@@ -1,6 +1,6 @@
-import { existsSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import type { OpInput, OpOutput } from "@shared/ops";
 import type { OctreeEvent } from "@shared/events";
@@ -51,7 +51,7 @@ const tool: ToolCall = {
   command: null,
   diffs: []
 };
-function fixture(path?: string) {
+function fixture(path?: string, threadsDir?: string) {
   let now = 1800000000000,
     serial = 0;
   const events: OctreeEvent[] = [],
@@ -113,7 +113,13 @@ function fixture(path?: string) {
       removeCopy: () => Promise.resolve(false)
     }
   };
-  const b = createBackend({ live, path, clock: () => now, emit: (e) => events.push(e) });
+  const b = createBackend({
+    live,
+    path,
+    ...(threadsDir ? { threadsDir } : {}),
+    clock: () => now,
+    emit: (e) => events.push(e)
+  });
   run(b.db, "UPDATE automations SET enabled=0");
   changeSettings(b.db, { show_work: "live" }, now);
   onTestFinished(async () => {
@@ -673,6 +679,23 @@ it("専用の場所は案件の容量に含め、全消去で一緒に消す", (
   expect(b.call("get_storage", {}).items).toBe(before + 5);
   b.call("delete_all", {});
   expect(existsSync(folder)).toBe(false);
+});
+
+it("プロジェクトなしの仕事は、本人の Octree フォルダに作り、全消去でも消さない", () => {
+  const root = mkdtempSync(join(tmpdir(), "octree-home-"));
+  try {
+    const threads = join(root, "Octree", "Threads"),
+      b = fixture(undefined, threads);
+    // 何か頼むまでは、作らない
+    expect(existsSync(join(root, "Octree"))).toBe(false);
+    const folder = b.start({ project_id: "none" }).detail().run!.folder_path!;
+    expect(dirname(folder)).toBe(threads);
+    writeFileSync(join(folder, "note.txt"), "hello");
+    b.call("delete_all", {});
+    expect(readFileSync(join(folder, "note.txt"), "utf8")).toBe("hello");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it("引き受け後の失敗なら同じ依頼を二重に送らない", async () => {

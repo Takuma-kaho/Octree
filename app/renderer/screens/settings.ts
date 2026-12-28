@@ -241,6 +241,7 @@ export const INDEX: [page: SettingsPage, name: string, keywords: string, pick?: 
   ["automations", "Automations", "schedule repeat 自動"],
   ["rules", "Learn from what I do", "learning 学習"],
   ["rules", "New rule", "add write 決まり 書く"],
+  ["projects", "Save location", "folder path directory octree 保存先 場所 フォルダ"],
   ["projects", "Projects", "color icon folder rename archive 色 アイコン フォルダ 名前"],
   ["apps", "Apps", "gmail slack github x connect reconnect つながる"],
   ["apps", "MCP servers", "custom tools import 自分 取り込む", MCP],
@@ -1427,6 +1428,16 @@ export function initSettings({
           k: "auto_sort",
           c: swv("auto_sort", "Sort new items into projects")
         })
+      ) +
+      sec(
+        "Save location",
+        row({
+          id: "projectFolder",
+          t: "New projects",
+          d: folderHtml(v().project_folder),
+          k: "project_folder",
+          c: '<button type="button" class="st-btn is-sm" data-st-saveto>Change</button>'
+        }) + row({ id: "threadFolder", t: "Work without a project", d: folderHtml("~/Octree/Threads") })
       ) +
       sec(
         "Projects",
@@ -3140,6 +3151,11 @@ export function initSettings({
     const pm = at("[data-st-proj]");
     if (pm) return onProjectMenu(pm.dataset.stProj ?? "", pm);
     if (at("[data-st-newproj]")) return onAddProject();
+    if (at("[data-st-saveto]"))
+      return void once("folder", () => store.call("choose_folder", { near: v().project_folder })).then(
+        (out) => out?.short && change({ project_folder: out.short }),
+        (error: unknown) => sorry("Settings", error)
+      );
     if (at("[data-st-newauto]")) return openAuto();
     if (at("[data-st-autoback]")) {
       closeAuto(true);

@@ -12,6 +12,7 @@
 //   本文を細くしすぎると全画面に、成果物を細くしすぎると閉じる。相談を細くしすぎると閉じる
 //   閉じたあとも、そのまま反対へ引けば戻る。右はしのつまみを左へ引くと相談が開く。ダブルクリックで元の幅
 // - 案件の中身も、決めたことも裏が持つ。ここが持つのは、開いているもの・選んでいるもの・書きかけだけ
+import { beside } from "../shell/folder-path";
 import { eventLabel, eventNotice } from "./calendar";
 import { follow, locate } from "./page-pins";
 import type { Artifact } from "@shared/model/artifact";
@@ -1834,7 +1835,7 @@ export function initItem({
           return { ...out, undo: null };
         }
         if (recovery?.kind === "folder") {
-          const path = (await once("folder", () => store.call("choose_folder", {})))?.path;
+          const path = (await once("folder", () => store.call("choose_folder", beside(recovery.path))))?.path;
           if (!path) return null;
           return sent.send("decide", () => ({
             item_id,

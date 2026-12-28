@@ -87,7 +87,7 @@ test("新しく作る。名前が空なら押せず、できる場所が見え�
   await expect(go).toBeDisabled();
   await expect(dialog(page)).toContainText("名前を入れてください");
   await field(page, "name").fill("Photo Tools");
-  await expect(page.locator(".pe-path")).toHaveText("~/Developer/photo-tools");
+  await expect(page.locator(".pe-path")).toHaveText("~/Octree/Projects/Photo Tools");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   await expect(page.locator(".pe-dlg .st-err")).toContainText("うまくいきませんでした");
@@ -96,7 +96,7 @@ test("新しく作る。名前が空なら押せず、できる場所が見え�
   await expect(dialog(page)).toHaveCount(0);
   expect(await called(app, "create_folder")).toBe(1);
   expect((await projects(page)).filter((p) => p.name === "Photo Tools")).toMatchObject([
-    { folders: [{ path: "~/Developer/photo-tools" }] }
+    { folders: [{ path: "~/Octree/Projects/Photo Tools" }] }
   ]);
   // 答えだけが届かなかったときも、2つにならない
   await shape(app, { create_folder: { lose: 1 }, create_project: { lose: 1 } });
@@ -111,7 +111,7 @@ test("新しく作る。名前が空なら押せず、できる場所が見え�
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toHaveCount(0);
   expect((await projects(page)).filter((p) => p.name === "Notes")).toMatchObject([
-    { folders: [{ path: "~/Developer/notes" }] }
+    { folders: [{ path: "~/Octree/Projects/Notes" }] }
   ]);
 });
 
@@ -170,7 +170,7 @@ test("GitHub が切れていれば、つなぎ直しへ案内する。つなが�
   await expect(dialog(page)).toHaveCount(0);
   expect((await projects(page)).at(-1)).toMatchObject({
     name: "open-notes",
-    folders: [{ path: "~/Developer/open-notes" }]
+    folders: [{ path: "~/Octree/Projects/open-notes" }]
   });
 
   // まだつないでいなければ、アプリを足すところへ
@@ -202,7 +202,7 @@ test("Git URL は、形が合うときだけ押せる。鍵の入った住所は
   await expect(dialog(page)).toHaveCount(0);
   expect((await projects(page)).at(-1)).toMatchObject({
     name: "My_App",
-    folders: [{ path: "~/Developer/My_App" }]
+    folders: [{ path: "~/Octree/Projects/My_App" }]
   });
 });
 
@@ -397,12 +397,12 @@ test("作っているあいだに名前を直したら同じもの、全部を�
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Backspace");
   await page.keyboard.type("Beta");
-  await expect(page.locator(".pe-path")).toHaveText("~/Developer/beta");
+  await expect(page.locator(".pe-path")).toHaveText("~/Octree/Projects/Beta");
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toHaveCount(0);
   const named = async (): Promise<string[]> =>
     (await projects(page)).flatMap((p) => (p.id.length > 6 ? [`${p.name} ${p.folders[0]?.path ?? ""}`] : []));
-  expect(await named()).toEqual(["Alpha ~/Developer/alpha", "Beta ~/Developer/beta"]);
+  expect(await named()).toEqual(["Alpha ~/Octree/Projects/Alpha", "Beta ~/Octree/Projects/Beta"]);
 
   // できたものの名前を変えるのに失敗しても、打ちかえたら別のもの
   await shape(app, { create_folder: { waits: [300] }, update_project: { fail: 1 } });
@@ -418,7 +418,7 @@ test("作っているあいだに名前を直したら同じもの、全部を�
   await page.keyboard.type("Eps");
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toHaveCount(0);
-  expect((await named()).slice(2)).toEqual(["Delta ~/Developer/delta", "Eps ~/Developer/eps"]);
+  expect((await named()).slice(2)).toEqual(["Delta ~/Octree/Projects/Delta", "Eps ~/Octree/Projects/Eps"]);
 
   await shape(app, { create_project: { lose: 1 } });
   await start(page);
@@ -429,7 +429,7 @@ test("作っているあいだに名前を直したら同じもの、全部を�
   await field(page, "name").fill("Gamma");
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toHaveCount(0);
-  expect((await named()).at(-1)).toBe("Gamma ~/Developer/gama");
+  expect((await named()).at(-1)).toBe("Gamma ~/Octree/Projects/Gama");
   expect(await named()).toHaveLength(5);
 });
 
@@ -553,5 +553,65 @@ test("プロジェクトを見ながら New thread を押すと、そのプロ�
   await back();
   await page.locator("#newThreadTop").click();
   await expect(project).toContainText("メモアプリ");
+  expect(problems).toEqual([]);
+});
+
+test("保存先は、その場だけ変えることも、設定でいつもの場所を変えることもできる", async ({
+  app,
+  page,
+  problems
+}) => {
+  await enterInbox(page);
+  // 選んだことにして、窓をどこから開こうとしたかを残す
+  const picks = (path: string): Promise<void> =>
+    app.evaluate(({ dialog: os }, chosen) => {
+      os.showOpenDialog = ((options: { defaultPath?: string }) => {
+        (globalThis as { startedAt?: string | undefined }).startedAt = options.defaultPath;
+        return Promise.resolve({ canceled: false, filePaths: [chosen] });
+      }) as typeof os.showOpenDialog;
+    }, path);
+  const startedAt = (): Promise<string | undefined> =>
+    app.evaluate(() => (globalThis as { startedAt?: string }).startedAt);
+  const place = page.locator(".pe-path"),
+    change = page.locator("[data-pe-to]");
+  await picks("/Volumes/Work");
+  await start(page);
+  await from(page, "new");
+  await expect(place).toHaveText("~/Octree/Projects/…");
+  await field(page, "name").fill("引っ越しの準備");
+  await expect(place).toHaveText("~/Octree/Projects/引っ越しの準備");
+  await change.click();
+  await expect(place).toHaveText("/Volumes/Work/引っ越しの準備");
+  await expect(field(page, "name")).toHaveValue("引っ越しの準備");
+  await page.locator("[data-pe-go]").click();
+  await expect(dialog(page)).toHaveCount(0);
+  expect((await projects(page)).at(-1)?.folders).toMatchObject([{ path: "/Volumes/Work/引っ越しの準備" }]);
+  // 次は、いつもの場所に戻っている。取り込むときも、場所が見える
+  await start(page);
+  await from(page, "url");
+  await expect(place).toHaveText("~/Octree/Projects/…");
+  await field(page, "url").fill("https://github.com/me/shop.git");
+  await expect(place).toHaveText("~/Octree/Projects/shop");
+  await page.keyboard.press("Escape");
+
+  await openSettings(page, "projects");
+  const setting = page.locator('[data-st-row="projectFolder"]');
+  await expect(setting).toContainText("~/Octree/Projects");
+  await expect(page.locator('[data-st-row="threadFolder"]')).toContainText("~/Octree/Threads");
+  await expect(setting.locator("[data-st-reset]")).toHaveCount(0);
+  await setting.locator("[data-st-saveto]").click();
+  await expect(setting).toContainText("/Volumes/Work");
+  await page.locator("[data-st-newproj]").click();
+  await from(page, "new");
+  await field(page, "name").fill("旅行");
+  await expect(place).toHaveText("/Volumes/Work/旅行");
+  await page.keyboard.press("Escape");
+  await setting.locator("[data-st-reset]").click();
+  await expect(setting).toContainText("~/Octree/Projects");
+  await page.locator("[data-st-close]").click();
+  // フォルダを足すときは、いまのフォルダの隣から
+  await menu(page, "prj_01", "folder");
+  await page.locator("[data-pe-addf]").click();
+  await expect.poll(startedAt).toMatch(/Developer$|^\/Users\/[^/]+$|^\/home\/[^/]+$/);
   expect(problems).toEqual([]);
 });

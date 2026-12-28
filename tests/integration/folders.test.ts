@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -95,7 +103,7 @@ it("予約中もほかの操作ができ、同じIDで二重に作らない", as
     expect(await b.call("create_folder", input)).toMatchObject({ error: { code: "duplicate" } });
     const second = b.call("create_folder", { name: "App" });
     wait.resolve();
-    expect(await second).toMatchObject({ value: { path: "~/Developer/app-2" } });
+    expect(await second).toMatchObject({ value: { path: "~/Octree/Projects/App-2" } });
     expect(await b.call("create_folder", input)).toEqual(await first);
   } finally {
     b.close();
@@ -107,7 +115,7 @@ it("手元の裸のリポジトリを取り込み、失敗した作りかけを�
   const developerDir = join(dir, "dev");
   const b = createBackend({
     mode: "live",
-    developerDir,
+    projectsDir: developerDir,
     dialogs: {
       cloneRepo: (url, path) => liveDialogs.cloneRepo(url.endsWith("bad") ? bare + "-missing" : bare, path),
       listRepos: () => Promise.resolve([])
@@ -120,10 +128,25 @@ it("手元の裸のリポジトリを取り込み、失敗した作りかけを�
     expect(await b.call("clone_repo", { url: "https://example.org/a/app" })).toMatchObject({ ok: true });
     expect(git(join(developerDir, "app-2"), "show", "HEAD:sub/a")).toBe("a");
     expect(await b.call("clone_repo", { url: "https://example.org/a/bad" })).toMatchObject({ ok: false });
-    expect(readdirSync(developerDir).sort()).toEqual(["app", "app-2"]);
+    expect(readdirSync(developerDir).sort()).toEqual(["App", "app-2"]);
     for (const url of ["ext::bad", "-bad", "git@host:-bad", "https://github.com/org/-bad"])
       expect(repoAddress(url)).toBeNull();
-    expect(await b.call("create_folder", { name: "-bad" })).toMatchObject({
+    // 今回だけの場所と、設定で選んだ場所。なくなっていたら、作り直さない
+    const other = join(dir, "other");
+    const gone = { error: { code: "not_found" } };
+    expect(await b.call("create_folder", { name: "旅行", parent: other })).toMatchObject(gone);
+    mkdirSync(other);
+    expect(await b.call("create_folder", { name: "旅行", parent: other })).toMatchObject({
+      value: { path: join(other, "旅行") }
+    });
+    b.call("set_setting", { changes: { project_folder: other } });
+    expect(await b.call("clone_repo", { url: "https://example.org/a/shop" })).toMatchObject({
+      value: { path: join(other, "shop"), name: "shop" }
+    });
+    rmSync(other, { recursive: true });
+    expect(await b.call("create_folder", { name: "x" })).toMatchObject(gone);
+    expect(existsSync(other)).toBe(false);
+    expect(b.call("set_setting", { changes: { project_folder: "relative" } })).toMatchObject({
       error: { code: "invalid_request" }
     });
   } finally {
@@ -131,7 +154,7 @@ it("手元の裸のリポジトリを取り込み、失敗した作りかけを�
   }
 });
 it("再起動で印のある作りかけだけを片付ける", () => {
-  const options = { mode: "live", path: join(dir, "app.db"), developerDir: join(dir, "dev") } as const;
+  const options = { mode: "live", path: join(dir, "app.db"), projectsDir: join(dir, "dev") } as const;
   const b = createBackend(options);
   const job = reserveJob(b.db, "interrupted", "create_folder", { name: "app" }, 0);
   mkdirSync(staging(join(dir, "dev", "app"), job.token).start());
@@ -139,7 +162,7 @@ it("再起動で印のある作りかけだけを片付ける", () => {
   b.close();
   const reopened = createBackend(options);
   try {
-    expect(readdirSync(options.developerDir)).toEqual([".octree-other"]);
+    expect(readdirSync(options.projectsDir)).toEqual([".octree-other"]);
     expect(one(reopened.db, "SELECT 1 FROM folder_jobs")).toBeUndefined();
   } finally {
     reopened.close();
