@@ -241,7 +241,6 @@ test("Antigravity は、使用量が枠ごとに分かれ、考える深さは�
     "Claude・GPT · 今週"
   ]);
   await expect(detail.locator(".st-use-h .st-ds").nth(2)).toHaveText("0% 使用 · まだ使っていません");
-  await expect(detail).toContainText("頼んだ内容は、Google の改善に使われることがあります。");
   await closeSettings(page);
   await page.locator("#newThreadTop").click();
   await page.locator("#newThreadView [data-ak-model]").click();

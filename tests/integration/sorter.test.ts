@@ -147,17 +147,28 @@ it("何についての文かを渡し、確かめていないことを書かせ�
   };
   expect(untrusted_text[0]!.messages[0]!.about).toHaveLength(2000);
 });
-it("いつものモデルが Antigravity でも、届いたものは渡さない。ほかで仕分け、なければ仕分けない", async () => {
+it("いつものモデルが Antigravity なら、選んでいるモデルで仕分ける", async () => {
   const { sorter, open, db } = fixture(JSON.stringify([row]));
-  run(db, "UPDATE agents SET engine='antigravity',state='available' WHERE engine='antigravity'");
+  const models = ["gemini-4-neon", "claude-opus-5-5"].map((name) => ({ name, label: name }));
+  const usage = [{ window: "a", percent: 100, resets: "", resets_at: null, models: ["gemini-4-neon"] }];
   run(
     db,
-    `INSERT INTO settings(key,value,updated_at) VALUES ('default_model','{"engine":"antigravity","model":"gemini-4-neon","effort":"low","speed":"standard"}',1)
-     ON CONFLICT(key) DO UPDATE SET value=excluded.value`
+    "UPDATE agents SET state='available',enabled=1,models=?,usage=? WHERE engine='antigravity'",
+    JSON.stringify(models),
+    JSON.stringify(usage)
   );
+  const choose = (model: string) =>
+    run(
+      db,
+      `INSERT INTO settings(key,value,updated_at) VALUES ('default_model',?,1)
+       ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+      JSON.stringify({ engine: "antigravity", model, effort: "low", speed: "standard" })
+    );
+  choose("claude-opus-5-5");
   expect((await sorter.sort([request])).size).toBe(1);
-  expect(open.mock.calls[0]![0]).toMatchObject({ engine: "claude_code" });
-  run(db, "UPDATE agents SET enabled=0 WHERE engine IN ('claude_code','codex')");
+  expect(open.mock.calls[0]![0]).toMatchObject({ engine: "antigravity", model: "claude-opus-5-5" });
+  // 選んでいるモデルの枠を使い切っていたら、別のモデルには渡さない
+  choose("gemini-4-neon");
   expect((await sorter.sort([request])).size).toBe(0);
   expect(open).toHaveBeenCalledTimes(1);
 });

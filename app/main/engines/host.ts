@@ -91,6 +91,7 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
     let sessionId = "";
     let preamble = "";
     let closed = false;
+    let forgotten: Promise<void> | undefined;
     let child: ReturnType<typeof launch> | undefined;
     const app = client()
       .onNotification("session/update", ({ params }) => {
@@ -148,7 +149,11 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
         connection?.close();
         finish(failed && !cancelling ? "failed" : "cancelled");
       }
-      return child?.stop() ?? Promise.resolve();
+      const stopped = child?.stop() ?? Promise.resolve();
+      // 仕分けた中身を、本人の会話の履歴に残さない
+      if (!antigravity || !installed || !sessionId || !id.startsWith("sort_")) return stopped;
+      const installation = installed;
+      return (forgotten ??= stopped.then(() => forget(installation, sessionId)));
     }
     async function open() {
       const installation = await locate(start.engine, options);
