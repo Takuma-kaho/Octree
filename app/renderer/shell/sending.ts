@@ -45,9 +45,9 @@ export function sendChip({ level, suggested }: SendingChoice, open = false): str
 }
 
 // ---------- 30秒待って送るもの（知らせ I23） ----------
-// - いちばん先に送るものを知らせに出し、Z・O・ボタンで止める。送るか止めたら、次のものを出す
-// - ほかにも待っているもの（と、ほかの知らせや理由の小窓が出ているあいだの全部）は、その下に1行ずつ並べる。
-//   見えないまま送られるものを作らないため
+// - 出すのはいつも1つだけ。いちばん先に送るものを出し、Z・O・ボタンで止める。送るか止めたら、次のものを出す
+// - ほかにも待っているときは、右上の「1 / 2」を押すと、次のものに替わる
+// - ほかの知らせや理由の小窓が出ているあいだは、その下に1行だけ出す。見えないまま送られるものを作らないため
 export interface SendingOptions {
   layer: HTMLElement;
   onOpen: (id: string) => void;
@@ -55,6 +55,8 @@ export interface SendingOptions {
 export function initSending({ layer, onOpen }: SendingOptions): { update: () => void } {
   let timer = 0;
   let front: (Toast & { id: string }) | null = null;
+  // 「1 / 2」を押して選んだもの。送るか止めたら、いちばん先のものに戻る
+  let picked: string | null = null;
   // 止めたもの。裏からの知らせが届く前に、次のものへ進むため
   const stopped = new Set<string>();
   const seen = new Set<string>();
@@ -95,15 +97,23 @@ export function initSending({ layer, onOpen }: SendingOptions): { update: () => 
     );
     front = { ...shown, id: s.outbound_id };
   }
-  const rowHtml = (s: WaitingSend): string =>
-    `<div class="row" data-key="${esc(s.outbound_id)}" data-send="${esc(s.outbound_id)}"><b>${esc(s.to)}</b><span class="tx">${esc(s.body)}</span><span class="t"></span><button type="button" data-sendstop>Undo</button></div>`;
+  const countHtml = (at: number, n: number): string =>
+    n < 2
+      ? ""
+      : `<button type="button" class="snd-n" data-sendnext aria-label="Next">${at + 1} / ${n}</button>`;
+  const rowHtml = (s: WaitingSend, count: string): string =>
+    `<div class="row" data-key="${esc(s.outbound_id)}" data-send="${esc(s.outbound_id)}"><b>${esc(s.to)}</b><span class="tx">${esc(s.body)}</span>${count}<span class="t"></span><button type="button" data-sendstop>Undo</button></div>`;
   const setText = (el: Element | null | undefined, text: string): void => {
     if (el && el.textContent !== text) el.textContent = text;
   };
 
   function update(): void {
     const L = waits(),
-      first = L[0];
+      at = Math.max(
+        0,
+        L.findIndex((s) => s.outbound_id === picked)
+      ),
+      first = L[at];
     if (front && (!front.isShown() || front.id !== first?.outbound_id)) {
       front.close();
       front = null;
@@ -113,11 +123,10 @@ export function initSending({ layer, onOpen }: SendingOptions): { update: () => 
     L.forEach((s) => seen.add(s.outbound_id));
     if (first && !front && whyFor() === null && (arrived || !toastShown())) draw(first);
 
-    // 下の行
-    const rest = front ? L.slice(1) : L;
-    if (rest.length) {
-      repaint(restEl, rest.map(rowHtml).join(""));
-      rest.forEach((s, i) => setText(restEl.children[i]?.querySelector(".t"), left(s)));
+    // ほかのものが手前に出ているあいだの、1行
+    if (first && !front) {
+      repaint(restEl, rowHtml(first, countHtml(at, L.length)));
+      setText(restEl.querySelector(".t"), left(first));
       if (!restEl.isConnected) layer.append(restEl);
     } else restEl.remove();
 
@@ -126,8 +135,8 @@ export function initSending({ layer, onOpen }: SendingOptions): { update: () => 
       setText(front.el.querySelector("[data-sendin]"), left(first));
       const n = front.el.querySelector(".snd-n");
       if (L.length < 2) n?.remove();
-      else if (n) setText(n, `1 / ${L.length}`);
-      else front.el.insertAdjacentHTML("afterbegin", `<span class="snd-n">1 / ${L.length}</span>`);
+      else if (n) setText(n, `${at + 1} / ${L.length}`);
+      else front.el.insertAdjacentHTML("afterbegin", countHtml(at, L.length));
     }
     // 設定などを重ねていても、待っているものは見えて、止められるように
     layer.classList.toggle("is-over", L.length > 0 && covered());
@@ -139,6 +148,12 @@ export function initSending({ layer, onOpen }: SendingOptions): { update: () => 
     }
   }
   layer.addEventListener("click", (e) => {
+    if (near(e, "[data-sendnext]")) {
+      const L = waits(),
+        now = L.findIndex((s) => s.outbound_id === (picked ?? L[0]?.outbound_id));
+      picked = L[(now + 1) % L.length]?.outbound_id ?? null;
+      return update();
+    }
     const id = near(e, "[data-sendstop]")?.closest<HTMLElement>("[data-send]")?.dataset.send;
     const s = waits().find((x) => x.outbound_id === id);
     if (s) stop(s, false);

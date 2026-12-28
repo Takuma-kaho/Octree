@@ -279,7 +279,7 @@ test("貼りつけた画像の住所は、外す・送る・捨てると手放�
   await expect.poll(live).toBe(0);
 });
 
-test("待っている送信は3件でも全部見え、30秒たつと1件目だけが送られて、次の件が前に出る", async ({
+test("待っている送信は3件でも1つずつ出し、30秒たつと1件目だけが送られて、次の件が前に出る", async ({
   page,
   dataDir
 }) => {
@@ -288,7 +288,7 @@ test("待っている送信は3件でも全部見え、30秒たつと1件目だ�
   const front = page.locator(".snd-toast"),
     rest = page.locator(".snd-rest .row");
   await expect(front.locator(".snd-n")).toHaveText("1 / 3");
-  await expect(rest).toHaveCount(2);
+  await expect(rest).toHaveCount(0);
   const ids = async (): Promise<string[]> =>
     (
       await call<{ waiting_sends: { item_id: string; send_at: number }[] }>(page, "get_overview", {})
@@ -322,7 +322,7 @@ test("待っている送信は3件でも全部見え、30秒たつと1件目だ�
   await expect(front.locator(".snd-n")).toHaveText("1 / 2");
   await expect(front).not.toHaveAttribute("data-send", key ?? "");
   await expect(front.locator("[data-sendin]")).toHaveText(/^0:1[678]$/);
-  await expect(rest).toHaveCount(1);
+  await expect(rest).toHaveCount(0);
   await expect.poll(() => stateOf(page, first)).toBe("done");
   expect(await ids()).toHaveLength(2);
   expect(await stateOf(page, second)).toBe("in_progress");

@@ -27,7 +27,10 @@ export type KnownDifferenceId =
   | "setup-asks-notifications"
   | "practice-glow"
   | "start-without-project"
-  | "attach-file-only";
+  | "attach-file-only"
+  | "similar-in-group-menu"
+  | "past-as-bubbles"
+  | "hover-icons-in-columns";
 
 export type KnownDifference = {
   id: KnownDifferenceId;
@@ -46,6 +49,8 @@ export type KnownDifference = {
 // 見た目の決まりごと変えたものは、試作品のほうに同じ決まりを当ててからくらべる（場面ごとに隠すと、ほかのずれまで見えなくなる）
 // - 太い線で目立たせず、背景の色だけにする
 // - 入力欄は、書いているあいだも枠を光らせない
+// - 一覧の左に、まとめを開く矢印の列を空ける。案件とスレッドの本文は広くする
+// - 見本だけは、まとめ方を None にして始める。はじめの値（Similar）と違うので、並べ方のボタンに印が付く
 export const PROTOTYPE_CSS = `
 .itm-turn.is-fail { box-shadow: none; background: color-mix(in srgb, #E0453A 7%, transparent); }
 .ak-md blockquote { padding: 8px 12px; border: 0; border-radius: 8px; background: var(--hover); }
@@ -56,6 +61,11 @@ export const PROTOTYPE_CSS = `
 .st-cmp .ak-comp:focus-within { border-color: var(--hair); }
 .st-inp:focus { border-color: var(--hair); box-shadow: none; }
 .st-search:not(:hover):focus-within { background: none; }
+.ibx-row { grid-template-columns: 30px 128px minmax(0, 1fr) auto; padding-left: 48px; }
+.ibx-unread { left: 22px; }
+.itm-doc, .nt-doc { max-width: 820px; }
+.itm-p { line-height: 1.68; }
+#viewOptions::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg, var(--card)); }
 `;
 
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
@@ -290,6 +300,57 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
       "左の一覧は入っているものだけ。「Add provider」は、対応しているエンジンのタイルを並べる",
     affectedScenes: ["settings-page-providers"],
     allowedSelectors: [".st-md-list:has([data-st-addprov])"]
+  },
+  {
+    id: "similar-in-group-menu",
+    summary: "まとめ方に「似たもの」を足す",
+    prototypeBehavior: "None・Project・Source の3つ",
+    intendedAppBehavior: "None の次に Similar を足す（はじめの値。見本のデータだけは None で始める）",
+    affectedScenes: ["inbox-sort-menu"],
+    // 項目が1つ増えて幅が広がり、影が後ろの一覧にもかかる
+    allowedSelectors: [".ibx-view", ".chrome", ".shell"]
+  },
+  {
+    id: "hover-icons-in-columns",
+    summary: "行に乗せたときの印を、優先度と時刻と同じ縦の列に置く",
+    prototypeBehavior: "3つの印を詰めて並べ、題の幅も変わる。完了は ✓",
+    intendedAppBehavior:
+      "旗は優先度の棒、右はしの印は時刻の右はしにそろえる。題の幅は変わらない。完了は案件の画面と同じ ✓✓",
+    affectedScenes: ["inbox-row-hover", "inbox-hide-reason-dialog"],
+    allowedSelectors: [".ibx-hover", ".ibx-end", ".ibx-row:hover .ibx-line"]
+  },
+  {
+    id: "hover-icons-in-columns",
+    summary: "優先度のメニューは旗の下に出るので、旗と一緒にずれる",
+    prototypeBehavior: "旗が時刻の左に詰めて並ぶ",
+    intendedAppBehavior: "旗は優先度の棒の位置。メニューの影は後ろの行にもかかる",
+    affectedScenes: ["inbox-priority-menu"],
+    allowedSelectors: [".pri-menu", ".ibx-list"]
+  },
+  {
+    id: "past-as-bubbles",
+    summary: "過去のやり取りはボタン1つで全部開き、自分の入力は吹き出しにする",
+    prototypeBehavior: "過去は1回を1行に並べ、長い答えは3行でたたむ。スレッドは頼んだ文から全部並べる",
+    intendedAppBehavior:
+      "ふだんは最新の1回だけを、たたまずに出す。開くと吹き出しでつながる（tests/e2e/past.spec.ts で確かめる）。本文の外（上の帯・下の操作・成果物・相談）は同じ",
+    affectedScenes: [
+      ...["D01", "D02", "D03", "D04", "D05", "D06", "D07", "D08", "D09", "D10", "D11", "D12"].map(
+        (id) => `item-${id}`
+      ),
+      ...["W01", "W02", "W03"].map((id) => `item-${id}`),
+      "item-D01-artifact-beside",
+      "item-D01-ask-answer",
+      "item-D11-comment-pins",
+      "item-D01-reply-model-picker",
+      "item-D04-sending-menu",
+      "item-D01-more-menu",
+      "thread-P01",
+      "thread-P03",
+      "thread-C01",
+      "thread-C05",
+      "thread-sent-finished"
+    ],
+    allowedSelectors: [".itm-doc", ".nt-doc"]
   },
   {
     id: "attach-file-only",

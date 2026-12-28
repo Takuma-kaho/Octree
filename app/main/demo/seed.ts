@@ -44,6 +44,8 @@ export function seed(db: Db, now: number, language: Language, requested?: "live"
         });
       return;
     }
+    // 見本は、試作品とくらべられるように、束ねずに1行ずつ並べる
+    changeSettings(db, { group_by: "none" }, now);
     for (const { folders, ...p } of projects) {
       insert(db, "projects", p);
       folders.forEach((path, seq) =>

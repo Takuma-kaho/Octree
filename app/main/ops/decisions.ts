@@ -8,7 +8,7 @@ import { scratchPath } from "../files/scratch";
 import { available } from "./providers";
 import type { OpParsed } from "@shared/ops";
 import type { DiffComment, ItemDetail, ItemSummary, ModelChoice, Option } from "@shared/model/item";
-import type { DecisionKind, NextKind, Outcome, ReplyRoute } from "@shared/codes";
+import { Engine, type DecisionKind, type NextKind, type Outcome, type ReplyRoute } from "@shared/codes";
 import { id, insert, one, update, type Db } from "../db";
 import { itemTrust } from "../db/access";
 import { detail, itemRow, appendMessage, saveDraft } from "../db/items";
@@ -83,6 +83,8 @@ interface Plan {
 }
 // 「エージェントに頼む」。文は、頼む欄に書いてもらう
 const asks = (o: Option) => o.next_kind === "continue_work" && o.next_state === "needs_decision";
+// エンジンの案件なら、別のエンジンに替えても同じ案件で続ける。ほかは、新しい案件で始める
+const staysHere = (item: ItemSummary) => !item.app && Engine.safeParse(item.source).success;
 // 差分に出ている行を指しているか
 const onDiff = (d: ItemDetail) => (c: DiffComment) => {
   const diff = d.artifacts.find((a) => a.id === c.artifact_id)?.content;
@@ -162,7 +164,7 @@ function plan(db: Db, d: ItemDetail, op: Input, human: boolean): Plan {
         body,
         choice,
         status: other ? "Started in " + sourceName({ ...item, source: choice.engine }) : status,
-        state: other ? "done" : "in_progress"
+        state: other && !staysHere(item) ? "done" : "in_progress"
       };
     }
     case "decide":
@@ -212,7 +214,7 @@ function plan(db: Db, d: ItemDetail, op: Input, human: boolean): Plan {
         !one(db, "SELECT coalesce(action,rsvp,event,move) alone FROM options WHERE id=?", option.id)?.alone
       )
         p.body = op.input.draft_body?.trim() || draft?.body;
-      if (kind === "merge") p.outcome = "merged";
+      if (kind === "merge" && option.next_state === "done") p.outcome = "merged";
       if (kind === "post") {
         p.outcome = "posted";
         const post = d.artifacts.find((a) => a.content.kind === "post")?.content;
@@ -263,7 +265,11 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
     fail("agent_unavailable", "Choose an available engine.");
   const { model, effort, speed, permission } = choice;
   const trust = itemTrust(db, item.id);
-  if (p.choice && p.choice.engine !== item.source) {
+  const other = p.choice && p.choice.engine !== item.source;
+  if (other && staysHere(item)) {
+    Object.assign(prev.item, { source: item.source, agent_id: itemRow(db, item.id)?.agent_id });
+    update(db, "items", item.id, { source: engine.engine, agent_id: engine.id });
+  } else if (other) {
     prev.child = id("itm");
     insert(db, "items", {
       id: prev.child,
@@ -287,7 +293,7 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
   }
   const key = prev.child ?? item.id;
   const values = { state: "working", ended_at: null, model, effort, speed, permission };
-  if (!prev.child && run) {
+  if (!other && run) {
     prev.run = required(
       one(db, "SELECT id,state,ended_at,model,effort,speed,permission FROM runs WHERE id=?", run.id)
     );
@@ -519,7 +525,7 @@ export function decide(ctx: Context, op: Input) {
       const model = required(target.models.find((m) => !m.hidden)).name;
       const effort = target.efforts.includes("medium") ? "medium" : (target.efforts[0] ?? "medium");
       p.choice = { ...d.run.choice, engine: target.engine, model, effort, speed: "standard" };
-      p.state = "done";
+      p.state = staysHere(item) ? "in_progress" : "done";
       p.status = "Started in " + sourceName({ ...item, source: target.engine });
     }
   }
@@ -554,7 +560,9 @@ export function decide(ctx: Context, op: Input) {
     if (p.body !== undefined) saveReplyDraft(ctx, item, p.body);
   }
   const replyRoute: ReplyRoute =
-    p.choice && p.choice.engine !== item.source ? "new_thread_with_summary" : "same_thread";
+    p.choice && p.choice.engine !== item.source && !staysHere(item)
+      ? "new_thread_with_summary"
+      : "same_thread";
   insert(db, "decisions", {
     id: key,
     item_id: item.id,

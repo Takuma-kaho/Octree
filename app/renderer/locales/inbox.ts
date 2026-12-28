@@ -69,5 +69,26 @@ export const INBOX: readonly StringRow[] = [
   ["rule learned", "次から似たものも隠します", "已学会规则", "已學會規則", "규칙을 학습함", "regla aprendida", "regra aprendida", "règle apprise", "Regel gelernt"],
   ["Sent to {x}", "{x} に送りました", "已发送给 {x}", "已傳送給 {x}", "{x}에게 보냄", "Enviado a {x}", "Enviado para {x}", "Envoyé à {x}", "An {x} gesendet"],
   ["Transcribing reply", "返事を書き起こし中", "正在转写回复", "正在轉寫回覆", "답장을 받아쓰는 중", "Transcribiendo respuesta", "Transcrevendo resposta", "Transcription de la réponse", "Antwort wird transkribiert"],
-  ["Moved to In progress", "進行中に移しました", "已移至进行中", "已移至進行中", "진행 중으로 이동함", "Movido a En curso", "Movido para Em andamento", "Déplacé dans En cours", "Nach „In Arbeit“ verschoben"]
+  ["Moved to In progress", "進行中に移しました", "已移至进行中", "已移至進行中", "진행 중으로 이동함", "Movido a En curso", "Movido para Em andamento", "Déplacé dans En cours", "Nach „In Arbeit“ verschoben"],
+
+  // 似た案件のまとめ
+  ["Similar", "似たもの", "相似", "相似", "비슷한 항목", "Similares", "Semelhantes", "Similaires", "Ähnliche"],
+  ["Ready to merge", "マージ待ち", "待合并", "待合併", "병합 대기", "Listo para fusionar", "Pronto para mesclar", "Prêt à fusionner", "Bereit zum Zusammenführen"],
+  ["Draft replies", "返信の下書き", "回复草稿", "回覆草稿", "답장 초안", "Borradores de respuesta", "Rascunhos de resposta", "Brouillons de réponse", "Antwortentwürfe"],
+  ["Reports", "報告だけ", "仅报告", "僅報告", "보고", "Informes", "Relatórios", "Rapports", "Berichte"],
+  ["1 thread", "1件", "1 个会话", "1 個對話", "1건", "1 hilo", "1 conversa", "1 fil", "1 Thread"],
+  ["{n} threads", "{n}件", "{n} 个会话", "{n} 個對話", "{n}건", "{n} hilos", "{n} conversas", "{n} fils", "{n} Threads"],
+  ["1 reply", "返信1通", "1 条回复", "1 則回覆", "답장 1통", "1 respuesta", "1 resposta", "1 réponse", "1 Antwort"],
+  ["{n} replies", "返信{n}通", "{n} 条回复", "{n} 則回覆", "답장 {n}통", "{n} respuestas", "{n} respostas", "{n} réponses", "{n} Antworten"],
+  ["1 report", "報告1件", "1 份报告", "1 份報告", "보고 1건", "1 informe", "1 relatório", "1 rapport", "1 Bericht"],
+  ["{n} reports", "報告{n}件", "{n} 份报告", "{n} 份報告", "보고 {n}건", "{n} informes", "{n} relatórios", "{n} rapports", "{n} Berichte"],
+  ["Merge all {n}", "{n}件ともマージする", "全部合并（{n}）", "全部合併（{n}）", "{n}건 모두 병합", "Fusionar los {n}", "Mesclar os {n}", "Fusionner les {n}", "Alle {n} zusammenführen"],
+  ["Send 1 reply", "返信1通を送る", "发送 1 条回复", "傳送 1 則回覆", "답장 1통 보내기", "Enviar 1 respuesta", "Enviar 1 resposta", "Envoyer 1 réponse", "1 Antwort senden"],
+  ["Send {n} replies", "返信{n}通を送る", "发送 {n} 条回复", "傳送 {n} 則回覆", "답장 {n}통 보내기", "Enviar {n} respuestas", "Enviar {n} respostas", "Envoyer {n} réponses", "{n} Antworten senden"],
+  ["Mark {n} done", "{n}件を完了にする", "将 {n} 项标记为完成", "將 {n} 項標記為完成", "{n}건 완료로 표시", "Marcar {n} como hechos", "Marcar {n} como concluídos", "Marquer {n} comme faits", "{n} als erledigt markieren"],
+  ["Sending replies", "返信を送っています", "正在发送回复", "正在傳送回覆", "답장을 보내는 중", "Enviando respuestas", "Enviando respostas", "Envoi des réponses", "Antworten werden gesendet"],
+  ["Merging", "マージしています", "正在合并", "正在合併", "병합 중", "Fusionando", "Mesclando", "Fusion en cours", "Wird zusammengeführt"],
+  ["Tell all of them…", "全員に伝える…", "告诉它们全部…", "告訴它們全部…", "모두에게 전하기…", "Decírselo a todos…", "Dizer a todos…", "Le dire à tous…", "Allen mitteilen …"],
+  ["Sent to your agents", "エージェントに伝えました", "已发送给你的代理", "已傳送給你的代理", "에이전트에게 보냈습니다", "Enviado a tus agentes", "Enviado aos seus agentes", "Envoyé à vos agents", "An deine Agenten gesendet"],
+  ["The draft changed. Check it again", "下書きが変わりました。もう一度確かめてください", "草稿已更改，请再确认一次", "草稿已變更，請再確認一次", "초안이 바뀌었습니다. 다시 확인하세요", "El borrador cambió. Revísalo de nuevo", "O rascunho mudou. Confira de novo", "Le brouillon a changé. Vérifiez-le à nouveau", "Der Entwurf hat sich geändert. Bitte erneut prüfen"]
 ];

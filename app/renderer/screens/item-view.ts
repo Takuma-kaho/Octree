@@ -7,7 +7,8 @@ import type { Artifact, ArtifactContent } from "@shared/model/artifact";
 import type { ItemDetail, ItemSummary, Message } from "@shared/model/item";
 import { itemSource, sourceMark } from "../shell/item-source";
 import { engineName } from "../shell/agent-ui";
-import { commentsHtml, imageUrl } from "../shell/composer";
+import { commentsHtml, imageUrl, viewHtml } from "../shell/composer";
+import { bubbleHtml, clockLabel, type Exchange } from "../shell/past";
 import { timeLabel } from "../shell/prefs";
 import { safeColor } from "../shell/project-mark";
 import { esc } from "../shell/dom";
@@ -278,7 +279,7 @@ function textHtml(m: Message, ps: string[]): string {
     return `<div class="itm-p md-report" translate="no">${markdown(text)}</div>`;
   return ps.map((p) => `<p class="itm-p"${own(m) ? "" : ' translate="no"'}>${esc(p)}</p>`).join("");
 }
-// 本文が長いときは3行でたたむ（下がうっすら消える）。押すと全部。文字のボタンは置かない
+// 引用や予定の説明が長いときは、3行でたたむ（下がうっすら消える）。押すと全部。エージェントの答えはたたまない
 export function bodyHtml(m: Message, ps: string[]): string {
   const h = textHtml(m, ps);
   if (ps.join("").length < 140) return h;
@@ -298,34 +299,100 @@ export function triggerHtml(trigger: ItemDetail["trigger"]): string {
 function triggerFor(m: Message, d: ItemDetail): string {
   return d.trigger && m === d.messages.find((x) => x.author_kind === "user") ? triggerHtml(d.trigger) : "";
 }
-// 前のやり取り：1回を1行に。最初に頼んだことと、最後の1回だけ見せて、あいだは「⋯」にたたむ。行を押すと、その回だけ全文
-export function histHtml(d: ItemDetail): string {
-  const list = earlier(d);
-  if (!list.length) return "";
-  const mid = list.length > 2 ? list.length - 2 : 0;
-  const rows = list.map((m, i) => {
-    const me = m.author_kind === "user";
-    const mark = me
-      ? '<span class="itm-hme"></span>'
-      : !d.item.app && m.author_kind === "person"
-        ? `<span class="itm-hav" style="background:${safeColor(m.author_color)}">${esc(initial(m))}</span>`
-        : agentMark(m, d.item);
-    const ps = [m.headline, ...paras(m)].filter((p) => p !== null);
-    const hide = mid && i > 0 && i < list.length - 1;
-    return `<div class="itm-hrow${me ? " is-you" : ""}" data-hrow${hide ? " hidden" : ""}><button type="button" class="itm-hl" data-hl>${mark}<span class="tx"${own(m) ? "" : ' translate="no"'}>${esc(ps[0] ?? m.comments[0]?.body ?? "")}</span><span class="t">${ago(m.at)}</span></button><div class="itm-hfull" hidden>${textHtml(m, ps)}${commentsHtml(m.comments)}${artsOf(
-      d,
-      m
-    )
-      .map((a) => artifact(a))
-      .join("")}</div>${triggerFor(m, d)}</div>`;
-  });
-  if (mid)
-    rows.splice(
-      1,
-      0,
-      `<button type="button" class="itm-hmore" data-hmore aria-label="Show ${mid} more"><span>⋯</span>${mid}</button>`
-    );
-  return `<div class="itm-hist">${rows.join("")}</div>`;
+type Step = { m: Message; at: number } | { pick: ItemDetail["picks"][number]; at: number };
+// 前のやり取りを、選んだボタンも入れて、時刻の順に並べる
+function stepsOf(d: ItemDetail): Step[] {
+  const [now] = current(d);
+  const steps: Step[] = earlier(d).map((m) => ({ m, at: m.at }));
+  for (const pick of d.picks) {
+    if (now && pick.at > now.at) continue;
+    const i = steps.findIndex((s) => s.at > pick.at);
+    steps.splice(i < 0 ? steps.length : i, 0, { pick, at: pick.at });
+  }
+  return steps;
+}
+const isMine = (s: Step): boolean => "pick" in s || s.m.author_kind === "user";
+// 前のやり取り：自分の入力（と、選んだボタン）ごとに分ける。答えがいまの回にある最後の入力は、入力だけになる
+export function past(d: ItemDetail): Exchange[] {
+  const [now] = current(d),
+    steps = stepsOf(d);
+  const list: Exchange[] = [];
+  for (const s of steps) {
+    if ("pick" in s) {
+      const { label, own } = s.pick;
+      list.push({
+        said: { text: label, at: s.at, own },
+        at: s.at,
+        engine: undefined,
+        html: bubbleHtml(clockLabel(s.at), `<p${own ? ' translate="no"' : ""}>${esc(label)}</p>`)
+      });
+      continue;
+    }
+    const { m } = s;
+    if (m.author_kind === "user") {
+      const text = m.body || m.comments[0]?.body || m.attachments[0]?.name || "";
+      const files = m.attachments.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("");
+      list.push({
+        said: { text, at: s.at, own: true },
+        at: s.at,
+        engine: undefined,
+        html:
+          bubbleHtml(
+            clockLabel(s.at),
+            `${files ? `<div class="ak-attrow">${files}</div>` : ""}${m.body ? `<p translate="no">${esc(m.body)}</p>` : ""}${commentsHtml(m.comments)}`
+          ) + triggerFor(m, d)
+      });
+      continue;
+    }
+    if (!list.length) list.push({ said: null, at: s.at, engine: undefined, html: "" });
+    const x = list[list.length - 1];
+    if (!x) continue;
+    x.engine ??= m.engine ?? undefined;
+    x.html += pastTurn(m, d);
+  }
+  const end = list.at(-1);
+  if (end) end.engine ??= now?.engine ?? undefined;
+  return list;
+}
+// 前のやり取りの数と、話している人とエンジンの印（自分・最近のエンジンの順）
+// 最新の答えのもとになった入力は、いまの1往復のものなので、数えない。それしかなければ 0
+export function pastSummary(d: ItemDetail): { count: number; marks: string[] } {
+  const steps = stepsOf(d),
+    list = steps.slice(0, steps.findLastIndex((s) => !isMine(s)) + 1),
+    marks = new Set<string>();
+  if (list.some(isMine)) marks.add('<span class="itm-hme"></span>');
+  for (const s of list) if ("m" in s && !isMine(s)) marks.add(markOf(s.m, d.item));
+  return { count: list.length, marks: [...marks].slice(0, 4) };
+}
+const markOf = (m: Message, x: ItemSummary): string =>
+  !x.app && m.author_kind === "person"
+    ? `<span class="itm-hav" style="background:${safeColor(m.author_color)}">${esc(initial(m))}</span>`
+    : agentMark(m, x);
+function pastTurn(m: Message, d: ItemDetail): string {
+  const x = d.item,
+    person = !x.app && m.author_kind === "person";
+  const name = person
+    ? `<b translate="no">${esc(m.author_name ?? "")}</b>`
+    : `<b>${esc(x.app?.name ?? engineName(m.engine ?? itemSource(x).engine ?? "claude_code"))}</b>`;
+  return `<div class="pst-turn"><div class="itm-th">${markOf(m, x)}${name}${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}${person ? `<span class="t">${clockLabel(m.at)}</span>` : ""}</div>${m.headline ? `<p class="itm-q"${own(m) ? "" : ' translate="no"'}>${esc(m.headline)}</p>` : ""}${textHtml(m, paras(m))}${artsOf(
+    d,
+    m
+  )
+    .map((a) => artifact(a))
+    .join("")}</div>`;
+}
+
+// まとめの画面に並べる答え（題は別に出す）。成果物は見るだけで、押すとその案件を開く
+export function answerHtml(d: ItemDetail): string {
+  const ctx: ArtContext = { arts: [], open: null, sel: 0 };
+  return current(d)
+    .map((m) => {
+      const ps = paras(m),
+        head = m.headline && m.headline !== d.item.title ? m.headline : null;
+      const arts = artsOf(d, m).map((a) => artifact(a, ctx));
+      return `${head ? `<p class="itm-q"${own(m) ? "" : ' translate="no"'}>${esc(head)}</p>` : ""}${textHtml(m, ps)}${arts.join("")}`;
+    })
+    .join("");
 }
 
 export function turnHtml(m: Message, d: ItemDetail, ctx: ArtContext): string {
@@ -349,5 +416,5 @@ export function turnHtml(m: Message, d: ItemDetail, ctx: ArtContext): string {
   const card = plan ? eventPlanHtml(plan, (text) => bodyHtml(m, text.split(/\n{2,}/))) : "";
   // 答えを待って止まっているのは、許可を聞いているときだけ
   const paused = !x.app && d.request && d.request.kind !== "question" && m === current(d).at(-1);
-  return `<div class="itm-turn${m.failed ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${agentMark(m, x)}</span><b>${esc(x.app?.name ?? engineName(m.engine ?? itemSource(x).engine ?? "claude_code"))}</b>${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}<span class="t">${plan ? sourceMark("google_calendar") + " " : ""}${t}</span></div>${!plan && m.headline ? `<p class="itm-q"${own(m) ? "" : ' translate="no"'}>${esc(m.headline)}</p>` : ""}${bodyHtml(m, ps)}${card}${arts}${paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}</div>`;
+  return `<div class="itm-turn${m.failed ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${agentMark(m, x)}</span><b>${esc(x.app?.name ?? engineName(m.engine ?? itemSource(x).engine ?? "claude_code"))}</b>${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}<span class="t">${plan ? sourceMark("google_calendar") + " " : ""}${t}</span></div>${!plan && m.headline ? `<p class="itm-q"${own(m) ? "" : ' translate="no"'}>${esc(m.headline)}</p>` : ""}${textHtml(m, ps)}${card}${arts}${paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}</div>`;
 }

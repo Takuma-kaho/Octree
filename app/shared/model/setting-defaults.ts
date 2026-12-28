@@ -35,6 +35,6 @@ export const SETTING_DEFAULTS: Omit<Settings, "language"> = {
   favorite_models: ["claude_code|Opus 5.5", "codex|GPT-5.5"],
   sort_to_decide: "priority",
   sort_others: "newest",
-  group_by: "none",
+  group_by: "similar",
   show_fyi: true
 };

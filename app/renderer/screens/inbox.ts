@@ -1,11 +1,12 @@
 // S01 Inbox：タブ（To decide / In progress / Done）、つながる先・エンジンでの絞り込み、1行ずつの一覧
-import type { ItemState, Priority } from "@shared/codes";
-import type { ItemSummary } from "@shared/model/item";
+import type { BatchKind, ItemState, Priority } from "@shared/codes";
+import type { ItemDetail, ItemSummary } from "@shared/model/item";
 import type { Settings } from "@shared/model/settings";
 import type { Project } from "@shared/model/world";
 import type { OpInput, OpOutput } from "@shared/ops";
 import { APPS, SOURCES } from "../data/labels";
 import { once, store } from "../store";
+import { ACT } from "../shell/item-acts";
 import { itemSource, sourceMark } from "../shell/item-source";
 import { prefs, resumeTime, timeLabel } from "../shell/prefs";
 import { captureSegs, playSegs } from "../shell/seg";
@@ -13,14 +14,18 @@ import { projMark } from "../shell/project-mark";
 import { learnedLine, PRI, PRI_NAME, PRI_ORDER, priMenu } from "../shell/pri-menu";
 import { haltBtn } from "../shell/agent-ui";
 import { esc, keysOf, must, near, need, oneOf, targetOf } from "../shell/dom";
-import { failed, undoFailed } from "../shell/failure";
+import { edits } from "../shell/edits";
+import { failed, failText, undoFailed } from "../shell/failure";
 import { FIELD, onKeys } from "../shell/front";
 import { paint, repaint } from "../shell/paint";
 import { onePress } from "../shell/press";
 import { WORK_NAME } from "../shell/search";
+import { press } from "../shell/send";
 import { toast as notify } from "../shell/toast";
 import { newTurn } from "../shell/turn";
 import { askWhy, closeWhy } from "../shell/why";
+import { initAskAll, type Said } from "./ask-all";
+import { barHtml, blocksOf, groupHtml, KINDS, pageHtml, type Block } from "./inbox-groups";
 
 export type TabKey = "decide" | "progress" | "done";
 const STATE_OF: Record<TabKey, ItemState> = {
@@ -50,14 +55,13 @@ const SORTS: { decide: [SortKey, string][]; other: [Settings["sort_others"], str
 };
 const GROUPS: [GroupKey, string][] = [
   ["none", "None"],
+  ["similar", "Similar"],
   ["project", "Project"],
   ["source", "Source"]
 ];
 
 const ICON = {
   priority: '<svg viewBox="0 0 16 16"><path d="M4 13V3M4 3h7l-1.5 2.5L11 8H4"/></svg>',
-  done: '<svg viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5"/></svg>',
-  hide: '<svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z"/><circle cx="8" cy="8" r="1.8"/><path d="M3 13 13 3"/></svg>',
   eye: '<svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z"/><circle cx="8" cy="8" r="1.8"/></svg>',
   back: '<svg class="ak-ic" viewBox="0 0 16 16"><path d="M5.5 4 3 6.5 5.5 9M3 6.5h6a3.5 3.5 0 0 1 0 7H7"/></svg>',
   close: '<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
@@ -72,11 +76,30 @@ const nameOf = (x: ItemSummary): string => itemSource(x).who;
 const bars = (p: Priority): string =>
   `<span class="pri-bars p${PRI[p]}" aria-label="Priority: ${PRI_NAME[p]}"><i></i><i></i><i></i><i></i></span>`;
 
+// 開いているまとめ（この窓だけ。閉じても残す）
+const OPEN_KEY = "octree.groups.v1";
+const readOpen = (): Set<string> => {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "[]");
+    return new Set(Array.isArray(list) ? list.map(String) : []);
+  } catch {
+    return new Set();
+  }
+};
+// 一覧で選べる1行。まとめなら kind がある
+interface Line {
+  id: string;
+  x?: ItemSummary;
+  kind?: BatchKind;
+}
+
 // onOpen(id, ids)：行を開くとき。ids は、いま一覧に見えている順番（案件の画面で前後に移るのに使う）
 // onOpenThread(id)：New thread で始めたスレッド（In progress の行）を開くとき
 export interface InboxTitle {
   title: string;
   project?: Project | undefined;
+  // まとめの中身を並べた画面
+  group?: string | undefined;
 }
 export interface InboxOptions {
   root: HTMLElement;
@@ -90,6 +113,8 @@ export interface InboxOptions {
 }
 export interface Inbox {
   closeView: () => boolean;
+  // まとめの画面から一覧へ戻る。戻るものがなければ false
+  back: () => boolean;
   setProject: (id: string | null | undefined) => void;
   // はじめから描き直す（ほかの画面から戻ったとき、設定が変わったとき）
   refresh: () => void;
@@ -113,6 +138,14 @@ export function initInbox({
   let project: string | null = null;
   // 「完了」のタブで、非表示の一覧を見ているか
   let hiddenOn = false;
+  // 開いているまとめと、中身を並べているまとめ
+  const opened = readOpen();
+  let page: BatchKind | null = null;
+  // まとめの画面のために取ってきた案件
+  const loaded = new Set<string>(),
+    waiting = new Set<string>();
+  // まとめて決めている途中。1件ずつ消える動きのあいだは、一覧を描き直さない
+  let busy = false;
   // 選んでいる行。並びが変わっても、同じ案件を選び続ける
   let sel = -1;
   let selId: string | null = null;
@@ -126,12 +159,16 @@ export function initInbox({
       <div class="ibx-hiddenbtn"></div>
     </div>
     <div class="ibx-notices"></div>
-    <ul class="ibx-list" role="list"></ul>`;
+    <ul class="ibx-list" role="list"></ul>
+    <div class="ibx-page" hidden><div class="ibx-pagein"></div><div class="itm-fade"></div><div class="ibx-dock"></div></div>`;
   const tabsEl = need(root, ".ibx-tabs");
   const chipsEl = need(root, ".ibx-chips");
   const hiddenBtnEl = need(root, ".ibx-hiddenbtn");
   const noticesEl = need(root, ".ibx-notices");
   const listEl = need(root, ".ibx-list");
+  const pageEl = need(root, ".ibx-page"),
+    cardsEl = need(root, ".ibx-pagein"),
+    pageDock = need(root, ".ibx-dock");
 
   const inState = (state: ItemState): ItemSummary[] =>
     store.listed().filter((x) => x.state === state && (!project || x.project_id === project));
@@ -188,11 +225,28 @@ export function initInbox({
   const sortBy = (): SortKey => (tab === "decide" ? prefs().sort_to_decide : prefs().sort_others);
   const groupBy = (): GroupKey =>
     hiddenOn || (prefs().group_by === "project" && project) ? "none" : prefs().group_by;
+  // 見出しで分けるのは Project と Source だけ。Similar は、To decide の中で行を束ねる
+  const headed = (): boolean => groupBy() === "project" || groupBy() === "source";
+  const blocks = (V = visible()): Block[] =>
+    tab === "decide" && groupBy() === "similar"
+      ? blocksOf(V, sortBy() === "priority")
+      : V.map((x) => ({ x }));
+  const lines = (B = blocks()): Line[] =>
+    B.flatMap((b): Line[] =>
+      "x" in b
+        ? [{ id: b.x.id, x: b.x }]
+        : [
+            { id: `g-${b.kind}`, kind: b.kind },
+            ...(opened.has(b.kind) ? b.list.map((x) => ({ id: x.id, x })) : [])
+          ]
+    );
+  // 見えている順の案件。閉じたまとめの中も入る（案件の画面で、前後に動く順）
+  const idsNow = (): string[] => blocks().flatMap((b) => ("x" in b ? [b.x.id] : b.list.map((x) => x.id)));
   const groupKey = (x: ItemSummary): string =>
     groupBy() === "project" ? (x.project_id ?? "") : itemSource(x).key;
   const isDefault = (): boolean =>
     sortBy() === (tab === "decide" ? "priority" : "newest") &&
-    prefs().group_by === "none" &&
+    prefs().group_by === "similar" &&
     (tab !== "decide" || prefs().show_fyi);
   function visible(): ItemSummary[] {
     let L = inTab().filter((x) => source === "all" || itemSource(x).key === source);
@@ -207,7 +261,7 @@ export function initInbox({
           ? (a, b) => -newest(a, b)
           : newest
     );
-    if (groupBy() === "none") return L;
+    if (!headed()) return L;
     // まとまりの順は、いちばん上に来る1件の順（Priority なら急ぎの多いまとまりが上）
     const first = new Map<string, number>();
     L.forEach((x, i) => {
@@ -301,7 +355,10 @@ export function initInbox({
     return `<span class="ibx-work${cls}">${x.resume_at ? "Continues " + esc(resumeTime(x.resume_at)) : WORK_NAME[x.work_state]}</span>`;
   }
   function renderList(anim = true, draw: Draw = paint): void {
-    const V = visible();
+    if (busy) return;
+    const V = visible(),
+      B = blocks(V),
+      R = lines(B);
     listEl.classList.toggle("is-done", tab === "done" && !hiddenOn);
     listEl.classList.toggle("is-hidden", hiddenOn);
     listEl.classList.toggle("is-two", prefs().inbox_rows === "two_lines"); // 設定の Inbox rows：題の下に AI の一言
@@ -312,21 +369,17 @@ export function initInbox({
       );
       return;
     }
-    const at = V.findIndex((x) => x.id === selId);
-    select(at >= 0 && sel >= 0 ? at : Math.min(sel, V.length - 1), V);
-    const grouped = groupBy() !== "none";
+    const at = R.findIndex((r) => r.id === selId);
+    select(at >= 0 && sel >= 0 ? at : Math.min(sel, R.length - 1), R);
+    const grouped = headed();
     const counts = new Map<string, number>();
     if (grouped) V.forEach((x) => counts.set(groupKey(x), (counts.get(groupKey(x)) || 0) + 1));
-    draw(
-      listEl,
-      V.map((x, i) => {
-        const head =
-          grouped && (i === 0 || groupKey(V[i - 1] ?? x) !== groupKey(x))
-            ? groupHead(x, counts.get(groupKey(x)) ?? 0, i)
-            : "";
-        const unread = tab === "decide" && x.unread;
-        const line = hiddenOn ? whyHidden(x.id) : x.resume_at && x.ai_line === "Stopped" ? null : x.ai_line;
-        return `${head}<li class="ibx-row${i === sel ? " is-sel" : ""}${priFor === x.id ? " is-menu" : ""}${isFyi(x) && tab === "decide" ? " is-low" : ""}${unread ? " is-unread" : ""}" data-key="${esc(x.id)}" data-i="${i}" data-id="${esc(x.id)}" style="--i:${i}">
+    // kid：まとめの中の行。end なら、つなぐ線はここで終わる
+    const rowHtml = (x: ItemSummary, kid = false, end = false): string => {
+      const i = R.findIndex((r) => r.id === x.id);
+      const unread = tab === "decide" && x.unread;
+      const line = hiddenOn ? whyHidden(x.id) : x.resume_at && x.ai_line === "Stopped" ? null : x.ai_line;
+      return `<li class="ibx-row${kid ? ` is-kid${end ? " is-end" : ""}` : ""}${i >= 0 && i === sel ? " is-sel" : ""}${priFor === x.id ? " is-menu" : ""}${isFyi(x) && tab === "decide" ? " is-low" : ""}${unread ? " is-unread" : ""}" data-key="${esc(x.id)}"${i < 0 ? "" : ` data-i="${i}"`} data-id="${esc(x.id)}" style="--i:${Math.max(0, i)}">
         ${unread ? '<i class="ibx-unread" aria-label="Unread"></i>' : ""}
         <span class="ibx-mark">${itemSource(x).mark}</span>
         <span class="ibx-name"${x.sender ? ' translate="no"' : ""}>${esc(nameOf(x))}</span>
@@ -336,14 +389,39 @@ export function initInbox({
           tab === "decide"
             ? `<span class="ibx-hover">
                 <button type="button" class="ibx-hb${priFor === x.id ? " is-on" : ""}" aria-label="Change priority" aria-haspopup="menu" data-act="pri">${ICON.priority}</button>
-                <button type="button" class="ibx-hb" aria-label="Mark done" data-act="done">${ICON.done}</button>
-                <button type="button" class="ibx-hb" aria-label="Hide" data-act="hide">${ICON.hide}</button>
+                <button type="button" class="ibx-hb" aria-label="Mark done" data-act="done">${ACT.done}</button>
+                <button type="button" class="ibx-hb" aria-label="Hide" data-act="hide">${ACT.hide}</button>
               </span>`
             : canHalt(x)
               ? `<span class="ibx-hover">${haltBtn(x.work_state === "stopped", "ibx-hb", 'data-act="halt"')}</span>`
               : ""
         }
       </li>`;
+    };
+    const barsOf = (list: ItemSummary[]): string =>
+      bars(PRI_ORDER.find((p) => list.some((x) => x.priority === p)) ?? "low");
+    draw(
+      listEl,
+      B.map((b, n) => {
+        if ("x" in b) {
+          const { x } = b,
+            before = V[n - 1];
+          return (
+            (grouped && (!before || groupKey(before) !== groupKey(x))
+              ? groupHead(x, counts.get(groupKey(x)) ?? 0, n)
+              : "") + rowHtml(x)
+          );
+        }
+        const index = R.findIndex((r) => r.kind === b.kind);
+        return groupHtml({
+          ...b,
+          open: opened.has(b.kind),
+          index,
+          selected: index === sel,
+          bars: barsOf(b.list),
+          foot: ask.kind === b.kind && !page ? ask.html() : barHtml(b.kind, b.list),
+          row: (x, end) => rowHtml(x, true, end)
+        });
       }).join("")
     );
     if (!anim) return;
@@ -351,18 +429,19 @@ export function initInbox({
     void listEl.offsetWidth;
     listEl.classList.add("is-entering");
   }
-  function select(i: number, V = visible()): void {
+  function select(i: number, R = lines()): void {
     sel = i;
-    selId = V[i]?.id ?? null;
+    selId = R[i]?.id ?? null;
   }
 
   // ユーザーが選んだ
-  function pick(i: number, V = visible()): void {
+  function pick(i: number, R = lines()): void {
     picks++;
-    select(i, V);
+    select(i, R);
   }
 
   function currentTitle(): InboxTitle {
+    if (page) return { title: "Inbox", group: KINDS[page].name };
     return project ? { title: "Inbox", project: store.project(project) } : { title: "Inbox" };
   }
   function render(): void {
@@ -374,6 +453,7 @@ export function initInbox({
     renderChips();
     renderNotices();
     renderList();
+    renderPage();
     renderView();
     onTitleChange(currentTitle());
   }
@@ -445,7 +525,7 @@ export function initInbox({
     else if (group) setView({ group_by: group });
     else if (b.hasAttribute("data-vfyi")) setView({ show_fyi: !prefs().show_fyi });
     else if (b.hasAttribute("data-vreset"))
-      setView({ ...sortTo(tab === "decide" ? "priority" : "newest"), group_by: "none", show_fyi: true });
+      setView({ ...sortTo(tab === "decide" ? "priority" : "newest"), group_by: "similar", show_fyi: true });
   });
   // メニューの外を押すと閉じる
   document.addEventListener("pointerdown", (e) => {
@@ -495,7 +575,7 @@ export function initInbox({
   // 断られたら、行はそのまま残る
   function settle(x: ItemSummary | undefined, reason?: string | null): void {
     if (!waits(x)) return;
-    const i = visible().findIndex((y) => y.id === x.id),
+    const i = lines().findIndex((y) => y.id === x.id),
       at = picks;
     // 片づくと、同じ場所に次の行が来る
     const done = onePress();
@@ -507,7 +587,7 @@ export function initInbox({
       .then((out) => {
         if (!out) return;
         freeFilter();
-        if (at === picks) select(Math.min(Math.max(i, 0), visible().length - 1));
+        if (at === picks) select(Math.min(Math.max(i, 0), lines().length - 1));
         renderTabs();
         renderChips();
         renderList(false);
@@ -525,8 +605,7 @@ export function initInbox({
   const priEl = document.createElement("div");
   priEl.className = "ibx-prilayer";
   root.append(priEl);
-  function togglePri(i: number): void {
-    const x = visible()[i];
+  function togglePri(x: ItemSummary | undefined): void {
     if (!x) return;
     if (priFor === x.id) return void closePri();
     priFor = x.id;
@@ -570,7 +649,7 @@ export function initInbox({
         done();
         if (!out) return;
         const mine = at === picks;
-        if (mine) select(visible().findIndex((y) => y.id === x.id));
+        if (mine) select(lines().findIndex((y) => y.id === x.id));
         renderList(false);
         if (mine) markSelected();
         toast(
@@ -592,12 +671,227 @@ export function initInbox({
     if (priFor && !priEl.contains(targetOf(e)) && !near(e, ".ibx-hb.is-on")) closePri();
   });
 
+  // ---------- 似た案件のまとめ ----------
+  function fold(kind: string): void {
+    if (!opened.delete(kind)) opened.add(kind);
+    if (ask.kind === kind) ask.open(null);
+    try {
+      localStorage.setItem(OPEN_KEY, JSON.stringify([...opened]));
+    } catch {
+      /* 残せなくても、いまは開閉できる */
+    }
+    // 印だけを変えると、開く動きが付く
+    renderList(false, repaint);
+  }
+  const inGroup = (kind: BatchKind): ItemSummary[] => {
+    const b = blocks().find((b) => "kind" in b && b.kind === kind);
+    if (b && "list" in b) return b.list;
+    // 画面で1件ずつ片づけて、残りが1件になったとき
+    return page === kind ? visible().filter((x) => x.batch?.kind === kind) : [];
+  };
+  function openPage(kind: BatchKind): void {
+    page = kind;
+    ask.open(null);
+    closeView();
+    cardsEl.scrollTop = 0;
+    render();
+  }
+  function leavePage(): void {
+    if (!page) return;
+    for (const id of loaded) store.release(id);
+    loaded.clear();
+    waiting.clear();
+    page = null;
+    ask.open(null);
+  }
+  // 中身を取りに行くのは、画面に並べる案件だけ
+  function renderPage(draw: Draw = paint): void {
+    if (busy) return;
+    const list = page ? inGroup(page) : [];
+    if (page && !list.length) leavePage();
+    root.classList.toggle("has-page", !!page);
+    pageEl.hidden = !page;
+    if (!page) return draw(cardsEl, "");
+    const kind = page;
+    for (const { id } of list) {
+      if (store.detail(id) || waiting.has(id)) continue;
+      loaded.add(id);
+      waiting.add(id);
+      // 取れなかったものは、題と一言だけを出しておく
+      store.load(id).then(
+        () => {
+          waiting.delete(id);
+          if (page === kind) renderPage(repaint);
+        },
+        () => undefined
+      );
+    }
+    const top = cardsEl.scrollTop;
+    draw(
+      cardsEl,
+      pageHtml(kind, list, (id) => store.detail(id), draftText)
+    );
+    draw(pageDock, ask.kind === kind ? ask.html() : barHtml(kind, list, true));
+    cardsEl.scrollTop = top;
+  }
+  const draftText = (d: ItemDetail): string => edits.get(d.item.id) ?? d.draft?.body ?? "";
+
+  type Act = "go" | "done" | "hide" | Said;
+  type Settled = OpOutput<"decide">;
+  // shown：まとめの画面で見ていた下書き。そのあと変わっていたら、送らない
+  async function act(x: ItemSummary, how: Act, shown?: string): Promise<Settled | null> {
+    const item_id = x.id;
+    if (typeof how === "object")
+      return press(`batch-reply:${item_id}`).send("reply", () => ({
+        item_id,
+        body: how.body,
+        attachments: how.attachments,
+        comments: [],
+        choice: null
+      }));
+    if (how === "hide") return store.call("hide", { item_id, reason: null });
+    const option_id = x.batch?.option_id;
+    if (how === "done" || !option_id) return store.call("mark_done", { item_id });
+    if (shown !== undefined && draftText(await store.confirm(item_id)) !== shown) return null;
+    const draft_body = shown ?? edits.get(item_id) ?? null;
+    return press(`decide:${item_id}`).send("decide", () => ({ item_id, option_id, draft_body }));
+  }
+  const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+  // putBack：取り消したとき、全員に伝えた文を欄に戻す。返すのは、全部うまくいったか
+  async function settleAll(
+    kind: BatchKind,
+    list: ItemSummary[],
+    how: Act,
+    putBack?: () => void
+  ): Promise<boolean> {
+    if (busy || !list.length) return false;
+    const shown = new Map(
+      list.map((x) => [x.id, page && kind === "draft" && how === "go" ? store.detail(x.id) : undefined])
+    );
+    // 中身がまだ出ていない下書きは、読まないまま送らない
+    if (page && kind === "draft" && how === "go" && [...shown.values()].some((d) => !d)) return false;
+    ask.open(null);
+    busy = true;
+    const undo: { id: string; until: number }[] = [];
+    let wrong: { x: ItemSummary; error: unknown } | null = null,
+      changed = 0;
+    const kids = listEl.querySelector(`[data-key="k-${kind}"]`);
+    kids?.classList.add("is-leaving");
+    for (const x of list) {
+      const d = shown.get(x.id);
+      root.querySelector(`[data-id="${CSS.escape(x.id)}"]:is(.is-kid, .ibx-card)`)?.classList.add("is-out");
+      const [out] = await Promise.all([
+        once(`item:${x.id}`, () => act(x, how, d && draftText(d))).catch((error: unknown) => {
+          wrong ??= { x, error };
+          return undefined;
+        }),
+        list.length > 1 || page ? pause(list.length > 1 ? 110 : 200) : null
+      ]);
+      if (out?.undo) undo.push(out.undo);
+      else if (out === null) changed++;
+      renderTabs(repaint);
+    }
+    kids?.classList.remove("is-open");
+    if (list.length > 1 && opened.has(kind)) await pause(260);
+    busy = false;
+    root.querySelectorAll(".is-out").forEach((el) => el.classList.remove("is-out"));
+    kids?.classList.remove("is-leaving");
+    freeFilter();
+    render();
+    const many = list.length > 1,
+      title = many ? KINDS[kind].count(undo.length) : (list[0]?.title ?? "");
+    const status =
+      typeof how === "object"
+        ? "Sent to your agents"
+        : how === "hide"
+          ? "Hidden"
+          : how === "done"
+            ? "Marked done"
+            : KINDS[kind].said;
+    const problem = wrong as { x: ItemSummary; error: unknown } | null;
+    if (!undo.length) {
+      if (problem) failed(problem.x.title)(problem.error);
+      else if (changed) notify(title, "The draft changed. Check it again");
+      return false;
+    }
+    const back = (): void => {
+      void once(`undo:${kind}`, async () => {
+        for (const { id } of undo) await store.call("undo", { undo_id: id });
+        return true;
+      }).then((ok) => {
+        if (!ok) return;
+        said.close();
+        putBack?.();
+        render();
+      }, undoFailed(title));
+    };
+    const said = notify(
+      problem ? problem.x.title : title,
+      problem ? failText(problem.error) : changed ? "The draft changed. Check it again" : status,
+      {
+        until: Math.min(...undo.map((u) => u.until)),
+        button: '<button type="button" data-iundo><kbd>Z</kbd>Undo</button>',
+        line: true,
+        undo: back
+      }
+    );
+    return !problem;
+  }
+  // 全員に伝える欄
+  const ask = initAskAll({
+    root,
+    draw: (quiet) => {
+      renderList(false, quiet ? repaint : paint);
+      renderPage(quiet ? repaint : paint);
+    },
+    onSend: (kind, said, putBack) => settleAll(kind, inGroup(kind), said, putBack)
+  });
+  function askAll(kind: BatchKind): void {
+    ask.open(kind);
+    renderList(false);
+    renderPage();
+    ask.drawn(true);
+  }
+  // まとめて決める帯。押されたのがここなら true
+  function onGroup(e: Event): boolean {
+    if (!ask.click(e)) {
+      const b = near(e, "[data-group]"),
+        kind = oneOf(keysOf(KINDS), near(e, "[data-kind]")?.dataset.kind),
+        how = oneOf(["go", "ask", "done", "hide"], b?.dataset.group);
+      if (!b || !kind || !how) return !!near(e, ".ibx-kidbar");
+      if (how === "ask") askAll(kind);
+      else void settleAll(kind, inGroup(kind), how);
+    }
+    return true;
+  }
+  pageEl.addEventListener("click", (e) => {
+    if (onGroup(e) || !page) return;
+    const x = store.item(near(e, ".ibx-card")?.dataset.id);
+    const how = oneOf(["go", "open", "done", "hide"], near(e, "[data-card]")?.dataset.card);
+    if (!x || (!how && !near(e, "[data-pane]"))) return;
+    if (!how || how === "open") return openItem(x);
+    void settleAll(page, [x], how);
+  });
+  // まとめの画面と、全員に伝える欄のキー
+  function onPageKey(e: KeyboardEvent): boolean {
+    if (ask.key(e)) return true;
+    if (!page || near(e, FIELD)) return false;
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      void settleAll(page, inGroup(page), "go");
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      leavePage();
+      render();
+    } else return false;
+    return true;
+  }
+
   function markSelected(): void {
-    selId = visible()[sel]?.id ?? null;
-    listEl
-      .querySelectorAll<HTMLElement>(".ibx-row")
-      .forEach((r, i) => r.classList.toggle("is-sel", i === sel));
-    listEl.querySelectorAll<HTMLElement>(".ibx-row")[sel]?.scrollIntoView({ block: "nearest" });
+    selId = lines()[sel]?.id ?? null;
+    const rows = listEl.querySelectorAll<HTMLElement>(".ibx-row");
+    rows.forEach((r) => r.classList.toggle("is-sel", r.dataset.i === String(sel)));
+    listEl.querySelector(".ibx-row.is-sel")?.scrollIntoView({ block: "nearest" });
   }
 
   tabsEl.addEventListener("click", (e) => {
@@ -610,6 +904,7 @@ export function initInbox({
     newTurn();
     closeWhy();
     tab = to;
+    leavePage();
     hiddenOn = false;
     source = "all";
     pick(-1);
@@ -646,21 +941,21 @@ export function initInbox({
   });
 
   function openRow(i: number): void {
-    const V = visible();
-    const x = V[i];
-    if (!x) return;
+    const R = lines();
+    const line = R[i];
+    if (!line) return;
     closeWhy();
-    pick(i, V);
+    pick(i, R);
     if (priFor) {
       priFor = null;
       priEl.innerHTML = "";
     }
+    if (line.kind) return openPage(line.kind);
+    if (line.x) openItem(line.x);
+  }
+  function openItem(x: ItemSummary): void {
     // To decide は案件の画面。In progress・Done は、やり取りと作業の記録を見る画面（スレッドと同じ）
-    if (x.state === "needs_decision")
-      onOpen(
-        x.id,
-        V.map((y) => y.id)
-      );
+    if (x.state === "needs_decision") onOpen(x.id, idsNow());
     else onOpenThread(x.id);
   }
 
@@ -670,6 +965,9 @@ export function initInbox({
     ).catch(failed(x.title, { engine: itemSource(x).engine }));
   }
   listEl.addEventListener("click", (e) => {
+    const f = near(e, "[data-fold]");
+    if (f) return fold(f.dataset.fold ?? "");
+    if (onGroup(e)) return;
     const r = near(e, ".ibx-row");
     if (!r) return;
     const a = near(e, "[data-act]");
@@ -678,32 +976,39 @@ export function initInbox({
       return;
     }
     // 番号ではなく、押した行に書いてある案件
-    const at = visible().findIndex((y) => y.id === r.dataset.id),
-      x = store.item(r.dataset.id);
+    const x = store.item(r.dataset.id);
     if (a?.dataset.act === "halt") {
       if (x) halt(x);
       return;
     }
-    if (a) return a.dataset.act === "pri" ? togglePri(at) : a.dataset.act === "done" ? settle(x) : openWhy(x);
+    if (a) return a.dataset.act === "pri" ? togglePri(x) : a.dataset.act === "done" ? settle(x) : openWhy(x);
     if (near(e, ".ibx-hb")) return;
-    openRow(at);
+    openRow(Number(r.dataset.i ?? -1));
   });
 
   // J/K か上下の矢印で行を選び、Enter で開く
   onKeys("menu", (e) => {
-    if (e.key === "Escape" && (closePri() || closeView())) e.preventDefault();
+    if (e.key === "Escape" && (ask.closeTray() || closePri() || closeView())) e.preventDefault();
   });
   onKeys("screen", (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || root.hidden || near(e, FIELD)) return;
+    if (root.hidden || onPageKey(e)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || near(e, FIELD)) return;
     // 非表示の一覧でできるのは、戻すことだけ
-    if (hiddenOn) return;
-    const n = listEl.querySelectorAll(".ibx-row").length;
+    if (hiddenOn || page) return;
+    const n = lines().length;
     if (!n) return;
     if (e.key === "Enter" && sel >= 0) {
       e.preventDefault();
       // 同じ Enter が、開いたばかりの案件まで決めてしまわないように、ここで止める
       e.stopImmediatePropagation();
       openRow(sel);
+      return;
+    }
+    // まとめの行では、→ で開き、← で閉じる
+    const kind = lines()[sel]?.kind;
+    if (kind && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+      e.preventDefault();
+      if (opened.has(kind) !== (e.key === "ArrowRight")) fold(kind);
       return;
     }
     if (tab === "decide" && sel >= 0 && (e.key === "e" || e.key === "x")) {
@@ -740,6 +1045,7 @@ export function initInbox({
     renderChips(repaint);
     renderNotices(repaint);
     renderList(false, repaint);
+    renderPage(repaint);
     onTitleChange(currentTitle());
   }
   render();
@@ -757,6 +1063,7 @@ export function initInbox({
     },
     setProject(id) {
       closeWhy();
+      leavePage();
       project = id || null;
       source = "all";
       pick(-1);
@@ -769,10 +1076,17 @@ export function initInbox({
     // タブを切り替えて描き直す（スレッドから戻ったときは In progress）
     showTab(id) {
       tab = id;
+      leavePage();
       hiddenOn = false;
       source = "all";
       pick(-1);
       render();
+    },
+    back() {
+      if (!page) return false;
+      leavePage();
+      render();
+      return true;
     },
     // いまのタブとプロジェクト（起動したとき前の画面に戻るため）
     state: () => ({ tab, project }),

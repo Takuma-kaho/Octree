@@ -292,6 +292,7 @@ export const INBOX_GROUP: ParityGroup = {
       run: async (page) => {
         await page.locator(either("data-vsort", "new", "newest")).click();
         await page.keyboard.press("Escape");
+        await page.mouse.move(640, 798); // メニューの幅が違うので、閉じたあとに乗る場所も違う
       }
     },
     {
@@ -300,6 +301,7 @@ export const INBOX_GROUP: ParityGroup = {
         await page.locator("#viewOptions").click();
         await page.locator(either("data-vsort", "old", "oldest")).click();
         await page.keyboard.press("Escape");
+        await page.mouse.move(640, 798); // メニューの幅が違うので、閉じたあとに乗る場所も違う
       }
     },
     {
@@ -310,6 +312,7 @@ export const INBOX_GROUP: ParityGroup = {
         await page.locator('[data-vgroup="project"]').click();
         await page.keyboard.press("Escape");
         await page.locator(".ibx-group").first().waitFor({ state: "visible" });
+        await page.mouse.move(640, 798); // メニューの幅が違うので、閉じたあとに乗る場所も違う
       }
     },
     {
@@ -318,6 +321,7 @@ export const INBOX_GROUP: ParityGroup = {
         await page.locator("#viewOptions").click();
         await page.locator('[data-vgroup="source"]').click();
         await page.keyboard.press("Escape");
+        await page.mouse.move(640, 798); // メニューの幅が違うので、閉じたあとに乗る場所も違う
       }
     },
     {
@@ -327,6 +331,7 @@ export const INBOX_GROUP: ParityGroup = {
         await page.locator('[data-vgroup="none"]').click();
         await page.locator("[data-vfyi]").click();
         await page.keyboard.press("Escape");
+        await page.mouse.move(640, 798); // メニューの幅が違うので、閉じたあとに乗る場所も違う
       }
     },
     {
@@ -334,6 +339,8 @@ export const INBOX_GROUP: ParityGroup = {
       run: async (page) => {
         await page.locator("#viewOptions").click();
         await page.locator("[data-vreset]").click();
+        // アプリのはじめの値は「似たもの」。束ねない並びでくらべる
+        await page.locator('[data-vgroup="none"]').click();
         await page.keyboard.press("Escape");
         await page.locator(`[data-nav="project"]${either("data-id", "memo", PROJECT.memo)}`).click();
       }
@@ -400,6 +407,8 @@ export const ITEMS_GROUP: ParityGroup = {
         }
         await page.locator(row(id)).click();
         await page.locator("#item").waitFor({ state: "visible" });
+        // 押したところに下の選択肢が来ると、乗せた色が付くかどうかが描く順で変わる
+        await page.mouse.move(640, 798);
       }
     })),
     {
@@ -409,6 +418,8 @@ export const ITEMS_GROUP: ParityGroup = {
         await page.locator(row("D01")).click();
         await page.locator('#item [data-pane="0"]').click();
         await page.locator(".itm-pane .pane-canvas").waitFor({ state: "visible" });
+        // 差分の行に乗ると、アプリだけコメントの ＋ が出る
+        await page.mouse.move(640, 798);
       }
     },
     {

@@ -92,7 +92,6 @@
 .ibx-hiddenbtn:empty { display: none; }
 .ibx-hiddenbtn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .ibx-list.is-hidden .ibx-row { cursor: default; }
-.ibx-list.is-hidden .ibx-row:hover .ibx-end { display: flex; }
 .ibx-list.is-hidden .ibx-end .ak-ic { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
 /* 知らせ：直すことがあるときだけ。一覧の行やタブと見分けがつくよう、橙の枠のカードにする */
@@ -153,11 +152,12 @@
 .ibx-row {
   position: relative;
   display: grid;
-  grid-template-columns: 26px 128px minmax(0, 1fr) auto;
+  grid-template-columns: 30px 128px minmax(0, 1fr) auto;
   gap: 14px;
   align-items: center;
   height: 48px;
-  padding: 0 16px 0 24px;
+  /* 左は、まとめを開く矢印の列 */
+  padding: 0 16px 0 48px;
   border-bottom: 1px solid var(--hair);
   cursor: pointer;
   transition: background-color .12s;
@@ -168,7 +168,7 @@
 .ibx-unread {
   position: absolute;
   top: 50%;
-  left: 10px;
+  left: 22px;
   width: 6px;
   height: 6px;
   margin-top: -3px;
@@ -216,7 +216,7 @@
 
 .ibx-list.is-done .ibx-row { opacity: .6; }
 
-.ibx-end { display: flex; align-items: center; gap: 14px; }
+.ibx-end { display: flex; grid-row: 1; grid-column: 4; align-items: center; justify-content: flex-end; gap: 14px; }
 .ibx-time {
   min-width: 46px;
   white-space: nowrap;
@@ -252,9 +252,11 @@
 @keyframes ibx-blink { 50% { opacity: .3; } }
 
 /* 行に乗せたときの操作（優先度・完了・非表示） */
-.ibx-hover { display: none; gap: 1px; }
-.ibx-row:hover .ibx-hover { display: flex; }
-.ibx-row:hover .ibx-end { display: none; }
+/* 優先度と時刻に重ねて、同じ縦の列に置く：旗は優先度の棒の真ん中、右はしの印は時刻の右はし。題の幅も変わらない */
+.ibx-hover { display: flex; grid-row: 1; grid-column: 4; align-items: center; justify-content: space-between; margin: 0 -5.5px; visibility: hidden; }
+.ibx-hover > :only-child { margin-left: auto; }
+.ibx-row:is(:hover, .is-menu) .ibx-hover { visibility: visible; }
+.ibx-row:has(> .ibx-hover):is(:hover, .is-menu) .ibx-end { visibility: hidden; }
 .ibx-hb {
   display: grid;
   place-items: center;
@@ -267,8 +269,6 @@
 .ibx-hb.is-on { background: var(--hover); color: var(--fg); }
 /* 優先度のメニューを開いている行は、乗せたときの形のままにする */
 .ibx-row.is-menu { background: var(--hover); }
-.ibx-row.is-menu .ibx-hover { display: flex; }
-.ibx-row.is-menu .ibx-end { display: none; }
 .inbox { position: relative; }
 .ibx-prilayer .ak-menu { position: absolute; z-index: 40; }
 .ibx-hb svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -287,7 +287,7 @@
 @container (max-width: 640px) {
   .ibx-bar { padding: 0 12px 0 16px; gap: 12px; }
   .ibx-tabs { gap: 14px; }
-  .ibx-row { grid-template-columns: 24px 84px minmax(0, 1fr) auto; gap: 10px; padding: 0 12px 0 20px; }
+  .ibx-row { grid-template-columns: 30px 84px minmax(0, 1fr) auto; gap: 10px; padding: 0 12px 0 48px; }
 }
 
 /* Sort and view：右上のボタンから出るメニュー（ほかのメニューと同じ部品） */
@@ -295,9 +295,9 @@
 #viewOptions { position: relative; }
 #viewOptions.is-on { background: var(--hover); color: var(--fg); }
 #viewOptions.is-set::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg, var(--card)); }
-.ak-menu.ibx-view { min-width: 330px; }
+.ak-menu.ibx-view { min-width: 390px; }
 .ibx-vrow { display: flex; align-items: center; gap: 10px; padding: 6px 8px; }
-.ibx-vrow > span { width: 44px; color: var(--muted); font-size: 13px; }
+.ibx-vrow > span { flex: none; min-width: 52px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .ibx-vrow .ak-seg { flex: 1; }
 .ibx-vrow .ak-seg > button { flex: 1; height: 26px; padding: 0 8px; font-size: 13px; white-space: nowrap; }
 .ibx-vrow .ak-seg > button:disabled { opacity: .4; cursor: default; }
@@ -321,3 +321,59 @@
 
 .ibx-work.is-stopped::before { border-radius: 1.5px; background: var(--muted); animation: none; }
 .ibx-hb.is-halt svg { fill: currentColor; stroke: none; }
+
+/* ---------- 似た案件のまとめ（inbox-groups.ts） ---------- */
+.ibx-row.is-group { --edge: color-mix(in srgb, var(--fg) 24%, var(--card)); }
+.ibx-row.is-group.is-open { border-bottom-color: transparent; }
+.ibx-row.is-group .ibx-name { grid-column: 2; color: var(--fg); font-weight: 600; }
+.ibx-row.is-group .ibx-ai i { margin: 0 6px; font-style: normal; opacity: .6; }
+/* 矢印と、重なった印。押すと開閉する。乗せたときに変わるのは、行の背景だけ */
+.ibx-zone { position: absolute; top: 0; bottom: 0; left: 0; width: 86px; color: var(--muted); }
+.ibx-zone:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; border-radius: 10px; }
+.ibx-zone .cv { position: absolute; top: 17px; left: 18px; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s var(--ease); }
+.is-open > .ibx-zone .cv { transform: rotate(90deg); }
+.ibx-stack { position: absolute; top: 11.5px; left: 48px; width: 26px; height: 26px; }
+.ibx-stack > s { position: absolute; inset: 0; border: 1px solid var(--edge); border-radius: 7px; background: var(--card); }
+.ibx-stack > s:nth-child(1) { opacity: .55; transform: translate(-5px, -5px); }
+.ibx-stack > s:nth-child(2) { opacity: .8; transform: translate(-2.5px, -2.5px); }
+.ibx-stack > .ibx-mark { position: absolute; inset: 0; background: var(--card); }
+.ibx-stack em { position: absolute; right: -8px; bottom: -6px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 99px; background: color-mix(in srgb, var(--fg) 17%, var(--card)); color: var(--fg); font-size: 10.5px; font-style: normal; font-variant-numeric: tabular-nums; font-weight: 500; line-height: 17px; text-align: center; }
+/* 中の行。下の行が先に動き、上から順に出る。線は、重なった印の下から枝分かれする */
+.ibx-kids { --edge: color-mix(in srgb, var(--fg) 24%, var(--card)); display: grid; grid-template-rows: 0fr; transition: grid-template-rows .34s cubic-bezier(.22, .8, .24, 1); }
+.ibx-kids.is-open { grid-template-rows: 1fr; border-bottom: 1px solid var(--hair); }
+.ibx-kids > div { min-height: 0; overflow: hidden; }
+.ibx-kids ul { margin: 0; padding: 0; list-style: none; }
+.ibx-row.is-kid { height: 42px; padding-left: 92px; border: 0; opacity: 0; transform: translateY(-8px); transition: opacity .2s, transform .28s cubic-bezier(.22, .8, .24, 1), background-color .12s; }
+.ibx-kids.is-open .is-kid { opacity: 1; transform: none; }
+.ibx-kids.is-open .is-kid.is-low { opacity: 1; }
+.is-kid .ibx-unread { display: none; }
+.is-kid::before { position: absolute; top: 0; bottom: 0; left: 61px; width: 1px; background: var(--edge); content: ""; }
+.is-kid.is-end::before { bottom: auto; height: 12px; }
+.is-kid::after { position: absolute; top: 10px; left: 61px; width: 27px; height: 11px; border: solid var(--edge); border-width: 0 0 1px 1px; border-bottom-left-radius: 9px; content: ""; }
+.ibx-kids .is-kid.is-out { opacity: 0; transform: translateX(26px); }
+.ibx-kidbar { display: flex; padding: 8px 0 16px 92px; opacity: 0; transform: translateY(-10px); transition: opacity .2s, transform .28s cubic-bezier(.22, .8, .24, 1); }
+.is-open .ibx-kidbar { opacity: 1; transform: none; transition-delay: .08s; }
+.is-leaving .ibx-kidbar { opacity: 0; pointer-events: none; }
+/* まとめて決める帯 */
+.itm-go.is-plain { padding: 0 14px; }
+.ibx-askwrap { width: min(440px, calc(100cqw - 120px)); }
+/* 中身を並べた画面 */
+.inbox.has-page > :not(.ibx-page) { display: none; }
+.ibx-page { position: relative; display: flex; flex: 1; min-height: 0; }
+.ibx-page[hidden] { display: none; }
+.ibx-dock { position: absolute; bottom: 16px; left: 50%; z-index: 4; transform: translateX(-50%); }
+.ibx-pagein { flex: 1; min-width: 0; overflow-y: auto; }
+.ibx-cards { max-width: 800px; margin: 0 auto; padding: 32px 32px 150px; }
+.ibx-count { margin: 6px 0 0; color: var(--muted); }
+.ibx-card { margin-top: 16px; padding: 16px 18px 14px; border: 1px solid var(--hair); border-radius: 14px; transition: opacity .2s, transform .2s, border-color .12s; }
+.ibx-card:hover { border-color: var(--faint); }
+.ibx-card.is-out { opacity: 0; transform: translateX(26px); }
+.ibx-card .itm-q { font-size: 16.5px; }
+.ibx-card .itm-th b { overflow: hidden; text-overflow: ellipsis; }
+.ibx-card .icon-btn { margin: -3px -6px -3px 2px; }
+.ibx-card .icon-btn svg { width: 15px; height: 15px; }
+.ibx-card .itm-draft { border-style: dashed; }
+.ibx-card .itm-pill { width: fit-content; margin-top: 14px; padding: 3px; box-shadow: none; }
+.ibx-card .itm-go { height: 30px; font-size: 14px; }
+.ibx-card .itm-ib { width: 30px; height: 30px; }
+.ibx-card .itm-ib svg { width: 16px; height: 16px; }

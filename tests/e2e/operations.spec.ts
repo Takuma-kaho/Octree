@@ -33,7 +33,8 @@ test.describe("画面の基本操作とキーだけの片づけ", () => {
     // ピン（D11 の予約フォームを横に開き、Comment モードでピンを立てる）
     await page.locator("#navBack").click();
     await page.locator('.ibx-row[data-id="itm_D11"]').click();
-    await page.locator('#item [data-pane="0"]').click();
+    // 行を押したのと同じ場所は、続けて押したものとして受けない。見出しを押す
+    await page.locator('#item [data-pane="0"] .itm-art-h').click();
     await page.locator('.pane-foot [data-comment="1"]').click();
     await page
       .locator(".pane-canvas .pv-form .fld")

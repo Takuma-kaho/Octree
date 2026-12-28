@@ -8,6 +8,7 @@ import "./styles/item.css";
 import "./styles/agent-ui.css";
 import "./styles/ask.css";
 import "./styles/new-thread.css";
+import "./styles/past.css";
 import "./styles/settings.css";
 import "./styles/search.css";
 import "./styles/welcome.css";
@@ -80,7 +81,13 @@ store.call("list_hidden", {}).then(
       const state = store.item(id)?.state;
       // スレッドの返信は、終わったあとでも続けて頼める
       if (kind === "thread") return state !== undefined && state !== "hidden";
-      return kind === "new" || state === "needs_decision" || state === "hidden" || hidden.has(id);
+      return (
+        kind === "new" ||
+        kind === "batch" ||
+        state === "needs_decision" ||
+        state === "hidden" ||
+        hidden.has(id)
+      );
     });
   },
   () => {}
@@ -115,11 +122,16 @@ function showInboxChrome(): void {
   button("navBack").disabled = true;
   setInboxTitle(inbox.currentTitle());
 }
-function setInboxTitle({ title, project }: InboxTitle): void {
+function setInboxTitle({ title, project, group }: InboxTitle): void {
   if (itemOpen() || threadOpen()) return;
-  $("pageTitle").innerHTML = project
-    ? `${esc(title)}<span class="sep">/</span>${projMark(project)}<span translate="no">${esc(project.name)}</span>`
-    : esc(title);
+  // まとめの中身を並べているあいだは、一覧へ戻れるようにする
+  button("navBack").disabled = !group;
+  $("viewOptions").hidden = !!group;
+  $("pageTitle").innerHTML = group
+    ? `<button type="button" class="crumb-link" data-back>${esc(title)}</button><span class="sep">/</span><span class="crumb-now">${esc(group)}</span>`
+    : project
+      ? `${esc(title)}<span class="sep">/</span>${projMark(project)}<span translate="no">${esc(project.name)}</span>`
+      : esc(title);
 }
 function setItemChrome(o: ItemChrome): void {
   if (o.show) {
@@ -299,11 +311,13 @@ $("navForward").addEventListener("click", () => {
 $("navBack").addEventListener("click", () => {
   if (threadOpen()) thread.exit();
   else if (itemOpen()) item.exit();
+  else inbox.back();
 });
 $("pageTitle").addEventListener("click", (e) => {
   if (!near(e, "[data-back]")) return;
   if (threadOpen()) thread.exit();
-  else item.exit();
+  else if (itemOpen()) item.exit();
+  else inbox.back();
 });
 $("newThreadTop").addEventListener("click", () => openNewThread());
 $("itemPrev").addEventListener("click", () => item.go(-1));

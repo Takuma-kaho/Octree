@@ -539,12 +539,12 @@ it("「最近」は、何かをした案件だけが先頭に来る。開く・�
   const { id } = call("start_thread", start).item;
   call("mark_done", { item_id: "itm_D08" });
   expect(recent().slice(0, 3)).toEqual(["itm_D08", id, item_id]);
-  // 別のエンジンに頼んだら、続きの進むほう
-  const { new_item_id } = call("reply", {
+  // 別のエンジンに頼んでも、同じ案件
+  call("reply", {
     item_id: "itm_D01",
     body: "続けて",
     attachments: [],
     choice: call("get_item", { item_id: "itm_P02" }).run!.choice
   });
-  expect(recent()[0]).toBe(new_item_id);
+  expect(recent()[0]).toBe("itm_D01");
 });

@@ -40,7 +40,7 @@ export const Settings = z.object({
   favorite_models: z.array(z.string()),
   sort_to_decide: z.enum(["priority", "newest", "oldest"]),
   sort_others: z.enum(["newest", "oldest"]),
-  group_by: z.enum(["none", "project", "source"]),
+  group_by: z.enum(["similar", "none", "project", "source"]),
   show_fyi: z.boolean()
 });
 export type Language = z.infer<typeof Language>;

@@ -8,6 +8,8 @@ export const ItemOrigin = z.enum(["connector", "agent", "user", "other_app"]);
 export const Reason = z.enum(["reply_needed", "decision_needed", "review_needed", "fyi", "maybe"]);
 export const Mode = z.enum(["ask_first", "act_and_notify", "background"]);
 export const Prep = z.enum(["none", "drafted", "proposed", "answered"]);
+// 一覧で束ねる、似た案件の種類
+export const BatchKind = z.enum(["merge", "draft", "report"]);
 export const Priority = z.enum(["urgent", "high", "medium", "low"]);
 export const PrioritySource = z.enum(["ai", "user", "learned"]);
 export const WorkState = z.enum(["working", "queued", "stopped"]);
@@ -167,6 +169,7 @@ export type RequestKind = z.infer<typeof RequestKind>;
 export type RequestState = z.infer<typeof RequestState>;
 export type RequestAnswer = z.infer<typeof RequestAnswer>;
 export type Engine = z.infer<typeof Engine>;
+export type BatchKind = z.infer<typeof BatchKind>;
 export type EngineState = z.infer<typeof EngineState>;
 export type Effort = z.infer<typeof Effort>;
 export type Speed = z.infer<typeof Speed>;

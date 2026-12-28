@@ -127,17 +127,21 @@ it("各提案の先頭の選択肢が本文どおり動き、取り消せる", (
     expect(call("get_item", { item_id })).toEqual(before);
   }
 });
-it("エンジンを変えた返信の取り消しでは新しい案件も消える", () => {
+it("エンジンを替えても同じ案件で続け、取り消すと前のエンジンに戻る", () => {
   const { call } = fixture();
+  const before = call("get_item", { item_id: "itm_D01" });
   const result = call("reply", {
     item_id: "itm_D01",
     attachments: [],
     body: "続きをお願い",
     choice: { engine: "codex", model: "GPT-5.5", effort: "high", speed: "standard", permission: "auto" }
   });
-  expect(result.route).toBe("new_thread_with_summary");
-  expect(call("get_item", { item_id: result.new_item_id! }).messages.at(-1)?.body).toBe("続きをお願い");
+  expect(result).toMatchObject({ route: "same_thread", new_item_id: null, item: { source: "codex" } });
+  const after = call("get_item", { item_id: "itm_D01" });
+  expect(after.run?.choice.engine).toBe("codex");
+  expect(after.messages.map((m) => m.body)).toEqual([...before.messages.map((m) => m.body), "続きをお願い"]);
   call("undo", { undo_id: result.undo!.id });
+  expect(call("get_item", { item_id: "itm_D01" })).toEqual(before);
   expect(call("get_overview", {}).items).toHaveLength(24);
   expect(call("reply_by_voice", { item_id: "itm_D01", body: "続きをお願い" }).item.state).toBe("in_progress");
 });

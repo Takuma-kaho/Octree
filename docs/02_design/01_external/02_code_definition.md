@@ -77,10 +77,12 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 |---|---|---|---|---|
 | 並べ方（判断待ち） | `priority` / `newest` / `oldest` | Priority / Newest / Oldest | 優先度 / 新しい順 / 古い順 | `priority` |
 | 並べ方（進行中・完了） | `newest` / `oldest` | Newest / Oldest | 新しい順 / 古い順 | `newest` |
-| まとめ方 | `none` / `project` / `source` | None / Project / Source | なし / プロジェクト / 来たところ | `none` |
+| まとめ方 | `none` / `similar` / `project` / `source` | None / Similar / Project / Source | なし / 似たもの / プロジェクト / 来たところ | `similar` |
+| 似たものの種類 | `merge` / `draft` / `report` | Ready to merge / Draft replies / Reports | マージ待ち / 返信の下書き / 報告だけ | — |
 | FYI を出すか | `true` / `false` | Show FYI | お知らせも出す | `true` |
 
 - プロジェクトで絞っているときは、プロジェクトでまとめない
+- 似たものは判断待ちだけで束ねる。どの種類かは裏が決める：マージする選択肢があれば `merge`、送れる下書きがあれば `draft`、FYI なら `report`。許可を聞いているもの、予定の返事と案は束ねない
 
 ## 4. 案件の中の1通
 
@@ -108,7 +110,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 出どころの印 | `user` / `local_workspace` / `external_untrusted` | （出さない） | あなたが書いた / 手元のフォルダから / 外から来た |
 | エージェントへの返信の行き先 | `same_thread` / `new_thread_with_summary` | （出さない） | （出さない） |
 
-- エージェントへの返信で、そのスレッドと別のエンジンを選んだときだけ、`new_thread_with_summary` になる。同じエンジンのモデルや考える深さを変えるだけなら、同じスレッドで続ける
+- エージェントへの返信は、別のエンジンを選んでも同じスレッドで続ける。`new_thread_with_summary` になるのは、エンジンの案件でないもの（届いた Issue など）をエージェントに頼むときだけ
 
 ## 6. エンジンからの確認
 

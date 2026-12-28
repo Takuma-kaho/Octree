@@ -157,7 +157,7 @@ export const aiOps = {
   ask_decision: defineOp({
     ...write,
     about:
-      "Ask the user when work needs a decision. Give at least two distinct labels, recommend at most one, and use in_progress to continue or done to finish. Reuse request_key only for retries. In Octree, end your turn after asking. External apps can use wait_for_decision to continue and must send images as base64." +
+      "Ask the user when work needs a decision. Give at least two distinct labels, recommend at most one, and use in_progress to continue or done to finish. Set merges on the option that merges finished work. Reuse request_key only for retries. In Octree, end your turn after asking. External apps can use wait_for_decision to continue and must send images as base64." +
       guidance,
     input: report.extend({
       request_key: text.max(128),
@@ -169,6 +169,8 @@ export const aiOps = {
           z.object({
             label: text.max(256),
             recommended: z.boolean().default(false),
+            // 終わった作業を取り込む選択肢。一覧で、ほかの取り込み待ちと束ねる
+            merges: z.boolean().default(false),
             next_state: z.enum(["in_progress", "done"])
           })
         )

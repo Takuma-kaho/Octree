@@ -398,7 +398,7 @@ export function createRuntime(
         available(db, choice.engine, true, clock());
         if (!permitted(db, p, choice)) throw Error();
 
-        const input = parts(db, p);
+        const input = parts(db, p, choice.engine);
         if (rebuilt)
           input.unshift({
             type: "text",

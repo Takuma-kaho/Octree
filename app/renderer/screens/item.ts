@@ -27,6 +27,7 @@ import { captureSegs, playSegs } from "../shell/seg";
 import { moveHold, moveTo } from "../shell/move";
 import type { PickProject } from "../shell/project-add";
 import { projMark } from "../shell/project-mark";
+import { ACT, actBtn } from "../shell/item-acts";
 import { hideTip } from "../shell/tip";
 import { isSendKey } from "../shell/prefs";
 import { PRI_NAME, PRI_ORDER, priBars, priMenu, projMenu, tellLearned } from "../shell/pri-menu";
@@ -50,6 +51,7 @@ import {
 import { failed, undoFailed, type Aim } from "../shell/failure";
 import { covered, FIELD, onKeys } from "../shell/front";
 import { fillField, keepFocus, paint, repaint, typed, whenTyped } from "../shell/paint";
+import { exchangesHtml, initPast, LATEST } from "../shell/past";
 import { onePress } from "../shell/press";
 import { isReading, press, type Box, type Press, type Written } from "../shell/send";
 import { toast as notify, TOAST_MS } from "../shell/toast";
@@ -74,9 +76,10 @@ import {
   current,
   DEVICE,
   pageNames,
-  histHtml,
   isKind,
   paneCanvas,
+  past as pastOf,
+  pastSummary,
   shotHtml,
   turnHtml,
   toggleBody,
@@ -103,11 +106,7 @@ const KEY_DOC = "octree.item-doc-width.v1";
 const KEY_ASK = "octree.item-ask-width.v1";
 
 const ICON = {
-  reply:
-    '<svg viewBox="0 0 16 16"><path d="M13.5 7.8c0 2.8-2.5 5-5.5 5-.9 0-1.8-.2-2.5-.5l-3 1.2 1-2.6c-.6-.9-1-2-1-3.1 0-2.8 2.5-5 5.5-5s5.5 2.2 5.5 5Z"/></svg>',
   ask: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8"/><path d="M6.4 6.4a1.7 1.7 0 1 1 2.4 1.6c-.5.2-.8.6-.8 1.1v.3"/><circle cx="8" cy="11.3" r=".5" fill="currentColor"/></svg>',
-  done: '<svg viewBox="0 0 16 16"><path d="M1.8 8.6 4.5 11.2 9.6 5"/><path d="M7.6 10.6l.6.6 5.1-6.2"/></svg>',
-  hide: '<svg viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z"/><circle cx="8" cy="8" r="1.8"/><path d="M3 13 13 3"/></svg>',
   mic: '<svg viewBox="0 0 16 16"><rect x="6" y="2.5" width="4" height="7" rx="2"/><path d="M3.8 8a4.2 4.2 0 0 0 8.4 0M8 12.2V14"/></svg>',
   close: '<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
   send: '<svg viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4"/></svg>',
@@ -141,6 +140,8 @@ const voiceBar = (click: boolean, send: boolean): string =>
 // 選べるもの。needsReply：決めずに返信の欄を開く（「自分で書く」など）
 interface Choice {
   label: string;
+  // エージェントが書いた名前。画面の言葉ではないので、訳さない
+  own: boolean;
   recommended: boolean;
   needsReply: boolean;
   // 下書きを送るもの
@@ -226,9 +227,10 @@ export function initItem({
 
   root.innerHTML = `
     <div class="itm-left">
-      <div class="itm-scroll"><div class="itm-doc"></div></div>
+      <div class="itm-scroll"><div class="pst-frame"><div class="itm-doc"></div><div class="pst-box"></div></div></div>
       <div class="itm-fade"></div>
       <div class="itm-dock"></div>
+      ${LATEST}
       <div class="itm-zoom" hidden></div>
     </div>
     <button type="button" class="itm-sash" data-sash="doc" role="separator" aria-orientation="vertical" aria-label="Item width"></button>
@@ -237,11 +239,13 @@ export function initItem({
     <aside class="itm-ask" aria-label="Ask"></aside>`;
   const docEl = need(root, ".itm-doc");
   const scrollEl = need(root, ".itm-scroll");
+  const sideEl = need(root, ".pst-box");
   const dockEl = need(root, ".itm-dock");
   const zoomEl = need(root, ".itm-zoom");
   const paneEl = need(root, ".itm-pane");
   const askEl = need(root, ".itm-ask");
   const leftEl = need(root, ".itm-left");
+  const past = initPast({ root: leftEl, scroll: () => scrollEl, redraw: () => redrawDoc() });
   const sashDoc = need(root, '[data-sash="doc"]');
   const sashAsk = need(root, '[data-sash="ask"]');
 
@@ -266,6 +270,7 @@ export function initItem({
           : opens(o) === "ask"
             ? `Give it to ${engineName(store.data.settings.default_model.engine)}`
             : o.label,
+        own: !o.event && o.label === o.result_text,
         opens: opens(o),
         recommended: o.recommended,
         needsReply: o.next_state === "needs_decision" || !o.result_text,
@@ -274,7 +279,17 @@ export function initItem({
     // 提案のない案件は、見たことにするだけ
     return first
       ? [first, ...more]
-      : [{ id: null, label: "Got it", recommended: true, needsReply: false, sends: false, opens: null }];
+      : [
+          {
+            id: null,
+            label: "Got it",
+            own: false,
+            recommended: true,
+            needsReply: false,
+            sends: false,
+            opens: null
+          }
+        ];
   };
   // 欄を開いてから決めるもの。ask はエージェントに頼む、comment は元の Issue にコメントする
   function opens(o: Option): Choice["opens"] {
@@ -736,10 +751,11 @@ export function initItem({
     const d = detail(x);
     const ctx: ArtContext = { arts: [], open: paneIdx, sel: selIdx(x) };
     const rule = d.proposal?.recommend_reason;
+    docEl.classList.toggle("is-past", past.open);
     const html = `
       <h1 class="itm-title" translate="no">${esc(x.title)}</h1>
       ${metaHtml(x)}
-      ${histHtml(d)}
+      ${past.open ? `<div class="pst-log">${exchangesHtml(pastOf(d), true)}</div>` : ""}
       <div class="itm-thread">${current(d)
         .map((m) => turnHtml(m, d, ctx))
         .join("")}</div>
@@ -748,10 +764,16 @@ export function initItem({
     paneArts = ctx.arts;
     return html;
   }
+  function drawSide(x: ItemSummary): void {
+    const d = detail(x);
+    repaint(sideEl, past.side(d, past.open ? pastOf(d).flatMap((e) => e.said ?? []) : []));
+  }
   function redrawDoc(): void {
     const x = item();
     if (!x) return;
     repaint(docEl, docHtml(x));
+    drawSide(x);
+    past.sync();
     // 作業が進んで、開いていた成果物が並びからなくなったら、空のパネルを残さない
     if (paneIdx !== null && !paneArts[paneIdx]) closePane();
     // カーソルのある下書きは描き直さない（書いている途中の文を壊さないため）。まだ直していないなら、新しい文にする
@@ -790,6 +812,7 @@ export function initItem({
     paneTab = "art";
     page = 0;
     pageMenu = false;
+    past.reset();
     closeZoom();
     paint(paneEl, "");
   }
@@ -808,6 +831,7 @@ export function initItem({
       renderMenu();
     }
     paint(docEl, docHtml(x));
+    drawSide(x);
     scrollEl.scrollTop = 0;
     if (anim) {
       docEl.classList.remove("is-entering");
@@ -902,29 +926,30 @@ export function initItem({
   }
 
   // 下の選択肢の行：絵や文章の選択肢があれば「A 一覧」、なければボタンの名前。おすすめに橙の点
-  function choiceRows(x: ItemSummary): { k: string; name: string; rec: boolean }[] {
+  function choiceRows(x: ItemSummary): { k: string; name: string; rec: boolean; own: boolean }[] {
     const art = detail(x).artifacts.find((a) => isKind(a, "comparison") || isKind(a, "choices"));
     const named =
       detail(x).run?.state !== "failed" && art && (isKind(art, "comparison") || isKind(art, "choices"))
         ? art.content.options
         : [];
     if (detail(x).proposal?.options.some((o) => o.event))
-      return choices(x).map((o) => ({ k: "", name: o.label, rec: o.recommended }));
-    return choices(x).map(({ label, recommended }, i) => ({
+      return choices(x).map((o) => ({ k: "", name: o.label, rec: o.recommended, own: o.own }));
+    return choices(x).map(({ label, recommended, own }, i) => ({
       k: named[i]?.key ?? "",
       name: named[i]?.name ?? label,
-      rec: recommended
+      rec: recommended,
+      own
     }));
   }
   // マイク・返答と、乗せると伸びる 相談・完了・非表示（名前とキーは吹き出しで）
   const sideActs =
     (): string => `<button type="button" class="itm-ib" data-mic aria-label="Talk" data-tip="Talk|Space">${ICON.mic}</button>
-      <button type="button" class="itm-ib" data-reply aria-label="Reply" data-tip="Reply|R">${ICON.reply}</button>
+      ${actBtn("reply", "data-reply", true)}
       <span class="itm-more">
         <span class="vr"></span>
         <button type="button" class="itm-ib itm-askb${askOpen ? " is-on" : ""}" data-ask aria-label="Ask" data-tip="Ask|A">${ICON.ask}</button>
-        <button type="button" class="itm-ib" data-done aria-label="Mark done" data-tip="Done|E">${ICON.done}</button>
-        <button type="button" class="itm-ib" data-hide aria-label="Hide" data-tip="Hide|X">${ICON.hide}</button>
+        ${actBtn("done", "data-done", true)}
+        ${actBtn("hide", "data-hide", true)}
       </span>`;
 
   // ---------- 返信のモデル（エージェントの案件だけ）。はじめはその案件を動かしているエンジン ----------
@@ -1035,7 +1060,7 @@ export function initItem({
     if (!waits(x) && !writingOn(x)) {
       mode = "pill";
       draw(
-        `<div class="itm-pill is-settled">${ICON.done}<span>${esc(x.ai_line ?? (x.state === "in_progress" ? "In progress" : "Done"))}</span></div>`
+        `<div class="itm-pill is-settled">${ACT.done}<span>${esc(x.ai_line ?? (x.state === "in_progress" ? "In progress" : "Done"))}</span></div>`
       );
       return;
     }
@@ -1070,7 +1095,7 @@ export function initItem({
       [first, ...more] = choices(x);
     if (!more.length) {
       draw(
-        `<div class="itm-pill"><button type="button" class="itm-go" data-opt="0">${esc(first.label)} <kbd>↵</kbd></button>${sideActs()}</div>`
+        `<div class="itm-pill"><button type="button" class="itm-go" data-opt="0">${first.own ? `<span translate="no">${esc(first.label)}</span>` : esc(first.label)} <kbd>↵</kbd></button>${sideActs()}</div>`
       );
       return;
     }
@@ -1081,7 +1106,7 @@ export function initItem({
         ${choiceRows(x)
           .map(
             (r, i) =>
-              `<button type="button" class="itm-op${i === sel ? " is-on" : ""}" role="option" aria-selected="${i === sel}" data-row="${i}"><span class="n">${i + 1}</span>${r.k ? `<span class="l">${esc(r.k)}</span>` : ""}<span class="nm" data-full>${esc(r.name)}</span><span class="end">${r.rec ? '<span class="rd"></span>' : ""}<kbd>↵</kbd></span></button>`
+              `<button type="button" class="itm-op${i === sel ? " is-on" : ""}" role="option" aria-selected="${i === sel}" data-row="${i}"><span class="n">${i + 1}</span>${r.k ? `<span class="l">${esc(r.k)}</span>` : ""}<span class="nm" data-full${r.own ? ' translate="no"' : ""}>${esc(r.name)}</span><span class="end">${r.rec ? '<span class="rd"></span>' : ""}<kbd>↵</kbd></span></button>`
           )
           .join("")}
       </div>
@@ -1162,14 +1187,14 @@ export function initItem({
         }
         <span class="grow"></span>
         ${isFull() ? `<button type="button" class="pane-btn${askOpen ? " is-on" : ""}" data-ask>${ICON.ask}<span>Ask</span></button>` : ""}
-        <button type="button" class="chrome-btn pane-cmt${commenting ? " is-on" : ""}" data-comment="${commenting ? 0 : 1}" aria-label="Comment">${ICON.reply}</button>
+        <button type="button" class="chrome-btn pane-cmt${commenting ? " is-on" : ""}" data-comment="${commenting ? 0 : 1}" aria-label="Comment">${ACT.reply}</button>
         <button type="button" class="chrome-btn" data-togglefull aria-label="${full ? "Exit full screen" : "Full screen"}">${full ? ICON.exitFull : ICON.full}</button>
         <button type="button" class="chrome-btn" data-closepane aria-label="Close">${ICON.close}</button>
       </div>
       <div class="pane-body${commenting ? " is-commenting" : ""}">
         <div class="pane-canvas" style="--fw:${isForm ? DEVICE[device] : "620px"}">${paneCanvas(a, detail(x), lineNotes(x), selIdx(x), page)}</div>
       </div>
-      <div class="pane-foot"><div class="pane-seg is-round" data-seg="mode"><button type="button" class="${commenting ? "" : "is-on"}" data-comment="0">${ICON.pointer}Interact</button><button type="button" class="${commenting ? "is-on" : ""}" data-comment="1">${ICON.reply}Comment</button></div></div>
+      <div class="pane-foot"><div class="pane-seg is-round" data-seg="mode"><button type="button" class="${commenting ? "" : "is-on"}" data-comment="0">${ICON.pointer}Interact</button><button type="button" class="${commenting ? "is-on" : ""}" data-comment="1">${ACT.reply}Comment</button></div></div>
       <div class="pane-dock"></div>`
     );
     playSegs(paneEl, prevSegs);
@@ -1327,8 +1352,9 @@ export function initItem({
   // ---------- 決める・返答する（どちらもバトンを渡すので、次の案件へ） ----------
   // 題の下の行：プロジェクト · 優先度（押すと変えられる）
   function metaHtml(x: ItemSummary): string {
-    const pj = store.project(x.project_id);
-    return `<div class="itm-meta">${projMark(pj)}${pj ? `<span translate="no">${esc(pj.name)}</span>` : "<span>No project</span>"}<span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${menu === "metapri" ? " is-on" : ""}" data-primenu aria-haspopup="menu">${priBars(x.priority)}${PRI_NAME[x.priority]}</button></span>${x.priority_source === "learned" ? '<span class="sep">·</span>learned' : ""}</div>`;
+    const pj = store.project(x.project_id),
+      before = pastSummary(detail(x));
+    return `<div class="itm-meta">${projMark(pj)}${pj ? `<span translate="no">${esc(pj.name)}</span>` : "<span>No project</span>"}<span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${menu === "metapri" ? " is-on" : ""}" data-primenu aria-haspopup="menu">${priBars(x.priority)}${PRI_NAME[x.priority]}</button></span>${x.priority_source === "learned" ? '<span class="sep">·</span>learned' : ""}${past.button(before.count, before.marks)}</div>`;
   }
   // ---------- 右上の ⋯（その他）と、優先度・プロジェクトのメニュー ----------
   // menu：null | more | pri | proj（⋯ から） | metapri（題の下の優先度から）
@@ -2462,21 +2488,7 @@ export function initItem({
     if (t.closest("[data-vedit]")) return editVoice();
     if (t.closest("[data-done]")) return done();
     if (t.closest("[data-hide]")) return openWhy();
-    const hm = t.closest<HTMLElement>("[data-hmore]");
-    if (hm) {
-      hm.parentElement?.querySelectorAll<HTMLElement>("[data-hrow][hidden]").forEach((r) => {
-        r.hidden = false;
-      });
-      hm.remove();
-      return;
-    }
-    const hl = t.closest<HTMLElement>("[data-hl]");
-    const f = hl?.nextElementSibling;
-    if (hl && f instanceof HTMLElement) {
-      f.hidden = !f.hidden;
-      hl.classList.toggle("is-open", !f.hidden);
-      return;
-    }
+    if (past.click(t)) return;
     toggleBody(t);
   });
 
@@ -2558,6 +2570,13 @@ export function initItem({
       return;
     }
 
+    // 過去を読んでいて選択肢が見えていないあいだは、決めない。↵ で、いちばん新しいところへ戻る
+    if (past.away && mode === "pill" && /^([1-9]|Enter|ArrowUp|ArrowDown)$/.test(e.key)) {
+      if (e.key.startsWith("Arrow")) return;
+      e.preventDefault();
+      past.latest();
+      return;
+    }
     if (/^[1-9]$/.test(e.key)) {
       const n = Number(e.key) - 1,
         x = item();
