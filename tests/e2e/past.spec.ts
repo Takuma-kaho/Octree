@@ -109,8 +109,8 @@ test("過去はボタン1つで全部開き、目次から探せる。読んで�
   await expect(page.locator("#item .is-clamp")).toHaveCount(0);
   await expect(page.locator("#item .pst-side h6")).toHaveText(["判断待ち", "進行中", "完了"]);
   await expect(page.locator("#item .pst-head")).toContainText("6件中 3件 完了");
-  // 最新の答えのもとになった入力は、前のやり取りに数えない
-  await expect(page.locator("#item .pst-btn")).toContainText("前のやり取り 12件");
+  // 件数は出さない
+  await expect(page.locator("#item .pst-btn")).toHaveText("前のやり取り");
   await shot(page, "item");
 
   await page.locator("#item [data-pst-open]").click();

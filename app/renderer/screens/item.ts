@@ -80,7 +80,7 @@ import {
   isKind,
   paneCanvas,
   past as pastOf,
-  pastSummary,
+  pastMarks,
   shotHtml,
   turnHtml,
   toggleBody,
@@ -1353,9 +1353,8 @@ export function initItem({
   // ---------- 決める・返答する（どちらもバトンを渡すので、次の案件へ） ----------
   // 題の下の行：プロジェクト · 優先度（押すと変えられる）
   function metaHtml(x: ItemSummary): string {
-    const pj = store.project(x.project_id),
-      before = pastSummary(detail(x));
-    return `<div class="itm-meta">${projMark(pj)}${pj ? `<span translate="no">${esc(pj.name)}</span>` : "<span>No project</span>"}<span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${menu === "metapri" ? " is-on" : ""}" data-primenu aria-haspopup="menu">${priBars(x.priority)}${PRI_NAME[x.priority]}</button></span>${x.priority_source === "learned" ? '<span class="sep">·</span>learned' : ""}${past.button(before.count, before.marks)}</div>`;
+    const pj = store.project(x.project_id);
+    return `<div class="itm-meta">${projMark(pj)}${pj ? `<span translate="no">${esc(pj.name)}</span>` : "<span>No project</span>"}<span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${menu === "metapri" ? " is-on" : ""}" data-primenu aria-haspopup="menu">${priBars(x.priority)}${PRI_NAME[x.priority]}</button></span>${x.priority_source === "learned" ? '<span class="sep">·</span>learned' : ""}${past.button(pastMarks(detail(x)))}</div>`;
   }
   // ---------- 右上の ⋯（その他）と、優先度・プロジェクトのメニュー ----------
   // menu：null | more | pri | proj（⋯ から） | metapri（題の下の優先度から）

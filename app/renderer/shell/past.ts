@@ -1,5 +1,5 @@
 // 過去のやり取り・自分の入力の目次・残りの作業（案件とスレッドの画面で同じもの）
-// - ふだんは、いちばん新しいやり取りだけ。「N earlier messages」を押すと、全部がつながって出る
+// - ふだんは、いちばん新しいやり取りだけ。「Earlier messages」を押すと、全部がつながって出る
 // - 自分の入力は右の吹き出し、その答えはすぐ下。1往復ごとに大きくあけて、どれがどの答えかを見分けられるようにする
 // - 右は、エンジンが立てた計画の進み具合。長い案件で過去を開くと、下に自分の入力の目次が出る（押すとそこへ飛ぶ）
 import type { Engine } from "@shared/codes";
@@ -78,8 +78,8 @@ export interface Past {
   readonly open: boolean;
   // ほかの案件に移ったとき
   reset: () => void;
-  // 開閉のボタン。marks：話している人とエンジンの印
-  button: (n: number, marks: string[]) => string;
+  // 開閉のボタン。marks：前に話した人とエンジンの印。いなければ、前のやり取りがないので出さない
+  button: (marks: string[]) => string;
   side: (d: ItemDetail, said: Said[]) => string;
   // 押されたものが、ここの部品なら true
   click: (t: Element) => boolean;
@@ -240,9 +240,9 @@ export function initPast({
       land();
       root.classList.remove("is-away");
     },
-    button: (n, marks) =>
-      n
-        ? `<button type="button" class="pst-btn${open ? " is-on" : ""}" data-pst-open aria-expanded="${open}"><span class="pst-who">${marks.join("")}</span><span>${open ? "Hide earlier messages" : n === 1 ? "1 earlier message" : `${n} earlier messages`}</span>${CHEV}</button>`
+    button: (marks) =>
+      marks.length
+        ? `<button type="button" class="pst-btn${open ? " is-on" : ""}" data-pst-open aria-expanded="${open}"><span class="pst-who">${marks.join("")}</span><span>${open ? "Hide earlier messages" : "Earlier messages"}</span>${CHEV}</button>`
         : "",
     side(d, said) {
       const index = open && said.length >= LONG;
