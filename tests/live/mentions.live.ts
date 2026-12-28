@@ -1,5 +1,5 @@
 // 本物の AI が、X と Notion のメンションをどう仕分けるか（テスト計画書 3章）。手で動かす：
-//   OCTREE_MENTIONS=1 node scripts/vitest.mjs run --config vitest.live.config.ts tests/live/mentions.live.ts
+//   OCTREE_MENTIONS=claude_code node scripts/vitest.mjs run --config vitest.live.config.ts tests/live/mentions.live.ts
 // メンションはまね。X にも Notion にもつながない
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -39,6 +39,19 @@ it.runIf(process.env["OCTREE_MENTIONS"])(
     try {
       await call("set_setting", { changes: { language: "ja" } });
       await b.checkEngines();
+      const engine = (await call("get_overview", {})).engines.find(
+        (e) => e.engine === process.env["OCTREE_MENTIONS"]
+      )!;
+      await call("set_setting", {
+        changes: {
+          default_model: {
+            engine: engine.engine,
+            model: engine.models[0]!.name,
+            effort: "low",
+            speed: "standard"
+          }
+        }
+      });
       const { connector } = await call("connect", {
         service: "notion",
         method: "api_key",

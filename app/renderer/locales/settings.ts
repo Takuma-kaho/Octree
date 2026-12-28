@@ -136,6 +136,8 @@ export const SETTINGS: readonly StringRow[] = [
   ["{n}% used", "{n}% 使用", "已用 {n}%", "已用 {n}%", "{n}% 사용", "{n}% usado", "{n}% usado", "{n} % utilisé", "{n} % genutzt"],
   ["Resets at {t}", "{t} に戻ります", "{t} 重置", "{t} 重設", "{t}에 초기화", "Se restablece a las {t}", "Renova às {t}", "Réinitialisé à {t}", "Wird um {t} zurückgesetzt"],
   ["Resets {x}", "{x}に戻ります", "{x}重置", "{x}重設", "{x}에 초기화", "Se restablece {x}", "Renova {x}", "Réinitialisé {x}", "Wird am {x} zurückgesetzt"],
+  ["Not used yet", "まだ使っていません", "尚未使用", "尚未使用", "아직 사용하지 않음", "Aún sin usar", "Ainda não usado", "Pas encore utilisé", "Noch nicht genutzt"],
+  ["Claude, GPT", "Claude・GPT", "Claude、GPT", "Claude、GPT", "Claude, GPT", "Claude, GPT", "Claude, GPT", "Claude, GPT", "Claude, GPT"],
   ["When it runs out: {x}", "使い切ったら：{x}", "用完时：{x}", "用完時：{x}", "다 쓰면: {x}", "Si se agota: {x}", "Quando acabar: {x}", "Quand c’est épuisé : {x}", "Wenn aufgebraucht: {x}"],
   ["It waits until it resets", "戻るまで待ちます", "等待重置", "等待重設", "초기화될 때까지 기다립니다", "Espera a que se restablezca", "Espera renovar", "Il attend la réinitialisation", "Es wartet bis zum Zurücksetzen"],
   ["New threads switch to {x}", "新しいスレッドは {x} に切り替わります", "新会话会切换到 {x}", "新對話會切換到 {x}", "새 스레드는 {x}로 전환됩니다", "Los hilos nuevos pasan a {x}", "Novas conversas mudam para {x}", "Les nouveaux fils passent à {x}", "Neue Threads wechseln zu {x}"],

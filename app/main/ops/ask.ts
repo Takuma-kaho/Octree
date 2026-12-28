@@ -47,7 +47,7 @@ export const askHandlers: Operations<keyof typeof askOps> = {
     const retained = previous && !attachments.length ? previous.turn.attachments : null;
     if (!text && !attachments.length && !retained?.length)
       fail("invalid_request", "Ask a question or attach something.");
-    available(db, choice.engine, true, now);
+    available(db, choice.engine, true, now, choice.model);
     const refs = retained ?? attachments.map((a) => attach(db, item_id, a));
     const key = previous?.turn.id ?? id("ask");
     const values = {

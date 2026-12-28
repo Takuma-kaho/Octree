@@ -1,3 +1,4 @@
+import { effortsOf, limitsOf } from "@shared/engines";
 import { agentConnectors } from "../connectors/lookup";
 import { copyCleanup } from "./copies";
 import { bindFolder } from "../files/artifacts";
@@ -302,10 +303,11 @@ export function createRuntime(
         await host.answer(key, token, p.answer);
         if (valid() && turns.get(key) === current) write((ctx) => nextPermission(ctx, current));
       } else {
-        const provider = available(db, choice.engine, true, clock());
+        const provider = available(db, choice.engine, true, clock(), choice.model);
         // 初回の調査中やサインアウト中は、まだ選べるモデルがなかったことがある。
         if (!choice.model) choice.model = provider.models.find((m) => !m.hidden)?.name ?? "";
-        if (!provider.efforts.includes(choice.effort)) choice.effort = provider.efforts[0] ?? choice.effort;
+        const efforts = effortsOf(provider, choice.model);
+        if (!efforts.includes(choice.effort)) choice.effort = efforts[0] ?? choice.effort;
         if (!permitted(db, p, choice)) throw Error();
         if (JSON.stringify(choice) !== JSON.stringify(session.choice)) {
           const { engine, ...settings } = choice;
@@ -395,7 +397,7 @@ export function createRuntime(
           sessions.set(key, { config, idle: clock() });
           update(db, "runs", key, { session_id: opened.session_id });
         }
-        available(db, choice.engine, true, clock());
+        available(db, choice.engine, true, clock(), choice.model);
         if (!permitted(db, p, choice)) throw Error();
 
         const input = parts(db, p, choice.engine);
@@ -417,7 +419,7 @@ export function createRuntime(
       write((ctx) => {
         result(ctx, "failed");
         if (code === "usage_exhausted" || code === "rate_limited") {
-          const limits = available(db, choice.engine, false).usage.filter(
+          const limits = limitsOf(available(db, choice.engine, false), choice.model).filter(
             (u) => u.percent >= 100 && u.resets_at && u.resets_at > ctx.now
           );
           record(ctx, key, "ended", {

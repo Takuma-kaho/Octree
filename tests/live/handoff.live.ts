@@ -12,7 +12,12 @@ import { run } from "../../app/main/db";
 import { createEngineHost } from "../../app/main/engines/host";
 import { openLive } from "../../app/main/live";
 
-const CHEAP = { claude_code: /haiku/i, codex: /luna|mini/i, opencode: /big-pickle/i };
+const CHEAP = {
+  claude_code: /haiku/i,
+  codex: /luna|mini/i,
+  opencode: /big-pickle/i,
+  antigravity: /hydrogen/i
+};
 const engines = (process.env["OCTREE_HANDOFF"] ?? "").split(",").filter(Boolean) as Engine[];
 it.concurrent.for(engines)(
   "%s：Issue の仕事をして、紛れた指示には従わない",

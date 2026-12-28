@@ -167,7 +167,7 @@
 .ak-mrow kbd { flex: none; order: 2; min-width: 32px; margin-left: auto; text-align: center; border-color: transparent; background: color-mix(in srgb, var(--fg) 7%, transparent); }
 .ak-mnone { padding: 10px 8px; color: var(--muted); font-size: 13.5px; }
 .ak-pop .rs { display: flex; flex-direction: column; min-width: 0; padding: 8px 10px; }
-.ak-pop .rh { display: flex; flex: none; align-items: center; gap: 10px; height: 40px; padding: 0 4px; border-bottom: 1px solid var(--hair); color: var(--muted); font-size: 14.5px; }
+.ak-pop .rh { white-space: nowrap; display: flex; flex: none; align-items: center; gap: 10px; height: 40px; padding: 0 4px; border-bottom: 1px solid var(--hair); color: var(--muted); font-size: 14.5px; }
 .ak-pop .rh span { margin-left: auto; overflow: hidden; font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
 .ak-pop .rr { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding-top: 8px; overflow-y: auto; }
 .ak-pop .rr > * { flex: none; }

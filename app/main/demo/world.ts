@@ -139,6 +139,21 @@ export const agents = [
     efforts: [],
     usage: [],
     install_command: "npm i -g opencode-ai"
+  },
+  {
+    id: "agt_04",
+    engine: "antigravity",
+    state: "not_installed",
+    version: null,
+    latest_version: null,
+    account: null,
+    plan_label: null,
+    enabled: false,
+    hidden_models: [],
+    models: [],
+    efforts: [],
+    usage: [],
+    install_command: "curl -fsSL https://antigravity.google/cli/install.sh | bash"
   }
 ];
 export const servers = [

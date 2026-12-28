@@ -225,7 +225,7 @@ export const INDEX: [page: SettingsPage, name: string, keywords: string, pick?: 
   ["appearance", "Inbox rows", "density compact 行"],
   ["appearance", "Reduce motion", "animation 動き"],
   ["appearance", "Forest on New thread", "scenery pixel 森 ドット絵 飾り"],
-  ["providers", "Providers", "claude code codex engine version sign in エンジン"],
+  ["providers", "Providers", "claude code codex opencode antigravity gemini engine version sign in エンジン"],
   ["providers", "Usage", "limit plan 使用量"],
   ["providers", "Permissions", "ask before allow access install delete command 権限 許可 確認"],
   ["providers", "Models", "opus gpt hide モデル"],
@@ -961,7 +961,7 @@ export function initSettings({
       claude: "New threads switch to " + fallbackName("claude_code")
     }[v().fallback_model];
     const meter = ({ window: n, percent, resets }: EngineInfo["usage"][number]): string =>
-      `<div class="st-drow is-use"><div class="tx"><div class="st-use-h"><span class="st-tt">${esc(n)}</span><span class="st-ds">${percent}% used · ${esc(resets)}</span></div><div class="st-meter${percent >= 80 ? " is-hi" : ""}"><i style="width:${Math.min(100, percent)}%"></i></div></div></div>`;
+      `<div class="st-drow is-use"><div class="tx"><div class="st-use-h"><span class="st-tt">${esc(n)}</span><span class="st-ds">${percent}% used${resets ? " · " + esc(resets) : percent ? "" : " · Not used yet"}</span></div><div class="st-meter${percent >= 80 ? " is-hi" : ""}"><i style="width:${Math.min(100, percent)}%"></i></div></div></div>`;
     const update =
       busy === g.id
         ? think("Updating")

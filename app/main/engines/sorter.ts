@@ -181,11 +181,11 @@ export function createSorter(db: Db, host: EngineHost, clock: () => number): Sor
     }
     if (closed || !allowed()) return new Map();
     const { engine, model: chosen } = getSettings(db).default_model;
-    const models = available(db, engine, true, clock()).models.filter((m) => !m.hidden);
+    const models = available(db, engine, true, clock(), chosen).models.filter((m) => !m.hidden);
     const preferred = engine === "claude_code" ? /sonnet/i : /mini/i;
-    // OpenCode には、相手の会社が違うモデルが並ぶ。メールの中身を、選んでいない相手へ送らない
+    // OpenCode と Antigravity には、相手の会社が違うモデルが並ぶ。メールの中身を、選んでいない相手へ送らない
     const model = (
-      engine === "opencode"
+      engine === "opencode" || engine === "antigravity"
         ? models.find((m) => m.name === chosen)
         : (models.find((m) => preferred.test(m.name + " " + m.label)) ?? models[0])
     )?.name;

@@ -1,3 +1,4 @@
+import { effortsOf, ranOut } from "@shared/engines";
 import { SEND_UNDO_MS } from "@shared/model/connect";
 import { destination } from "../connectors/sender";
 import { conversation } from "../db/conversations";
@@ -521,9 +522,11 @@ export function decide(ctx: Context, op: Input) {
       update(db, "runs", d.run.id, { folder_id, copy_path: null });
     }
     if (recovery.kind === "switch") {
-      const target = available(db, recovery.engine, true, now);
-      const model = required(target.models.find((m) => !m.hidden)).name;
-      const effort = target.efforts.includes("medium") ? "medium" : (target.efforts[0] ?? "medium");
+      const target = available(db, recovery.engine, false);
+      const model = target.models.find((m) => !m.hidden && !ranOut(target, m.name, now))?.name;
+      if (!model) fail("usage_exhausted", "Choose another engine or wait for usage to reset.");
+      const efforts = effortsOf(target, model);
+      const effort = efforts.includes("medium") ? "medium" : (efforts[0] ?? "medium");
       p.choice = { ...d.run.choice, engine: target.engine, model, effort, speed: "standard" };
       p.state = staysHere(item) ? "in_progress" : "done";
       p.status = "Started in " + sourceName({ ...item, source: target.engine });

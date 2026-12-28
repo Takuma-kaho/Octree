@@ -69,7 +69,13 @@ export async function locate(engine: Engine, options: HostOptions) {
   if (options.adapter) return { env, executable: options.cli ?? process.execPath, adapter: options.adapter };
   env.PATH = await searchPath(env);
   const claude = engine === "claude_code";
-  const name = claude ? "claude" : engine;
+  const name = claude ? "claude" : engine === "antigravity" ? "agy" : engine;
+  if (engine === "antigravity") {
+    // 更新は、本人が押したときだけ（provider-cli.ts）。鍵があっても、サインインした契約のほうを使う
+    env.AGY_CLI_DISABLE_AUTO_UPDATE = "1";
+    delete env.GEMINI_API_KEY;
+    delete env.GOOGLE_API_KEY;
+  }
   for (const dir of env.PATH.split(delimiter)) {
     const executable = join(dir, name + (windows ? ".exe" : ""));
     try {
@@ -78,8 +84,8 @@ export async function locate(engine: Engine, options: HostOptions) {
     } catch {
       continue;
     }
-    // OpenCode は、自分で ACP を話す
-    if (engine === "opencode") return { env, executable, adapter: null };
+    // 自分で ACP を話すもの
+    if (engine === "opencode" || engine === "antigravity") return { env, executable, adapter: null };
     env[claude ? "CLAUDE_CODE_EXECUTABLE" : "CODEX_PATH"] = executable;
     const pkg = claude ? "claude-agent-acp" : "codex-acp";
     const adapter = join(
@@ -114,9 +120,10 @@ async function stopWindows(pid: number, exited: Promise<void>) {
 export function launch(
   { env, executable, adapter }: Installation,
   cwd: string,
-  extra: NodeJS.ProcessEnv = {}
+  extra: NodeJS.ProcessEnv = {},
+  options: string[] = []
 ) {
-  const [program, ...args] = adapter ? [process.execPath, adapter] : [executable, "acp"];
+  const [program, ...args] = adapter ? [process.execPath, adapter] : [executable, "acp", ...options];
   const child = spawn(
     windows ? program : "/bin/sh",
     windows ? args : ["-c", guard, "octree", program, ...args],

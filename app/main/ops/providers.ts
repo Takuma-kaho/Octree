@@ -1,5 +1,5 @@
 import type { Engine } from "@shared/codes";
-import { ENGINE_NAMES } from "@shared/engines";
+import { ENGINE_NAMES, ranOut } from "@shared/engines";
 import type { EngineInfo } from "@shared/model/world";
 import { afterTransaction, id, insert, one, run, update, type Db } from "../db";
 import { clientApps, engines } from "../db/world";
@@ -7,14 +7,11 @@ import { fail, required, type Context } from "./context";
 import { services, type Operations } from "./services";
 import { reviewWaiting } from "./outbox";
 
-export function available(db: Db, engine: Engine, checkUsage = true, now = Date.now()) {
+export function available(db: Db, engine: Engine, checkUsage = true, now = Date.now(), model?: string) {
   const provider = engines(db).find((a) => a.engine === engine);
   if (!provider?.enabled || !["available", "update_available"].includes(provider.state))
     fail("agent_unavailable", "Choose an available engine.");
-  if (
-    checkUsage &&
-    provider.usage.some((u) => u.percent >= 100 && (u.resets_at == null || u.resets_at > now))
-  )
+  if (checkUsage && ranOut(provider, model ?? null, now))
     fail("usage_exhausted", "Choose another engine or wait for usage to reset.");
   return provider;
 }
