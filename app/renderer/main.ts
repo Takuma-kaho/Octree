@@ -193,7 +193,7 @@ const thread: NewThread = initNewThread({
 });
 
 // New thread を開く（案件を開いていたら閉じてから）
-// proj：右クリックの New thread here から（そのプロジェクトを選んだ状態で始める）
+// proj：右クリックの New thread here から（そのプロジェクトを選んだ状態で始める）。なければ、いま見ているプロジェクトから
 function openNewThread({ proj }: { proj?: string } = {}): void {
   // 開いている途中の案件やスレッドより、あとから頼んだこちらを出す
   newTurn();
@@ -201,7 +201,7 @@ function openNewThread({ proj }: { proj?: string } = {}): void {
   inbox.closeView();
   if (itemOpen()) item.exit();
   if (threadOpen() && thread.view() === "new" && !proj) return thread.focus();
-  thread.open({ proj });
+  thread.open({ proj, near: inbox.state().project });
 }
 
 const item: ItemScreen = initItem({

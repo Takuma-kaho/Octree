@@ -522,3 +522,36 @@ test("スレッドから作ったプロジェクトには確認してから移�
   await page.locator("[data-cf-ok]").click();
   await expect(tag).toContainText("new-work");
 });
+
+test("プロジェクトを見ながら New thread を押すと、そのプロジェクトとフォルダから始まる", async ({
+  page,
+  problems
+}) => {
+  await enterInbox(page);
+  const project = page.locator('#newThreadView [data-ntmenu="proj"]'),
+    folder = page.locator('#newThreadView [data-ntmenu="folder"]'),
+    write = page.locator("#newThreadView textarea").first();
+  const back = () => page.locator("#navBack").click();
+  // 全体の一覧からは、書いた文で決める
+  await page.locator("#newThreadTop").click();
+  await expect(project).toContainText("自動");
+  await back();
+  await side(page, "prj_02").click();
+  await page.locator("#newThreadTop").click();
+  await expect(project).toContainText("喫茶ミナト");
+  await expect(folder).toContainText("kissa-minato");
+  await back();
+  await page.keyboard.press("n");
+  await expect(project).toContainText("喫茶ミナト");
+  // 書きかけは、選んでいたプロジェクトのまま続ける
+  await write.fill("お知らせを直して");
+  await side(page, "prj_01").click();
+  await page.locator("#newThreadTop").click();
+  await expect(write).toHaveValue("お知らせを直して");
+  await expect(project).toContainText("喫茶ミナト");
+  await write.fill("");
+  await back();
+  await page.locator("#newThreadTop").click();
+  await expect(project).toContainText("メモアプリ");
+  expect(problems).toEqual([]);
+});
