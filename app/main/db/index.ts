@@ -5,6 +5,7 @@ import { eventPlans } from "./migrations/018-event-plans";
 import { issueMoves } from "./migrations/019-issue-moves";
 import { messageQuotes } from "./migrations/020-message-quotes";
 import { similar } from "./migrations/021-similar";
+import { engineList } from "./migrations/022-engine-list";
 import { autoResume } from "./migrations/013-auto-resume";
 import { connections } from "./migrations/014-connections";
 import { consultation } from "./migrations/011-consultation";
@@ -95,7 +96,8 @@ export function openDatabase(
     eventPlans,
     issueMoves,
     messageQuotes,
-    similar
+    similar,
+    engineList
   ]
 ): Db {
   const existing = path !== ":memory:" && existsSync(path) && statSync(path).size > 0;

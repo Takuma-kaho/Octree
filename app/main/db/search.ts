@@ -1,4 +1,5 @@
 import type { Project } from "@shared/model/world";
+import { ENGINE_NAMES } from "@shared/engines";
 import type { ItemSummary } from "@shared/model/item";
 import type { OpOutput } from "@shared/ops";
 import { all, one, run, type Db } from ".";
@@ -35,9 +36,7 @@ export function ranges(text: string, words: string[]): Range[] {
   return result;
 }
 const names = {
-  claude_code: "Claude Code",
-  codex: "Codex",
-  opencode: "OpenCode",
+  ...ENGINE_NAMES,
   gmail: "Gmail",
   slack: "Slack",
   x: "X",

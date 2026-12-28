@@ -1,6 +1,6 @@
 // 手元のエンジンの状態を調べて、データベースの表に写す（外部インターフェース設計 3-1）
 import type { OctreeEvent } from "@shared/events";
-import type { Engine } from "@shared/codes";
+import { Engine } from "@shared/codes";
 import { id, insert, run, one, transaction, update, type Db } from "../db";
 import { changeSettings, getSettings } from "../db/settings";
 import { engines, mcpLists } from "../db/world";
@@ -139,7 +139,7 @@ export function createStatus(
   async function refresh() {
     const lists = new Map<Engine, FoundServer[]>();
     await Promise.all(
-      (["claude_code", "codex", "opencode"] as const).map(async (engine) => {
+      Engine.options.map(async (engine) => {
         const probe = await host.probe(engine);
         if (!db.isOpen) return;
         save(probe);
