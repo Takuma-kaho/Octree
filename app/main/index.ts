@@ -21,10 +21,10 @@ import {
 } from "electron";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { langOf } from "@shared/language";
 import type { OctreeEvent } from "@shared/events";
 import { IPC_CALL, IPC_COPY, IPC_EVENT } from "@shared/ipc";
 import { VOICE_TEXT } from "@shared/voice";
-import { Language } from "@shared/model/settings";
 import { startClock } from "./clock";
 import { openLive } from "./live";
 import { createBackend } from "./ops/entry";
@@ -141,13 +141,7 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
             return filePath;
           }
         },
-        language: Language.catch("en").parse(
-          app
-            .getLocale()
-            .replace(/^zh-(CN|SG)$/, "zh-Hans")
-            .replace(/^zh-(TW|HK)$/, "zh-Hant")
-            .replace(/^([a-z]{2})-[A-Z]{2}$/, "$1")
-        ),
+        language: langOf(app.getLocale()) ?? "en",
         emit
       };
       backend = live
