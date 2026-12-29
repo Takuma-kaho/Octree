@@ -11,7 +11,7 @@ const trial = process.argv.includes("--try");
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const app = "dist/mac-arm64/Octree.app";
 const zip = `dist/Octree-${version}-arm64-mac.zip`;
-const dmg = `dist/Octree-${version}-arm64.dmg`;
+const dmg = "dist/Octree.dmg";
 function check(ok, what, detail = "") {
   if (!ok) throw new Error(`${what}\n${detail}`);
   process.stdout.write(`✓ ${what}\n`);
@@ -22,6 +22,10 @@ function run(command, ...args) {
 }
 
 for (const file of [app, zip, dmg]) check(existsSync(file), `${file} がある`);
+check(
+  readFileSync("site/index.html", "utf8").includes(`/releases/latest/download/${basename(dmg)}"`),
+  "サイトのボタンが、この dmg を指す"
+);
 
 // 本当に配るのは zip と dmg の中身。組み立てたフォルダではなく、取り出したものを調べる
 function inspect(path, from) {
