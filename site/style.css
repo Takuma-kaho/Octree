@@ -14,12 +14,12 @@
   --shade: rgb(6 10 26 / 70%);
   --mark: #fff;
   --get: #fff;
-  --get-over: #c9d6ec;
-  --on-get: #14142e;
-  --git: rgb(14 14 44 / 42%);
-  --git-over: rgb(255 255 255 / 24%);
+  --get-over: #d2d2d2;
+  --on-get: #171717;
+  --git: #111;
+  --git-over: #333;
   --line: rgb(255 255 255 / 20%);
-  --line-over: rgb(255 255 255 / 50%);
+  --line-over: rgb(255 255 255 / 42%);
   --mono: brightness(0) invert(1);
   --mono-strength: 0.86;
 }
@@ -161,11 +161,8 @@ h1 {
   height: 17px;
 }
 .act svg {
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  fill: currentcolor;
+  transform: translateY(-1px);
 }
 .get {
   background: var(--get);
