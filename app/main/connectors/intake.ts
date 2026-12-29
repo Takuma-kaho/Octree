@@ -82,6 +82,32 @@ export function refreshEvent(ctx: Context, key: string, remote: string, event: E
   changed(ctx, String(row.id), true);
 }
 
+// PR にコミットが足されただけのとき。見せている変更と、決めるときの版をそろえる
+export function refreshChange(ctx: Context, key: string, x: Incoming) {
+  const { db } = ctx,
+    head = x.reply?.meta.head;
+  const old = existing(db, key, x);
+  if (!old || !head || !x.change || old.deleted_at !== null || old.state !== "needs_decision") return;
+  const item = String(old.id);
+  if (
+    !run(
+      db,
+      "UPDATE conversations SET reply=? WHERE item_id=? AND json_extract(reply,'$.meta.head') IS NOT ?",
+      JSON.stringify(x.reply),
+      item,
+      head
+    ).changes
+  )
+    return;
+  const art = one(
+    db,
+    "SELECT id FROM artifacts WHERE item_id=? AND kind='code_change' ORDER BY rowid DESC LIMIT 1",
+    item
+  );
+  if (art) update(db, "artifacts", String(art.id), { data: x.change });
+  changed(ctx, item, true);
+}
+
 export function resolved(ctx: Context, key: string, remote: string, how: "replied" | "archived" | "closed") {
   const { db, now } = ctx;
   const row = one(

@@ -48,7 +48,7 @@ test("X は Client ID を貼ってブラウザで許可し、Notion はトーク
   await expect(page.locator(".st-dlg-f")).toContainText("ブラウザで待っています…");
   await page.locator("[data-st-login-stop]").click();
   await page.locator("[data-st-keyok]").click();
-  await expect(page.locator(".st-toast")).toContainText("X をつなぎました");
+  await expect(page.locator(".st-toast")).toContainText("X に接続しました");
   await expect(page.locator(".st-md-detail")).toContainText("メンション");
 
   await page.locator(".st-md-add").click();
@@ -61,7 +61,7 @@ test("X は Client ID を貼ってブラウザで許可し、Notion はトーク
   await expect(field).toHaveAttribute("aria-invalid", "true");
   await field.fill("ntn_test");
   await page.locator("[data-st-keyok]").click();
-  await expect(page.locator(".st-toast")).toContainText("Notion をつなぎました");
+  await expect(page.locator(".st-toast")).toContainText("Notion に接続しました");
 });
 
 test("何についての文かを見せる。X が受け取らなかった返信は、X の画面から返せる", async ({

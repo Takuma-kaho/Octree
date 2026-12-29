@@ -166,6 +166,23 @@ export class Storage {
       if (!readdirSync(dir).length) rmdirSync(dir);
     });
   }
+  // 案件が消えたあと、その添付をまだ使っているものがあるか
+  uses(owner: string) {
+    return !!one(
+      this.db,
+      `SELECT 1 FROM (${references}) WHERE substr(path,1,?)=?`,
+      owner.length + 1,
+      owner + "/"
+    );
+  }
+  removeOwner(owner: string) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(owner)) throw Error("添付の場所が不正です");
+    afterTransaction(this.db, (committed) => {
+      const dir = join(this.root, owner);
+      if (committed && lstatSync(dir, { throwIfNoEntry: false })?.isDirectory())
+        rmSync(dir, { recursive: true, force: true });
+    });
+  }
   // 片付け中に終了しても、確定済みの全消去だけを再開する（処理ロジック10章）。
   clear() {
     this.db.exec("INSERT OR IGNORE INTO pending_reset VALUES(1)");

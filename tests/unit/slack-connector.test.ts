@@ -230,3 +230,47 @@ it("reads only threads the user joined, and refetches no old files", async () =>
   await slack(base).fetch(a, { ...request, open: ["C1:" + at(60)] });
   expect(downloads).toBe(1);
 });
+
+it("本文で切れてから送り直しても、添付は2回共有しない", async () => {
+  let shares = 0,
+    lose = "chat.postMessage";
+  const messages: object[] = [];
+  const base = await mock((method) => {
+    if (method === "files.getUploadURLExternal")
+      return { ok: true, upload_url: base + "/put", file_id: "F1" };
+    if (method === "files.completeUploadExternal") {
+      shares++;
+      messages.push({ user: "U1", ts: String(Date.now() / 1000), files: [{ name: "f" }] });
+    }
+    if (method === lose) return { ok: false, error: "internal_error" };
+    if (method === "conversations.replies") return { ok: true, messages };
+    return { ok: true, ts: "9" };
+  });
+  const api = slack(base);
+  let state: "sharing" | "shared" | null = null;
+  const send = () =>
+    api.send(a, {
+      ...out,
+      since: Date.now(),
+      files: [{ name: "f", mime: "text/plain", data: Buffer.from("x") }],
+      shared: {
+        state,
+        claim: () => state === null && ((state = "sharing"), true),
+        done: (ok) => (state = ok ? "shared" : null)
+      }
+    });
+  await expect(send()).rejects.toThrow();
+  expect([shares, state]).toEqual([1, "shared"]);
+  lose = "";
+  expect(await send()).toBe("9");
+  expect(shares).toBe(1);
+  // 共有の返事だけが届かなかったとき。会話に出ていれば、共有ずみとして進む
+  state = "sharing";
+  expect(await send()).toBe("9");
+  expect([shares, state]).toEqual([1, "shared"]);
+  // 出ていなければ、共有し直す
+  messages.length = 0;
+  state = "sharing";
+  expect(await send()).toBe("9");
+  expect(shares).toBe(2);
+});

@@ -1,4 +1,6 @@
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { NEWS } from "../../app/renderer/data/labels";
 import { createBackend } from "../../app/main/ops/entry";
 import { createUpdates, type Feed } from "../../app/main/platform/updates";
 
@@ -71,6 +73,24 @@ it("落とし終わるまで待ってから開き直す。見つけた版がな�
   b.close();
 });
 
+it("落としている途中にもっと新しい版が出ても、混ぜない。終わってから次のを落とす", async () => {
+  let latest = "1.0.1",
+    ready = () => {};
+  const f = feed(
+    () => Promise.resolve(latest),
+    () => new Promise<void>((resolve) => (ready = resolve))
+  );
+  const updates = createUpdates(f);
+  expect(await updates.check()).toBe("1.0.1");
+  latest = "1.0.2";
+  expect(await updates.check()).toBe("1.0.1");
+  expect(f.fetch).toHaveBeenCalledTimes(1);
+  ready();
+  await settle();
+  expect(await updates.check()).toBe("1.0.2");
+  expect(f.fetch).toHaveBeenCalledTimes(2);
+});
+
 it("答えが来なければ、待つのをやめる", async () => {
   await expect(
     createUpdates(
@@ -113,4 +133,9 @@ it("開いたときと1日に1回調べる。つながらなければ、1時間�
   expect(await after(HOUR / 2)).toBe(3);
   expect(await after(HOUR)).toBe(3);
   b.close();
+});
+
+it("「新しくなったこと」の版は、アプリの版と同じ", () => {
+  const { version } = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
+  expect(NEWS.version).toBe(version);
 });

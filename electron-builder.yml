@@ -21,11 +21,11 @@ electronFuses:
   enableNodeCliInspectArguments: false
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
-# 更新のファイルの置き場所。コードは非公開のまま、配るものだけをこの公開のリポジトリに置く
+# 更新のファイルの置き場所（このリポジトリの Releases）
 publish:
   provider: github
   owner: Takuma-kaho
-  repo: octree-releases
+  repo: Octree
 mac:
   icon: build/icon.icon
   category: public.app-category.productivity

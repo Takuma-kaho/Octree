@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Attachment } from "@shared/model/item";
-import { one, json, run, type Db, type Row } from "../db";
+import { all, one, json, run, type Db, type Row } from "../db";
 import { conversation } from "../db/conversations";
 import { readAttachment, imageType } from "../files/storage";
 import { replyViews } from "../ops/attachments";
@@ -54,6 +54,24 @@ export function sameTarget(db: Db, send: Row) {
     JSON.stringify([t.thread, t.to.map((p) => p.address), t.cc.map((p) => p.address)]);
   return addresses(old.data) === addresses(current);
 }
+// 添付だけが先に届く相手で、送り直しても添付を2回共有しないための印
+function sharing(db: Db, id: string): NonNullable<Outgoing["shared"]> {
+  const set = (value: string | null, was: string | null) =>
+    db.isOpen &&
+    !!run(
+      db,
+      "UPDATE outbound SET destination=json_set(destination,'$.files',?) WHERE id=? AND json_extract(destination,'$.files') IS ?",
+      value,
+      id,
+      was
+    ).changes;
+  const row = one(db, "SELECT json_extract(destination,'$.files') state FROM outbound WHERE id=?", id);
+  return {
+    state: row?.state === "sharing" || row?.state === "shared" ? row.state : null,
+    claim: () => set("sharing", null),
+    done: (ok) => void set(ok ? "shared" : null, "sharing")
+  };
+}
 export function liveSender(db: Db, outside: Outside): Sender {
   function deliver(key: string, method: "lookup" | "send") {
     const send = required(
@@ -81,7 +99,14 @@ export function liveSender(db: Db, outside: Outside): Sender {
         const data = readAttachment(services(db).storage.root, v.src.slice(5));
         const image = imageType(data);
         return { name: v.name, data, mime: image ? "image/" + image : "application/octet-stream" };
-      })
+      }),
+      since: Number(send.send_after),
+      sent: all(
+        db,
+        "SELECT external_id FROM outbound WHERE item_id=? AND state='sent' AND external_id IS NOT NULL",
+        item
+      ).map((r) => String(r.external_id)),
+      shared: sharing(db, String(send.id))
     };
     return outside.connectors[service][method](auth, out);
   }

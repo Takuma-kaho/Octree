@@ -71,7 +71,7 @@ it("戻り先、方式、使い捨ての印を確認し、交換中の再利用�
   expect(await done).toBe("access");
   const res = await first;
   expect(res.headers.get("cache-control")).toBe("no-store");
-  expect(await res.text()).toContain("Calendar をつなぎました");
+  expect(await res.text()).toContain("Calendar に接続しました");
 });
 it("待ち直しとキャンセルで前の許可を取り消す", async () => {
   const { flow, opened, config } = fixture();

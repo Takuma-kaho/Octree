@@ -124,11 +124,11 @@ it("手元の裸のリポジトリを取り込み、失敗した作りかけを�
   try {
     expect(await b.call("list_repos", {})).toEqual({ ok: true, value: { repos: [] } });
     expect(await b.call("create_folder", { name: "App" })).toMatchObject({ ok: true });
-    expect(git(join(developerDir, "app"), "rev-parse", "--is-inside-work-tree")).toBe("true");
-    expect(await b.call("clone_repo", { url: "https://example.org/a/app" })).toMatchObject({ ok: true });
-    expect(git(join(developerDir, "app-2"), "show", "HEAD:sub/a")).toBe("a");
+    expect(git(join(developerDir, "App"), "rev-parse", "--is-inside-work-tree")).toBe("true");
+    expect(await b.call("clone_repo", { url: "https://example.org/a/App" })).toMatchObject({ ok: true });
+    expect(git(join(developerDir, "App-2"), "show", "HEAD:sub/a")).toBe("a");
     expect(await b.call("clone_repo", { url: "https://example.org/a/bad" })).toMatchObject({ ok: false });
-    expect(readdirSync(developerDir).sort()).toEqual(["App", "app-2"]);
+    expect(readdirSync(developerDir).sort()).toEqual(["App", "App-2"]);
     for (const url of ["ext::bad", "-bad", "git@host:-bad", "https://github.com/org/-bad"])
       expect(repoAddress(url)).toBeNull();
     // 今回だけの場所と、設定で選んだ場所。なくなっていたら、作り直さない

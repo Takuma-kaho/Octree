@@ -51,6 +51,22 @@ class Session {
       .replaceAll("&gt;", ">")
       .replaceAll("&amp;", "&");
   }
+  // 送ってすぐに確かめるので、DM は新しい200通だけ見る
+  async sent(channel: string, thread_ts: string | undefined) {
+    const params = { channel, include_all_metadata: "true" };
+    const rows = thread_ts
+      ? await this.api.list<Message>("conversations.replies", "messages", { ...params, ts: thread_ts })
+      : (await this.api.call<{ messages: Message[] }>("conversations.history", { ...params, limit: "200" }))
+          .messages;
+    return rows.filter((m) => m.user === this.account.credential.user);
+  }
+  // 送りはじめてから、この会話に、同じ名前の添付を全部そろえて出しているか
+  async shared({ files, since = 0 }: Outgoing, channel: string, thread_ts: string | undefined) {
+    const names = (list: { name: string }[]) => JSON.stringify(list.map((f) => f.name).sort());
+    return (await this.sent(channel, thread_ts)).some(
+      (m) => at(m) >= since - 120_000 && names(m.files ?? []) === names(files)
+    );
+  }
   url(channel: string, ts: string) {
     return "https://" + this.account.account + "/archives/" + channel + "/p" + ts.replace(".", "");
   }
@@ -271,25 +287,27 @@ export function slack(base = "https://slack.com/api"): Connector {
     async lookup(a, out) {
       const s = session(a),
         { channel, thread_ts } = await s.target(out);
-      const params = { channel, include_all_metadata: "true" };
-      // 送ってすぐに確かめるので、DM は新しい200通だけ見る
-      const messages = thread_ts
-        ? await s.api.list<Message>("conversations.replies", "messages", { ...params, ts: thread_ts })
-        : (await s.api.call<{ messages: Message[] }>("conversations.history", { ...params, limit: "200" }))
-            .messages;
       return (
-        messages.find(
-          (m) =>
-            m.user === a.credential.user &&
-            m.metadata?.event_type === "octree_send" &&
-            m.metadata.event_payload?.key === out.key
+        (await s.sent(channel, thread_ts)).find(
+          (m) => m.metadata?.event_type === "octree_send" && m.metadata.event_payload?.key === out.key
         )?.ts ?? null
       );
     },
     async send(a, out) {
       const s = session(a),
         { channel, thread_ts } = await s.target(out);
-      if (out.files.length) await s.api.upload(out.files, channel, thread_ts);
+      if (out.files.length && out.shared?.state !== "shared") {
+        // 前の番で、共有の途中で切れた。届いていれば、もう一度は共有しない
+        const again = out.shared?.state === "sharing";
+        const arrived = again && (await s.shared(out, channel, thread_ts));
+        if (again) out.shared?.done(arrived);
+        if (!arrived)
+          await s.api.upload(out.files, channel, thread_ts, () => {
+            // 時間切れのあとに残った前の担当と、二重に共有しない
+            if (out.shared && !out.shared.claim()) fail("not_connected");
+          });
+        if (!arrived) out.shared?.done(true);
+      }
       const text = out.body.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
       const { ts } = await s.api.call<{ ts: string }>(
         "chat.postMessage",

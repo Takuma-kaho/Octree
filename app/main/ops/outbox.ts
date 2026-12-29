@@ -4,7 +4,19 @@ import { Failure } from "./context";
 import { routineReview } from "../policy/routine";
 import { z } from "zod";
 import { Trust } from "@shared/codes";
-import { all, one, id, insert, json, run, update, transaction, type Db, type Row } from "../db";
+import {
+  afterTransaction,
+  all,
+  one,
+  id,
+  insert,
+  json,
+  run,
+  update,
+  transaction,
+  type Db,
+  type Row
+} from "../db";
 import { services } from "./services";
 import { currentRun, messageFromRow, saveDraft } from "../db/items";
 import { claim, complete } from "../db/effects";
@@ -306,7 +318,11 @@ export function processOne(ctx: Context, sender: Sender, clock: () => number) {
           saveDraft(db, getItem(db, itemId), payload.body, now, { actor: "user" });
         update(db, "outbound", String(send.id), { state: "waiting" });
         undo(ctx, String(send.id), true, true);
-        if (code === "duplicate") outdated(ctx, itemId);
+        if (code === "duplicate") {
+          if (one(db, "SELECT 1 FROM connectors WHERE id=? AND service='github'", send.connector_id!))
+            afterTransaction(db, (ok) => ok && hub?.reread(itemId));
+          else outdated(ctx, itemId);
+        }
       } else if (send.decided_by === "policy" || payload.op === "reply_by_voice") {
         update(db, "items", itemId, {
           state: "done",

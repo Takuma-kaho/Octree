@@ -1,5 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { ErrorCode, Trust } from "@shared/codes";
+import { Trust, type ErrorCode } from "@shared/codes";
 import { ItemSummary, type ItemDetail } from "@shared/model/item";
 import { OPS, type OpName } from "@shared/ops";
 import { all, one, update, type Db } from "../db";
@@ -55,8 +55,9 @@ export function present(
   identity: Identity = { actor: "agent", id: runId },
   now = Date.now()
 ) {
-  function source(key: string) {
-    const trust = itemTrust(db, key);
+  const source = (key: string) => seen(itemTrust(db, key));
+  // 外から来た文を読んだ作業は、以後それを前提に扱う
+  function seen(trust: Trust) {
     if (identity.actor === "agent" && trust === "external_untrusted") update(db, "runs", runId, { trust });
     return trust;
   }
@@ -171,8 +172,12 @@ export function present(
     const { rows, next_cursor } = page(OPS.list_rules.output.parse(value).rules, offset);
     return {
       rules: rows.map(({ id, kind, text, enabled }) => {
-        const key = one(db, "SELECT origin_item_id FROM rules WHERE id=?", id)?.origin_item_id;
-        return { id, kind, enabled, ...separate(key ? source(String(key)) : "user", { text }) };
+        const row = one(db, "SELECT origin_item_id,trust FROM rules WHERE id=?", id);
+        // もとの案件を片付けたあとは、そのとき残した出どころ
+        const trust = row?.origin_item_id
+          ? source(String(row.origin_item_id))
+          : seen(Trust.nullable().parse(row?.trust ?? null) ?? "user");
+        return { id, kind, enabled, ...separate(trust, { text }) };
       }),
       next_cursor
     };

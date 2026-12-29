@@ -110,6 +110,8 @@ export interface FetchRequest {
   every?: boolean;
   // まだ片づいていない会話。よそで片づいたか（本人が返した、アーカイブした）を調べる
   open: string[];
+  // open のうち、取り込んだときの版が分かるもの（GitHub の PR の先頭のコミット）
+  heads?: Record<string, string>;
 }
 export interface Fetched {
   // 1回に50件まで。残りがあれば more にして、cursor は渡したところまで進める
@@ -122,6 +124,8 @@ export interface Fetched {
   gone?: string[];
   // 会話は変わらず、予定の様子だけが変わったもの（その日のほかの予定が動いた）
   events?: { id: string; event: EventInfo }[];
+  // 新しい1通はないが、中身が新しくなったもの（PR にコミットが足された）
+  updated?: Incoming[];
   // 次に聞いてよいまでの時間（相手が決めているとき）。「今すぐ確認」でも、これより早くは聞かない
   wait: number | null;
   // こちらで決めた、次に見に行くまでの間隔。なければ2分。「今すぐ確認」では待たない
@@ -152,6 +156,15 @@ export interface Outgoing {
   body: string;
   meta: Record<string, string>;
   files: IncomingFile[];
+  // 送りはじめてよくなった時刻と、この会話でもう送れたと分かっているものの ID。目印を付けられない相手で、届いたかを見分ける
+  since?: number;
+  sent?: string[];
+  // 本文とは別に届く添付が、どこまで進んだか。claim は、ほかの担当が先に始めていたら false
+  shared?: {
+    state: "sharing" | "shared" | null;
+    claim(): boolean;
+    done(ok: boolean): void;
+  };
 }
 export interface Hit {
   id: string;

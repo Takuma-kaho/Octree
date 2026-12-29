@@ -13,7 +13,7 @@ test("Linear は、作った鍵を1つ貼るとつながる", async ({ page }) =
   await page.locator(".st-md-add").click();
   await page.locator('[data-st-connect="linear"]').click();
   await expect(page.locator(".st-form label")).toContainText("API キー");
-  await expect(page.locator("[data-st-keylink]")).toContainText("API キーを作る");
+  await expect(page.locator("[data-st-keylink]")).toContainText("API キーを作成");
   await page.locator("[data-st-keylink]").click();
   await expect(page.locator("body")).toHaveAttribute("data-opened", LINEAR_KEY_URL);
   const field = page.locator("[data-st-key]");

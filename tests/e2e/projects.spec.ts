@@ -177,7 +177,7 @@ test("GitHub が切れていれば、つなぎ直しへ案内する。つなが�
   edit(dataDir, "UPDATE connectors SET state='disconnected' WHERE service='github'");
   await start(page);
   await from(page, "github");
-  await expect(dialog(page)).toContainText("まだつないでいません");
+  await expect(dialog(page)).toContainText("まだ接続されていません");
 });
 
 test("Git URL は、形が合うときだけ押せる。鍵の入った住所は、理由を出して断る", async ({ page }) => {
@@ -344,9 +344,10 @@ test("長い場所は、前を省略して最後の名前を残す。乗せる�
   page
 }) => {
   await choose(app, LONG);
-  // はじめて開いたときの画面
-  await page.locator(".tr-skipall").click();
-  await page.locator("[data-wl-folder]").click();
+  await enterInbox(page);
+  await openSettings(page, "projects");
+  await page.locator("[data-st-newproj]").click();
+  await from(page, "folder");
   const path = page.locator(`[data-path="${LONG}"]`),
     tip = page.locator(".fp-tip");
   await expect(path).toHaveText("…/しごと/2026/アプリ開発/photo-tools");
@@ -354,10 +355,7 @@ test("長い場所は、前を省略して最後の名前を残す。乗せる�
   await expect(tip).toHaveText(LONG);
   await page.mouse.move(1, 1);
   await expect(tip).toBeHidden();
-  await page.locator("[data-wl-go]").click();
-  await expect(page.locator("#sideProjects")).toContainText("photo-tools");
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(700, 600));
-  await openSettings(page, "projects");
   await page.locator("#settings").locator(path).focus();
   await expect(tip).toHaveText(LONG);
   const box = await tip.boundingBox();

@@ -5,7 +5,14 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { fakeConnector, fakeOutside, incoming } from "../../app/main/connectors/testing/fake";
-import { RateLimited, type Fetched, type Incoming, type Sorter } from "../../app/main/connectors/types";
+import { ItemDetail } from "@shared/model/item";
+import {
+  RateLimited,
+  type Connector,
+  type Fetched,
+  type Incoming,
+  type Sorter
+} from "../../app/main/connectors/types";
 import { all, one, run } from "../../app/main/db";
 import { createBackend } from "../../app/main/ops/entry";
 import { Failure } from "../../app/main/ops/context";
@@ -482,4 +489,58 @@ it("返す相手がいないものへの返信は、エージェントの作業�
   expect(sent).toContain("untrusted_reference");
   expect(sent).toContain("原因を調べて");
   expect(f.gmail.sent).toHaveLength(0);
+});
+
+it("見たあとに PR が変わっていたら承認せず、新しい変更を見せて判断待ちに戻す。見直せば承認できる", async () => {
+  const f = fixture();
+  const hub = fakeConnector("me", []);
+  f.outside.connectors.github = hub.connector;
+  const change = (path: string): NonNullable<Incoming["change"]> => ({
+    kind: "code_change",
+    added: 1,
+    removed: 0,
+    pull_request: { repo: "org/repo", number: 5, head: "topic", base: "main" },
+    files: [{ path, added: 1, removed: 0, hunk: null }]
+  });
+  const pr = (head: string, path: string) =>
+    incoming("org/repo#5", "please review", {
+      kind: "review",
+      reply: { to: [{ name: "org/repo#5", address: "org/repo#5" }], cc: [], meta: { head } },
+      change: change(path)
+    });
+  hub.deliver(pr("seen", "a.ts"));
+  expect(
+    await f.call("connect", { service: "github", method: "api_key", fields: { token: "ghp_x" } })
+  ).toMatchObject({ ok: true });
+  await flush();
+  const at = f.item("org/repo#5");
+  const detail = () => {
+    const reply = f.call("get_item", at);
+    if (!reply.ok) throw Error(reply.error.code);
+    return ItemDetail.parse(reply.value);
+  };
+  const approve = async () => {
+    const option = detail().proposal?.options.find((o) => o.label === "Approve");
+    expect(f.call("decide", { ...at, option_id: option!.id, draft_body: null })).toMatchObject({ ok: true });
+    await f.tick(11_000);
+    await flush();
+    await flush();
+  };
+  // 決めてから送るまでに、コミットが足された
+  const send: Connector["send"] = (a, out) => original.send(a, out),
+    original = { ...hub.connector };
+  hub.connector.send = (a, out) =>
+    out.meta.head === "newer" ? send(a, out) : Promise.reject(new Failure("duplicate", "New commits"));
+  hub.connector.read = () => Promise.resolve(pr("newer", "b.ts"));
+  await approve();
+  expect(hub.sent).toHaveLength(0);
+  expect(detail().item.state).toBe("needs_decision");
+  const code = detail().artifacts.filter((x) => x.content.kind === "code_change");
+  expect(code).toHaveLength(1);
+  expect(JSON.stringify(code)).toContain("b.ts");
+  expect(JSON.stringify(detail())).not.toContain("The calendar changed");
+  hub.connector.read = (a, id) => original.read(a, id);
+  await approve();
+  expect(hub.sent.map((o) => [o.action, o.meta.head])).toEqual([["approve", "newer"]]);
+  expect(detail().item.state).toBe("done");
 });

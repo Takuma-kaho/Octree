@@ -29,3 +29,7 @@
 .wl-app > .ak-ic { width: 15px; height: 15px; color: var(--muted); }
 .wl-go { display: flex; align-items: center; justify-content: center; gap: 9px; flex: none; height: 42px; margin: 18px 22px 0; border-radius: 11px; background: var(--fg); color: var(--card); font-size: 14.5px; font-weight: 500; }
 .wl-go kbd { border-color: transparent; background: color-mix(in srgb, var(--card) 20%, transparent); color: inherit; }
+/* 開いたエージェントの下に出す、ターミナルで打つもの */
+.wl-how { padding: 0 13px 13px; }
+.wl-how > span { display: block; margin-bottom: 7px; color: var(--muted); font-size: 13px; }
+.wl-how + .wl-row { border-top: 1px solid var(--hair); }

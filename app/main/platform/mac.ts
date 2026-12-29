@@ -46,6 +46,8 @@ export function mac(
     },
     badge: (count) => app.setBadgeCount(count),
     login(enabled) {
+      // 配る前の確認（scripts/first-open.mjs）では、本人の Mac の登録を変えない
+      if (app.commandLine.hasSwitch("first-open-check")) return;
       try {
         app.setLoginItemSettings({ openAtLogin: enabled });
       } catch {

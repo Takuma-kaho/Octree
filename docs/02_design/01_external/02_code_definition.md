@@ -249,7 +249,7 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | ログインで開く | `true` / `false` | Open at login | `true` |
 | 開いたときの画面 | `to_decide` / `last` | To decide / Where I left off | `to_decide` |
 | 送るキー | `enter` / `cmd_enter` | Enter / ⌘ Enter | `enter` |
-| 終わる前に聞く | `true` / `false` | Ask before quitting | `true` |
+| 開き直したら作業を続ける | `true` / `false` | Continue work after reopening | `true` |
 | 色 | `system` / `light` / `dark` | System / Light / Dark | `system` |
 | 文字の大きさ | `small` / `default` / `large` | Small / Default / Large | `default` |
 | Inbox の行 | `one_line` / `two_lines` | One line / Two lines | `one_line` |

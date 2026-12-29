@@ -253,6 +253,8 @@ export const DOING: Record<Exclude<DoingKind, "note">, string> = {
   drawing: "Drawing"
 };
 // About の What’s new（この版で変わったこと）と、使っているオープンソース
+// OpenCode は、サインインをターミナルの中でする
+export const OPENCODE_LOGIN = "opencode auth login";
 export const NEWS: { version: string; date: string; items: [title: string, text: string][] } = {
   version: "0.1.0",
   date: "December 2026",

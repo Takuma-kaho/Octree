@@ -220,7 +220,8 @@ export class SlackApi {
     }
     return result;
   }
-  async upload(files: IncomingFile[], channel: string, thread_ts?: string) {
+  // before：相手に見えるようになる直前に呼ぶ
+  async upload(files: IncomingFile[], channel: string, thread_ts?: string, before?: () => void) {
     const uploaded: { id: string; title: string }[] = [];
     for (const file of files) {
       const { upload_url, file_id } = await this.call<{ upload_url: string; file_id: string }>(
@@ -232,6 +233,7 @@ export class SlackApi {
       if (!res.ok) fail("send_failed");
       uploaded.push({ id: file_id, title: file.name });
     }
+    before?.();
     await this.call("files.completeUploadExternal", {}, { channel_id: channel, thread_ts, files: uploaded });
   }
 }

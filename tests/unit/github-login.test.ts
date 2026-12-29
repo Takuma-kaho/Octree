@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -88,4 +88,14 @@ it("uses the configured token for clone without gh", async () => {
     "git"
   );
   await githubDialogs(() => Promise.resolve("fake")).cloneRepo("https://github.com/org/repo", dir);
+});
+
+it("Git がなくても、新しいフォルダを作れる", async () => {
+  vi.resetModules();
+  const { githubDialogs } = await import("../../app/main/git/dialogs");
+  await githubDialogs().createFolder(join(dir, "Notes"));
+  expect(readdirSync(join(dir, "Notes"))).toEqual([]);
+  await expect(githubDialogs().cloneRepo("https://example.org/a/b", join(dir, "b"))).rejects.toMatchObject({
+    code: "not_connected"
+  });
 });

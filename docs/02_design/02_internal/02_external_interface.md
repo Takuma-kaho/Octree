@@ -33,7 +33,7 @@
 | Notion | REST API（`Notion-Version: 2026-12-01`） | 自分のトークン（Personal access token）。配るときに OAuth も | 15分ごと。Octree を前に出したときはすぐ |
 | Linear | GraphQL API（通知、Issue、コメント） | 自分の API キー。配るときに OAuth（PKCE）へ | 5分ごと |
 | OS | Electron の Notification、Dock、ログイン項目 | — | — |
-| 更新 | electron-updater（公開のリポジトリ `octree-releases` の Releases）。鍵は要らない | — | 起動したときと、1日に1回 |
+| 更新 | electron-updater（公開のリポジトリ `Takuma-kaho/Octree` の Releases）。鍵は要らない | — | 起動したときと、1日に1回 |
 
 ## 3. エンジン（ACP）
 

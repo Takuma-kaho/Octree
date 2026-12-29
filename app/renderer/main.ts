@@ -22,7 +22,6 @@ import { initKeys } from "./shell/keys";
 import { FIELD, initFront, onKeys } from "./shell/front";
 import { initPress } from "./shell/press";
 import { initTip } from "./shell/tip";
-import { NEW_LOOK } from "./shell/project-mark";
 import { initToast } from "./shell/toast";
 import { newTurn } from "./shell/turn";
 import { closeWhy } from "./shell/why";
@@ -41,7 +40,6 @@ import { store } from "./store";
 import { applyLook, prefs } from "./shell/prefs";
 import { draftOf, flushDrafts, pruneDrafts, setDraft } from "./shell/drafts";
 import { whenTyped } from "./shell/paint";
-import { failed } from "./shell/failure";
 import { startI18n, setLang } from "./shell/i18n";
 import { projMark } from "./shell/project-mark";
 import { esc, keysOf, must, near, need, oneOf } from "./shell/dom";
@@ -369,23 +367,13 @@ const keys = initKeys({
   screen: () => (itemOpen() ? "item" : threadOpen() ? "thread" : "inbox")
 });
 
-// まだどのプロジェクトにもないフォルダだけ、フォルダの名前で新しく作る
-async function addProjects(folders: string[]): Promise<void> {
-  const used = new Set(store.data.projects.flatMap((p) => p.folders.map((f) => f.path)));
-  for (const path of folders.filter((f) => !used.has(f))) {
-    const name = path.split(/[/\\]/).filter(Boolean).pop() ?? path;
-    await store.call("create_project", { name, ...NEW_LOOK, folders: [path] }).catch(failed(name));
-  }
-}
-
 // はじめて開いたとき。練習 → 準備の画面の順で、それぞれ1回だけ出す（設定の Data ですべて消すと、また出る）
 const TOUR_KEY = "octree.tour.v1",
   WELCOME_KEY = "octree.welcome.v1";
 const welcome: Welcome = initWelcome({
   root: $("welcome"),
   onConnect: (src) => settings.connectApp(src),
-  onDone: (folders) => {
-    void addProjects(folders);
+  onDone: () => {
     try {
       localStorage.setItem(WELCOME_KEY, "1");
     } catch {

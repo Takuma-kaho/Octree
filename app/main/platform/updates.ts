@@ -15,15 +15,20 @@ export interface Updates {
 
 export function createUpdates(feed: Feed, wait = 20_000): Updates {
   // 落としている、または落とし終えた版。同じものを毎日落とし直さない
-  let held: { version: string; ready: Promise<unknown> } | null = null;
+  let held: { version: string; ready: Promise<unknown>; loading: boolean } | null = null;
   function hold(version: string) {
-    const mine = { version, ready: Promise.resolve().then(() => feed.fetch()) };
+    const mine = { version, ready: Promise.resolve().then(() => feed.fetch()), loading: true };
     held = mine;
-    mine.ready.catch(() => {
-      // 次に調べたときに、もう一度落とす
-      if (held === mine) held = null;
-      console.error("新しい版を用意できませんでした");
-    });
+    mine.ready.then(
+      () => {
+        mine.loading = false;
+      },
+      () => {
+        // 次に調べたときに、もう一度落とす
+        if (held === mine) held = null;
+        console.error("新しい版を用意できませんでした");
+      }
+    );
   }
   return {
     async install() {
@@ -39,6 +44,8 @@ export function createUpdates(feed: Feed, wait = 20_000): Updates {
         timer = setTimeout(() => reject(Error("timeout")), wait);
       });
       const latest = await Promise.race([feed.find(), late]).finally(() => clearTimeout(timer));
+      // 落としている途中にもっと新しい版が出ても、混ぜない。いまの分が終わってから、次に調べたときに落とす
+      if (held?.loading) return held.version;
       if (latest !== null && latest !== held?.version) hold(latest);
       return latest;
     }

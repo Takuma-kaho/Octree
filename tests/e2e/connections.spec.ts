@@ -78,7 +78,7 @@ test("外のアプリは、写したあとログインしに来て、許して�
   expect(await called(app, "connect_app")).toBe(0);
   await page.locator(".st-dlg [data-st-copy]").click();
   await expect.poll(() => copied(app)).toMatch(/^codex mcp add octree --url http/);
-  await expect(page.locator(".st-dlg-h b")).toHaveText("Codex (Terminal) がつなごうとしています");
+  await expect(page.locator(".st-dlg-h b")).toHaveText("Codex (Terminal) が接続を求めています");
   await expect(page.locator('[data-st-level="suggest"]')).toHaveAttribute("aria-checked", "true");
   // 閉じただけでは、断ったことにならない。一覧から、もう一度開ける
   await page.keyboard.press("Escape");
@@ -120,7 +120,7 @@ test("Cursor はボタンで開き、失敗したら同じ待ち受けで再試�
   await open.click();
   await expect.poll(() => called(app, "open_app_setup")).toBe(2);
   expect(await called(app, "connect_app")).toBe(1);
-  await expect(page.locator(".st-dlg-h b")).toContainText("Cursor がつなごうとしています");
+  await expect(page.locator(".st-dlg-h b")).toContainText("Cursor が接続を求めています");
   await page.locator("[data-st-refuse]").click();
   await expect(page.locator(".st-dlg")).toHaveCount(0);
   await expect(page.locator("#settings")).toBeVisible();
@@ -133,7 +133,7 @@ test("入力中は許可の知らせから開き、断ったあとも書きか�
   const input = page.locator("[data-ntin]");
   await input.fill("まだ途中");
   await call(page, "connect_app", { kind: "opencode" });
-  await expect(page.locator("#toastLayer .itm-toast")).toContainText("つなごうとしています");
+  await expect(page.locator("#toastLayer .itm-toast")).toContainText("接続を求めています");
   await expect(input).toBeFocused();
   await page.locator("[data-sendopen]").click();
   await page.locator("[data-st-refuse]").click();
@@ -161,9 +161,9 @@ test("届かない MCP サーバーは、サインイン中と出さない", asy
   await page.reload();
   await openSettings(page, "apps");
   const row = page.locator('[data-st-app="mcp_01"]');
-  await expect(row).toContainText("つながりません");
+  await expect(row).toContainText("接続できません");
   await row.click();
-  await expect(page.locator(".st-md-detail .st-state")).toHaveText("つながりません");
+  await expect(page.locator(".st-md-detail .st-state")).toHaveText("接続できません");
 });
 
 test("プロバイダーを追加から、まだのものの入れ方が開き、全部入っていても一覧は出る", async ({
@@ -179,7 +179,7 @@ test("プロバイダーを追加から、まだのものの入れ方が開き�
   await page.locator("[data-st-addprov]").click();
   const tile = (name: string) => page.locator(".st-dlg .st-tile", { hasText: name });
   await expect(tile("Claude Code")).toBeDisabled();
-  await expect(tile("Codex")).toContainText("つながっています");
+  await expect(tile("Codex")).toContainText("接続済み");
   await tile("OpenCode").click();
   await expect(page.locator(".st-dlg")).toHaveCount(0);
   await expect(page.locator(".st-md-detail")).toContainText("インストール");

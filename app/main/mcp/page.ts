@@ -5,7 +5,7 @@ import type { Language } from "@shared/model/settings";
 const TEXT = {
   waiting: {
     en: ["{x} wants to connect to Octree", "Allow it in Octree."],
-    ja: ["{x} が Octree につなごうとしています", "Octree の画面で許可してください。"],
+    ja: ["{x} が Octree への接続を求めています", "Octree の画面で許可してください。"],
     "zh-Hans": ["{x} 想要连接 Octree", "请在 Octree 中允许。"],
     "zh-Hant": ["{x} 想要連接 Octree", "請在 Octree 中允許。"],
     ko: ["{x}이(가) Octree에 연결하려고 합니다", "Octree에서 허용하세요."],
@@ -16,7 +16,7 @@ const TEXT = {
   },
   done: {
     en: ["{x} connected", "You can close this tab."],
-    ja: ["{x} をつなぎました", "このタブは閉じて大丈夫です。"],
+    ja: ["{x} に接続しました", "このタブは閉じて大丈夫です。"],
     "zh-Hans": ["已连接 {x}", "可以关闭此标签页。"],
     "zh-Hant": ["已連接 {x}", "可以關閉此分頁。"],
     ko: ["{x} 연결됨", "이 탭을 닫아도 됩니다."],
@@ -28,7 +28,7 @@ const TEXT = {
   // 許さなかった、時間が切れた、Octree から始めていない
   refused: {
     en: ["Couldn’t connect", "Start again from Settings in Octree."],
-    ja: ["つなげませんでした", "Octree の設定から、もう一度始めてください。"],
+    ja: ["接続できませんでした", "Octree の設定から、もう一度始めてください。"],
     "zh-Hans": ["无法连接", "请从 Octree 的设置重新开始。"],
     "zh-Hant": ["無法連接", "請從 Octree 的設定重新開始。"],
     ko: ["연결할 수 없습니다", "Octree 설정에서 다시 시작하세요."],

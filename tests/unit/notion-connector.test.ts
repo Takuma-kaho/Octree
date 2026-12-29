@@ -348,13 +348,20 @@ it("200ページを越えても古い控えを捨てて最後まで進む", asyn
   expect(result.items.map((i) => i.id)).toEqual([talk(row)]);
   expect((JSON.parse(result.cursor) as { pages: unknown[] }).pages.length).toBe(200);
 });
-it("本人が送った後で相手が同じ文を返しても送信済みとは判定しない", async () => {
+it("送ったあとに人が返していても、自分の1通を見つける。相手の同じ文や、前に送った分とは間違えない", async () => {
   const c = comment();
   const item = (await sync()).items[0]!;
   const outgoing = out(item);
-  await api.send(a, outgoing);
-  comment({ discussion_id: c.discussion_id, rich_text: [text(outgoing.body)] }, now + 60000);
-  expect(await api.lookup(a, outgoing)).toBeNull();
+  const since = now;
+  // 相手の同じ文
+  comment({ discussion_id: c.discussion_id, rich_text: [text(outgoing.body)] }, now);
+  expect(await api.lookup(a, { ...outgoing, since })).toBeNull();
+  const sent = await api.send(a, outgoing);
+  comment({ discussion_id: c.discussion_id }, now + 60000);
+  expect(await api.lookup(a, { ...outgoing, since })).toBe(sent);
+  // もう送れたと分かっている分と、ずっと前の分は、今回の1通ではない
+  expect(await api.lookup(a, { ...outgoing, since, sent: [sent] })).toBeNull();
+  expect(await api.lookup(a, { ...outgoing, since: since + 600000 })).toBeNull();
   for (const fields of [
     { body: " " },
     { meta: {} },
