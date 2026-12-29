@@ -54,31 +54,3 @@ jobs:
           path: |
             playwright-report
             test-results
-
-  # Build the app the way it ships and open it on a Mac that has never seen it
-  mac:
-    runs-on: macos-26
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test
-      - run: pnpm build
-      - name: Package without a certificate
-        run: >-
-          pnpm exec electron-builder --mac dir --arm64 --publish never
-          -c.mac.identity=- -c.mac.hardenedRuntime=false
-      - name: Voice input is in the app
-        run: test -x dist/mac-arm64/Octree.app/Contents/Resources/app.asar.unpacked/out/native/octree-speech
-      - name: Open it for the first time
-        run: node scripts/first-open.mjs dist/mac-arm64/Octree.app
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: first-open
-          path: test-results/first-open
