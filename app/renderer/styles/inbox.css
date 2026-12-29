@@ -214,8 +214,6 @@
 .ibx-row.is-low .ibx-title { color: var(--muted); }
 .ibx-row.is-low .ibx-mark { opacity: .65; }
 
-.ibx-list.is-done .ibx-row { opacity: .6; }
-
 .ibx-end { display: flex; grid-row: 1; grid-column: 4; align-items: center; justify-content: flex-end; gap: 14px; }
 .ibx-time {
   min-width: 46px;
@@ -280,8 +278,8 @@
   text-align: center;
 }
 
-.ibx-list.is-entering .ibx-row { animation: ibx-up .3s var(--ease) both; animation-delay: calc(var(--i) * 14ms); }
-@keyframes ibx-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.ibx-list.is-entering .ibx-row { animation: ibx-up .3s var(--ease) backwards; animation-delay: calc(var(--i) * 14ms); }
+@keyframes ibx-up { from { opacity: 0; transform: translateY(4px); } }
 
 /* 幅が狭いとき */
 @container (max-width: 640px) {
@@ -310,7 +308,7 @@
 .ibx-group .src { width: 16px; height: 16px; font-size: 10.5px; }
 .ibx-group span:not(.dot):not(.src) { color: color-mix(in srgb, var(--fg) 80%, transparent); }
 .ibx-group em { font-style: normal; font-variant-numeric: tabular-nums; }
-.ibx-list.is-entering .ibx-group { animation: ibx-up .3s var(--ease) both; animation-delay: calc(var(--i) * 14ms); }
+.ibx-list.is-entering .ibx-group { animation: ibx-up .3s var(--ease) backwards; animation-delay: calc(var(--i) * 14ms); }
 
 /* 2行（設定の Inbox rows → Two lines）：題の下に AI の一言。名前は題の高さにそろえる */
 .ibx-list.is-two .ibx-row { height: 62px; }
@@ -325,6 +323,7 @@
 /* ---------- 似た案件のまとめ（inbox-groups.ts） ---------- */
 .ibx-row.is-group { --edge: color-mix(in srgb, var(--fg) 24%, var(--card)); }
 .ibx-row.is-group.is-open { border-bottom-color: transparent; }
+.ibx-row.is-group.is-gone { height: 0; overflow: hidden; opacity: 0; transition: height .34s cubic-bezier(.22, .8, .24, 1), opacity .2s; }
 .ibx-row.is-group .ibx-name { grid-column: 2; color: var(--fg); font-weight: 600; }
 .ibx-row.is-group .ibx-ai i { margin: 0 6px; font-style: normal; opacity: .6; }
 /* 矢印と、重なった印。押すと開閉する。乗せたときに変わるのは、行の背景だけ */
