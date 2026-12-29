@@ -67,6 +67,7 @@ export type ImmediateOp = Exclude<
   | "start_github_login"
   | "check_engines"
   | "check_app_update"
+  | "install_app_update"
   | import("../engines/types").ProviderAction
 >;
 interface Core {

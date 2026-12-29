@@ -236,6 +236,14 @@ export function createBackend(options: Options = {}) {
           .then((latest) => execute({ latest }))
           .catch(operationError);
       }
+      if (name === "install_app_update") {
+        const checked = check();
+        if ("cached" in checked) return { ok: true, value: checked.cached };
+        return (updates?.install() ?? Promise.resolve(false))
+          .catch(() => fail("busy", "Check for updates again."))
+          .then((found) => (found ? execute() : fail("not_found", "Check for updates first.")))
+          .catch(operationError);
+      }
       if (name === "create_folder" || name === "clone_repo" || name === "list_repos") {
         const result = transaction(db, () => {
           const checked = check();

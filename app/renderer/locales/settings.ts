@@ -129,6 +129,7 @@ export const SETTINGS: readonly StringRow[] = [
   ["v{v} is available", "v{v} があります", "v{v} 可用", "v{v} 可用", "v{v} 사용 가능", "v{v} disponible", "v{v} disponível", "v{v} disponible", "v{v} verfügbar"],
   ["Update now", "今すぐ更新", "立即更新", "立即更新", "지금 업데이트", "Actualizar ahora", "Atualizar agora", "Mettre à jour", "Jetzt aktualisieren"],
   ["Updating", "更新中", "正在更新", "正在更新", "업데이트 중", "Actualizando", "Atualizando", "Mise à jour", "Wird aktualisiert"],
+  ["Restart to update", "再起動して更新", "重启并更新", "重新啟動並更新", "재시작하여 업데이트", "Reiniciar y actualizar", "Reiniciar e atualizar", "Redémarrer et mettre à jour", "Neu starten und aktualisieren"],
   ["Checking", "確認中", "正在检查", "正在檢查", "확인 중", "Comprobando", "Verificando", "Vérification", "Wird geprüft"],
   ["Usage", "使用量", "用量", "用量", "사용량", "Uso", "Uso", "Utilisation", "Nutzung"],
   ["Every 5 hours", "5時間ごと", "每 5 小时", "每 5 小時", "5시간마다", "Cada 5 horas", "A cada 5 horas", "Toutes les 5 heures", "Alle 5 Stunden"],

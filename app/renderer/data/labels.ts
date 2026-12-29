@@ -279,6 +279,12 @@ export const LICENSES: { name: string; license: string; note: string; url: strin
     url: "https://github.com/modelcontextprotocol/typescript-sdk"
   },
   {
+    name: "electron-updater",
+    license: "MIT License",
+    note: "Downloads new versions of Octree.",
+    url: "https://www.npmjs.com/package/electron-updater"
+  },
+  {
     name: "imapflow",
     license: "MIT License",
     note: "Reads Gmail messages.",

@@ -1,11 +1,12 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { createBackend } from "../../app/main/ops/entry";
 import { createUpdates, type Feed } from "../../app/main/platform/updates";
 
 afterEach(() => vi.restoreAllMocks());
 const feed = (find: Feed["find"], fetch: Feed["fetch"] = () => Promise.resolve()) => ({
   find: vi.fn(find),
-  fetch: vi.fn(fetch)
+  fetch: vi.fn(fetch),
+  restart: vi.fn()
 });
 const settle = () => new Promise((done) => setTimeout(done));
 
@@ -35,6 +36,39 @@ it("落とすのに失敗しても、答えは返る。次に調べたときに�
   await settle();
   await updates.check();
   expect(f.fetch).toHaveBeenCalledTimes(2);
+});
+
+it("落とし終わるまで待ってから開き直す。見つけた版がないときと、落とせなかったときは、開き直さない", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  let ready = () => {},
+    broken: (error: Error) => void = () => {};
+  const f = feed(
+    () => Promise.resolve("0.2.0"),
+    () =>
+      new Promise<void>((resolve, reject) => {
+        ready = resolve;
+        broken = reject;
+      })
+  );
+  const b = createBackend({ updates: createUpdates(f) });
+  const call = (op: string) => Promise.resolve(b.call(op, {}));
+  expect(await call("install_app_update")).toMatchObject({ error: { code: "not_found" } });
+  await call("check_app_update");
+  let reply = call("install_app_update");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(f.restart).not.toHaveBeenCalled();
+  broken(Error("signature"));
+  expect(await reply).toMatchObject({ error: { code: "busy" } });
+  await call("check_app_update");
+  reply = call("install_app_update");
+  await vi.advanceTimersByTimeAsync(0);
+  ready();
+  expect(await reply).toEqual({ ok: true, value: {} });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(f.restart).toHaveBeenCalledTimes(1);
+  b.close();
 });
 
 it("答えが来なければ、待つのをやめる", async () => {

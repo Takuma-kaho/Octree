@@ -1,4 +1,4 @@
-import { app } from "electron";
+import { app, autoUpdater as squirrel } from "electron";
 import updater from "electron-updater";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -17,6 +17,20 @@ export function updateFeed(): Feed | null {
       const found = await autoUpdater.checkForUpdates();
       return found?.isUpdateAvailable ? found.updateInfo.version : null;
     },
-    fetch: () => autoUpdater.downloadUpdate()
+    // 落としたものを macOS の仕組みに渡し、署名を確かめ終わるまで
+    fetch: () =>
+      new Promise<void>((resolve, reject) => {
+        const done = () => finish(resolve),
+          bad = (error: Error) => finish(() => reject(error));
+        function finish(then: () => void) {
+          squirrel.off("update-downloaded", done);
+          squirrel.off("error", bad);
+          then();
+        }
+        squirrel.on("update-downloaded", done);
+        squirrel.on("error", bad);
+        autoUpdater.downloadUpdate().catch(bad);
+      }),
+    restart: () => autoUpdater.quitAndInstall()
   };
 }
