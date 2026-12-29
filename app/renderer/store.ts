@@ -132,6 +132,9 @@ export function createStore(port: Port): Store {
       case "item.changed":
         touch(event.item.id);
         return setItem(event.item);
+      case "items.removed":
+        data.items = data.items.filter((item) => !event.ids.includes(item.id));
+        return emit({ type: "items" });
       case "item.detail_changed":
         news.set(event.item_id, (news.get(event.item_id) ?? 0) + 1);
         // 開いているものだけ取り直す。ほかは、開くときに取りに行く

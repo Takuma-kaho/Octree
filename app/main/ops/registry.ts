@@ -25,6 +25,7 @@ import { createRuntime, type LiveOptions } from "../engines/runtime";
 import { deliver } from "../demo/driver";
 import { createHub } from "../connectors/hub";
 import { createServers } from "../mcp-servers";
+import { createTidy } from "./tidy";
 import { createSorter } from "../engines/sorter";
 import type { Updates } from "../platform/updates";
 
@@ -174,6 +175,7 @@ export function register(
     }
   }
   let checkAt = 0;
+  const tidy = createTidy(core.db, clock, options.emit);
   const tick = () => {
     core.tick();
     const now = clock();
@@ -181,6 +183,7 @@ export function register(
       startArrivals(now);
       live.tick();
       hub?.tick();
+      tidy();
     } else deliver(core.db, now, options.emit);
     if (!live)
       for (const row of all(

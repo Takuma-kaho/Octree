@@ -1,4 +1,6 @@
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { NEWS } from "../../app/renderer/data/labels";
 import { createBackend } from "../../app/main/ops/entry";
 import { createUpdates, type Feed } from "../../app/main/platform/updates";
 
@@ -113,4 +115,9 @@ it("開いたときと1日に1回調べる。つながらなければ、1時間�
   expect(await after(HOUR / 2)).toBe(3);
   expect(await after(HOUR)).toBe(3);
   b.close();
+});
+
+it("「新しくなったこと」の版は、アプリの版と同じ", () => {
+  const { version } = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
+  expect(NEWS.version).toBe(version);
 });

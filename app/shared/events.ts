@@ -25,6 +25,8 @@ export type OctreeEvent =
   | { type: "notification.open"; item_id: string | null }
   // 案件が増えた・変わった。取り消して戻したときは知らせない
   | { type: "item.changed"; item: ItemSummary; restored?: boolean }
+  // 残す期間を過ぎて、片付けた
+  | { type: "items.removed"; ids: string[] }
   // 中身（提案、下書き、成果物など）が変わった。開いていたら get_item で取り直す
   | { type: "item.detail_changed"; item_id: string }
   // スレッドに1通増えた、または書きかけの1通が伸びた（同じ id なら入れ替える）

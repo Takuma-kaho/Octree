@@ -26,7 +26,7 @@ import { getSettings } from "../db/settings";
 import { publish } from "../events";
 import { changed, Failure, required, type Context } from "../ops/context";
 import { resume as resumeRun, stopSends } from "../ops/threads";
-import { available } from "../ops/providers";
+import { available, fallback } from "../ops/providers";
 import type { EngineEvent, EngineHost, Gateway, Workspaces } from "./types";
 import { Stream } from "./runtime-stream";
 import { finish, pause, permission, withdraw, type PermissionEvent } from "./runtime-decisions";
@@ -303,6 +303,9 @@ export function createRuntime(
         await host.answer(key, token, p.answer);
         if (valid() && turns.get(key) === current) write((ctx) => nextPermission(ctx, current));
       } else {
+        // 使い切っていたら、新しく始める作業だけは、設定の代わりのモデルで始める
+        const spare = fallback(db, key, choice, clock());
+        if (spare) Object.assign(choice, spare);
         const provider = available(db, choice.engine, true, clock(), choice.model);
         // 初回の調査中やサインアウト中は、まだ選べるモデルがなかったことがある。
         if (!choice.model) choice.model = provider.models.find((m) => !m.hidden)?.name ?? "";

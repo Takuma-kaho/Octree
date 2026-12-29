@@ -69,6 +69,8 @@ test("つなぎ終わる前にほかのことを始めたら、画面も書い�
   await page.locator('.st-toc [data-st-page="apps"]').click();
   await page.locator('[data-st-dlg="addApp"]').click();
   await page.locator('[data-st-connect="notion"]').click();
+  await page.locator('[data-st-key="0"]').fill("ntn_test");
+  await page.locator("[data-st-keyok]").click();
   await page.keyboard.press("Escape");
   await closeSettings(page);
   await expect(page.locator(".toast-layer .itm-toast")).toBeVisible();

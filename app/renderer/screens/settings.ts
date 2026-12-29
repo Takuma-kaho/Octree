@@ -228,7 +228,7 @@ export const INDEX: [page: SettingsPage, name: string, keywords: string, pick?: 
   [
     "providers",
     "Providers",
-    "claude code codex opencode antigravity gemini grok cursor engine version sign in エンジン"
+    "claude code codex opencode antigravity gemini grok engine version sign in エンジン"
   ],
   ["providers", "Usage", "limit plan 使用量"],
   ["providers", "Permissions", "ask before allow access install delete command 権限 許可 確認"],

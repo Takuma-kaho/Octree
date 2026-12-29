@@ -2,6 +2,7 @@ import type { Engine } from "@shared/codes";
 import { ENGINE_NAMES, ranOut } from "@shared/engines";
 import type { EngineInfo } from "@shared/model/world";
 import { afterTransaction, id, insert, one, run, update, type Db } from "../db";
+import { getSettings } from "../db/settings";
 import { clientApps, engines } from "../db/world";
 import { fail, required, type Context } from "./context";
 import { services, type Operations } from "./services";
@@ -14,6 +15,25 @@ export function available(db: Db, engine: Engine, checkUsage = true, now = Date.
   if (checkUsage && ranOut(provider, model ?? null, now))
     fail("usage_exhausted", "Choose another engine or wait for usage to reset.");
   return provider;
+}
+// 選んだモデルを使い切っているとき、設定の代わりのモデル（Fallback model）。続きの頼みは、ほかへ移さない
+export function fallback(db: Db, run_id: string, choice: { engine: Engine; model: string }, now: number) {
+  const setting = getSettings(db).fallback_model;
+  const engine = setting === "claude" ? "claude_code" : setting;
+  if (engine === "none" || engine === choice.engine) return null;
+  const list = engines(db);
+  const current = list.find((e) => e.engine === choice.engine);
+  const spare = list.find((e) => e.engine === engine);
+  if (!current || !ranOut(current, choice.model || null, now)) return null;
+  if (!spare?.enabled || !["available", "update_available"].includes(spare.state)) return null;
+  const model = spare.models.find((m) => !m.hidden && !ranOut(spare, m.name, now))?.name;
+  const started = one(
+    db,
+    `SELECT 1 FROM runs r WHERE r.id=? AND (r.session_id IS NOT NULL
+      OR EXISTS(SELECT 1 FROM messages m WHERE m.item_id=r.item_id AND m.author_kind='agent'))`,
+    run_id
+  );
+  return model && !started ? { engine, model, speed: "standard" as const } : null;
 }
 function engineInfo(ctx: Context, key: string) {
   return required(engines(ctx.db).find((e) => e.id === key));

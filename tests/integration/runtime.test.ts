@@ -670,6 +670,43 @@ it("開始前に使い切った場合も、指定時刻に最初の依頼を送�
   expect(b.prompts).toEqual([[{ type: "text", text: input.text }]]);
 });
 
+it("使い切っていたら、新しい作業だけを設定の代わりのモデルで始める。続きの頼みは移さない", async () => {
+  const full = JSON.stringify([{ window: "5h", percent: 100, resets_at: 1800000200000, resets: "" }]);
+  const b = fixture();
+  changeSettings(b.db, { fallback_model: "claude" }, 0);
+  // まだ使えるうちは、選んだとおり
+  const old = b.start();
+  await b.tick();
+  expect(b.opens.at(-1)).toMatchObject({ engine: "codex" });
+  old.emit({ type: "text", message_id: "1", text: "Done." });
+  old.emit(done);
+  run(b.db, "UPDATE agents SET usage=? WHERE engine='codex'", full);
+  const t = b.start();
+  await b.tick();
+  expect(b.opens.at(-1)).toMatchObject({ engine: "claude_code", run_id: t.id, speed: "standard" });
+  expect(b.opens.at(-1)?.model).not.toBe(choice.model);
+  expect(t.detail().item).toMatchObject({ source: "claude_code", state: "in_progress" });
+  // 始まっているものは、ほかのエンジンに移さずに本人に聞く
+  const opened = b.opens.length;
+  const again = b.invoke("reply", {
+    ...old.key,
+    body: "続けて",
+    attachments: [],
+    comments: [],
+    choice
+  });
+  await b.tick(5000);
+  expect(again).toBeDefined();
+  expect(b.opens).toHaveLength(opened);
+  expect(old.detail().item).toMatchObject({ source: "codex", state: "needs_decision" });
+  // 代わりも使えなければ、選んだほうの戻る時刻を待つ
+  run(b.db, "UPDATE agents SET usage=? WHERE engine='claude_code'", full);
+  const last = b.start();
+  await b.tick();
+  expect(last.detail().item).toMatchObject({ source: "codex", state: "needs_decision" });
+  expect(last.detail().proposal?.options[0]?.recovery).toEqual({ kind: "schedule", at: 1800000200000 });
+});
+
 it("専用の場所は案件の容量に含め、全消去で一緒に消す", () => {
   const b = fixture(),
     t = b.start({ project_id: "none" });
