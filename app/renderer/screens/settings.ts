@@ -1709,14 +1709,18 @@ export function initSettings({
   }
   function about(): string {
     const logo = appMark(30);
+    // 裏で落とし終えていたら、押さなくても出す
+    const ready = store.updateReady;
     const upd =
       updateState === "busy"
         ? think("Checking")
         : updateState === "restart"
           ? think("Updating")
-          : updateState === "done"
-            ? `<span class="st-state">${version === latest ? "Up to date" : `v${esc(latest)} is available`}</span>${version === latest ? "" : '<button type="button" class="st-btn is-sm" data-st-restart>Restart to update</button>'}`
-            : '<button type="button" class="st-btn is-sm" data-st-checkupd>Check for updates</button>';
+          : ready !== null
+            ? `<span class="st-state">v${esc(ready)} is available</span><button type="button" class="st-btn is-sm" data-st-restart>Restart to update</button>`
+            : updateState === "done"
+              ? `<span class="st-state">${version === latest ? "Up to date" : `v${esc(latest)} is available`}</span>${version === latest ? "" : '<button type="button" class="st-btn is-sm" data-st-restart>Restart to update</button>'}`
+              : '<button type="button" class="st-btn is-sm" data-st-checkupd>Check for updates</button>';
     return sec(
       "",
       row({ id: "version", lead: logo, t: APP_NAME, d: `Version ${esc(version)}`, c: upd }) +
@@ -1890,7 +1894,7 @@ export function initSettings({
       return `<div class="st-res">${L.length ? L.map(([p, t, , pick]) => `<button type="button" class="st-nv" data-st-page="${p}"${pick ? ` data-st-with="${pick}"` : ""}>${hit(tr(t), qq)}<small>${NAME[p]}</small></button>`).join("") : '<div class="none">No settings found</div>'}</div>`;
     }
     const warn = store.data.connectors.some((c) => c.state === "expired");
-    return `<nav class="st-toc" data-seg="st-toc" data-axis="y" aria-label="Settings sections">${TOC.map(([h, items], gi) => `${h ? `<div class="st-toc-h">${h}</div>` : gi ? '<div class="st-toc-gap"></div>' : ""}${items.map(([id, n, i]) => `<button type="button" class="st-nv${page === id ? " is-on" : ""}" data-st-page="${id}" aria-label="${n}"${page === id ? ' aria-current="page"' : ""}>${i}${n}${id === "apps" && warn ? '<span class="dot" role="img" aria-label="Needs attention"></span>' : ""}</button>`).join("")}`).join("")}</nav>`;
+    return `<nav class="st-toc" data-seg="st-toc" data-axis="y" aria-label="Settings sections">${TOC.map(([h, items], gi) => `${h ? `<div class="st-toc-h">${h}</div>` : gi ? '<div class="st-toc-gap"></div>' : ""}${items.map(([id, n, i]) => `<button type="button" class="st-nv${page === id ? " is-on" : ""}" data-st-page="${id}" aria-label="${n}"${page === id ? ' aria-current="page"' : ""}>${i}${n}${id === "apps" && warn ? '<span class="dot" role="img" aria-label="Needs attention"></span>' : id === "about" && store.updateReady !== null ? '<span class="dot" role="img" aria-label="Update ready"></span>' : ""}</button>`).join("")}`).join("")}</nav>`;
   }
   // 外枠（ぼかし・小窓・目次の検索）は開いたときに1回だけ作る。あとは中身だけ入れ替える
   // （毎回まるごと作り直すと、小窓が出てくる動きとぼかしがやり直しになってチカチカする）

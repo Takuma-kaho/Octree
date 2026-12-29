@@ -13,7 +13,8 @@ export interface Updates {
   install(): Promise<boolean>;
 }
 
-export function createUpdates(feed: Feed, wait = 20_000): Updates {
+// ready：開き直せば新しい版になる、となったとき。用意できなかったら null
+export function createUpdates(feed: Feed, wait = 20_000, ready?: (version: string | null) => void): Updates {
   // 落としている、または落とし終えた版。同じものを毎日落とし直さない
   let held: { version: string; ready: Promise<unknown>; loading: boolean } | null = null;
   function hold(version: string) {
@@ -22,10 +23,12 @@ export function createUpdates(feed: Feed, wait = 20_000): Updates {
     mine.ready.then(
       () => {
         mine.loading = false;
+        ready?.(version);
       },
       () => {
         // 次に調べたときに、もう一度落とす
         if (held === mine) held = null;
+        ready?.(null);
         console.error("新しい版を用意できませんでした");
       }
     );

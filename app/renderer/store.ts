@@ -25,6 +25,8 @@ export interface Port {
 }
 export interface Store {
   readonly notificationBlocked: boolean;
+  // 開き直せば入れ替わる、アプリの新しい版
+  readonly updateReady: string | null;
   readonly data: Overview;
   start(): Promise<void>;
   on(listener: (change: Change) => void): () => void;
@@ -77,6 +79,7 @@ type Answer = Partial<
 
 export function createStore(port: Port): Store {
   let notificationBlocked = false;
+  let updateReady: string | null = null;
   let data: Overview | null = null;
   // 全部を受け取る前に届いたできごと
   const early: OctreeEvent[] = [];
@@ -170,6 +173,9 @@ export function createStore(port: Port): Store {
       case "notification.blocked":
         notificationBlocked = event.blocked;
         return emit({ type: "world" });
+      case "update.ready":
+        updateReady = event.version;
+        return emit({ type: "world" });
       case "settings.changed":
         touch("settings");
         return setSettings(event.settings);
@@ -259,6 +265,9 @@ export function createStore(port: Port): Store {
   }
 
   const store: Store = {
+    get updateReady() {
+      return updateReady;
+    },
     get notificationBlocked() {
       return notificationBlocked;
     },

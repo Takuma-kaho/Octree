@@ -76,12 +76,15 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
     const devUrl = app.isPackaged ? undefined : process.env["ELECTRON_RENDERER_URL"];
     let platform: ReturnType<typeof notifications> | undefined;
     let blocked = false;
+    let update: string | null = null;
     // 自分の画面だけに流す
     const emit = (event: OctreeEvent): void => {
       if (win && !win.isDestroyed() && isOwnOrigin(win.webContents.getURL(), devUrl))
         win.webContents.send(IPC_EVENT, event);
       platform?.emit(event);
-      if (event.type === "window.changed" && blocked) emit({ type: "notification.blocked", blocked });
+      if (event.type !== "window.changed") return;
+      if (blocked) emit({ type: "notification.blocked", blocked });
+      if (update !== null) emit({ type: "update.ready", version: update });
     };
     let backend: ReturnType<typeof createBackend>;
     function open(id: string | null) {
@@ -114,7 +117,12 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
         path: dataPath("app.db"),
         clock: startClock(process.env["OCTREE_START_TIME"], app.isPackaged),
         version: app.getVersion(),
-        updates: feed && createUpdates(feed),
+        updates:
+          feed &&
+          createUpdates(feed, undefined, (version) => {
+            update = version;
+            emit({ type: "update.ready", version });
+          }),
         dialogs: {
           focus: front,
           openNotificationSettings,
