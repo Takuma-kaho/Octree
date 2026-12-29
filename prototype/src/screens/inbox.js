@@ -113,7 +113,6 @@ export function initInbox({ root, viewBtn, layer, onChange, onTitleChange, onOpe
 
   function renderList(anim = true) {
     const V = visible();
-    listEl.classList.toggle("is-done", tab === "done");
     listEl.classList.toggle("is-two", prefs.rows === "two"); // 設定の Inbox rows：題の下に AI の一言
     if (!V.length) {
       listEl.innerHTML = `<li class="ibx-empty">${tab === "decide" ? "Nothing to decide" : "Nothing here"}</li>`;

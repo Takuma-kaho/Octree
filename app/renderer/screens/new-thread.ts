@@ -704,9 +704,7 @@ ${esc(e.out)}</pre></details>`;
       else if (e.k === "from") marks.add(itemSource(d.item).mark);
       else if (e.k === "head") marks.add(sourceMark(e.engine));
     }
-    return past.button(before.filter((e) => isMine(e) || e.k === "from" || e.k === "head").length, [
-      ...marks
-    ]);
+    return past.button([...marks]);
   }
   function logHtml(d: ItemDetail, st: ThreadStatus): string {
     const items = itemsOf(d, st);

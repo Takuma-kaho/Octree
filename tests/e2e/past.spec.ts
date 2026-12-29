@@ -109,8 +109,8 @@ test("過去はボタン1つで全部開き、目次から探せる。読んで�
   await expect(page.locator("#item .is-clamp")).toHaveCount(0);
   await expect(page.locator("#item .pst-side h6")).toHaveText(["判断待ち", "進行中", "完了"]);
   await expect(page.locator("#item .pst-head")).toContainText("6件中 3件 完了");
-  // 最新の答えのもとになった入力は、前のやり取りに数えない
-  await expect(page.locator("#item .pst-btn")).toContainText("前のやり取り 12件");
+  // 件数は出さない
+  await expect(page.locator("#item .pst-btn")).toHaveText("前のやり取り");
   await shot(page, "item");
 
   await page.locator("#item [data-pst-open]").click();
@@ -202,6 +202,24 @@ test("似た案件を束ねて、まとめて決めて、取り消せる", async
   await page.reload();
   await expect(kids.first()).toBeInViewport();
 
+  // 片づく行は右へ抜けて消え、残る行は1コマも消えない（取り消したときも）
+  await expect(page.locator(".ibx-list.is-entering")).toHaveCount(0);
+  const watch = await page.evaluateHandle(() => {
+    const seen = { out: 1, moved: 0, rest: 1, empty: 0 };
+    const look = (): void => {
+      const rows = [...document.querySelectorAll<HTMLElement>(".ibx-list > .ibx-row:not(.is-group)")];
+      if (!rows.length) seen.empty++;
+      for (const el of rows) seen.rest = Math.min(seen.rest, Number(getComputedStyle(el).opacity));
+      for (const el of document.querySelectorAll(".is-kid.is-out")) {
+        const css = getComputedStyle(el);
+        seen.out = Math.min(seen.out, Number(css.opacity));
+        seen.moved = Math.max(seen.moved, new DOMMatrix(css.transform).e);
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+    return seen;
+  });
   await page.locator('[data-key="k-merge"] [data-group="go"]').click();
   await expect(merge).toHaveCount(0);
   await expect.poll(() => waiting(page)).toBe(all - 3);
@@ -209,6 +227,10 @@ test("似た案件を束ねて、まとめて決めて、取り消せる", async
   await page.keyboard.press("z");
   await expect.poll(() => waiting(page)).toBe(all);
   await expect(merge.locator("em")).toHaveText("3");
+  const seen = await watch.jsonValue();
+  expect(seen).toMatchObject({ rest: 1, empty: 0 });
+  expect(seen.out).toBeLessThan(0.2);
+  expect(seen.moved).toBeGreaterThan(20);
 
   // 下書きは、中身を並べた画面で1通ずつ
   await page.locator('.is-group[data-kind="draft"] .ibx-line').click();

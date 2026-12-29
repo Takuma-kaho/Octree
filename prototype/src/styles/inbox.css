@@ -206,8 +206,6 @@
 .ibx-row.is-low .ibx-title { color: var(--muted); }
 .ibx-row.is-low .ibx-mark { opacity: .65; }
 
-.ibx-list.is-done .ibx-row { opacity: .6; }
-
 .ibx-end { display: flex; align-items: center; gap: 14px; }
 .ibx-time {
   min-width: 46px;

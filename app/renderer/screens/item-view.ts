@@ -354,15 +354,15 @@ export function past(d: ItemDetail): Exchange[] {
   if (end) end.engine ??= now?.engine ?? undefined;
   return list;
 }
-// 前のやり取りの数と、話している人とエンジンの印（自分・最近のエンジンの順）
-// 最新の答えのもとになった入力は、いまの1往復のものなので、数えない。それしかなければ 0
-export function pastSummary(d: ItemDetail): { count: number; marks: string[] } {
+// 前のやり取りで話している人とエンジンの印（自分・最近のエンジンの順）
+// 最新の答えのもとになった入力は、いまの1往復のものなので、含めない。それしかなければ空
+export function pastMarks(d: ItemDetail): string[] {
   const steps = stepsOf(d),
     list = steps.slice(0, steps.findLastIndex((s) => !isMine(s)) + 1),
     marks = new Set<string>();
   if (list.some(isMine)) marks.add('<span class="itm-hme"></span>');
   for (const s of list) if ("m" in s && !isMine(s)) marks.add(markOf(s.m, d.item));
-  return { count: list.length, marks: [...marks].slice(0, 4) };
+  return [...marks].slice(0, 4);
 }
 const markOf = (m: Message, x: ItemSummary): string =>
   !x.app && m.author_kind === "person"

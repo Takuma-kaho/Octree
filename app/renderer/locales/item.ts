@@ -120,7 +120,6 @@ export const ITEM: readonly StringRow[] = [
   ["Item width", "案件の幅", "事项宽度", "事項寬度", "항목 너비", "Ancho del elemento", "Largura do item", "Largeur de l’élément", "Breite des Eintrags"],
   ["Artifact", "成果物", "成果", "成果", "결과물", "Resultado", "Resultado", "Résultat", "Ergebnis"],
   ["Ask width", "相談の幅", "咨询宽度", "諮詢寬度", "질문 너비", "Ancho de Preguntar", "Largura de Perguntar", "Largeur de Demander", "Breite von Fragen"],
-  ["1 earlier message", "前のメッセージ 1 件", "之前的 1 条消息", "先前的 1 則訊息", "이전 메시지 1개", "1 mensaje anterior", "1 mensagem anterior", "1 message précédent", "1 frühere Nachricht"],
   ["You", "あなた", "你", "你", "나", "Tú", "Você", "Vous", "Du"],
   ["work log", "作業の記録", "工作记录", "工作紀錄", "작업 기록", "registro de trabajo", "registro de trabalho", "journal de travail", "Arbeitsprotokoll"],
   ["Open Ask", "相談を開く", "打开咨询", "開啟諮詢", "질문 열기", "Abrir Preguntar", "Abrir Perguntar", "Ouvrir Demander", "Fragen öffnen"],
@@ -300,8 +299,7 @@ export const ITEM: readonly StringRow[] = [
   ["Sending in", "送信まで", "发送倒计时", "傳送倒數", "보내기까지", "Se envía en", "Envia em", "Envoi dans", "Senden in"],
 
   // 前のやり取り・目次・残りの作業
-  ["1 earlier message", "前のやり取り 1件", "之前的 1 条消息", "先前的 1 則訊息", "이전 메시지 1개", "1 mensaje anterior", "1 mensagem anterior", "1 message précédent", "1 frühere Nachricht"],
-  ["{n} earlier messages", "前のやり取り {n}件", "之前的 {n} 条消息", "先前的 {n} 則訊息", "이전 메시지 {n}개", "{n} mensajes anteriores", "{n} mensagens anteriores", "{n} messages précédents", "{n} frühere Nachrichten"],
+  ["Earlier messages", "前のやり取り", "之前的消息", "先前的訊息", "이전 메시지", "Mensajes anteriores", "Mensagens anteriores", "Messages précédents", "Frühere Nachrichten"],
   ["Hide earlier messages", "前のやり取りを閉じる", "收起之前的消息", "收起先前的訊息", "이전 메시지 숨기기", "Ocultar mensajes anteriores", "Ocultar mensagens anteriores", "Masquer les messages précédents", "Frühere Nachrichten ausblenden"],
   ["Today", "今日", "今天", "今天", "오늘", "Hoy", "Hoje", "Aujourd’hui", "Heute"],
   ["Yesterday", "昨日", "昨天", "昨天", "어제", "Ayer", "Ontem", "Hier", "Gestern"],

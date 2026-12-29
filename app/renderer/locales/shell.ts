@@ -156,7 +156,6 @@ export const SHELL: readonly StringRow[] = [
   ["Git URL", "Git URL", "Git URL", "Git URL", "Git URL", "URL de Git", "URL do Git", "URL Git", "Git-URL"],
   ["Paste a URL to copy it here", "URLを貼って取り込む", "粘贴 URL 并拷贝到本机", "貼上 URL 並拷貝到這台 Mac", "URL을 붙여넣어 가져오기", "Pega una URL para copiarlo aquí", "Cole uma URL para copiar para cá", "Coller une URL pour le copier ici", "URL einfügen und hierher kopieren"],
   ["Copy to this Mac", "取り込む", "拷贝到本机", "拷貝到這台 Mac", "가져오기", "Copiar a este Mac", "Copiar para este Mac", "Copier sur ce Mac", "Auf diesen Mac kopieren"],
-  ["Enter a name", "名前を入れてください", "请输入名称", "請輸入名稱", "이름을 입력하세요", "Escribe un nombre", "Digite um nome", "Saisissez un nom", "Gib einen Namen ein"],
   ["Search repositories", "リポジトリを検索", "搜索仓库", "搜尋儲存庫", "저장소 검색", "Buscar repositorios", "Pesquisar repositórios", "Rechercher un dépôt", "Repositorys durchsuchen"],
   ["No repositories found", "リポジトリは見つかりません", "没有找到仓库", "找不到儲存庫", "저장소를 찾을 수 없습니다", "No se encontraron repositorios", "Nenhum repositório encontrado", "Aucun dépôt trouvé", "Keine Repositorys gefunden"],
   ["Public", "公開", "公开", "公開", "공개", "Público", "Público", "Public", "Öffentlich"],

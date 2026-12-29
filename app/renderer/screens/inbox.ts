@@ -354,12 +354,18 @@ export function initInbox({
     const cls = x.work_state === "queued" ? " is-queued" : x.work_state === "stopped" ? " is-stopped" : "";
     return `<span class="ibx-work${cls}">${x.resume_at ? "Continues " + esc(resumeTime(x.resume_at)) : WORK_NAME[x.work_state]}</span>`;
   }
+  // 出るときの動きは1回だけ。印を残すと、次に描き直したときに全部の行が消えて出直す
+  let entering: ReturnType<typeof setTimeout> | undefined;
+  function entered(): void {
+    clearTimeout(entering);
+    listEl.classList.remove("is-entering");
+  }
   function renderList(anim = true, draw: Draw = paint): void {
     if (busy) return;
+    if (draw === paint) entered();
     const V = visible(),
       B = blocks(V),
       R = lines(B);
-    listEl.classList.toggle("is-done", tab === "done" && !hiddenOn);
     listEl.classList.toggle("is-hidden", hiddenOn);
     listEl.classList.toggle("is-two", prefs().inbox_rows === "two_lines"); // 設定の Inbox rows：題の下に AI の一言
     if (!V.length) {
@@ -425,9 +431,9 @@ export function initInbox({
       }).join("")
     );
     if (!anim) return;
-    listEl.classList.remove("is-entering");
     void listEl.offsetWidth;
     listEl.classList.add("is-entering");
+    entering = setTimeout(entered, 300 + R.length * 14 + 50);
   }
   function select(i: number, R = lines()): void {
     sel = i;
@@ -444,7 +450,7 @@ export function initInbox({
     if (page) return { title: "Inbox", group: KINDS[page].name };
     return project ? { title: "Inbox", project: store.project(project) } : { title: "Inbox" };
   }
-  function render(): void {
+  function render(anim = true): void {
     if (priFor) {
       priFor = null;
       priEl.innerHTML = "";
@@ -452,7 +458,7 @@ export function initInbox({
     renderTabs();
     renderChips();
     renderNotices();
-    renderList();
+    renderList(anim);
     renderPage();
     renderView();
     onTitleChange(currentTitle());
@@ -756,6 +762,7 @@ export function initInbox({
     const draft_body = shown ?? edits.get(item_id) ?? null;
     return press(`decide:${item_id}`).send("decide", () => ({ item_id, option_id, draft_body }));
   }
+  const FOLD = 340; // まとめをたたむ時間（inbox.css の .ibx-kids と同じ）
   const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
   // putBack：取り消したとき、全員に伝えた文を欄に戻す。返すのは、全部うまくいったか
   async function settleAll(
@@ -771,7 +778,9 @@ export function initInbox({
     // 中身がまだ出ていない下書きは、読まないまま送らない
     if (page && kind === "draft" && how === "go" && [...shown.values()].some((d) => !d)) return false;
     ask.open(null);
+    entered();
     busy = true;
+    const inList = !page;
     const undo: { id: string; until: number }[] = [];
     let wrong: { x: ItemSummary; error: unknown } | null = null,
       changed = 0;
@@ -792,12 +801,15 @@ export function initInbox({
       renderTabs(repaint);
     }
     kids?.classList.remove("is-open");
-    if (list.length > 1 && opened.has(kind)) await pause(260);
+    // 全部片づいたら、見出しの行もいっしょにたたむ
+    if (undo.length === list.length) listEl.querySelector(`[data-key="g-${kind}"]`)?.classList.add("is-gone");
+    if (inList) await pause(FOLD);
     busy = false;
     root.querySelectorAll(".is-out").forEach((el) => el.classList.remove("is-out"));
     kids?.classList.remove("is-leaving");
     freeFilter();
-    render();
+    // 残った行は動かさない。中身を並べた画面から戻るときだけ、一覧が出る動きを付ける
+    render(!inList);
     const many = list.length > 1,
       title = many ? KINDS[kind].count(undo.length) : (list[0]?.title ?? "");
     const status =
@@ -822,7 +834,7 @@ export function initInbox({
         if (!ok) return;
         said.close();
         putBack?.();
-        render();
+        render(false);
       }, undoFailed(title));
     };
     const said = notify(

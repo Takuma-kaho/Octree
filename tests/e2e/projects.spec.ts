@@ -85,7 +85,7 @@ test("新しく作る。名前が空なら押せず、できる場所が見え�
   await from(page, "new");
   const go = page.locator("[data-pe-go]");
   await expect(go).toBeDisabled();
-  await expect(dialog(page)).toContainText("名前を入れてください");
+  await expect(dialog(page)).not.toContainText("名前を入れてください");
   await field(page, "name").fill("Photo Tools");
   await expect(page.locator(".pe-path")).toHaveText("~/Octree/Projects/Photo Tools");
   await page.keyboard.press("Enter");
