@@ -213,6 +213,16 @@ h1 {
   opacity: 1;
   transform: translateY(-2px);
 }
+/* 重ねると、本来の色の絵に入れ替わる。もともと黒か白だけのものには、色の絵を置いていない */
+.use .color {
+  position: absolute;
+  inset: 0;
+  filter: none;
+  opacity: 0;
+}
+.use li:hover:has(.color) img:not(.color) {
+  opacity: 0;
+}
 .use li::after {
   content: attr(data-name);
   position: absolute;
