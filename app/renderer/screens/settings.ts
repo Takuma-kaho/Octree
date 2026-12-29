@@ -470,7 +470,7 @@ export function initSettings({
   const asked = new Set<string>(); // つなごうとしていると、もう伝えたもの
   let autoVoice: Dictation | null = null;
   let newAuto: AutoDraft | null = null; // 作っている・直している自動の作業（書きかけ）。ここで作ったものは今すぐは動かない
-  let updateState: "idle" | "busy" | "done" = "idle";
+  let updateState: "idle" | "busy" | "done" | "restart" = "idle";
   let ruleForm: RuleForm | null = null; // 決まりを書く・直す小窓
   let autoKeep: AutoDraft | null = null; // 途中で閉じた、書きかけの自動の作業
   let lastFocus: HTMLElement | null = null;
@@ -1709,9 +1709,11 @@ export function initSettings({
     const upd =
       updateState === "busy"
         ? think("Checking")
-        : updateState === "done"
-          ? `<span class="st-state">${version === latest ? "Up to date" : `v${esc(latest)} is available`}</span>`
-          : '<button type="button" class="st-btn is-sm" data-st-checkupd>Check for updates</button>';
+        : updateState === "restart"
+          ? think("Updating")
+          : updateState === "done"
+            ? `<span class="st-state">${version === latest ? "Up to date" : `v${esc(latest)} is available`}</span>${version === latest ? "" : '<button type="button" class="st-btn is-sm" data-st-restart>Restart to update</button>'}`
+            : '<button type="button" class="st-btn is-sm" data-st-checkupd>Check for updates</button>';
     return sec(
       "",
       row({ id: "version", lead: logo, t: APP_NAME, d: `Version ${esc(version)}`, c: upd }) +
@@ -3218,6 +3220,21 @@ export function initSettings({
         "delete",
         () => store.call("delete_all", {})
       );
+    if (at("[data-st-restart]")) {
+      updateState = "restart";
+      return later(
+        "restart",
+        APP_NAME,
+        () => store.call("install_app_update", {}),
+        // うまくいけば、このままアプリが閉じて開き直す
+        undefined,
+        0,
+        (error) => {
+          updateState = "idle";
+          sorry(APP_NAME, error);
+        }
+      );
+    }
     if (at("[data-st-checkupd]")) {
       updateState = "busy";
       return later(
@@ -3387,6 +3404,8 @@ export function initSettings({
   const open: SettingsScreen["open"] = ({ page: p = page, pick, add } = {}) => {
     if (closing) return;
     visit++;
+    // 前に「最新」と出たままにしない。もう一度調べられるようにする
+    if (updateState === "done" && version === latest) updateState = "idle";
     resetLogin();
     dlg = null;
     if (!isOpen()) lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;

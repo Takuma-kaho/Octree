@@ -89,6 +89,15 @@ export const worldOps = {
     effect: "read",
     errors: ["timeout"]
   }),
+  install_app_update: defineOp({
+    about: "Restart this app into the new version that check_app_update found.",
+    input: Empty,
+    // 落とし終わるまで待ってから答える。答えたあとに、アプリが終わって開き直す
+    output: Empty,
+    callers: HUMAN,
+    effect: "root",
+    errors: ["not_found", "busy"]
+  }),
 
   // ---------- つながる先 ----------
   connect: defineOp({

@@ -2,15 +2,19 @@ import { seed } from "../demo/seed";
 import { exportData } from "../files/export";
 import { services, type Operations } from "./services";
 
-export const dataOps: Operations<"check_app_update" | "export_data" | "get_storage" | "delete_all"> = {
+export const dataOps: Operations<
+  "check_app_update" | "install_app_update" | "export_data" | "get_storage" | "delete_all"
+> = {
   get_storage({ db }) {
     return services(db).storage.sizes();
   },
-  // 新しい版を探しに行くのは段階6から。それまでは、いまの版が最新
-  check_app_update({ db }) {
+  // 探しに行くのは入口（entry.ts）。見つからなければ、いまの版が最新
+  check_app_update({ db, latest }) {
     const { version } = services(db);
-    return { version, latest: version };
+    return { version, latest: latest ?? version };
   },
+  // 待って開き直すのは入口（entry.ts）
+  install_app_update: () => ({}),
   export_data({ db, now, selectedPath: path }) {
     const { storage, version } = services(db);
     if (path) exportData(db, storage.root, path, now, version);

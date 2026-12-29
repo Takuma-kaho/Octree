@@ -26,6 +26,7 @@ import { deliver } from "../demo/driver";
 import { createHub } from "../connectors/hub";
 import { createServers } from "../mcp-servers";
 import { createSorter } from "../engines/sorter";
+import type { Updates } from "../platform/updates";
 
 export const handlers: Readonly<Record<string, Operations<OpName>[OpName]>> = {
   ...aiHandlers,
@@ -45,6 +46,7 @@ export interface RuntimeOptions {
   live?: LiveOptions;
   random?: () => number;
   version?: string;
+  updates?: Updates | null;
   mode?: "live" | "demo";
   projectsDir?: string;
   threadsDir?: string;
@@ -64,6 +66,8 @@ export type ImmediateOp = Exclude<
   | "check_connector"
   | "start_github_login"
   | "check_engines"
+  | "check_app_update"
+  | "install_app_update"
   | import("../engines/types").ProviderAction
 >;
 interface Core {
@@ -122,6 +126,7 @@ export function register(
       ...(options.mode === "live" ? githubDialogs(() => connectedGithub(core.db)) : {}),
       ...options.dialogs
     },
+    updates: options.updates ?? null,
     version: options.version ?? "0.1.0"
   });
   live?.recover();
