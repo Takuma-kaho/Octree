@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Octree — A decision interface for working with AI agents</title>
+    <meta
+      name="description"
+      content="Octree is a free Mac app that brings messages and AI agent work into one inbox for your decisions."
+    />
+    <link rel="icon" href="/octree.svg" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body class="home">
+    <canvas id="lake" aria-hidden="true"></canvas>
+    <header>
+      <svg class="mark" viewBox="0 0 552 552" role="img" aria-label="Octree">
+        <g class="mark-base">
+          <path d="M0 124 124 0H144V144H0Z" />
+          <path d="M156 0H312V144H156Z" />
+          <path d="M0 156H144V392H0Z" />
+          <path d="M404 216H552V392H404Z" />
+          <path d="M0 404H144V552H120L0 432Z" />
+          <path d="M156 404H392V552H156Z" />
+          <path d="M404 404H552V432L432 552H404Z" />
+        </g>
+        <g fill="#F56A0A">
+          <path d="M324 0H416V96H324Z" />
+          <path d="M324 108H416V204H324Z" />
+          <path d="M428 126H552V204H428Z" />
+          <path d="M428 0H484V51H428Z" />
+          <path d="M496 0H552V51H496Z" />
+          <path d="M428 63H484V114H428Z" />
+          <path d="M496 63H552V114H496Z" />
+        </g>
+      </svg>
+    </header>
+    <main>
+      <h1 data-calm>A decision interface<br />for working with AI agents</h1>
+      <div class="act" data-calm>
+        <a class="get" href="https://github.com/Takuma-kaho/Octree/releases/latest">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M10 3v10M5.8 9.2 10 13.4l4.2-4.2M4 16.8h12" />
+          </svg>
+          Download for Mac
+        </a>
+        <a class="git" href="https://github.com/Takuma-kaho/Octree">
+          <img src="/icons/github.svg" alt="" />
+          GitHub
+        </a>
+      </div>
+      <ul class="use" data-calm>
+        <li data-name="Claude Code"><img src="/icons/claude-code.svg" alt="Claude Code" /></li>
+        <li data-name="Codex"><img src="/icons/codex.svg" alt="Codex" /></li>
+        <li data-name="OpenCode"><img src="/icons/opencode.svg" alt="OpenCode" /></li>
+        <li data-name="Antigravity"><img src="/icons/antigravity.svg" alt="Antigravity" /></li>
+        <li data-name="Grok"><img src="/icons/grok.svg" alt="Grok" /></li>
+        <li class="gap" aria-hidden="true"></li>
+        <li data-name="Gmail"><img src="/icons/gmail.svg" alt="Gmail" /></li>
+        <li data-name="Slack"><img src="/icons/slack.svg" alt="Slack" /></li>
+        <li data-name="GitHub"><img src="/icons/github.svg" alt="GitHub" /></li>
+        <li data-name="Google Calendar"><img src="/icons/google-calendar.svg" alt="Google Calendar" /></li>
+        <li data-name="Linear"><img src="/icons/linear.svg" alt="Linear" /></li>
+        <li data-name="Notion"><img src="/icons/notion.svg" alt="Notion" /></li>
+        <li data-name="X"><img src="/icons/x.svg" alt="X" /></li>
+      </ul>
+    </main>
+    <footer>
+      <span>Free</span>
+      <span>macOS 13 or later</span>
+      <span>Apple silicon</span>
+      <a href="/privacy">Privacy</a>
+    </footer>
+    <script type="module" src="./lake.ts"></script>
+  </body>
+</html>

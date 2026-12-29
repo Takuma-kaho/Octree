@@ -1,0 +1,10 @@
+{
+  // octree.app の置き場所（Cloudflare）。pnpm site:deploy で、組み立てて置く
+  "name": "octree-site",
+  "compatibility_date": "2026-12-28",
+  "assets": { "directory": "./dist" },
+  "routes": [{ "pattern": "octree.app", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false
+}
