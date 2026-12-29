@@ -121,6 +121,8 @@ function fixture(path?: string, threadsDir?: string) {
     emit: (e) => events.push(e)
   });
   run(b.db, "UPDATE automations SET enabled=0");
+  // 見本の「作業中」は、開き直したら続くものになる。試験で頼んだものだけを見る
+  run(b.db, "UPDATE runs SET resume_at=NULL WHERE item_id GLOB 'itm_[A-Z][0-9]*'");
   changeSettings(b.db, { show_work: "live" }, now);
   onTestFinished(async () => {
     if (b.db.isOpen) await b.close();
@@ -326,23 +328,83 @@ it("失敗した依頼に続く別の依頼と外部送信を止めない", asyn
   await b.tick(60000);
   expect(b.prompts).toHaveLength(2);
 });
-it("落ちたとき、引き受け済みのものは再送しない", async () => {
+function place() {
   const dir = mkdtempSync(join(tmpdir(), "octree-runtime-"));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-  const path = join(dir, "app.db"),
+  return join(dir, "app.db");
+}
+it("落ちたときも、開き直したら同じ会話の続きから進む。引き受け済みの依頼は送り直さない", async () => {
+  const path = place(),
     b = fixture(path),
     t = b.start();
   await b.tick();
   run(b.db, "UPDATE effect_outbox SET status='running',lease_expires_at=0 WHERE run_id=?", t.id);
   b.db.close();
   const next = fixture(path);
-  await next.tick(30001);
-  expect(next.call("get_item", t.key).run?.state).toBe("stopped");
-  expect(next.prompts).toHaveLength(0);
-  next.call("resume_run", t.key);
   await next.tick();
-  expect(next.opens[0]?.session_id).toBe("session");
-  expect(next.prompts[0]?.[0]).not.toEqual({ type: "text", text: input.text });
+  await next.tick();
+  expect(next.opens).toHaveLength(1);
+  expect(next.opens[0]).toMatchObject({ run_id: t.id, session_id: "session" });
+  expect(next.prompts).toHaveLength(1);
+  expect(JSON.stringify(next.prompts[0])).toContain("check whether it took effect");
+  expect(JSON.stringify(next.prompts[0])).not.toContain(input.text);
+  expect(next.call("get_item", t.key).item).toMatchObject({ state: "in_progress", work_state: "working" });
+});
+it("ふつうに閉じても、次に開いたら続ける。本人が止めたもの、終わったものは続けない", async () => {
+  const path = place(),
+    b = fixture(path),
+    [going, halted, over] = [b.start(), b.start(), b.start()];
+  await b.tick();
+  b.call("stop_run", halted.key);
+  over.emit({ type: "text", message_id: "1", text: "Done." });
+  over.emit(done);
+  await b.close();
+  const next = fixture(path);
+  await next.tick();
+  await next.tick();
+  expect(next.opens.map((o) => o.run_id)).toEqual([going.id]);
+  expect(next.call("get_item", halted.key).run?.state).toBe("stopped");
+  expect(next.call("get_item", over.key).item.state).toBe("needs_decision");
+});
+it("許可を待っていたら、続けてからもう一度聞かせる。前の許可は使い回さない", async () => {
+  const path = place(),
+    b = fixture(path),
+    t = b.start();
+  await b.tick();
+  t.emit(permission);
+  await b.close();
+  const next = fixture(path);
+  expect(next.call("get_item", t.key).request).toBeNull();
+  await next.tick();
+  await next.tick();
+  expect(next.answers).toHaveLength(0);
+  expect(next.prompts).toHaveLength(1);
+  next.send(t.id, { ...permission, permission_id: "p2" });
+  expect(next.call("get_item", t.key)).toMatchObject({ item: { state: "needs_decision" }, request: {} });
+});
+it("設定で切っていたら続けない。続けるたびに落ちるときは、3回で止める", async () => {
+  const path = place(),
+    off = fixture(path),
+    t = off.start();
+  off.call("set_setting", { changes: { continue_on_open: false } });
+  await off.tick();
+  await off.close();
+  let b = fixture(path);
+  await b.tick();
+  expect(b.opens).toHaveLength(0);
+  b.call("set_setting", { changes: { continue_on_open: true } });
+  b.call("resume_run", t.key);
+  await b.tick();
+  const resumed: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    b.db.close();
+    b = fixture(path);
+    await b.tick();
+    await b.tick();
+    resumed.push(b.opens.length);
+  }
+  expect(resumed).toEqual([1, 1, 0, 0]);
+  expect(b.call("get_item", t.key).run?.state).toBe("stopped");
 });
 it("取り消した判断は確認に戻し、取り下げは作業中に戻す", async () => {
   const b = fixture(),
@@ -744,9 +806,8 @@ it("引き受け後の失敗なら同じ依頼を二重に送らない", async (
   b.call("decide", { ...t.key, option_id: t.detail().proposal!.options[0]!.id, draft_body: null });
   await b.tick(4000);
   expect(b.opens.at(-1)?.session_id).toBe("session");
-  expect(b.prompts.at(-1)).toEqual([
-    { type: "text", text: "Continue the interrupted task from where you stopped." }
-  ]);
+  expect(b.prompts.at(-1)).toHaveLength(1);
+  expect(JSON.stringify(b.prompts.at(-1))).toContain("Continue the interrupted task from where you stopped.");
 });
 
 it("使用量が戻るまで判断待ちにせず、予約から続けてまた失敗したら本人に戻す", async () => {

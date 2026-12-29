@@ -10,7 +10,7 @@ import type { EngineHost, EngineProbe, FoundServer, ProviderAction } from "./typ
 
 const INSTALL: Record<Engine, string> = {
   claude_code: "curl -fsSL https://claude.ai/install.sh | bash",
-  codex: "npm install -g @openai/codex",
+  codex: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
   opencode: "curl -fsSL https://opencode.ai/install | bash",
   antigravity: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
   grok: "curl -fsSL https://x.ai/cli/unified/install.sh | bash"

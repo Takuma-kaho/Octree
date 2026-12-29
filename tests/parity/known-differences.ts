@@ -412,6 +412,53 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
 export const COPY_CHANGES: readonly [enWas: string, en: string, jaWas: string, ja: string][] = [
   ["New project", "New project", "新しいプロジェクト", "プロジェクトを追加"],
   [
+    "New issues and reviews won’t come in until you reconnect.",
+    "New issues and reviews won’t come in until you reconnect.",
+    "つなぎ直すまで、新しい Issue やレビューの依頼は届きません。",
+    "再接続するまで、新しい Issue やレビューの依頼は届きません。"
+  ],
+  ["Reconnect", "Reconnect", "つなぎ直す", "再接続"],
+  ["Create an app password", "Create an app password", "アプリパスワードを作る", "アプリパスワードを作成"],
+  ["Connections", "Connections", "つながる先", "連携"],
+  [
+    "From Connections. Its own settings stay as they are.",
+    "From Connections. Its own settings stay as they are.",
+    "つながる先から渡します。そのエンジン側の設定はそのままです。",
+    "連携から渡します。そのエンジン側の設定はそのままです。"
+  ],
+  ["Reconnect needed", "Reconnect needed", "つなぎ直しが必要", "再接続が必要"],
+  ["Connected", "Connected", "つながっています", "接続済み"],
+  [
+    "Signed out. Nothing comes in until you reconnect.",
+    "Signed out. Nothing comes in until you reconnect.",
+    "サインアウトしています。つなぎ直すまで何も入りません。",
+    "サインアウトしています。再接続するまで何も入りません。"
+  ],
+  ["{x} connected", "{x} connected", "{x} をつなぎました", "{x} に接続しました"],
+  ["{x} reconnected", "{x} reconnected", "{x} をつなぎ直しました", "{x} に再接続しました"],
+  ["How to reach it", "How to reach it", "つなぎ方", "接続方法"],
+  [
+    "Logos of the apps and engines you connect.",
+    "Logos of the apps and engines you connect.",
+    "つなぐアプリとエンジンのロゴに使います。",
+    "接続するアプリとエンジンのロゴに使います。"
+  ],
+  ["Connect {x}", "Connect {x}", "{x} をつなぐ", "{x} に接続"],
+  [
+    "Couldn’t sign in to {x}. Check the key and try again.",
+    "Couldn’t sign in to {x}. Check the key and try again.",
+    "{x} につなげませんでした。キーを確かめて、もう一度試してください。",
+    "{x} に接続できませんでした。キーを確かめて、もう一度試してください。"
+  ],
+  ["Connect", "Connect", "つなぐ", "接続"],
+  [
+    "A connection needs attention",
+    "A connection needs attention",
+    "確認が必要なつながりがあります",
+    "確認が必要な接続があります"
+  ],
+  ["From your connections", "From your connections", "つながっているアプリから", "連携しているアプリから"],
+  [
     "Learns from what you change",
     "Change the same sender twice, and that becomes automatic",
     "変えたことから覚えます",
@@ -575,7 +622,6 @@ export function withNewCopy(code: string): string {
           'projMark = (p = { icon: "folder", color: "var(--muted)" }, cls = "dot")'
         )
         .replace("data-st-export>${IC.out}Export…", "data-st-export>${IC.out}Export")
-        .replace("data-wl-folder>${PLUS}Add folder…", "data-wl-folder>${PLUS}Add folder")
         // なくした2つのページ
         .replace(', ["mcp", "MCP servers", IC.mcp], ["other", "Other apps", IC.inbox]', "")
     )

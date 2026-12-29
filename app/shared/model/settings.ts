@@ -19,7 +19,6 @@ export const Settings = z.object({
   send_key: z.enum(["enter", "cmd_enter"]),
   time_format: z.enum(["relative", "clock"]),
   language: Language,
-  ask_before_quit: z.boolean(),
   theme: z.enum(["system", "light", "dark"]),
   text_size: z.enum(["small", "default", "large"]),
   inbox_rows: z.enum(["one_line", "two_lines"]),
@@ -31,6 +30,8 @@ export const Settings = z.object({
   default_mode: Mode,
   default_priority: z.union([z.literal("agent_decides"), Priority]),
   auto_resume: z.boolean(),
+  // 閉じたときに動いていた作業を、次に開いたら続ける
+  continue_on_open: z.boolean(),
   show_work: z.enum(["live", "when_done"]),
   learn: z.boolean(),
   auto_sort: z.boolean(),

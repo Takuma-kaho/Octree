@@ -82,6 +82,7 @@ import {
   past as pastOf,
   pastMarks,
   shotHtml,
+  triggerHtml,
   turnHtml,
   toggleBody,
   type ArtContext,
@@ -756,7 +757,7 @@ export function initItem({
     const html = `
       <h1 class="itm-title" translate="no">${esc(x.title)}</h1>
       ${metaHtml(x)}
-      ${past.open ? `<div class="pst-log">${exchangesHtml(pastOf(d), true)}</div>` : ""}
+      ${past.open ? `<div class="pst-log">${exchangesHtml(pastOf(d), true)}</div>` : triggerHtml(d.trigger)}
       <div class="itm-thread">${current(d)
         .map((m) => turnHtml(m, d, ctx))
         .join("")}</div>

@@ -45,7 +45,6 @@
 |---|---|---|---|
 | C01 | Why didn’t this need you? — Add a reason to hide similar ones too | なぜ要らなかった？ — 書くと、次から似たものも隠します | 非表示にするとき（書かなくてもよい。学習がオフなら、欄には「任意」だけ） |
 | C02 | Delete all data? | すべてのデータを削除しますか？ | すべて消すとき（C04 も出す） |
-| C03 | An agent is still working. Quit anyway? | エージェントがまだ作業中です。終わりますか？ | 終わる前に聞く設定がオンで、作業中のとき |
 | C04 | This can’t be undone. | この操作は元に戻せません。 | 元に戻せないもの（C02・C05〜C07）の題の下 |
 | C05 | Delete this automation? | この自動の作業を削除しますか？ | 自動の作業を消すとき |
 | C06 | Delete this rule? | このルールを削除しますか？ | 決まりを消すとき |

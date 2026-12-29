@@ -448,15 +448,29 @@ export function createRuntime(
     asks.stream(ctx);
     for (const t of turns.values()) if (t.records.length && ctx.now - t.flushed >= 250) flush(ctx, t);
   }
-  function recover() {
+  // 閉じるとき（quitting）と、開いたとき。開いたときにまだ動いている印が残っていたら、前は落ちて終わっている
+  // 止めた作業には、次に開いたらすぐ続ける予約を付ける。本人が止めたものには付けない
+  function recover(quitting = false) {
     run(db, "UPDATE ask_turns SET state='stopped' WHERE state='answering' AND format='markdown'");
     write((ctx) => {
+      const again = getSettings(db).continue_on_open;
       for (const row of all(
         db,
         "SELECT id,item_id FROM runs WHERE routine_target IS NULL AND state IN ('working','queued','waiting_user')"
       )) {
-        stopSends(ctx, String(row.id), String(row.item_id));
-        pause(ctx, String(row.id));
+        const key = String(row.id);
+        stopSends(ctx, key, String(row.item_id));
+        pause(ctx, key);
+        if (!quitting) record(ctx, key, "crashed", {});
+        // 続けるたびに落ちるなら、くり返さずに止めておく
+        const crashes = one(
+          db,
+          `SELECT count(*) n FROM run_events WHERE run_id=? AND event_type='crashed'
+            AND seq>coalesce((SELECT max(seq) FROM run_events WHERE run_id=? AND event_type='ended'),0)`,
+          key,
+          key
+        )?.n;
+        if (again && Number(crashes) < 3) update(db, "runs", key, { resume_at: ctx.now });
       }
       run(
         db,
@@ -539,7 +553,7 @@ export function createRuntime(
       write((ctx) => {
         for (const t of turns.values()) flush(ctx, t, true);
       });
-      recover();
+      recover(true);
       const keys = new Set([...sessions.keys(), ...jobs.keys()]);
       await Promise.allSettled([
         ...Array.from(keys, (key) => stop(key, turns.has(key) || jobs.has(key))),
@@ -548,5 +562,5 @@ export function createRuntime(
       ]);
       await Promise.allSettled([host.dispose(), gateway.close()]);
     }
-  } satisfies EnginePort & { recover(): void; tick(): void; close(): Promise<void> };
+  } satisfies EnginePort & { recover(quitting?: boolean): void; tick(): void; close(): Promise<void> };
 }

@@ -34,6 +34,7 @@ import {
   HOWTO,
   KEY_FORMS,
   LICENSES,
+  OPENCODE_LOGIN,
   NEWS,
   SOURCES,
   type HowtoKind,
@@ -236,6 +237,7 @@ export const INDEX: [page: SettingsPage, name: string, keywords: string, pick?: 
   ["threads", "Model for new threads", "default モデル"],
   ["threads", "Fallback model", "usage limit 代わり"],
   ["threads", "Continue after limits reset", "usage auto resume 使用量 自動再開", "auto-resume"],
+  ["threads", "Continue work after reopening", "quit restart resume 再起動 再開"],
   ["threads", "When it’s done", "mode review notify background 任せ方"],
   ["threads", "Priority", "agent decides 優先度"],
   ["automations", "Automations", "schedule repeat 自動"],
@@ -243,12 +245,12 @@ export const INDEX: [page: SettingsPage, name: string, keywords: string, pick?: 
   ["rules", "New rule", "add write 決まり 書く"],
   ["projects", "Save location", "folder path directory octree 保存先 場所 フォルダ"],
   ["projects", "Projects", "color icon folder rename archive 色 アイコン フォルダ 名前"],
-  ["apps", "Apps", "gmail slack github x connect reconnect つながる"],
+  ["apps", "Apps", "gmail slack github x connect reconnect つながる 接続 連携"],
   ["apps", "MCP servers", "custom tools import 自分 取り込む", MCP],
   [
     "providers",
     "Use Octree from outside",
-    "cursor claude code desktop codex opencode terminal mcp connect 外 ターミナル つなぐ 権限",
+    "cursor claude code desktop codex opencode terminal mcp connect 外 ターミナル つなぐ 接続 権限",
     OUTSIDE
   ],
   ["data", "Export", "backup 書き出し"],
@@ -293,7 +295,7 @@ const SWITCH_KEYS = [
   "quiet_hours",
   "morning_summary",
   "open_at_login",
-  "ask_before_quit",
+  "continue_on_open",
   "scenery",
   "learn",
   "auto_sort",
@@ -317,11 +319,17 @@ const PAGE_KEYS: Partial<Record<SettingsPage, SettingKey[]>> = {
     "open_at_login",
     "open_to",
     "send_key",
-    "language",
-    "ask_before_quit"
+    "language"
   ],
   appearance: ["theme", "text_size", "inbox_rows", "time_format", "reduce_motion", "scenery"],
-  threads: ["auto_resume", "fallback_model", "default_mode", "default_priority", "show_work"]
+  threads: [
+    "auto_resume",
+    "continue_on_open",
+    "fallback_model",
+    "default_mode",
+    "default_priority",
+    "show_work"
+  ]
 };
 
 // onOpenThread(id)：自動の作業の最初のスレッドを開く（New thread の Automate で作ったもの）
@@ -357,7 +365,6 @@ const DIALOGS = [
   "licenses"
 ] as const;
 type Dialog = (typeof DIALOGS)[number];
-const OPENCODE_LOGIN = "opencode auth login";
 // MCP サーバーを足す・直す小窓の中身。edit：直しているもの
 interface McpForm {
   name: string;
@@ -796,15 +803,6 @@ export function initSettings({
             anim
           )
         })
-      ) +
-      sec(
-        "Confirmations",
-        row({
-          t: "Ask before quitting",
-          d: "Only while an agent is still working.",
-          k: "ask_before_quit",
-          c: swv("ask_before_quit", "Ask before quitting")
-        })
       )
     );
   }
@@ -1054,6 +1052,11 @@ export function initSettings({
           k: "auto_resume",
           c: swv("auto_resume", "Continue after limits reset")
         }) +
+          row({
+            t: "Continue work after reopening",
+            k: "continue_on_open",
+            c: swv("continue_on_open", "Continue work after reopening")
+          }) +
           row({
             id: "stream",
             t: "Show the work",
@@ -2172,7 +2175,7 @@ export function initSettings({
     root.classList.add("is-closing");
     setTimeout(() => {
       root.hidden = true;
-      root.classList.remove("is-closing");
+      root.classList.remove("is-closing", "is-lone");
       root.innerHTML = "";
       shownMail.clear();
       made = null;
@@ -2369,6 +2372,7 @@ export function initSettings({
       if (state !== "signed_in" && !isOpen()) {
         github = null;
         open({ page: "apps" });
+        root.classList.toggle("is-lone", only);
         github = attempt;
       }
       if (state === "unavailable") {
@@ -3416,6 +3420,7 @@ export function initSettings({
       root.hidden = false;
       frame = mount();
     }
+    root.classList.remove("is-lone");
     render();
     frame.modal.focus({ preventScroll: true });
   };
@@ -3427,9 +3432,12 @@ export function initSettings({
       open({ page: "apps", pick: id });
       reconnect(c);
     },
-    // はじめての画面から：そのアプリをつなぐ小窓だけを出す
+    // はじめての画面などから：そのアプリをつなぐ小窓だけを出す。後ろに設定は見せない
     connectApp(src) {
-      if (src !== "github") open({ page: "apps" });
+      if (src !== "github") {
+        open({ page: "apps" });
+        root.classList.add("is-lone");
+      }
       if (!github) begin(src, true);
     },
     close,

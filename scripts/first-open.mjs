@@ -78,6 +78,15 @@ try {
     // エンジンを探し終わるまで
     await wait(4000);
     await shot("2-welcome");
+    // エージェントが1つもなければ、入れるコマンドがその場に出る
+    if (await page.locator("[data-wl-add]").count()) {
+      await page.locator("[data-wl-add]").click();
+      check(
+        /^curl -fsSL https:/.test(await page.locator(".wl-how .st-mono").innerText()),
+        "エージェントの入れ方が出る"
+      );
+      await shot("2-add-agent");
+    }
     await page.locator("[data-wl-go]").click();
     await page.locator(".ibx-tab.is-on").waitFor();
     await shot("3-inbox");

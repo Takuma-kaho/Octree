@@ -41,7 +41,7 @@ it("受領記録の更新済みDBからも移行し、閉じていた間の実�
         expect((await b.call("export_data", {})).ok).toBe(true);
         b.tick();
         expect(one(b.db, "SELECT count(*) n FROM items WHERE automation_id='aut_03'")?.n).toBe(1);
-        expect(one(b.db, "PRAGMA user_version")?.user_version).toBe(23);
+        expect(one(b.db, "PRAGMA user_version")?.user_version).toBe(24);
         expect(one(b.db, "PRAGMA foreign_key_check")).toBeUndefined();
       } finally {
         b.close();

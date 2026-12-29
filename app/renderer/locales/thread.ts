@@ -57,7 +57,7 @@ export const THREAD: readonly StringRow[] = [
   ["whenever something like it comes in", "似たものが来るたび", "每当有类似内容进来时", "每當有類似內容進來時", "비슷한 것이 들어올 때마다", "cada vez que llegue algo parecido", "sempre que chegar algo parecido", "chaque fois que quelque chose de semblable arrive", "immer, wenn etwas Ähnliches eingeht"],
   ["At the same time each day", "毎日同じ時刻に", "每天同一时间", "每天同一時間", "매일 같은 시간에", "A la misma hora cada día", "No mesmo horário todo dia", "À la même heure chaque jour", "Jeden Tag zur selben Zeit"],
   ["Monday to Friday", "月曜から金曜", "周一到周五", "週一到週五", "월요일부터 금요일", "De lunes a viernes", "De segunda a sexta", "Du lundi au vendredi", "Montag bis Freitag"],
-  ["From your connections", "つながっているアプリから", "来自你的连接", "來自你的連線", "연결된 앱에서", "Desde tus conexiones", "Das suas conexões", "Depuis vos connexions", "Aus deinen Verbindungen"],
+  ["From your connections", "連携しているアプリから", "来自你的连接", "來自你的連線", "연결된 앱에서", "Desde tus conexiones", "Das suas conexões", "Depuis vos connexions", "Aus deinen Verbindungen"],
   ["Daily", "毎日", "每天", "每天", "매일", "Diario", "Diário", "Quotidien", "Täglich"],
   ["Weekly", "毎週", "每周", "每週", "매주", "Semanal", "Semanal", "Hebdo", "Wöchentlich"],
   ["{dd} at {t}", "{dd} {t}", "{dd} {t}", "{dd} {t}", "{dd} {t}", "{dd} a las {t}", "{dd} às {t}", "{dd} à {t}", "{dd} um {t}"],

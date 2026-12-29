@@ -95,7 +95,7 @@ test("期限切れのGitHubは再接続からトークンの入力へ進む", as
   await page.keyboard.press("Escape");
   await page.locator('[data-st-app="con_04"]').click();
   await page.locator("[data-st-reconnect]").click();
-  await expect(page.locator(".st-dlg-h")).toContainText("GitHub をつなぐ");
+  await expect(page.locator(".st-dlg-h")).toContainText("GitHub に接続");
   await page.locator("[data-st-key]").fill("sample");
   await page.locator("[data-st-keyok]").click();
   await expect(page.locator(".st-toast")).toContainText("GitHub");

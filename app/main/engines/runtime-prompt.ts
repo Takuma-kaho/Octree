@@ -312,6 +312,9 @@ export function parts(db: Db, p: Task, engine: Engine) {
     );
   } else if (p.option_id) {
     text(String(required(one(db, "SELECT label FROM options WHERE id=?", p.option_id)).label));
-  } else text("Continue the interrupted task from where you stopped.");
+  } else
+    text(
+      "Continue the interrupted task from where you stopped. An action you started may already have finished. Before you repeat one that changes something, check whether it took effect."
+    );
   return result;
 }
