@@ -206,7 +206,7 @@
 .ibx-row.is-low .ibx-title { color: var(--muted); }
 .ibx-row.is-low .ibx-mark { opacity: .65; }
 
-.ibx-end { display: flex; align-items: center; gap: 14px; }
+.ibx-end { display: flex; grid-row: 1; grid-column: 4; align-items: center; justify-content: flex-end; gap: 14px; }
 .ibx-time {
   min-width: 46px;
   white-space: nowrap;
@@ -242,9 +242,10 @@
 @keyframes ibx-blink { 50% { opacity: .3; } }
 
 /* 行に乗せたときの操作（優先度・完了・非表示） */
-.ibx-hover { display: none; gap: 1px; }
-.ibx-row:hover .ibx-hover { display: flex; }
-.ibx-row:hover .ibx-end { display: none; }
+.ibx-hover { display: flex; grid-row: 1; grid-column: 4; align-items: center; justify-content: space-between; margin: 0 -5.5px; visibility: hidden; }
+.ibx-hover > :only-child { margin-left: auto; }
+.ibx-row:is(:hover, .is-menu) .ibx-hover { visibility: visible; }
+.ibx-row:has(> .ibx-hover):is(:hover, .is-menu) .ibx-end { visibility: hidden; }
 .ibx-hb {
   display: grid;
   place-items: center;
@@ -257,8 +258,6 @@
 .ibx-hb.is-on { background: var(--hover); color: var(--fg); }
 /* 優先度のメニューを開いている行は、乗せたときの形のままにする */
 .ibx-row.is-menu { background: var(--hover); }
-.ibx-row.is-menu .ibx-hover { display: flex; }
-.ibx-row.is-menu .ibx-end { display: none; }
 .inbox { position: relative; }
 .ibx-prilayer .ak-menu { position: absolute; z-index: 40; }
 .ibx-hb svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
