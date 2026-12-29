@@ -90,7 +90,8 @@ export function github(base = "https://api.github.com"): Connector {
       const notifications =
         res.status === 304 ? [] : ((await res.json().catch(() => fail("not_connected"))) as Notice[]);
       const items: Incoming[] = [],
-        closed: string[] = [];
+        closed: string[] = [],
+        updated: Incoming[] = [];
       const open = new Set(r.open);
       const failures = new Map<string, Notice[]>();
       const selected = (repo: string) => !r.scopes || r.scopes.includes(repo);
@@ -134,8 +135,13 @@ export function github(base = "https://api.github.com"): Connector {
           if (!selected(repo)) continue;
           const result = await thread(api, a.account, id, undefined, undefined, false).catch(skipMissing);
           if (result?.done) closed.push(id);
+          // コミットが足されていたら、見せている変更も新しくする
+          else if (result?.item.reply?.meta.head && result.item.reply.meta.head !== r.heads?.[id]) {
+            const full = await thread(api, a.account, id).catch(skipMissing);
+            if (full) updated.push(full.item);
+          }
         }
-      return { items, more, closed, cursor, wait };
+      return { items, more, closed, updated, cursor, wait };
     },
     async search(a, query, limit) {
       const api = await apiFor(a);
@@ -176,9 +182,10 @@ export function github(base = "https://api.github.com"): Connector {
           (await api.list<Comment>(pr + "/reviews")).filter((r) => r.state !== "COMMENTED"),
           a.account
         );
-        // 前の版への承認は、今回の承認ではない
-        const { head } = await api.json<Issue>(pr);
-        return review?.state === "APPROVED" && review.commit_id === head?.sha ? "review:" + review.id : null;
+        // ほかの版への承認は、今回の承認ではない
+        return review?.state === "APPROVED" && review.commit_id === out.meta.head
+          ? "review:" + review.id
+          : null;
       }
       const found = (await api.list<Comment>(comments)).find(
         (c) => c.user?.login === a.account && c.body?.trimEnd().endsWith(marker(out))
@@ -189,6 +196,13 @@ export function github(base = "https://api.github.com"): Connector {
       if (out.files.length) fail("send_failed");
       const api = await apiFor(a),
         { repo, pr, comments } = target(out);
+      // 本人が見た版だけを、承認・取り込みする。そのあとにコミットが足されていたら、やめて見直してもらう
+      const { head } = out.meta;
+      if (
+        (out.kind === "merge" || out.action === "approve") &&
+        (!head || (await api.json<Issue>(pr)).head?.sha !== head)
+      )
+        fail("duplicate", "New commits were added. Review them first.");
       if (out.kind === "merge") {
         const flags = await api.json<{
           allow_squash_merge: boolean;
@@ -203,7 +217,8 @@ export function github(base = "https://api.github.com"): Connector {
               ? "rebase"
               : fail("send_failed");
         const result = await api.json<{ merged: boolean; sha: string }>(pr + "/merge", "PUT", {
-          merge_method
+          merge_method,
+          sha: head
         });
         if (!result.merged || !result.sha) fail("not_connected");
         return result.sha;
@@ -215,6 +230,7 @@ export function github(base = "https://api.github.com"): Connector {
           (
             await api.json<Comment>(pr + "/reviews", "POST", {
               event: "APPROVE",
+              commit_id: head,
               body: out.body || undefined
             })
           ).id

@@ -59,6 +59,8 @@ function reason(code: unknown, fallback = failed) {
 }
 const pending =
   "SELECT 1 FROM effect_outbox WHERE run_id=? AND status='pending' AND kind IN ('prompt_engine','answer_request')";
+// 閉じたときに動いていた作業の印
+const REOPEN = "reopen";
 export function createRuntime(
   db: Db,
   { host, gateway, workspaces }: LiveOptions,
@@ -198,6 +200,16 @@ export function createRuntime(
     });
   }
   const unlisten = host.listen(receive);
+  // エンジンに渡す前に止まった依頼は、そのまま（本文・添付・頼んだ人ごと）渡し直す
+  function requeue(key: string, now: number) {
+    run(
+      db,
+      `UPDATE effect_outbox SET status='pending',last_error=NULL,lease_owner=NULL,completed_at=NULL,available_at=?
+        WHERE run_id=? AND kind='prompt_engine' AND status='cancelled' AND last_error='interrupted'`,
+      now,
+      key
+    );
+  }
   function queue(
     op: NonNullable<Task["op"]>,
     { context, runId, choice, message, now }: Parameters<EnginePort["start"]>[0]
@@ -205,6 +217,7 @@ export function createRuntime(
     const item_id = String(required(one(db, "SELECT item_id FROM runs WHERE id=?", runId)).item_id);
     const actor = context?.caller;
     const caller = actor && "id" in actor ? { actor: actor.actor, id: actor.id } : undefined;
+    requeue(runId, now);
     enqueue(
       db,
       context?.opId ?? id("op"),
@@ -359,9 +372,11 @@ export function createRuntime(
             const copyKey = rebuilt ? id("copy") : basename(saved.copy_path);
             let copy = null;
             try {
+              // Git の管理下にないフォルダなら null。そのときは元のフォルダを使う
               copy = await workspaces.createCopy(cwd, copyKey);
-            } catch {
-              /* コピーを作れないときは元のフォルダを使う。 */
+            } catch (error) {
+              // Git がない Mac でも始められる。ほかの失敗では、分けて作業する約束を破らずに止める
+              if (!(error instanceof Failure) || error.code !== "not_connected") throw error;
             }
             if (!valid()) return;
             if (rebuilt && !copy) throw Error("folder");
@@ -372,6 +387,7 @@ export function createRuntime(
         }
         if (!valid()) return;
         folder = undefined;
+        let lost = false;
         const mcp = servers(db, gateway.url),
           octree_calendar = agentConnectors(db).some((c) => c.service === "google_calendar"),
           config = JSON.stringify({ cwd, choice, mcp, octree_calendar });
@@ -397,13 +413,15 @@ export function createRuntime(
             await stop(key, false);
             return;
           }
+          // エンジンの側に前の会話が残っていなかった。新しい会話に、これまでのやり取りを渡す
+          lost = !!saved.session_id && !opened.resumed;
           sessions.set(key, { config, idle: clock() });
           update(db, "runs", key, { session_id: opened.session_id });
         }
         available(db, choice.engine, true, clock(), choice.model);
         if (!permitted(db, p, choice)) throw Error();
 
-        const input = parts(db, p, choice.engine);
+        const input = parts(db, p, choice.engine, lost);
         if (rebuilt)
           input.unshift({
             type: "text",
@@ -412,6 +430,8 @@ export function createRuntime(
         const stream = new Stream(key, p.item_id, choice, cwd);
         stream.since = Number(one(db, "SELECT coalesce(max(seq),0) n FROM run_events")?.n);
         turns.set(key, { stream, permissions: [], records: [], flushed: clock() });
+        // ここから先は、エンジンが受け取ったかもしれない
+        run(db, "UPDATE effect_outbox SET payload=json_set(payload,'$.handed',1) WHERE id=?", effect);
         await host.prompt(key, input);
       }
       if (valid()) write((ctx) => result(ctx, "succeeded"));
@@ -470,7 +490,10 @@ export function createRuntime(
           key,
           key
         )?.n;
-        if (again && Number(crashes) < 3) update(db, "runs", key, { resume_at: ctx.now });
+        if (again && Number(crashes) < 3) {
+          // 利用上限の予約と区別する（すぐにまた上限になったとき、自動の再開をあきらめないように）
+          update(db, "runs", key, { resume_at: ctx.now, waiting_for: REOPEN });
+        }
       }
       run(
         db,
@@ -492,6 +515,7 @@ export function createRuntime(
       queue("reply_thread", request);
     },
     resume(key, now) {
+      requeue(key, now);
       if (one(db, pending, key)) return;
       const item_id = required(one(db, "SELECT item_id FROM runs WHERE id=?", key)).item_id;
       enqueue(db, id("op"), now, "prompt_engine", { item_id, retry: true }, now, key);
@@ -522,13 +546,13 @@ export function createRuntime(
         stream(ctx);
         for (const r of all(
           db,
-          `SELECT r.id,r.item_id FROM runs r JOIN items i ON i.id=r.item_id
+          `SELECT r.id,r.item_id,r.waiting_for FROM runs r JOIN items i ON i.id=r.item_id
           WHERE r.resume_at<=? AND r.state='stopped' AND i.deleted_at IS NULL AND i.state='in_progress'`,
           ctx.now
         )) {
           const item = String(r.item_id);
           if (currentRun(db, item)?.id !== r.id) continue;
-          resumeRun(ctx, item, String(r.id), true);
+          resumeRun(ctx, item, String(r.id), r.waiting_for !== REOPEN);
           changed(ctx, item, true);
         }
       });

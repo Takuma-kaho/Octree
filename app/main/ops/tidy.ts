@@ -2,6 +2,7 @@
 // 1日に1回、少しずつ。使っているもの、まだ手元に変更が残っているものには触らない
 import type { OctreeEvent } from "@shared/events";
 import { all, one, run, transaction, type Db } from "../db";
+import { itemTrust } from "../db/access";
 import { getSettings } from "../db/settings";
 import { automations, recent, rules } from "../db/world";
 import { publish } from "../events";
@@ -10,7 +11,8 @@ import { services } from "./services";
 const DAY = 86_400_000;
 const BATCH = 20;
 
-// 動いている・送っている・決まった時刻に続ける・別のコピーに未統合の変更がある案件は残す
+// 動いている・送っている・決まった時刻に続ける・別のコピーに未統合の変更がある案件は残す。
+// 相談の途中か、最近相談したもの、まだ終わっていないスレッドのもとになった案件（結果を届ける先）も残す
 const expired = `SELECT i.id,i.rowid n FROM items i WHERE i.rowid>?3 AND (
     (i.deleted_at IS NOT NULL AND i.deleted_at<=?1) OR
     (i.state='hidden' AND i.state_changed_at<=?1) OR
@@ -20,6 +22,9 @@ const expired = `SELECT i.id,i.rowid n FROM items i WHERE i.rowid>?3 AND (
      OR EXISTS(SELECT 1 FROM effect_outbox e WHERE e.run_id=r.id AND e.status IN ('pending','running'))))
   AND NOT EXISTS(SELECT 1 FROM outbound o WHERE o.item_id=i.id AND o.state IN ('waiting','sending'))
   AND NOT EXISTS(SELECT 1 FROM arrivals a WHERE a.item_id=i.id AND a.started_at IS NULL)
+  AND NOT EXISTS(SELECT 1 FROM ask_turns t WHERE t.item_id=i.id AND (t.state='answering' OR t.at>?2))
+  AND NOT EXISTS(SELECT 1 FROM items c WHERE c.parent_item_id=i.id AND c.deleted_at IS NULL
+    AND c.state IN ('needs_decision','in_progress'))
   ORDER BY i.rowid LIMIT ${BATCH}`;
 
 const mine = "(SELECT id FROM runs WHERE item_id=?1)";
@@ -27,7 +32,6 @@ const mine = "(SELECT id FROM runs WHERE item_id=?1)";
 const steps = [
   "UPDATE items SET parent_item_id=NULL WHERE parent_item_id=?1",
   "UPDATE automations SET first_item_id=NULL WHERE first_item_id=?1",
-  "UPDATE rules SET origin_item_id=NULL WHERE origin_item_id=?1",
   "DELETE FROM demo_answers WHERE turn_id IN (SELECT id FROM ask_turns WHERE item_id=?1)",
   "DELETE FROM demo_messages WHERE run_id IN " + mine,
   "DELETE FROM demo_matches WHERE item_id=?1",
@@ -58,6 +62,9 @@ function remove(db: Db, item: string) {
   const shared = Error("shared");
   try {
     transaction(db, () => {
+      // 決まりは残る。どこから来た文かを、もとの案件の代わりに覚えておく
+      const trust = itemTrust(db, item);
+      run(db, "UPDATE rules SET origin_item_id=NULL,trust=? WHERE origin_item_id=?", trust, item);
       for (const sql of steps) run(db, sql, item);
       if (storage.uses(item)) throw shared;
       storage.removeOwner(item);

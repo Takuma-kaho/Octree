@@ -11,7 +11,7 @@ import { setTimeout as wait } from "node:timers/promises";
 const app = resolve(process.argv[2] ?? "");
 const home = mkdtempSync(join(tmpdir(), "octree-first-"));
 const data = join(home, "Library/Application Support/Octree");
-const PORT = 9333;
+const active = join(data, "DevToolsActivePort");
 const shots = "test-results/first-open";
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 
@@ -23,11 +23,12 @@ check(existsSync(join(app, "Contents/MacOS/Octree")), "アプリがある");
 mkdirSync(shots, { recursive: true });
 
 async function open(use) {
+  rmSync(active, { force: true });
   // Dock から開いたときと同じ、短い PATH と少ない環境で
   const { USER, TMPDIR } = process.env;
   const child = spawn(
     join(app, "Contents/MacOS/Octree"),
-    [`--remote-debugging-port=${PORT}`, "--lang=en-US", "--use-mock-keychain", "--first-open-check"],
+    ["--remote-debugging-port=0", "--lang=en-US", "--use-mock-keychain", `--first-open-check=${home}`],
     {
       env: {
         HOME: home,
@@ -46,7 +47,9 @@ async function open(use) {
     let browser, page;
     for (let i = 0; i < 60 && !page; i++) {
       await wait(500);
-      browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => undefined);
+      // 番号は、アプリが自分のデータの場所に書く。空のホームの中にあるので、ほかのアプリにはつながらない
+      const port = existsSync(active) && readFileSync(active, "utf8").split("\n")[0];
+      if (port) browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => undefined);
       page = browser?.contexts().flatMap((c) => c.pages())[0];
     }
     if (!page) throw new Error("窓が開かない");

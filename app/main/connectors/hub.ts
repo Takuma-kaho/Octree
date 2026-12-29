@@ -8,7 +8,7 @@ import { services } from "../ops/services";
 import { fail, Failure, required, type Context } from "../ops/context";
 import { reviewWaiting } from "../ops/outbox";
 import { account, delay, expire, notify, refreshScopes } from "./accounts";
-import { intake, needsSort, refreshEvent, resolved } from "./intake";
+import { intake, needsSort, refreshChange, refreshEvent, resolved } from "./intake";
 import { lookup } from "./lookup";
 import { matchRules, readsWithAi } from "../ops/sorting";
 import { isLiveService, RateLimited, type Sorted, type LiveService } from "./types";
@@ -34,6 +34,8 @@ export interface Hub {
   // 待たなくてよい操作なら undefined
   prepare(name: OpName, input: Record<string, unknown>): Promise<Prepared> | undefined;
   refresh(key: string): void;
+  // 見せている中身が古かった。その案件だけを読み直す
+  reread(item: string): void;
   detach(key: string): void;
   reset(): void;
   stopLogin(): void;
@@ -132,13 +134,22 @@ export function createHub(options: {
           "SELECT external_id FROM items WHERE connector_id=? AND state='needs_decision' AND deleted_at IS NULL AND external_id IS NOT NULL",
           key
         ).map((r) => String(r.external_id));
+        const heads = Object.fromEntries(
+          all(
+            db,
+            `SELECT external_id,json_extract(reply,'$.meta.head') head FROM conversations
+            WHERE connector_id=? AND json_extract(reply,'$.meta.head') IS NOT NULL`,
+            key
+          ).map((r) => [String(r.external_id), String(r.head)])
+        );
         const page = await connector.fetch(auth, {
           cursor,
           ...(every ? { every: true } : {}),
           feed,
           scopes: selected.length === scopes.length ? null : selected,
           since: clock() - 3 * 86400000,
-          open
+          open,
+          heads
         });
         valid();
         wait = Math.max(wait, page.wait ?? 0);
@@ -245,6 +256,7 @@ export function createHub(options: {
             )
           );
         for (const remote of page.gone ?? []) write((ctx) => resolved(ctx, key, remote, "closed"));
+        for (const x of page.updated ?? []) write((ctx) => refreshChange(ctx, key, x));
         for (const { id, event } of page.events ?? []) write((ctx) => refreshEvent(ctx, key, id, event));
         if (page.more && page.cursor === cursor) fail("busy");
         cursor = page.cursor;
@@ -466,6 +478,17 @@ export function createHub(options: {
         ? prepare(name, input)
         : lookup(db, outside.connectors, (id) => account(db, id).auth, name, input),
     refresh,
+    reread(item) {
+      const row = one(db, "SELECT connector_id,external_id FROM conversations WHERE item_id=?", item);
+      if (!row?.external_id) return;
+      const key = String(row.connector_id),
+        version = versions.get(key);
+      void (async () => {
+        const { service, auth } = account(db, key);
+        const fresh = await outside.connectors[service].read(auth, String(row.external_id));
+        if (current(key, version)) write((ctx) => refreshChange(ctx, key, fresh));
+      })().catch(() => {}); // 読めなくても、次の取り込みで新しくなる
+    },
     tick,
     wake,
     stopLogin,

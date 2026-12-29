@@ -42,6 +42,7 @@ function fixture() {
     stopLogin: () => {},
     prepare: (name: import("@shared/ops").OpName, input: Record<string, unknown>) =>
       lookup(db, connectors, account, name, input),
+    reread: () => {},
     tick: () => {},
     wake: () => {},
     close: () => Promise.resolve()

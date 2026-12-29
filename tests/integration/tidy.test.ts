@@ -126,3 +126,43 @@ it("添付のファイルも消す。自動の作業がまだ使っている添�
   expect(left()).toContain(b);
   expect(existsSync(join(storage.root, shared))).toBe(true);
 });
+
+it("相談の途中か最近の相談がある案件と、結果を届ける先になっている案件は残す", () => {
+  const { db, left, age, day } = setup();
+  const [asking, asked, parent, child, old] = left() as [string, string, string, string, string];
+  const turn = (id: string, item: string, state: string, at: number) =>
+    run(
+      db,
+      `INSERT INTO ask_turns(id,item_id,seq,question,state,model,at)
+       SELECT ?,?,coalesce(max(seq),0)+1,'?',?,'m',? FROM ask_turns WHERE item_id=?`,
+      id,
+      item,
+      state,
+      at,
+      item
+    );
+  run(db, "DELETE FROM demo_answers");
+  run(db, "DELETE FROM ask_turns");
+  for (const id of [asking, asked, parent, old]) age(id, "done", 200);
+  turn("t1", asking, "answering", 1);
+  turn("t2", asked, "done", 1800000000000 - 5 * DAY);
+  turn("t3", old, "done", 1800000000000 - 200 * DAY);
+  age(child, "needs_decision", 0);
+  run(db, "UPDATE items SET parent_item_id=? WHERE id=?", parent, child);
+  day();
+  expect(left()).toEqual(expect.arrayContaining([asking, asked, parent, child]));
+  expect(left()).not.toContain(old);
+});
+
+it("外から来た文でできた決まりは、もとの案件を片付けても、外から来たものとして残る", () => {
+  const { db, left, age, day } = setup();
+  const [outside] = left() as [string];
+  run(db, "UPDATE messages SET trust='external_untrusted' WHERE item_id=?", outside);
+  run(db, "UPDATE rules SET origin_item_id=? WHERE id=(SELECT id FROM rules LIMIT 1)", outside);
+  age(outside, "done", 200);
+  day();
+  expect(left()).not.toContain(outside);
+  expect(all(db, "SELECT origin_item_id,trust FROM rules WHERE trust IS NOT NULL")).toEqual([
+    { origin_item_id: null, trust: "external_untrusted" }
+  ]);
+});

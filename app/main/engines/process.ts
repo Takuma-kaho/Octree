@@ -35,6 +35,11 @@ function environment() {
 }
 
 let loginPath: Promise<string> | undefined;
+let askedAt = 0;
+// エンジンを入れると、置き場所が増えることがある。調べ直すときは、ターミナルの PATH から聞き直す
+export function refreshPath() {
+  if (Date.now() - askedAt > 10_000) loginPath = undefined;
+}
 // ターミナルで使っている PATH。nvm などは .zshrc に書かれるので、まず対話用として開く。
 // 対話用の設定が止まったり失敗したりしたら、ログイン用だけで聞き直す
 async function shellPath(env: NodeJS.ProcessEnv) {
@@ -56,7 +61,10 @@ async function shellPath(env: NodeJS.ProcessEnv) {
 }
 export async function searchPath(env: NodeJS.ProcessEnv) {
   const home = homedir();
-  loginPath ??= windows ? Promise.resolve("") : shellPath(env);
+  if (!loginPath) {
+    askedAt = Date.now();
+    loginPath = windows ? Promise.resolve("") : shellPath(env);
+  }
   return [
     ...new Set(
       [

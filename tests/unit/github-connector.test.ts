@@ -50,7 +50,7 @@ const pr = {
   title: "patch",
   body: "text",
   created_at: updated_at,
-  head: { ref: "topic" },
+  head: { ref: "topic", sha: "seen" },
   base: { ref: "main" },
   additions: 2,
   deletions: 1,
@@ -127,18 +127,24 @@ it("checks existing comments, approval and merge state", async () => {
     }
     if (pathname.endsWith("/comments"))
       return [{ id: 5, user: { login: "me" }, body: "ok\n\n<!-- octree:abc -->" }];
-    if (pathname.endsWith("/reviews")) return [{ id: 5, user: { login: "me" }, state: "APPROVED" }];
+    if (pathname.endsWith("/reviews"))
+      return [{ id: 5, user: { login: "me" }, state: "APPROVED", commit_id: "seen" }];
     if (pathname.endsWith("/5")) return { ...pr, merged: true };
     return { allow_squash_merge: true };
   });
-  for (const msg of [out, { ...out, action: "approve" as const }, { ...out, kind: "merge" as const }]) {
+  const meta = { head: "seen" };
+  for (const msg of [
+    out,
+    { ...out, meta, action: "approve" as const },
+    { ...out, meta, kind: "merge" as const }
+  ]) {
     expect(await api.lookup(a, msg)).toBeTruthy();
     await api.send(a, msg);
   }
   expect(posted.map((x) => JSON.parse(x) as unknown)).toEqual([
     { body: "ok\n\n<!-- octree:abc -->" },
-    { event: "APPROVE", body: "ok" },
-    { merge_method: "squash" }
+    { event: "APPROVE", commit_id: "seen", body: "ok" },
+    { merge_method: "squash", sha: "seen" }
   ]);
 });
 it("does not follow redirects or expose errors", async () => {
@@ -187,15 +193,44 @@ it("closes reviewed requests, merged PRs and issues answered outside Octree", as
   expect(r.closed).toEqual(open);
 });
 it("does not take an approval of an older version for a new one", async () => {
-  let head = "new";
+  const api = await mock(() => [{ id: 5, user: { login: "me" }, state: "APPROVED", commit_id: "old" }]);
+  const approve = (head: string) => ({ ...out, action: "approve" as const, meta: { head } });
+  expect(await api.lookup(a, approve("new"))).toBeNull();
+  expect(await api.lookup(a, approve("old"))).toBe("review:5");
+});
+it("never approves or merges commits the user has not seen", async () => {
+  const posted: string[] = [];
+  const api = await mock(({ pathname }, req) => {
+    if (req.method !== "GET") posted.push(pathname);
+    return { ...pr, head: { ref: "topic", sha: "pushed-later" } };
+  });
+  for (const msg of [
+    { ...out, action: "approve" as const, meta: { head: "seen" } },
+    { ...out, kind: "merge" as const, meta: { head: "seen" } },
+    // 版を覚える前に取り込んだもの
+    { ...out, action: "approve" as const }
+  ])
+    await expect(api.send(a, msg)).rejects.toMatchObject({ code: "duplicate" });
+  expect(posted).toEqual([]);
+});
+it("shows the new change when commits are added to an open pull request", async () => {
   const api = await mock(({ pathname }) =>
-    pathname.endsWith("/reviews")
-      ? [{ id: 5, user: { login: "me" }, state: "APPROVED", commit_id: "old" }]
-      : { ...pr, head: { ref: "topic", sha: head } }
+    pathname === "/notifications"
+      ? []
+      : pathname.endsWith("/files")
+        ? [{ filename: "added-later", additions: 1, deletions: 0 }]
+        : pathname.endsWith("/5")
+          ? { ...pr, pull_request: {} }
+          : []
   );
-  expect(await api.lookup(a, { ...out, action: "approve" })).toBeNull();
-  head = "old";
-  expect(await api.lookup(a, { ...out, action: "approve" })).toBe("review:5");
+  const request = { feed: "mine" as const, since: 0, scopes: null, open: ["org/repo#5"], cursor: null };
+  const stale = await api.fetch(a, { ...request, heads: { "org/repo#5": "old" } });
+  expect(stale.items).toEqual([]);
+  expect(stale.updated?.[0]).toMatchObject({
+    reply: { meta: { head: "seen" } },
+    change: { files: [{ path: "added-later" }] }
+  });
+  expect((await api.fetch(a, { ...request, heads: { "org/repo#5": "seen" } })).updated).toEqual([]);
 });
 it("checks open threads only now and then", async () => {
   let checks = 0;

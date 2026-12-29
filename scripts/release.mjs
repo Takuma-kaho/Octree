@@ -25,13 +25,22 @@ if (process.platform !== "darwin" || process.arch !== "arm64")
   stop("Apple シリコンの Mac で実行してください。");
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const tag = "v" + version;
+const head = git("rev-parse", "HEAD");
+// この版の配布。なければ null。下書きなら、途中で止まった前の回のもの
+function released() {
+  const { status, stdout, stderr } = quiet("gh", [
+    ...["release", "view", tag, "--repo", REPO, "--json", "isDraft"]
+  ]);
+  if (status === 0) return JSON.parse(stdout);
+  if (/not found/i.test(stderr)) return null;
+  return stop("GitHub の配布の一覧を確かめられませんでした。\n" + stderr);
+}
 if (!trial) {
   if (git("branch", "--show-current") !== "main") stop("main に移ってから、もう一度実行してください。");
   if (git("status", "--porcelain")) stop("まだ保存していない変更があります。");
   git("fetch", "--quiet", "--tags", "origin", "main");
-  const head = git("rev-parse", "HEAD");
   if (head !== git("rev-parse", "origin/main")) stop("GitHub の main と同じにしてください。");
-  if (git("tag", "--list", tag))
+  if (git("tag", "--list", tag) || released()?.isDraft === false)
     stop(`${version} はもう配っています。package.json の version を上げてください。`);
   const ci = quiet("gh", [
     ...["run", "list", "--repo", REPO, "--workflow", "CI", "--commit", head],
@@ -79,11 +88,14 @@ if (trial) {
   process.stdout.write("試しは全部通りました。何も送っていません。\n");
   process.exit(0);
 }
-git("tag", "--annotate", tag, "--message", "Octree " + version);
-git("push", "--quiet", "origin", "refs/tags/" + tag);
-const files = readdirSync("dist").filter((name) => /\.(dmg|zip|blockmap)$|^latest-mac\.yml$/.test(name));
-run("gh", [
-  ...["release", "create", tag, ...files.map((name) => join("dist", name))],
-  ...["--repo", REPO, "--draft", "--verify-tag", "--title", "Octree " + version, "--generate-notes"]
-]);
+// 組み立てているあいだに変わっていたら、確かめたものと違うものを配ることになる
+if (git("rev-parse", "HEAD") !== head || git("status", "--porcelain")) stop("途中でコードが変わりました。");
+// タグは作らない。下書きを公開したときに、GitHub がこのコミットに付ける。途中で止まっても、やり直せる
+const at = ["--repo", REPO, "--draft", "--target", head];
+if (released()) run("gh", ["release", "edit", tag, ...at]);
+else run("gh", ["release", "create", tag, ...at, "--title", "Octree " + version, "--generate-notes"]);
+const files = readdirSync("dist")
+  .filter((name) => /\.(dmg|zip|blockmap)$|^latest-mac\.yml$/.test(name))
+  .map((name) => join("dist", name));
+run("gh", ["release", "upload", tag, ...files, "--repo", REPO, "--clobber"]);
 process.stdout.write("下書きができました。中を見て「Publish release」を押すと、公開されます。\n");

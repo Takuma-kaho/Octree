@@ -178,7 +178,11 @@ export async function thread(
     kind: pr ? "review" : "message",
     automatic,
     messages,
-    reply: { to: [{ name: id, address: id }], cc: [], meta: { repo, number, pull: pr ? "1" : "0" } },
+    reply: {
+      to: [{ name: id, address: id }],
+      cc: [],
+      meta: { repo, number, pull: pr ? "1" : "0", ...(pr?.head ? { head: pr.head.sha } : {}) }
+    },
     task: !pr && subject.state !== "closed",
     change
   };

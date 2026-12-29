@@ -7,6 +7,7 @@ import { messageQuotes } from "./migrations/020-message-quotes";
 import { similar } from "./migrations/021-similar";
 import { engineList } from "./migrations/022-engine-list";
 import { saveLocation } from "./migrations/023-save-location";
+import { ruleTrust } from "./migrations/025-rule-trust";
 import { continueOnOpen } from "./migrations/024-continue-on-open";
 import { autoResume } from "./migrations/013-auto-resume";
 import { connections } from "./migrations/014-connections";
@@ -101,7 +102,8 @@ export function openDatabase(
     similar,
     engineList,
     saveLocation,
-    continueOnOpen
+    continueOnOpen,
+    ruleTrust
   ]
 ): Db {
   const existing = path !== ":memory:" && existsSync(path) && statSync(path).size > 0;

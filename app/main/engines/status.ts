@@ -1,4 +1,5 @@
 // 手元のエンジンの状態を調べて、データベースの表に写す（外部インターフェース設計 3-1）
+import { refreshPath } from "./process";
 import type { OctreeEvent } from "@shared/events";
 import { Engine } from "@shared/codes";
 import { effortsOf } from "@shared/engines";
@@ -142,6 +143,7 @@ export function createStatus(
     publish([{ type: "world.changed", lists: mcpLists(db) }], emit);
   }
   async function refresh() {
+    refreshPath();
     const lists = new Map<Engine, FoundServer[]>();
     await Promise.all(
       Engine.options.map(async (engine) => {

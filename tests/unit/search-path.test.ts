@@ -32,3 +32,16 @@ it("対話用の設定が止まったら、ログイン用だけで聞き直す"
   const SHELL = shell('[ "$1" = -ilc ] && exec sleep 30; PATH="/login/bin:$PATH"; shift; eval "$1"');
   expect((await searchPath({ PATH: "/usr/bin:/bin", SHELL })).split(delimiter)).toContain("/login/bin");
 }, 10_000);
+
+it("エンジンを入れて増えた置き場所を、調べ直したときに見つける", async () => {
+  const { refreshPath } = await import("../../app/main/engines/process");
+  const SHELL = shell('[ -f "$0.new" ] && PATH="/new/bin:$PATH"; shift; eval "$1"');
+  const dirs = async () => (await searchPath({ PATH: "/usr/bin:/bin", SHELL })).split(delimiter);
+  expect(await dirs()).not.toContain("/new/bin");
+  writeFileSync(SHELL + ".new", "");
+  expect(await dirs()).not.toContain("/new/bin");
+  vi.useFakeTimers({ now: Date.now() + 11_000, toFake: ["Date"] });
+  refreshPath();
+  vi.useRealTimers();
+  expect(await dirs()).toContain("/new/bin");
+});

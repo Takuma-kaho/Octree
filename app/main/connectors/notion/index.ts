@@ -494,12 +494,18 @@ export function notion(base = "https://api.notion.com", clock = Date.now): Conne
       const id = t.parent?.block_id ?? out.meta.parent;
       if (!id || !uuid.test(id)) fail("not_connected");
       const rows = await apiFor(a).comments(id);
-      const last = rows
-        .filter((c) => (t.discussion_id ? same(c.discussion_id, t.discussion_id) : same(parent(c), id)))
-        .at(-1);
-      return last && mine(a.credential, last.created_by.id) && plain(last.rich_text) === out.body
-        ? last.id
-        : null;
+      // 目印を付けられないので、送りはじめてから書かれた、自分の同じ文を探す。あとから人が返していても見つける。
+      // 時刻は分までしか分からず、時計のずれもあるので、少し前から見る
+      const since = (out.since ?? 0) - 2 * minute;
+      const found = rows.find(
+        (c) =>
+          (t.discussion_id ? same(c.discussion_id, t.discussion_id) : same(parent(c), id)) &&
+          mine(a.credential, c.created_by.id) &&
+          created(c) >= since &&
+          !out.sent?.some((sent) => same(sent, c.id)) &&
+          plain(c.rich_text) === out.body
+      );
+      return found?.id ?? null;
     },
     close(a) {
       if (a) sessions.delete(a.credential.bot!);

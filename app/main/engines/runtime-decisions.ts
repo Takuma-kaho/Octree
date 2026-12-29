@@ -191,7 +191,10 @@ export function pause(ctx: Context, key: string) {
   );
   run(
     db,
-    "UPDATE effect_outbox SET status='cancelled',completed_at=? WHERE run_id=? AND kind IN ('prompt_engine','answer_request') AND status='running'",
+    `UPDATE effect_outbox SET status='cancelled',completed_at=?,
+      last_error=CASE WHEN kind='prompt_engine' AND json_extract(payload,'$.handed') IS NULL
+        AND json_extract(payload,'$.retry') IS NULL AND json_extract(payload,'$.cancel') IS NULL THEN 'interrupted' END
+      WHERE run_id=? AND kind IN ('prompt_engine','answer_request') AND status='running'`,
     now,
     key
   );
