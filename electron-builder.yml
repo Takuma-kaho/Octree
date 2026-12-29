@@ -26,6 +26,9 @@ publish:
   provider: github
   owner: Takuma-kaho
   repo: Octree
+# サイトのボタンは、いつも最新版のこの名前を指す（site/index.html）。版ごとに変えない
+dmg:
+  artifactName: Octree.dmg
 mac:
   icon: build/icon.icon
   category: public.app-category.productivity

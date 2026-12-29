@@ -74,7 +74,7 @@ run("node", ["scripts/check-release.mjs", ...(trial ? ["--try"] : [])]);
 
 // ダウンロードした人と同じように、dmg から取り出したものを開く
 const box = mkdtempSync(join(tmpdir(), "octree-dmg-"));
-const dmg = `dist/Octree-${version}-arm64.dmg`;
+const dmg = "dist/Octree.dmg";
 run("hdiutil", ["attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint", join(box, "disk"), dmg]);
 const copied = quiet("ditto", [join(box, "disk/Octree.app"), join(box, "Octree.app")]).status === 0;
 run("hdiutil", ["detach", "-quiet", join(box, "disk")]);
