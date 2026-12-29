@@ -91,6 +91,24 @@ it("落としている途中にもっと新しい版が出ても、混ぜない�
   expect(f.fetch).toHaveBeenCalledTimes(2);
 });
 
+it("落とし終えたら知らせる。落とせなければ、知らせを取り下げる", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  let latest = "0.2.0";
+  const told: (string | null)[] = [];
+  const f = feed(
+    () => Promise.resolve(latest),
+    () => (latest === "0.2.0" ? Promise.resolve() : Promise.reject(Error("offline")))
+  );
+  const updates = createUpdates(f, undefined, (version) => told.push(version));
+  await updates.check();
+  await settle();
+  expect(told).toEqual(["0.2.0"]);
+  latest = "0.2.1";
+  await updates.check();
+  await settle();
+  expect(told).toEqual(["0.2.0", null]);
+});
+
 it("答えが来なければ、待つのをやめる", async () => {
   await expect(
     createUpdates(

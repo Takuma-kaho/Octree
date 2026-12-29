@@ -63,7 +63,10 @@ export function initSidebarNav({
     const waiting = store.listed().filter((x) => x.state === "needs_decision");
     need(root, "#sideInboxCount").textContent = String(waiting.length || "");
     // つながる先に直すことがあると、Settings の横に橙の点
-    need(root, "#sideSettingsWarn").hidden = !store.data.connectors.some((c) => c.state === "expired");
+    const warn = need(root, "#sideSettingsWarn"),
+      expired = store.data.connectors.some((c) => c.state === "expired");
+    warn.hidden = !expired && store.updateReady === null;
+    warn.setAttribute("aria-label", expired ? "A connection needs attention" : "Update ready");
     repaint(
       need(root, "#sideProjects"),
       store.data.projects

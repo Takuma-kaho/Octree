@@ -124,6 +124,7 @@ export const SETTINGS: readonly StringRow[] = [
   ["Signed in as", "サインイン中：", "已登录：", "已登入：", "로그인 계정:", "Sesión iniciada como", "Conectado como", "Connecté en tant que", "Angemeldet als"],
   ["Click to show", "押すと見えます", "点击显示", "按一下顯示", "클릭하여 보기", "Haz clic para ver", "Clique para ver", "Cliquez pour afficher", "Zum Anzeigen klicken"],
   ["Email hidden. Click to show", "メールアドレスは隠れています。押すと見えます", "邮箱已隐藏，点击显示", "電子郵件已隱藏，按一下顯示", "이메일이 숨겨져 있습니다. 클릭하여 보기", "Correo oculto. Haz clic para verlo", "E-mail oculto. Clique para ver", "E-mail masqué. Cliquez pour l’afficher", "E-Mail verborgen. Zum Anzeigen klicken"],
+  ["Update ready", "更新の準備ができました", "更新已就绪", "更新已就緒", "업데이트 준비됨", "Actualización lista", "Atualização pronta", "Mise à jour prête", "Update bereit"],
   ["Up to date", "最新です", "已是最新", "已是最新", "최신 상태", "Actualizado", "Atualizado", "À jour", "Aktuell"],
   ["v{v} is available", "v{v} があります", "v{v} 可用", "v{v} 可用", "v{v} 사용 가능", "v{v} disponible", "v{v} disponível", "v{v} disponible", "v{v} verfügbar"],
   ["Update now", "今すぐ更新", "立即更新", "立即更新", "지금 업데이트", "Actualizar ahora", "Atualizar agora", "Mettre à jour", "Jetzt aktualisieren"],
