@@ -3,6 +3,7 @@
 // - 画面は英語で組み立て、出てきた文字をその場で訳す（locales/strings.ts の表。1行に9言語）
 //   変わる部分がある文は {n}（数）・{t}（時刻）・{own}（人が書いた名前や文。訳さない）・{x}（なんでも）の型で書く。{x} の中身も、表にあれば訳す
 // - 言語を変えたら、覚えておいた元の英語から全部訳し直す
+import { langOf } from "@shared/language";
 import type { Language } from "@shared/model/settings";
 import { STRINGS, COLS } from "../locales/strings";
 
@@ -17,15 +18,6 @@ export const LANGS: [key: Language, name: string][] = [
   ["fr", "Français"],
   ["de", "Deutsch"]
 ];
-const TRADITIONAL = ["zh-hant", "zh-tw", "zh-hk", "zh-mo"];
-
-// "ja-JP" や "zh-TW" から、9つのどれかを選ぶ
-export function langOf(tag = ""): Language | undefined {
-  const t = tag.toLowerCase();
-  const base = t.split("-")[0];
-  if (base === "zh") return TRADITIONAL.some((x) => t === x || t.startsWith(`${x}-`)) ? "zh-Hant" : "zh-Hans";
-  return LANGS.find(([k]) => k === base)?.[0];
-}
 export function detectLang(): Language {
   const list =
     typeof navigator === "undefined"
