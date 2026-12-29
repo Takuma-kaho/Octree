@@ -6,10 +6,10 @@ export const dataOps: Operations<"check_app_update" | "export_data" | "get_stora
   get_storage({ db }) {
     return services(db).storage.sizes();
   },
-  // 新しい版を探しに行くのは段階6から。それまでは、いまの版が最新
-  check_app_update({ db }) {
+  // 探しに行くのは入口（entry.ts）。見つからなければ、いまの版が最新
+  check_app_update({ db, latest }) {
     const { version } = services(db);
-    return { version, latest: version };
+    return { version, latest: latest ?? version };
   },
   export_data({ db, now, selectedPath: path }) {
     const { storage, version } = services(db);

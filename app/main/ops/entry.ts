@@ -32,6 +32,7 @@ const ACTS = new Set<OpName>([
   "resume_run",
   "ask"
 ]);
+const DAY = 86_400_000;
 interface Options extends RuntimeOptions {
   path?: string;
   clock?: () => number;
@@ -100,7 +101,9 @@ export function createBackend(options: Options = {}) {
   const { clock = Date.now, review, emit } = options;
   const db = openDatabase(options.path);
   const status = options.live && createStatus(db, options.live.host, clock, emit);
-  let nextReleaseCheck = clock() + 86400000;
+  let nextReleaseCheck = clock() + DAY;
+  // アプリの新しい版は、開いたときにも調べる
+  let nextUpdateCheck = clock();
   const demo = fakeSender(db);
   const pending = new Set<Promise<void>>();
   try {
@@ -223,6 +226,16 @@ export function createBackend(options: Options = {}) {
             );
           });
       }
+      const { updates } = services(db);
+      if (updates && name === "check_app_update") {
+        const checked = check();
+        if ("cached" in checked) return { ok: true, value: checked.cached };
+        return updates
+          .check()
+          .catch(() => fail("timeout", "Check the connection and try again."))
+          .then((latest) => execute({ latest }))
+          .catch(operationError);
+      }
       if (name === "create_folder" || name === "clone_repo" || name === "list_repos") {
         const result = transaction(db, () => {
           const checked = check();
@@ -292,8 +305,16 @@ export function createBackend(options: Options = {}) {
     )
       publish([{ type: "world.changed", lists: { client_apps: clientApps(db) } }], emit);
     if (status && clock() >= nextReleaseCheck) {
-      nextReleaseCheck = clock() + 86400000;
+      nextReleaseCheck = clock() + DAY;
       void status.check().catch(() => {});
+    }
+    const { updates } = services(db);
+    if (updates && clock() >= nextUpdateCheck) {
+      nextUpdateCheck = clock() + DAY;
+      // つながらなかったら、1時間後にもう一度
+      void updates.check().catch(() => {
+        nextUpdateCheck = clock() + 3_600_000;
+      });
     }
     for (let i = 0; i < 50; i++) {
       const events: OctreeEvent[] = [];

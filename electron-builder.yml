@@ -21,10 +21,20 @@ electronFuses:
   enableNodeCliInspectArguments: false
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
+# 更新のファイルの置き場所。コードは非公開のまま、配るものだけをこの公開のリポジトリに置く
+publish:
+  provider: github
+  owner: Takuma-kaho
+  repo: octree-releases
 mac:
   icon: build/icon.icon
   category: public.app-category.productivity
-  target: dir
+  # 入れるための dmg と、自動更新のための zip。手元に入れるだけなら dir（install-app.mjs）
+  target:
+    - target: dmg
+      arch: arm64
+    - target: zip
+      arch: arm64
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist

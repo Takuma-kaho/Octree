@@ -5,9 +5,11 @@ import type { EnginePort } from "../demo/engine";
 import type { OpName, OpOutput, OpParsed } from "@shared/ops";
 import type { Db } from "../db";
 import type { Dialogs, Storage } from "../files/storage";
+import type { Updates } from "../platform/updates";
 import type { Context } from "./context";
 
-export type Prepared = ConnectorPrepared & { mcp?: PreparedServer };
+// latest：調べて見つけた、アプリの新しい版
+export type Prepared = ConnectorPrepared & { mcp?: PreparedServer; latest?: string | null };
 export type Operations<N extends OpName> = {
   [K in N]: (ctx: Context & Prepared, input: OpParsed<K>) => OpOutput<K>;
 };
@@ -27,6 +29,8 @@ export interface Services {
   threadsDir: string;
 
   dialogs: Dialogs;
+  // アプリの新しい版。見本と、手元で組み立てた版では null
+  updates: Updates | null;
   version: string;
   language: Language;
 }

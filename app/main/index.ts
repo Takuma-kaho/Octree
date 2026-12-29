@@ -4,6 +4,8 @@ import { notifications } from "./platform/notifications";
 import { mac, openNotificationSettings } from "./platform/mac";
 import { ModeMismatch } from "./platform/sample";
 import { quitAfterClose } from "./platform/quit";
+import { updateFeed } from "./platform/update-feed";
+import { createUpdates } from "./platform/updates";
 import {
   safeStorage,
   app,
@@ -101,6 +103,7 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
     }
     // Dock から開くと、gh などの置き場所が PATH に入っていない
     if (app.isPackaged) process.env.PATH = await searchPath(process.env);
+    const feed = updateFeed();
     try {
       const folders = lastFolders(dataPath("folders.json"));
       const options: NonNullable<Parameters<typeof createBackend>[0]> = {
@@ -111,6 +114,7 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
         path: dataPath("app.db"),
         clock: startClock(process.env["OCTREE_START_TIME"], app.isPackaged),
         version: app.getVersion(),
+        updates: feed && createUpdates(feed),
         dialogs: {
           focus: front,
           openNotificationSettings,
