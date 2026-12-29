@@ -1,7 +1,8 @@
+import { mkdir } from "node:fs/promises";
 import { githubApi } from "../connectors/github/api";
 import { z } from "zod";
 import type { Dialogs } from "../files/storage";
-import { fail } from "../ops/context";
+import { fail, Failure } from "../ops/context";
 import { command } from "./command";
 
 async function login() {
@@ -19,7 +20,13 @@ export function githubDialogs(
 ): Pick<Dialogs, "createFolder" | "cloneRepo" | "listRepos"> {
   return {
     async createFolder(path) {
-      await command("git", ["init", "--", path]);
+      try {
+        await command("git", ["init", "--", path]);
+      } catch (error) {
+        // Git がなくても、ふつうのフォルダとして始められる
+        if (!(error instanceof Failure) || error.code !== "not_connected") throw error;
+        await mkdir(path, { recursive: true });
+      }
     },
     async cloneRepo(url, path) {
       url = url.replace(/^git@github\.com:/i, "https://github.com/");

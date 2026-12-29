@@ -124,7 +124,7 @@ it("手元の裸のリポジトリを取り込み、失敗した作りかけを�
   try {
     expect(await b.call("list_repos", {})).toEqual({ ok: true, value: { repos: [] } });
     expect(await b.call("create_folder", { name: "App" })).toMatchObject({ ok: true });
-    expect(git(join(developerDir, "app"), "rev-parse", "--is-inside-work-tree")).toBe("true");
+    expect(git(join(developerDir, "App"), "rev-parse", "--is-inside-work-tree")).toBe("true");
     expect(await b.call("clone_repo", { url: "https://example.org/a/app" })).toMatchObject({ ok: true });
     expect(git(join(developerDir, "app-2"), "show", "HEAD:sub/a")).toBe("a");
     expect(await b.call("clone_repo", { url: "https://example.org/a/bad" })).toMatchObject({ ok: false });

@@ -7,6 +7,8 @@ const sender = /^(?:From|差出人|送信者|发件人|寄件者|보낸 사람|D
 const sent =
   /^(?:Sent|Date|送信日時|日時|发送时间|寄件日期|보낸 날짜|Enviado|Envoyé|Gesendet|Fecha|Data)\s*[:：]/i;
 
+// 引用の前置きは1行の短い文。長い行まで調べると、仕掛けのある1通でアプリごと固まる
+const introduces = (line: string) => line.length <= 500 && attribution.test(line);
 export function unquote(text: string) {
   const lines = text.trim().split(/\r?\n/);
   const kept: string[] = [];
@@ -23,8 +25,8 @@ export function unquote(text: string) {
       break;
     }
     if (/^[>＞]/.test(line)) continue;
-    if (attribution.test(line)) continue;
-    if (/^On /i.test(line) && attribution.test(line + " " + lines[i + 1]?.trim())) {
+    if (introduces(line)) continue;
+    if (/^On /i.test(line) && introduces(line + " " + lines[i + 1]?.trim())) {
       i++;
       continue;
     }
@@ -43,8 +45,9 @@ function visible(html: string, quotes: boolean) {
   const images = new Set<string>();
   let hidden = "",
     depth = 0;
+  // 閉じていないタグやコメントが何万個あっても、読むのは1回で済むようにする
   const markup = html.replace(
-    /<!--[\s\S]*?-->|<([/]?)([\w:-]+)(?:"[^"]*"|'[^']*'|[^'">])*>|[^<]+|</g,
+    /<!--(?:[\s\S]*?-->|[\s\S]*$)|<([/]?)([\w:-]+)(?:"[^"]*"|'[^']*'|[^'"<>])*>|[^<]+|</g,
     (tag: string, end: string, name: string) => {
       if (!name) return hidden || tag.startsWith("<!--") ? "" : tag;
       const key = name.toLowerCase();

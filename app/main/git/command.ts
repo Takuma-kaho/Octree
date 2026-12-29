@@ -1,5 +1,20 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { Failure } from "../ops/context";
+
+// 開発者ツールの入っていない Mac では、/usr/bin/git は中身のない入口で、動かすだけで
+// 「開発者ツールをインストールしますか」の窓が出る。本人が頼んでいない窓を出さないよう、先に確かめる
+let found = process.platform !== "darwin";
+function hasGit(path = "") {
+  if (found) return true;
+  const git = path
+    .split(delimiter)
+    .map((dir) => join(dir, "git"))
+    .find((file) => existsSync(file));
+  found = !!git && (git !== "/usr/bin/git" || spawnSync("/usr/bin/xcode-select", ["-p"]).status === 0);
+  return found;
+}
 
 // 標準エラーには鍵や個人のパスが入ることがある。分類だけに使う。
 export function command(
@@ -21,6 +36,14 @@ export function command(
       ...extra
     };
     for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]) delete env[key];
+    const missing = () =>
+      reject(
+        new Failure(
+          "not_connected",
+          program === "gh" ? "Install GitHub CLI and run gh auth login." : "Install Git and try again."
+        )
+      );
+    if (program === "git" && !hasGit(env.PATH)) return missing();
     const child = spawn(program, args, { cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     function stop(error: Failure) {
       if (child.pid) {
@@ -48,12 +71,7 @@ export function command(
     });
     child.once("error", () => {
       clearTimeout(timer);
-      reject(
-        new Failure(
-          "not_connected",
-          program === "gh" ? "Install GitHub CLI and run gh auth login." : "Install Git and try again."
-        )
-      );
+      missing();
     });
     child.once("close", (code) => {
       clearTimeout(timer);

@@ -35,14 +35,28 @@ function environment() {
 }
 
 let loginPath: Promise<string> | undefined;
+// ターミナルで使っている PATH。nvm などは .zshrc に書かれるので、まず対話用として開く。
+// 対話用の設定が止まったり失敗したりしたら、ログイン用だけで聞き直す
+async function shellPath(env: NodeJS.ProcessEnv) {
+  const mark = "__octree_path__";
+  for (const flags of ["-ilc", "-lc"]) {
+    const asked = execute(env.SHELL || "/bin/sh", [flags, `printf "${mark}%s${mark}" "$PATH"`], {
+      env,
+      timeout: 3000,
+      killSignal: "SIGKILL"
+    });
+    asked.child.stdin?.end();
+    const found = await asked.then(
+      ({ stdout }) => stdout.split(mark)[1],
+      () => undefined
+    );
+    if (found) return found;
+  }
+  return "";
+}
 export async function searchPath(env: NodeJS.ProcessEnv) {
   const home = homedir();
-  loginPath ??= windows
-    ? Promise.resolve("")
-    : execute(env.SHELL || "/bin/sh", ["-lc", 'printf "\\n%s" "$PATH"'], { env, timeout: 3000 }).then(
-        ({ stdout }) => stdout.split("\n").at(-1) ?? "",
-        () => ""
-      );
+  loginPath ??= windows ? Promise.resolve("") : shellPath(env);
   return [
     ...new Set(
       [

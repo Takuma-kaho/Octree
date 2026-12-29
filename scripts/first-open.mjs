@@ -1,0 +1,90 @@
+// 組み立てたアプリを、まっさらな Mac ではじめて開いた人と同じ道で動かす（配る前と、PR ごとに GitHub の Mac で動く）
+// 本人のデータの場所をそのまま使うので、手元では動かさない
+import { chromium } from "@playwright/test";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import process from "node:process";
+import { setTimeout as wait } from "node:timers/promises";
+
+const app = resolve(process.argv[2] ?? "");
+const data = join(homedir(), "Library/Application Support/Octree");
+const PORT = 9333;
+const shots = "test-results/first-open";
+const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+
+function check(ok, what) {
+  if (!ok) throw new Error(what);
+  process.stdout.write(`✓ ${what}\n`);
+}
+if (!process.env.CI) throw new Error("本人のデータに触るので、GitHub の Mac でだけ動かします。");
+check(existsSync(join(app, "Contents/MacOS/Octree")), "アプリがある");
+check(!existsSync(data), "まだ何のデータもない");
+mkdirSync(shots, { recursive: true });
+
+async function open(use) {
+  // Dock から開いたときと同じ、短い PATH と少ない環境で
+  const { HOME, USER, TMPDIR } = process.env;
+  const child = spawn(
+    join(app, "Contents/MacOS/Octree"),
+    [`--remote-debugging-port=${PORT}`, "--lang=en-US"],
+    {
+      env: { HOME, USER, TMPDIR, PATH: "/usr/bin:/bin:/usr/sbin:/sbin", SHELL: "/bin/zsh" },
+      stdio: "inherit"
+    }
+  );
+  const ended = new Promise((done) => child.once("exit", done));
+  const problems = [];
+  try {
+    let browser, page;
+    for (let i = 0; i < 60 && !page; i++) {
+      await wait(500);
+      browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => undefined);
+      page = browser?.contexts().flatMap((c) => c.pages())[0];
+    }
+    if (!page) throw new Error("窓が開かない");
+    page.on("pageerror", (error) => problems.push(error.message));
+    page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+    page.setDefaultTimeout(20_000);
+    try {
+      await use(page, (name) => page.screenshot({ path: join(shots, name + ".png") }));
+    } catch (error) {
+      await page.screenshot({ path: join(shots, "failed.png") }).catch(() => {});
+      throw error;
+    }
+    check(problems.length === 0, "画面のエラーがない" + problems.join("\n"));
+  } finally {
+    child.kill("SIGTERM");
+    const closed = await Promise.race([ended.then(() => true), wait(15_000, false)]);
+    if (!closed) child.kill("SIGKILL");
+    check(closed, "終わらせると、ちゃんと閉じる");
+  }
+}
+
+await open(async (page, shot) => {
+  await page.locator(".tr-skipall").waitFor();
+  await shot("1-practice");
+  await page.locator(".tr-skipall").click();
+  await page.locator("[data-wl-go]").waitFor();
+  // エンジンを探し終わるまで
+  await wait(4000);
+  await shot("2-welcome");
+  await page.locator("[data-wl-go]").click();
+  await page.locator(".ibx-tab.is-on").waitFor();
+  await shot("3-inbox");
+  check(true, "練習 → はじめの画面 → 空の Inbox まで進める");
+  await page.locator('[data-nav="settings"]').click();
+  await page.locator('.st-toc [data-st-page="providers"]').click();
+  await shot("4-providers");
+  await page.locator('.st-toc [data-st-page="about"]').click();
+  await page.locator("[data-st-checkupd]").waitFor();
+  check((await page.locator(".st-doc").innerText()).includes(version), `版は ${version}`);
+  await shot("5-about");
+});
+check((statSync(data).mode & 0o077) === 0, "データのフォルダは、本人だけが読める");
+await open(async (page, shot) => {
+  await page.locator(".ibx-tab.is-on").waitFor();
+  check((await page.locator(".tr-skipall").count()) === 0, "2回目は、練習から始まらない");
+  await shot("6-again");
+});
