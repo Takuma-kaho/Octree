@@ -54,7 +54,7 @@ it("保存先を選んで書き出し、すべて消したらデモに戻る", a
     expect(body).toContain("この順番で");
     expect(body).toContain("private: [redacted]");
     expect(body).not.toContain("contact+octree@example.org");
-    expect(body).not.toMatch(/itm_P02|token_hash|secret_ref|@minato-cafe.jp|@gmail.com/);
+    expect(body).not.toMatch(/itm_P02|token_hash|secret_ref|@minato\.example|@personal\.example/);
     // 同じフォルダに書き出した ZIP は、アプリのデータとして数えない
     const bytes = readdirSync(dir)
       .filter((f) => f.startsWith("app.db"))

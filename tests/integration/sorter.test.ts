@@ -124,7 +124,7 @@ it("送信後に下書きが消えても同じ相手の文例を使い、許可�
   run(db, "UPDATE outbound SET state='sent' WHERE item_id=?", item_id);
   run(db, "DELETE FROM messages WHERE item_id=? AND kind='draft'", item_id);
   const x = incoming("x", "Hi");
-  x.messages[0]!.from.address = "misaki@minato-cafe.jp";
+  x.messages[0]!.from.address = "misaki@minato.example";
   const target = { ...request, connector_id: "con_01", incoming: x };
   await sorter.sort([target]);
   const part = prompt.mock.calls[0]![1][0];

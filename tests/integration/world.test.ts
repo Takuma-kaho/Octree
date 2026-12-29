@@ -39,7 +39,7 @@ it("2つ目の接続、範囲、再接続通知、切断を反映する", () => 
   });
   expect(invoke("connect", { ...gmail, fields: {} })).toMatchObject(invalid);
   const { connector: c } = call("connect", gmail);
-  expect(c.account).toBe("hinata.personal@gmail.com");
+  expect(c.account).toBe("hinata@personal.example");
   expect(
     call("connect", { service: "google_calendar", method: "browser_login", fields: {} }).connector.feed
   ).toBe("invites");

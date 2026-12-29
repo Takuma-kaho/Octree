@@ -664,7 +664,7 @@ export const messages = [
     kind: "message",
     author_kind: "person",
     author_name: "佐藤 美咲",
-    author_address: "misaki@minato-cafe.jp",
+    author_address: "misaki@minato.example",
     author_color: "#C98A5B",
     body: "春の新メニューの写真を撮ったので、トップの写真を差し替えてもらえますか？"
   },
@@ -1004,7 +1004,7 @@ export const messages = [
     author_kind: "person",
     author_name: "佐藤 美咲",
     author_color: "#C98A5B",
-    author_address: "misaki@minato-cafe.jp",
+    author_address: "misaki@minato.example",
     body: "お見積もりありがとうございます。内容を確認しました。この内容で進めてください。"
   },
   {

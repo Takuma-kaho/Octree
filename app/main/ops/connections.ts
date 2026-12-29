@@ -11,12 +11,12 @@ import { services, type Operations } from "./services";
 import { reviewWaiting } from "./outbox";
 
 const catalog: Record<Service, { account: string; feeds: Feed[]; scopes?: string[] }> = {
-  gmail: { account: "hinata.personal@gmail.com", feeds: ["reply", "all", "off"] },
+  gmail: { account: "hinata@personal.example", feeds: ["reply", "all", "off"] },
   slack: { account: "minato-cafe.slack.com", feeds: ["mentions", "all", "off"] },
   x: { account: "@minato_cafe", feeds: ["mentions", "off"] },
   github: { account: "hinata-n", feeds: ["mine", "all", "off"] },
   google_calendar: {
-    account: "minato.cafe@gmail.com",
+    account: "cafe@minato.example",
     feeds: ["invites", "off"],
     scopes: ["喫茶ミナト", "個人"]
   },

@@ -14,11 +14,11 @@ export const APP_KEYS = {
 };
 
 export const APP_CATALOG = {
-  gmail: { feeds: [["reply", "Mail that needs a reply"], ["all", "All new mail"], ["off", "Nothing"]], scope: ["Labels", ["Inbox", "予約", "請求書", "ニュースレター"]], can: "Search and read mail, write drafts", alt: "hinata.personal@gmail.com" },
+  gmail: { feeds: [["reply", "Mail that needs a reply"], ["all", "All new mail"], ["off", "Nothing"]], scope: ["Labels", ["Inbox", "予約", "請求書", "ニュースレター"]], can: "Search and read mail, write drafts", alt: "hinata@personal.example" },
   slack: { feeds: [["mentions", "Mentions and DMs"], ["all", "Every message"], ["off", "Nothing"]], scope: ["Channels", ["DMs", "#general", "#release", "#random"]], can: "Read channels, write replies", alt: "minato-cafe.slack.com" },
   x: { feeds: [["mentions", "Mentions and DMs"], ["off", "Nothing"]], can: "Read mentions, write posts", own: "Posts", alt: "@minato_cafe" },
   github: { feeds: [["mine", "Reviews, mentions, failed CI"], ["all", "Everything"], ["off", "Nothing"]], scope: ["Repositories", ["memo-app", "memo-web"]], can: "Read issues and code, comment, open PRs", own: "Merges", alt: "hinata-n" },
-  gcal: { feeds: [["invites", "Invites and changes"], ["off", "Nothing"]], scope: ["Calendars", ["喫茶ミナト", "個人"]], can: "Read your schedule, suggest times", account: "minato.cafe@gmail.com" },
+  gcal: { feeds: [["invites", "Invites and changes"], ["off", "Nothing"]], scope: ["Calendars", ["喫茶ミナト", "個人"]], can: "Read your schedule, suggest times", account: "cafe@minato.example" },
   notion: { feeds: [["mentions", "Mentions and comments"], ["off", "Nothing"]], can: "Search and read pages, write drafts", account: "喫茶ミナト" },
   linear: { feeds: [["assigned", "Assigned issues and mentions"], ["off", "Nothing"]], can: "Read and update issues", account: "memo-app" },
   discord: { feeds: [["mentions", "Mentions and DMs"], ["off", "Nothing"]], can: "Read channels, write replies", account: "minato#2024" }
@@ -27,9 +27,9 @@ export const APP_CATALOG = {
 // エンジン（設定の Agents › Providers）。p は agent-ui.js の PROVIDERS のキー
 export const ENGINES = [
   // usage：[名前, 使った割合, 戻る時刻]
-  { id: "cc", p: "claude", ver: "2.4.1", latest: "2.4.1", account: "minato.cafe@gmail.com", plan: "Claude Max", on: true, hidden: ["Haiku 5.5"],
+  { id: "cc", p: "claude", ver: "2.4.1", latest: "2.4.1", account: "cafe@minato.example", plan: "Claude Max", on: true, hidden: ["Haiku 5.5"],
     usage: [["Every 5 hours", 62, "Resets at 16:00"], ["This week", 31, "Resets Monday"]] },
-  { id: "codex", p: "codex", ver: "0.9.2", latest: "0.9.4", account: "minato.cafe@gmail.com", plan: "ChatGPT Plus", on: true, hidden: [],
+  { id: "codex", p: "codex", ver: "0.9.2", latest: "0.9.4", account: "cafe@minato.example", plan: "ChatGPT Plus", on: true, hidden: [],
     usage: [["Every 5 hours", 18, "Resets at 15:20"], ["This week", 84, "Resets Thursday"]] },
   { id: "opencode", name: "OpenCode", missing: true, install: "npm i -g opencode-ai" }
 ];

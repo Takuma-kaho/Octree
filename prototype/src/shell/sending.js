@@ -69,7 +69,7 @@ export function initSending({ layer, onChange, onOpen }) {
   function arrive(who = "佐藤 美咲", src = "gmail") {
     finish("done");
     const m = NEXT[n % NEXT.length], id = `S${String(++n).padStart(2, "0")}`, lv = sendLevel(src, who);
-    DETAILS[id] = { reason: "reply", turns: [{ person: who, initial: "佐", color: "#C98A5B", sub: "misaki@minato-cafe.jp", text: m.text }], draft: { to: who, send: "Send to 佐藤", text: m.reply }, opts: [["Send email", `Sent to ${who}`, "done"], ["Write it myself", "", "decide"]], ask: DETAILS.D04.ask };
+    DETAILS[id] = { reason: "reply", turns: [{ person: who, initial: "佐", color: "#C98A5B", sub: "misaki@minato.example", text: m.text }], draft: { to: who, send: "Send to 佐藤", text: m.reply }, opts: [["Send email", `Sent to ${who}`, "done"], ["Write it myself", "", "decide"]], ask: DETAILS.D04.ask };
     const x = { id, src, who, proj: "cafe", title: m.title, pri: "high", min: 0, draft: m.reply };
     if (lv === "ask") return add({ ...x, state: "decide", ai: "返信の下書きあり", unread: true });
     if (lv === "direct") return add({ ...x, state: "done", ai: "Replied for you", result: "Replied for you", reply: m.reply });

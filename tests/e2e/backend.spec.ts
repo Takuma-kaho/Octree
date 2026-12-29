@@ -57,7 +57,7 @@ test("送る段階は、案件が届いたアカウントだけに効く", async
   await gmail.nth(0).click();
   await expect(page.locator(".st-md-detail")).toContainText("佐藤 美咲");
   await gmail.nth(1).click();
-  await expect(page.locator(".st-md-detail")).toContainText("hinata.personal@gmail.com");
+  await expect(page.locator(".st-md-detail")).toContainText("hinata@personal.example");
   await expect(page.locator(".st-md-detail")).not.toContainText("佐藤 美咲");
   expect(problems).toEqual([]);
 });
@@ -275,7 +275,7 @@ test("外したアカウントをつなぎ直すと、その名前が出る。�
   await expect(page.locator('[data-st-app="con_01"]')).toHaveCount(0);
   await page.locator('[data-st-dlg="addApp"]').click();
   await connectGmail(page);
-  await expect(page.locator(".st-md-detail .acct")).toHaveText("minato.cafe@gmail.com");
+  await expect(page.locator(".st-md-detail .acct")).toHaveText("cafe@minato.example");
   await expect(page.locator("#settings")).not.toContainText("undefined");
 });
 
