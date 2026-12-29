@@ -107,8 +107,8 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
   // 保存先と、今回だけ変えるボタン
   const place = (path: string): string =>
     `<div class="pe-to"><p class="pe-path st-mono" translate="no">${esc(path)}</p><button type="button" class="st-btn is-sm is-ghost" data-pe-to${busy ? " disabled" : ""}>Change</button></div>`;
-  const foot = (cur: Adding, hint: string, button: string, off: boolean): string =>
-    `<p class="${cur.error ? "st-err" : "pe-hint"}"${cur.error ? ' role="alert"' : ""}>${cur.error || hint}</p>${busy && cur.page !== "github" ? matrix() : ""}<button type="button" class="st-btn is-pri" data-pe-go${off || busy ? " disabled" : ""}>${button}</button>`;
+  const foot = (cur: Adding, button: string, off: boolean): string =>
+    `<p class="${cur.error ? "st-err" : "pe-hint"}"${cur.error ? ' role="alert"' : ""}>${cur.error}</p>${busy && cur.page !== "github" ? matrix() : ""}<button type="button" class="st-btn is-pri" data-pe-go${off || busy ? " disabled" : ""}>${button}</button>`;
   function reposHtml({ repos, trouble, query }: Adding): string {
     if (trouble) {
       const [text, act, button] =
@@ -139,9 +139,9 @@ export function initProjectAdd({ app, onAdded, onLinkGitHub }: ProjectAddOptions
     if (cur.page === "start")
       return `<div class="pe-ls">${option('data-pe-from="folder"', IC.folder, "Folder on this Mac", "Choose one you already have")}${option('data-pe-from="new"', IC.plus, "Create new", "Start from an empty folder")}${option('data-pe-from="github"', logo("github"), "From GitHub", "Choose one of your repositories")}${option('data-pe-from="url"', LINK, "Git URL", "Paste a URL to copy it here")}</div>${cur.error ? `<p class="st-err" role="alert">${cur.error}</p>` : ""}`;
     if (cur.page === "new")
-      return `<div class="st-dlg-b">${field("name", "", "Project name")}${place(pathFor(cur))}<div class="pe-foot">${foot(cur, cur.name.trim() ? "" : "Enter a name", "Create", !cur.name.trim())}</div></div>`;
+      return `<div class="st-dlg-b">${field("name", "", "Project name")}${place(pathFor(cur))}<div class="pe-foot">${foot(cur, "Create", !cur.name.trim())}</div></div>`;
     if (cur.page === "url")
-      return `<div class="st-dlg-b">${field("url", "", "Git URL", "https://…")}${place(pathFor(cur))}<div class="pe-foot">${foot(cur, "", "Copy to this Mac", !isGitUrl(cur.url.trim()))}</div></div>`;
+      return `<div class="st-dlg-b">${field("url", "", "Git URL", "https://…")}${place(pathFor(cur))}<div class="pe-foot">${foot(cur, "Copy to this Mac", !isGitUrl(cur.url.trim()))}</div></div>`;
     return `${cur.trouble ? "" : `<div class="pe-find">${field("query", "", "Search repositories")}</div>`}<div class="pe-ls">${reposHtml(cur)}</div>${cur.error ? `<p class="st-err" role="alert">${cur.error}</p>` : ""}${cur.trouble ? "" : `<div class="pe-end">${place(baseOf(cur))}</div>`}`;
   }
   // 書いている欄は、そのまま残る（欄の文は HTML に入れない）
