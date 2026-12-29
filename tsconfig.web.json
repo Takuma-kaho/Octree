@@ -4,5 +4,6 @@
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "types": ["vite/client"]
   },
-  "include": ["app/renderer", "app/shared"]
+  "include": ["app/renderer", "app/shared", "site"],
+  "exclude": ["site/vite.config.ts"]
 }

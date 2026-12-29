@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Privacy Policy — Octree</title>
+    <meta name="description" content="What Octree stores on your Mac, and what leaves it." />
+    <link rel="icon" href="/octree.svg" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body class="text">
+    <canvas id="lake" aria-hidden="true"></canvas>
+    <header>
+      <a href="/" aria-label="Octree home">
+        <svg class="mark" viewBox="0 0 552 552" aria-hidden="true">
+          <g class="mark-base">
+            <path d="M0 124 124 0H144V144H0Z" />
+            <path d="M156 0H312V144H156Z" />
+            <path d="M0 156H144V392H0Z" />
+            <path d="M404 216H552V392H404Z" />
+            <path d="M0 404H144V552H120L0 432Z" />
+            <path d="M156 404H392V552H156Z" />
+            <path d="M404 404H552V432L432 552H404Z" />
+          </g>
+          <g fill="#F56A0A">
+            <path d="M324 0H416V96H324Z" />
+            <path d="M324 108H416V204H324Z" />
+            <path d="M428 126H552V204H428Z" />
+            <path d="M428 0H484V51H428Z" />
+            <path d="M496 0H552V51H496Z" />
+            <path d="M428 63H484V114H428Z" />
+            <path d="M496 63H552V114H496Z" />
+          </g>
+        </svg>
+      </a>
+    </header>
+    <main data-calm>
+      <h1>Privacy Policy</h1>
+      <p class="lead">
+        Octree has no accounts and no servers of its own. We don’t collect usage data, and there are no ads.
+      </p>
+      <section>
+        <h2>On your Mac</h2>
+        <p>
+          Your items, messages, drafts, and settings are stored on your Mac. Keys for the apps you connect are
+          encrypted with a key kept in the macOS Keychain.
+        </p>
+      </section>
+      <section>
+        <h2>What leaves your Mac</h2>
+        <div>
+          <h3>Apps and MCP servers you connect</h3>
+          <p>
+            Octree talks to them directly, to bring in new messages and to send what you or your rules allow.
+          </p>
+          <h3>AI agents you use</h3>
+          <p>
+            Your requests, the files they need, and incoming messages go to the agent you choose, such as
+            Claude Code or Codex, for sorting, drafts, and the work itself. That provider’s own terms and
+            privacy policy apply. Turn off “Agents can use it” for an app, and its messages are not given to
+            agents.
+          </p>
+          <h3>Update checks</h3>
+          <p>
+            Octree asks GitHub about its own new versions, and each agent’s publisher about theirs. Your items
+            and messages are never included.
+          </p>
+        </div>
+      </section>
+      <section>
+        <h2>Voice</h2>
+        <p>Speech is turned into text on your Mac. Recordings are not saved or sent.</p>
+      </section>
+      <section>
+        <h2>Deleting</h2>
+        <p>
+          Finished items are deleted after 90 days, after 30, or never: you choose. Hidden items are deleted
+          after 30 days. “Delete all data” in Settings erases everything Octree has stored. Your project
+          folders, and any history your agents keep themselves, are left alone.
+        </p>
+      </section>
+      <section>
+        <h2>This website</h2>
+        <p>
+          No cookies and no analytics. It is hosted on Cloudflare, which processes your IP address to deliver
+          the page.
+        </p>
+      </section>
+      <p class="date">Last updated December 29, 2026</p>
+    </main>
+    <footer>
+      <a href="/">Octree</a>
+      <a href="https://github.com/Takuma-kaho/Octree">GitHub</a>
+    </footer>
+    <script type="module" src="./lake.ts"></script>
+  </body>
+</html>

@@ -42,7 +42,7 @@ GitHub をつなぎ直すと、更新が新しい順に memo-app（非公開、2
 
 | 名前 | つながる先 | 関係 |
 |---|---|---|
-| 佐藤 美咲 | Gmail（`misaki@minato-cafe.jp`） | 喫茶ミナトの店主 |
+| 佐藤 美咲 | Gmail（`misaki@minato.example`） | 喫茶ミナトの店主 |
 | 田中 健 | Slack（`#release`） | メモアプリを一緒に作っている友人 |
 | hiro_dev | X | メモアプリの使い手 |
 | kenji-o | GitHub | メモアプリの使い手（Issueを立てた人） |
@@ -52,12 +52,12 @@ GitHub をつなぎ直すと、更新が新しい順に memo-app（非公開、2
 
 | ID | つながる先 | アカウント | 持ってくるもの | 範囲 | エージェントも使える | 状態 |
 |---|---|---|---|---|---|---|
-| `con_01` | Gmail | `minato.cafe@gmail.com` | 返信が要るメール | Inbox、予約、請求書 | はい | つながっている（2分前に確認） |
+| `con_01` | Gmail | `cafe@minato.example` | 返信が要るメール | Inbox、予約、請求書 | はい | つながっている（2分前に確認） |
 | `con_02` | Slack | `memo-app.slack.com` | メンションと DM | DMs、#general、#release | はい | つながっている |
 | `con_03` | X | `@memo_app_jp` | メンションと DM | なし | いいえ | つながっている |
 | `con_04` | GitHub | `memo-app` | レビュー・メンション・失敗した CI | memo-app、memo-web | はい | つなぎ直しが必要（2日前から）。Inbox の上に知らせを出す |
 
-あとから足せるアプリ（アプリを足す小窓）：Google Calendar、Notion、Linear。招待は通常の見本に含めず、画面テスト時だけ佐藤さんの案件に入れる。2つ目のアカウントの見本は `hinata.personal@gmail.com`（Gmail）、`minato-cafe.slack.com`（Slack）、`@minato_cafe`（X）、`hinata-n`（GitHub）。
+あとから足せるアプリ（アプリを足す小窓）：Google Calendar、Notion、Linear。招待は通常の見本に含めず、画面テスト時だけ佐藤さんの案件に入れる。2つ目のアカウントの見本は `hinata@personal.example`（Gmail）、`minato-cafe.slack.com`（Slack）、`@minato_cafe`（X）、`hinata-n`（GitHub）。
 
 | ID | エンジン | 版 | 契約 | 使った量（5時間ごと／今週） | 状態 |
 |---|---|---|---|---|---|

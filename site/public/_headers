@@ -1,0 +1,3 @@
+# no-transform：Cloudflare に、アクセス計測の仕組みを差し込ませない（プライバシーのページに「計測なし」と書いている）
+/*
+  Cache-Control: public, max-age=0, must-revalidate, no-transform

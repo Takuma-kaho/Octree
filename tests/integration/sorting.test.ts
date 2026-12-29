@@ -34,7 +34,7 @@ function fixture(level: "grace" | "direct" | "human_first" = "grace") {
     events: []
   };
   const x = incoming("a", "Hello");
-  x.reply!.to[0]!.address = x.messages[0]!.from.address = "misaki@minato-cafe.jp";
+  x.reply!.to[0]!.address = x.messages[0]!.from.address = "misaki@minato.example";
   update(db, "items", item, { external_id: x.id, priority_source: "ai", project_id: null });
   insert(db, "conversations", { item_id: item, connector_id: "con_01", external_id: x.id, reply: x.reply });
   setPolicy(db, { connector_id: "con_01", target: "佐藤 美咲", kind: "send_reply", level }, now);

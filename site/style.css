@@ -1,0 +1,371 @@
+@font-face {
+  font-family: Geist;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/geist.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: dark light;
+  --back: #1c2b45;
+  --ink: #fff;
+  --soft: rgb(226 235 249 / 82%);
+  --fade: rgb(214 229 250 / 60%);
+  --shade: rgb(6 10 26 / 70%);
+  --mark: #fff;
+  --get: #fff;
+  --get-over: #d2d2d2;
+  --on-get: #171717;
+  --git: rgb(0 0 0 / 35%);
+  --git-over: #000;
+  --line: rgb(255 255 255 / 20%);
+  --mono: brightness(0) invert(1);
+  --mono-strength: 0.86;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --back: #cfdcdc;
+    --ink: #0f1217;
+    --soft: rgb(20 28 36 / 86%);
+    --fade: rgb(20 44 58 / 60%);
+    --shade: rgb(255 255 255 / 70%);
+    --mark: #81858b;
+    --get: #16171b;
+    --get-over: #2b2d34;
+    --on-get: #fff;
+    --git: rgb(255 255 255 / 72%);
+    --git-over: #fff;
+    --line: rgb(22 23 27 / 12%);
+    --mono: brightness(0);
+    --mono-strength: 0.74;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+html {
+  background: var(--back);
+}
+body {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: center;
+  min-height: 100svh;
+  margin: 0;
+  color: var(--ink);
+  font-family:
+    Geist,
+    -apple-system,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+#lake {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+#lake.is-on {
+  opacity: 1;
+}
+
+header {
+  padding-top: 30px;
+}
+.mark {
+  display: block;
+  width: 32px;
+  height: 32px;
+}
+.mark-base {
+  fill: var(--mark);
+}
+
+h1 {
+  margin: 0;
+  padding: 0 0.08em 0.08em;
+  background: linear-gradient(180deg, var(--ink) 22%, var(--fade) 96%);
+  background-clip: text;
+  color: transparent;
+  font-size: 60px;
+  font-weight: 540;
+  letter-spacing: -0.045em;
+  line-height: 1.1;
+  text-align: center;
+}
+
+/* はじめのページ。題とボタンを画面の高さのまん中に、アイコンの列はその下 */
+.home {
+  min-height: max(100svh, 520px);
+  cursor: default;
+  user-select: none;
+}
+.home main {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 520px;
+  pointer-events: none;
+}
+.home header,
+.home footer {
+  position: relative;
+}
+.home footer {
+  grid-row: 3;
+}
+.act {
+  display: flex;
+  gap: 10px;
+  margin-top: 32px;
+}
+.act a {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 99px;
+  font-size: 15px;
+  font-weight: 540;
+  letter-spacing: -0.005em;
+  transition:
+    transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 0.2s;
+  pointer-events: auto;
+}
+.act a:active {
+  transform: scale(0.97);
+}
+.act :is(svg, img) {
+  width: 17px;
+  height: 17px;
+}
+.act svg {
+  fill: currentcolor;
+  transform: translateY(-1px);
+}
+.get {
+  background: var(--get);
+  color: var(--on-get);
+}
+.get:hover {
+  background: var(--get-over);
+}
+.git {
+  background: var(--git);
+  /* うしろの湖の青を拾わないように、色味だけ抜く */
+  -webkit-backdrop-filter: grayscale(1);
+  backdrop-filter: grayscale(1);
+}
+.git:hover {
+  background: var(--git-over);
+}
+.git img {
+  filter: var(--mono);
+}
+.use {
+  position: absolute;
+  top: calc(50% + 158px);
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.use li {
+  position: relative;
+  line-height: 0;
+  pointer-events: auto;
+}
+.use li::before {
+  content: "";
+  position: absolute;
+  inset: -12px -10px;
+}
+.use img {
+  width: 20px;
+  height: 20px;
+  filter: var(--mono);
+  opacity: var(--mono-strength);
+  transition:
+    opacity 0.2s,
+    transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.use li:hover img {
+  opacity: 1;
+  transform: translateY(-2px);
+}
+.use li::after {
+  content: attr(data-name);
+  position: absolute;
+  top: 30px;
+  left: 50%;
+  font-size: 12.5px;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, -4px);
+  transition: 0.2s;
+  pointer-events: none;
+}
+.use li:hover::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.use .gap {
+  width: 1px;
+  height: 16px;
+  background: currentcolor;
+  opacity: 0.3;
+}
+.use .gap::before {
+  content: none;
+}
+
+footer {
+  display: flex;
+  justify-content: center;
+  gap: 22px;
+  padding: 0 16px 28px;
+  font-size: 13px;
+  white-space: nowrap;
+  text-shadow: 0 0 10px var(--shade);
+}
+footer span {
+  padding-right: 22px;
+  border-right: 1px solid color-mix(in srgb, currentcolor 35%, transparent);
+  line-height: 1;
+}
+footer a {
+  position: relative;
+  line-height: 1;
+}
+/* 押しやすいように、文字のまわりも受ける */
+footer a::before {
+  content: "";
+  position: absolute;
+  inset: -12px -10px;
+}
+/* 重ねると、左から下線が伸びる。離すと右へ抜ける */
+footer a::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -5px;
+  height: 1px;
+  background: currentcolor;
+  transform: scaleX(0);
+  transform-origin: right;
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+footer a:is(:hover, :focus-visible)::after {
+  transform: scaleX(1);
+  transform-origin: left;
+}
+
+/* 読むページ */
+.text main {
+  width: min(680px, 100% - 40px);
+  padding: 96px 0 88px;
+}
+.text p {
+  margin: 0;
+  color: var(--soft);
+  font-size: 16px;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+.text .lead {
+  max-width: 520px;
+  margin: 26px auto 68px;
+  color: var(--ink);
+  font-size: 18px;
+  text-align: center;
+  text-wrap: balance;
+}
+.text section {
+  display: grid;
+  grid-template-columns: 170px 1fr;
+  gap: 0 24px;
+  padding: 26px 0;
+  border-top: 1px solid var(--line);
+}
+.text h2,
+.text h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+  line-height: 1.6;
+}
+.text h3:not(:first-child) {
+  margin-top: 20px;
+}
+.text .date {
+  padding-top: 26px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  h1 {
+    font-size: min(7.9vw, 44px);
+  }
+  .text h1 {
+    font-size: 40px;
+  }
+  .act a {
+    padding: 0 17px;
+  }
+  .use {
+    top: calc(50% + 122px);
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 24px 20px;
+    max-width: 340px;
+  }
+  .use .gap {
+    flex-basis: 100%;
+    height: 0;
+    margin: -16px 0;
+  }
+  /* 細い画面でも1段のまま */
+  footer {
+    gap: clamp(10px, 4vw, 22px);
+    font-size: clamp(12px, 3.5vw, 13px);
+  }
+  footer span {
+    padding-right: clamp(10px, 4vw, 22px);
+  }
+  .text main {
+    padding: 64px 0 56px;
+  }
+  .text section {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition: none !important;
+  }
+}

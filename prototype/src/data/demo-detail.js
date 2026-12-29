@@ -110,7 +110,7 @@ export const DETAILS = {
   },
   D04: {
     reason: "reply",
-    turns: [{ person: "佐藤 美咲", initial: "佐", color: "#C98A5B", sub: "misaki@minato-cafe.jp", text: "春の新メニューの写真を撮ったので、トップの写真を差し替えてもらえますか？", art: [{ type: "photos", caption: "Current · New" }] }],
+    turns: [{ person: "佐藤 美咲", initial: "佐", color: "#C98A5B", sub: "misaki@minato.example", text: "春の新メニューの写真を撮ったので、トップの写真を差し替えてもらえますか？", art: [{ type: "photos", caption: "Current · New" }] }],
     draft: { to: "佐藤 美咲", send: "Send to 佐藤", text: "佐藤さん、写真ありがとうございます。今日中に差し替えて、確認用のリンクをお送りします。" },
     learned: true,
     opts: [["Send email", "Sent to 佐藤 美咲", "done"], ["Write it myself", "", "decide"]],

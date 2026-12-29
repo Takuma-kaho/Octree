@@ -24,7 +24,7 @@ export const PROJECTS = {
 // つながる先（設定の Connections › Apps）。state: connected | expired
 // feed は Inbox に持ってくるもの、scope はその中の範囲（ラベル・チャンネル・リポジトリ）、agents はエージェントが使えるか
 export const CONNECTIONS = [
-  { id: "con_01", source: "gmail", account: "minato.cafe@gmail.com", state: "connected", on: true, feed: "reply", scope: ["Inbox", "予約", "請求書"], agents: true, checked: "2m ago" },
+  { id: "con_01", source: "gmail", account: "cafe@minato.example", state: "connected", on: true, feed: "reply", scope: ["Inbox", "予約", "請求書"], agents: true, checked: "2m ago" },
   { id: "con_02", source: "slack", account: "memo-app.slack.com", state: "connected", on: true, feed: "mentions", scope: ["DMs", "#general", "#release"], agents: true, checked: "just now" },
   { id: "con_03", source: "x", account: "@memo_app_jp", state: "connected", on: true, feed: "mentions", agents: false, checked: "5m ago" },
   { id: "con_04", source: "github", account: "memo-app", state: "expired", on: true, feed: "mine", scope: ["memo-app", "memo-web"], agents: true, checked: "2 days ago" }
