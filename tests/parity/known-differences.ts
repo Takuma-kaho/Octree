@@ -368,7 +368,7 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     summary: "スレッドの下は、判断待ちの下と同じ帯にまとめ、進行中のまま完了にもできる",
     prototypeBehavior: "Reply… と ■ が、別々の丸いボタンで並ぶ。完了のボタンはない",
     intendedAppBehavior:
-      "1つの帯の左に Reply、右に ■ か ▶ と ✓✓。完了のスレッドは Reply だけ（tests/e2e/quiet.spec.ts で確かめる）",
+      "1つの帯の左に Reply と Ask、右に ■ か ▶ と ✓✓。完了のスレッドは Reply と Ask だけ（tests/e2e/quiet.spec.ts で確かめる）",
     affectedScenes: [
       "thread-P01",
       "thread-P03",
@@ -385,7 +385,7 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     summary: "過去のやり取りはボタン1つで全部開き、自分の入力は吹き出しにする",
     prototypeBehavior: "過去は1回を1行に並べ、長い答えは3行でたたむ。スレッドは頼んだ文から全部並べる",
     intendedAppBehavior:
-      "ふだんは最新の1回だけを、たたまずに出す。開くと吹き出しでつながる（tests/e2e/past.spec.ts で確かめる）。本文の外（上の帯・下の操作・成果物・相談）は同じ",
+      "ふだんは最新の1回だけを、たたまずに出し、その上に頼んだ文を吹き出しで出す（tests/e2e/thread-side.spec.ts）。開くと吹き出しでつながる（tests/e2e/past.spec.ts で確かめる）。本文の外（上の帯・下の操作・成果物・相談）は同じ",
     affectedScenes: [
       ...["D01", "D02", "D03", "D04", "D05", "D06", "D07", "D08", "D09", "D10", "D11", "D12"].map(
         (id) => `item-${id}`

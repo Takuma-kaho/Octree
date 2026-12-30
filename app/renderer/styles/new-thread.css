@@ -195,3 +195,10 @@ button.nt-tag:hover, .nt-tag.is-on { background: var(--hover); border-color: var
 .nt-repchip.is-arrival { order: 1; max-width: 100%; margin: 4px 0 0; }
 .nt-repchip.is-arrival [data-ntrepedit] { min-width: 0; }
 .nt-repchip.is-arrival [data-full] { overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- 横の相談 ---------- */
+.nt-side { position: absolute; top: 0; right: 0; bottom: 0; z-index: 8; display: flex; }
+.nt-side[hidden] { display: none; }
+.nt-side .itm-ask { display: flex; flex: 1; min-width: 0; animation: itm-slide .22s var(--ease) backwards; }
+/* 並べきれない幅では、本文の上に重ねる */
+.nt-side.is-over { box-shadow: -24px 0 48px -24px rgba(0, 0, 0, .55); }

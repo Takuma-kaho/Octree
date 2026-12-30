@@ -156,6 +156,8 @@ export function consultations(
         );
         const context = {
           title: d.item.title,
+          // 作業の途中でも聞ける。どこまで進んだかは、ここまでの記録と、いましていることから答える
+          status: { state: d.item.state, work: d.item.work_state, doing: d.run?.doing ?? null },
           messages: d.messages,
           artifacts: d.artifacts.map((art) => ({ ...art, trust: trust.get(art.id) })),
           draft: d.draft && {

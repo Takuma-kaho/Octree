@@ -29,7 +29,7 @@ import { initProjectAdd } from "./shell/project-add";
 import { initProjectEditor, type ProjectEditor } from "./shell/project-edit";
 import { initFolderPath } from "./shell/folder-path";
 import { initInbox, type Inbox, type InboxTitle, type TabKey } from "./screens/inbox";
-import { initItem, type ItemChrome, type ItemScreen } from "./screens/item";
+import { initItem, type ItemChrome, type ItemScreen, type Taken } from "./screens/item";
 import { initNewThread, type NewThread, type NewThreadOptions } from "./screens/new-thread";
 import { initSettings, INDEX, NAME, type SettingsScreen } from "./screens/settings";
 import { initTour, type Tour } from "./screens/tour";
@@ -38,7 +38,7 @@ import type { Settings } from "@shared/model/settings";
 import { api } from "./api";
 import { store } from "./store";
 import { applyLook, prefs } from "./shell/prefs";
-import { draftOf, flushDrafts, pruneDrafts, setDraft } from "./shell/drafts";
+import { flushDrafts, moveDraft, pruneDrafts } from "./shell/drafts";
 import { whenTyped } from "./shell/paint";
 import { startI18n, setLang } from "./shell/i18n";
 import { projMark } from "./shell/project-mark";
@@ -77,8 +77,9 @@ store.call("list_hidden", {}).then(
     pruneDrafts((key) => {
       const [kind, id = ""] = key.split(":");
       const state = store.item(id)?.state;
-      // スレッドの返信は、終わったあとでも続けて頼める
+      // スレッドの返信は、終わったあとでも続けて頼める。相談も、作業中と終わったあとに聞ける
       if (kind === "thread") return state !== undefined && state !== "hidden";
+      if (kind === "ask") return state !== undefined || hidden.has(id);
       return (
         kind === "new" ||
         kind === "batch" ||
@@ -181,6 +182,7 @@ const thread: NewThread = initNewThread({
   pickProject: (done) => projectAdd.pick(done),
   onChrome: setThreadChrome,
   onOpenSettings: (page) => settings.open({ page }),
+  onSettled: () => showDecision(),
   onExit: (from, id, tab) => {
     $("inbox").hidden = false;
     if (from === "thread") inbox.showTab(tab);
@@ -418,17 +420,19 @@ function onSettings(before: Settings): void {
   if (changed("text_size", "reduce_motion", "scenery")) thread.refresh();
 }
 // 見ているスレッドが判断待ちになったら、そのまま案件の画面にする（決めるところは、案件の画面だけにある）
+// 中身がそろうまではスレッドを出したままにし、入れ替えは一度に済ませる。あいだに Inbox が出ると、書いている文字が Inbox のキーになる
+let turning: string | null = null;
 function showDecision(): void {
   whenTyped(() => {
     const id = threadOpen() && thread.view() === "thread" ? thread.current() : null;
-    if (!id || store.item(id)?.state !== "needs_decision") return;
-    // 書きかけの返信は、案件の返信の欄に移す
-    const { text, refs } = draftOf(`thread:${id}`);
-    if (text || refs.length) {
-      setDraft(`reply:${id}`, { text, refs });
-      setDraft(`thread:${id}`, { text: "", refs: [] });
-    }
-    navTo({ type: "item", id });
+    if (!id || turning === id || thread.isSending() || store.item(id)?.state !== "needs_decision") return;
+    turning = id;
+    closeWhy();
+    const take = (): Taken =>
+      thread.handOver(() => moveDraft(`thread:${id}`, `reply:${id}`, () => item.update()));
+    void item.takeOver(id, decideIds(), take).finally(() => {
+      turning = null;
+    });
   });
 }
 let wiped = false;

@@ -106,6 +106,7 @@ test("過去はボタン1つで全部開き、目次から探せる。読んで�
   // ふだんは最新の答えだけ。たたまずに全部出す
   await expect(page.locator("#item .itm-turn")).toHaveCount(1);
   await expect(page.locator("#item .itm-turn")).toContainText("PDF を作り直して終わり");
+  await expect(page.locator("#item .itm-asked")).toHaveText(/残りは何？今日で終わらせたい。$/);
   await expect(page.locator("#item .is-clamp")).toHaveCount(0);
   await expect(page.locator("#item .pst-side h6")).toHaveText(["判断待ち", "進行中", "完了"]);
   await expect(page.locator("#item .pst-head")).toContainText("6件中 3件 完了");
@@ -130,8 +131,9 @@ test("過去はボタン1つで全部開き、目次から探せる。読んで�
   await expect(page.locator("#item .itm-dock")).toBeVisible();
   expect((await get(page, "itm_D06")).item.state).toBe("needs_decision");
 
+  // 閉じても、最新の答えのもとになった入力だけは残る
   await page.locator("#item [data-pst-open]").click();
-  await expect(page.locator("#item .pst-me")).toHaveCount(0);
+  await expect(page.locator("#item .pst-bub")).toHaveText("残りは何？今日で終わらせたい。");
   // 決めたあとは、選んだものと、いまの作業だけ
   await page.locator("#item .itm-op, #item .itm-go").first().click();
   if ((await get(page, "itm_D06")).item.state === "needs_decision") await page.keyboard.press("Enter");

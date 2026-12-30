@@ -91,3 +91,7 @@
   .itm-scroll:has(.pst-side) ~ :is(.itm-dock, .pst-latest), .nt-scroll:has(.pst-side) ~ :is(.nt-dock, .pst-latest) { left: calc(50% - 124px); }
   .itm-scroll:has(.pst-side) ~ .itm-fade { right: 270px; }
 }
+/* 案件の画面で、答えの上にいつも出す、頼んだ文。スレッドの画面と同じところに同じ形で出る */
+.itm-asked { margin-top: 22px; }
+.itm-asked .itm-trigger { margin-left: auto; }
+.itm-asked .itm-bodymore { margin-bottom: -4px; }

@@ -288,7 +288,7 @@ export function initAsk({
 
   function emptyHtml(x: ItemSummary): string {
     const { reads = "", suggestions = [] } = ask(x) ?? {};
-    return `<div class="ak-empty"><b>Ask about this item</b><span class="ak-uses">Uses ${reads.split("、").map(esc).join(" · ")}</span><div class="ak-chips">${suggestions.map((c) => `<button type="button" data-ak-chip>${esc(c)}</button>`).join("")}</div></div>`;
+    return `<div class="ak-empty"><b>Ask about this item</b>${reads ? `<span class="ak-uses">Uses ${reads.split("、").map(esc).join(" · ")}</span>` : ""}<div class="ak-chips">${suggestions.map((c) => `<button type="button" data-ak-chip>${esc(c)}</button>`).join("")}</div></div>`;
   }
 
   // ＋ のトレイ（共通の部品）。参照（ピン・成果物）とファイル
