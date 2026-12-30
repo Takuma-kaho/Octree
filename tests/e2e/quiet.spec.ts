@@ -89,18 +89,22 @@ test("完了は片づけた日で分け、自動で閉じた CI だけを1行に
 test("進行中も、一覧とスレッドから完了にして、取り消せる", async ({ page, problems }) => {
   await enterInbox(page);
   // 完了の印は、判断待ちと進行中で同じ縦の列に並ぶ
-  const left = async (id: string): Promise<number> => {
+  // 行の右はしから測る（Linux では、行が多いタブだけスクロールバーの分だけ狭くなる）
+  const inset = async (id: string): Promise<number> => {
     await row(page, id).hover();
     return row(page, id)
       .locator('[data-act="done"]')
-      .evaluate((el) => el.getBoundingClientRect().left);
+      .evaluate(
+        (el) =>
+          (el.closest(".ibx-row")?.getBoundingClientRect().right ?? 0) - el.getBoundingClientRect().right
+      );
   };
-  const decide = await left("itm_D01");
+  const decide = await inset("itm_D01");
   await page.locator('[data-tab="progress"]').click();
   await expect(page.locator(".ibx-list.is-entering")).toHaveCount(0);
-  expect(Math.abs((await left("itm_P01")) - decide)).toBeLessThan(2);
+  expect(Math.abs((await inset("itm_P01")) - decide)).toBeLessThan(2);
   // 順番待ちにも出る。止めるボタンはない
-  expect(Math.abs((await left("itm_P03")) - decide)).toBeLessThan(2);
+  expect(Math.abs((await inset("itm_P03")) - decide)).toBeLessThan(2);
   await expect(row(page, "itm_P03").locator('[data-act="halt"]')).toHaveCount(0);
   await row(page, "itm_P01").hover();
   await shot(page, "progress");
