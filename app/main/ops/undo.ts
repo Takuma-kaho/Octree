@@ -29,6 +29,30 @@ export function saveUndo(
   insert(db, "undo_changes", { id: key, item_id: itemId, op_id: opId, until, previous });
   return until > now ? { id: key, until } : null;
 }
+// 時計が戻っても、一度エンジンに渡した判断は取り消せない。
+const handed =
+  "SELECT 1 FROM effect_outbox WHERE kind IN ('prompt_engine','answer_request') AND status!='pending'";
+// 直前の判断が、取り消しを待ってからエンジンに渡すものなら true（続きを頼むと、2回はじまる）。
+// 完了にしただけなど、渡すもののない判断は、続きを頼んだところで取り消せなくする
+export function pendingDecision({ db, now }: Context, item: string, runId: string) {
+  const waits = one(
+    db,
+    `SELECT 1 FROM effect_outbox WHERE status='pending' AND kind IN ('prompt_engine','answer_request') AND available_at>?
+     AND (run_id=? OR op_id IN (SELECT u.op_id FROM undo_changes u JOIN decisions d ON d.id=u.id WHERE u.item_id=? AND u.undone_at IS NULL))`,
+    now,
+    runId,
+    item
+  );
+  if (waits) return true;
+  run(
+    db,
+    `UPDATE undo_changes SET until=? WHERE item_id=? AND undone_at IS NULL AND until>? AND id IN (SELECT id FROM decisions)`,
+    now,
+    item,
+    now
+  );
+  return false;
+}
 // 処理ロジック5-1。本人の取り消しと送信前の差し戻しは同じ復元を使う。
 export function undo(ctx: Context, key: string, returning = false, failed = false) {
   const { db, now, events } = ctx;
@@ -45,13 +69,7 @@ export function undo(ctx: Context, key: string, returning = false, failed = fals
   const send = one(db, "SELECT * FROM outbound WHERE decision_id=?", id);
   if (
     entry.undone_at !== null ||
-    (!returning &&
-      (Number(entry.until) <= now ||
-        one(
-          db,
-          "SELECT 1 FROM effect_outbox WHERE op_id=? AND kind IN ('prompt_engine','answer_request') AND status!='pending'",
-          entry.op_id!
-        ))) ||
+    (!returning && (Number(entry.until) <= now || one(db, `${handed} AND op_id=?`, entry.op_id!))) ||
     (send && send.state !== "waiting")
   )
     fail("timeout", "The undo period has ended. Open the item to review it.");

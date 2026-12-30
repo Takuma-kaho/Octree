@@ -170,14 +170,17 @@ function eventChange(db: Db, key: string) {
     )?.event
   );
 }
-export function detail(db: Db, row: Row) {
-  const item = summary(row),
-    key = item.id;
-  const draft = one(
+export function currentDraft(db: Db, key: string) {
+  return one(
     db,
     `SELECT id message_id,"to",body,send_label,engine FROM messages WHERE item_id=? AND kind='draft' ORDER BY seq DESC LIMIT 1`,
     key
   );
+}
+export function detail(db: Db, row: Row) {
+  const item = summary(row),
+    key = item.id;
+  const draft = currentDraft(db, key);
   const request = one(
     db,
     "SELECT * FROM requests WHERE item_id=? AND state='pending' ORDER BY created_at LIMIT 1",

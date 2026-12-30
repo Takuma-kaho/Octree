@@ -209,6 +209,9 @@ it("頼む、流れる、確認、答える、停止、移動、再開、返信�
   const result = b.call("answer_request", answer);
   await b.tick(3999);
   expect(b.answers).toHaveLength(0);
+  expect(b.invoke("reply_thread", { ...t.key, body: "go", choice, attachments: [] })).toMatchObject({
+    error: { code: "busy" }
+  });
   await b.tick(1);
   expect(b.answers).toEqual([[t.id, "p1", "allow_once"]]);
   expect(t.detail().item.priority).toBe("medium");
@@ -242,6 +245,106 @@ it("頼む、流れる、確認、答える、停止、移動、再開、返信�
   b.call("decide", { ...t.key, option_id: t.detail().proposal!.options[0]!.id, draft_body: null });
   expect(t.detail().item.state).toBe("done");
   expect(b.transactions.every((v) => !v)).toBe(true);
+});
+it("判断待ちからすぐに二度続けても、毎回の問いと本文が順に残る", async () => {
+  const b = fixture(),
+    t = b.start();
+  const reply = { ...t.key, body: "次も", choice, attachments: [] };
+  await b.tick();
+  function finish(text: string) {
+    t.emit({ type: "text", message_id: "last", text });
+    t.emit(done);
+    const d = t.detail();
+    expect(d.item.state).toBe("needs_decision");
+    expect(d.current_from_seq).toBe(d.messages.at(-1)?.seq);
+    return d.proposal!;
+  }
+  const first = finish("一。本文1");
+  await b.tick(100);
+  const result = b.call("reply_thread", reply);
+  expect(result).not.toHaveProperty("undo");
+  expect(result.item).toMatchObject({
+    state: "in_progress",
+    work_state: "working",
+    ai_line: "Sent to Codex",
+    unread: false,
+    outcome: null,
+    prep: "proposed",
+    state_changed_at: 1800000000100
+  });
+  expect(t.detail()).toMatchObject({ proposal: null, decision: null, current_from_seq: 2 });
+  expect(one(b.db, "SELECT state FROM proposals WHERE id=?", first.id)?.state).toBe("replaced");
+  expect(one(b.db, "SELECT 1 FROM undo_changes WHERE item_id=?", t.item.id)).toBeUndefined();
+  await b.tick();
+  expect(b.prompts[1]).toEqual([{ type: "text", text: reply.body }]);
+  expect(b.opens).toHaveLength(1);
+  const second = finish("二。本文2");
+  expect(second.id).not.toBe(first.id);
+  expect(b.invoke("decide", { ...t.key, option_id: first.options[0]!.id, draft_body: null }).ok).toBe(false);
+  const switched = b.call("reply_thread", {
+    ...reply,
+    body: "もう一度",
+    choice: { ...choice, engine: "claude_code", model: "Sonnet" },
+    attachments: [{ kind: "file", name: "a.txt", mime: "text/plain", data: "YQ==" }]
+  });
+  expect(switched.item).toMatchObject({ source: "claude_code", ai_line: "Started in Claude Code" });
+  await b.tick();
+  expect(b.opens[1]).toMatchObject({ run_id: t.id, cwd: "/copy", engine: "claude_code", session_id: null });
+  expect(JSON.stringify(b.prompts[2])).toContain("本文1");
+  expect(b.prompts[2]?.at(-1)?.type).toBe("file");
+  expect(finish("三。本文3").id).not.toBe(second.id);
+  expect(t.detail().messages).toMatchObject([
+    { kind: "message", body: input.text },
+    { kind: "question", headline: "一。", body: "本文1" },
+    { kind: "message", body: "次も" },
+    { kind: "question", headline: "二。", body: "本文2" },
+    { kind: "message", body: "もう一度" },
+    { kind: "question", headline: "三。", body: "本文3" }
+  ]);
+});
+it("失敗のあとも同じ会話に新しい頼みだけを渡す", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  t.emit({ type: "ended", reason: "failed", error: "timeout" });
+  expect(t.detail().run?.state).toBe("failed");
+  await b.tick();
+  b.call("reply_thread", { ...t.key, body: "別の方法で", choice, attachments: [] });
+  await b.tick();
+  expect(b.opens[1]).toMatchObject({ run_id: t.id, session_id: "session" });
+  expect(b.prompts[1]).toEqual([{ type: "text", text: "別の方法で" }]);
+  t.emit(done);
+  expect(t.detail().run?.state).toBe("succeeded");
+});
+it("返信の取り消し中は続きの依頼を断り、取り消したら一度だけ続ける", async () => {
+  const b = fixture(),
+    t = b.start();
+  const follow = { ...t.key, body: "次へ", choice, attachments: [] };
+  await b.tick();
+  t.emit(done);
+  const before = t.detail();
+  const { undo } = b.call("reply", { ...follow, comments: [], body: "待って" });
+  await b.tick(3999);
+  expect(b.invoke("reply_thread", follow)).toMatchObject({ error: { code: "busy" } });
+  b.call("undo", { undo_id: undo!.id });
+  expect(t.detail()).toEqual(before);
+  b.call("reply_thread", follow);
+  await b.tick();
+  t.emit(done);
+  await b.tick(4000);
+  expect(b.prompts.slice(1)).toEqual([[{ type: "text", text: "次へ" }]]);
+});
+it("完了にした直後でも続きを頼める。続けたあとの取り消しで、作業中のものを戻さない", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  t.emit(done);
+  const { undo } = b.call("mark_done", t.key);
+  b.call("reply_thread", { ...t.key, body: "やっぱり次も", choice, attachments: [] });
+  expect(b.invoke("undo", { undo_id: undo!.id })).toMatchObject({ error: { code: "timeout" } });
+  expect(t.detail().item).toMatchObject({ state: "in_progress", work_state: "working" });
+  await b.tick(4000);
+  expect(b.prompts.slice(1)).toEqual([[{ type: "text", text: "やっぱり次も" }]]);
 });
 it.each(["ask_first", "act_and_notify", "background"] as const)(
   "任せ方 %s と、終わってからの表示",
