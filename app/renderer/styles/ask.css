@@ -41,7 +41,11 @@
 .tk-s { color: #4f9a3c; }
 .tk-f { color: #3d8fd6; }
 .tk-c { color: var(--muted); }
-.ak-md blockquote { padding: 8px 12px; border-radius: 8px; background: var(--hover); color: var(--muted); }
+/* 引用は薄い地の色だけで見分ける。区切り線は細く */
+:is(.ak-md, .md-report) blockquote { padding: 8px 12px; border-radius: 8px; background: var(--hover); color: var(--muted); }
+:is(.ak-md, .md-report) blockquote > * { margin: 0; }
+:is(.ak-md, .md-report) blockquote > * + * { margin-top: 5px; }
+:is(.ak-md, .md-report) hr { height: 1px; margin: 14px 0; border: 0; background: var(--hair); }
 .ak-md .cite { display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin: 0 1px; padding: 0 4px; border-radius: 5px; background: var(--selected); color: var(--muted); font-size: 11px; vertical-align: 2px; }
 .ak-sources { display: flex; flex-wrap: wrap; gap: 5px; color: var(--muted); font-size: 12.5px; }
 .ak-sources span { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid var(--hair); border-radius: 6px; }
@@ -88,5 +92,7 @@
 .md-report pre { white-space: pre; overflow-x: auto; padding: 8px; background: var(--selected); border-radius: 6px; }
 .md-report :is(code, pre) { font-family: var(--mono); font-size: .9em; }
 .md-report a { color: inherit; text-decoration: underline; }
+.md-report > blockquote { margin: 12px 0; }
+.md-report > hr { margin: 14px 0; }
 .md-report table { border-collapse: collapse; }
 .md-report :is(td, th) { padding: 4px 8px; border: 1px solid var(--hair); text-align: left; }

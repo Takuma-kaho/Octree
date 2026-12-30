@@ -237,13 +237,6 @@ export const SUGGESTIONS: Record<string, string[]> = {
     "反応がよかった投稿を調べて"
   ]
 };
-// 考え中に入れ替わる一言
-export const THINK_STATES: string[] = [
-  "Reading your request",
-  "Looking through files",
-  "Making changes",
-  "Checking it works"
-];
 // いま何をしているか。うしろに対象が付く（note は、エンジンが書いた文をそのまま出す）
 export const DOING: Record<Exclude<DoingKind, "note">, string> = {
   reading: "Reading",

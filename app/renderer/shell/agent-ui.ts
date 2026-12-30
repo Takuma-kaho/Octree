@@ -413,11 +413,10 @@ export function matrix(variant: "orbit" | "twinkle" = "orbit", cycle = 1200): st
   return `<span class="t-matrix" role="status" aria-label="Thinking">${dots}</span>`;
 }
 
-// ---------- 考え中：ドットと、入れ替わる一言 ----------
-export function thinkHtml(states: string[], i = 0): string {
-  const longest = states.reduce((a, b) => (b.length > a.length ? b : a), "");
-  const s = states[i % states.length] ?? "";
-  return `<div class="ak-think">${matrix("orbit")}<span class="t-think"><span class="t-think-sizer" aria-hidden="true">${esc(longest)}</span><span class="t-think-text" data-text="${esc(s)}">${esc(s)}</span></span></div>`;
+// ---------- 考え中：ドットと、一言 ----------
+// 何をしているか分からないあいだは「Thinking」だけ。していないことを、しているように見せない
+export function thinkHtml(text = "Thinking"): string {
+  return `<div class="ak-think">${matrix("orbit")}<span class="t-think"><span class="t-think-sizer" aria-hidden="true">${esc(text)}</span><span class="t-think-text" data-text="${esc(text)}">${esc(text)}</span></span></div>`;
 }
 // 一言を入れ替える（上へ消えて、下から出る）。box は .t-think
 export function swapThinkText(box: Element, text: string): void {

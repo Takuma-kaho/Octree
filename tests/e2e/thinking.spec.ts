@@ -24,7 +24,9 @@ const watch = (page: Page): Promise<void> =>
 const seenIn = (page: Page): Promise<Seen[]> =>
   page.evaluate(() => [...(globalThis as unknown as { seen: Map<string, Seen> }).seen.values()]);
 
-test("考え中の光は、出ている文字と同じ文字の上を、はしまで流れる", async ({ page }) => {
+const NOW = ".nt-think .t-think-text:not(.is-exit)";
+
+test("分からないあいだは「考え中」だけを出し、光は同じ文字の上を、はしまで流れる", async ({ page }) => {
   await enterInbox(page);
   await watch(page);
   await page.locator('.ibx-row[data-id="itm_D01"]').click();
@@ -32,20 +34,19 @@ test("考え中の光は、出ている文字と同じ文字の上を、はし�
   await page.locator("[data-ak-chip]").first().click();
   await expect(page.locator(".ak-ai .t-think")).toBeVisible();
   await expect(page.locator(".ak-ai .ak-acts").first()).toBeVisible({ timeout: 15_000 });
+  // していないことを、しているように見せない
+  expect(new Set((await seenIn(page)).map((x) => x.shown))).toEqual(new Set(["考え中"]));
 
   await page.locator("#navBack").click();
   await page.keyboard.press("n");
   await page.locator("[data-ntin]").fill("メモの検索を速くして");
   await page.locator("#newThreadView [data-ak-send]").click();
-  await expect
-    .poll(async () => (await seenIn(page)).map((x) => x.shown))
-    .toEqual(expect.arrayContaining(["細かいところを確認中", "頼まれたことを読んでいます"]));
+  await expect(page.locator(NOW)).toHaveText("考え中");
+  await expect(page.locator(NOW)).not.toHaveText("考え中", { timeout: 15_000 });
 
   const seen = await seenIn(page);
   expect(seen.filter((x) => x.light !== x.shown || !x.covered)).toEqual([]);
 });
-
-const NOW = ".nt-think .t-think-text:not(.is-exit)";
 
 test("作業中は、いま何をしているかを最後の行に流し、描き直しても光が始まり直さない", async ({ page }) => {
   await enterInbox(page);
@@ -144,7 +145,7 @@ test("作業の種類ごとの一言が、対象と一緒に訳される", async
     })
     .toEqual(
       expect.arrayContaining([
-        "頼まれたことを読んでいます",
+        "考え中",
         "src/search.ts を読んでいます",
         "変更が必要な箇所 を探しています",
         "src/search.ts を直しています",

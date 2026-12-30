@@ -32,7 +32,9 @@ export type KnownDifferenceId =
   | "similar-in-group-menu"
   | "past-as-bubbles"
   | "hover-icons-in-columns"
-  | "thread-actions-in-one-bar";
+  | "thread-actions-in-one-bar"
+  | "only-says-thinking"
+  | "see-through-notices";
 
 export type KnownDifference = {
   id: KnownDifferenceId;
@@ -336,6 +338,23 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     intendedAppBehavior: "旗は優先度の棒の位置。メニューの影は後ろの行にもかかる",
     affectedScenes: ["inbox-priority-menu"],
     allowedSelectors: [".pri-menu", ".ibx-list"]
+  },
+  {
+    id: "only-says-thinking",
+    summary: "何をしているか分からないあいだは、Thinking だけを出す",
+    prototypeBehavior: "「Reading your request」「Checking the details」など、していないことも順に出す",
+    intendedAppBehavior: "点と光はそのままで、文は Thinking だけ（tests/e2e/thinking.spec.ts で確かめる）",
+    affectedScenes: ["thread-sent-finished", "act-thread-reply"],
+    allowedSelectors: [".nt-think", ".ak-think"]
+  },
+  {
+    id: "see-through-notices",
+    summary: "知らせは、どれも同じ透ける箱にする",
+    prototypeBehavior: "白（ダークは濃い灰）の、透けない箱",
+    intendedAppBehavior:
+      "後ろの色がうっすら見える箱。大きさ・場所・文は同じ（tests/e2e/notices.spec.ts で確かめる）",
+    affectedScenes: ["inbox-hide-reason-applied"],
+    allowedSelectors: [".itm-toast", ".st-toast"]
   },
   {
     id: "thread-actions-in-one-bar",

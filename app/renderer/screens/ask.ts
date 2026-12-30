@@ -25,7 +25,6 @@ import {
   drawingLabel,
   genHtml,
   thinkHtml as thinkBox,
-  swapThinkText,
   streamIn,
   haltBtn
 } from "../shell/agent-ui";
@@ -96,8 +95,6 @@ export interface AskPanel {
 interface Play {
   // 前に受け取ったもの。変わり方で、流すか、続きから出すかを決める
   last: AskTurn;
-  // 考え中の一言の番号
-  ti: number;
   // 出し終えたところ（文の数）。全部出ていれば Infinity
   at: number;
   // 流している途中の印。止めるか、続きから流し直すと入れ替わる
@@ -136,7 +133,6 @@ export function initAsk({
   const picker = createModelPicker(); // モデル・速さ・許可（新しいスレッドと同じ部品）
   let rec: { hold: boolean; session: Dictation } | null = null; // 聞き取り中：{ hold }（スペースを押している間だけなら hold）
   let popin = false; // 聞き取った文が入った直後だけ、入力欄をふわっとさせる
-  let thinkTimer = 0;
 
   const ask = (x: ItemSummary): ItemDetail["ask"] | undefined => store.detail(x.id)?.ask;
   const turns = (x: ItemSummary): AskTurn[] => ask(x)?.turns ?? [];
@@ -160,7 +156,6 @@ export function initAsk({
       // 前からある答えは、もう見たもの。流さずに全部出す
       p = {
         last: t,
-        ti: 0,
         at: Infinity,
         run: null,
         timer: 0,
@@ -193,7 +188,6 @@ export function initAsk({
       if (t.state === "answering") {
         halted(p);
         p.revealed = false;
-        p.ti = 0;
       } else if (t.state === "stopped") {
         halted(p);
         p.revealed = false;
@@ -212,15 +206,6 @@ export function initAsk({
   }
 
   // ---------- 描く ----------
-  function thinkStates(x: ItemSummary, t: AskTurn): string[] {
-    const s: string[] = [];
-    const pin = t.attachments.find((k) => k.kind === "pin");
-    if (pin) s.push(`Looking at ${pin.name}`);
-    if (t.attachments.some((k) => k.kind === "image")) s.push("Looking at the image");
-    const n = (ask(x)?.reads ?? "").split("、").length;
-    return [...s, `Reading ${n} sources`, "Checking the details", "Writing an answer"];
-  }
-
   // 途中で止めた答えは、返答の欄には入れない。まだ何も出ていなければ、コピーもない
   const actsHtml = (t: AskTurn): string => {
     const cut = t.state === "stopped";
@@ -280,7 +265,7 @@ export function initAsk({
 
   // HTML として出してよいのは、裏が持っている見本の答えだけ。本物のエンジンの答えは、文として出す
   const answerHtml = (t: AskTurn): string => (t.format === "demo_html" ? t.answer : markdown(t.answer));
-  function turnHtml(x: ItemSummary, t: AskTurn, last: boolean): string {
+  function turnHtml(t: AskTurn, last: boolean): string {
     const p = play(t);
     const me = p.shownMe ? "" : " is-new",
       ai = p.shownAi ? "" : " is-new";
@@ -296,7 +281,7 @@ export function initAsk({
       : "";
     return `<div class="ak-me${me}">${refs ? `<div class="ak-atts">${refs}</div>` : ""}${t.question ? `<div class="ak-bub" translate="no">${esc(t.question)}</div>` : ""}</div>${
       t.state === "answering"
-        ? `<div class="ak-ai${ai}" data-turn="${esc(t.id)}">${head}${body || thinkBox(thinkStates(x, t), p.ti)}</div>`
+        ? `<div class="ak-ai${ai}" data-turn="${esc(t.id)}">${head}${body || thinkBox()}</div>`
         : `<div class="ak-ai${ai}${last ? " is-last" : ""}" data-turn="${esc(t.id)}">${head}${body}${t.state === "stopped" ? `<div class="ak-cut">${esc(t.failure ?? "Stopped")}</div>` : ""}${p.streaming ? "" : actsHtml(t)}</div>`
     }`;
   }
@@ -358,7 +343,7 @@ export function initAsk({
     const top = box0?.scrollTop ?? 0;
     const html = `
       <div class="ask-h">${headExtra()}<b>Ask</b><span class="grow"></span><button type="button" class="chrome-btn" data-ak-new aria-label="New conversation">${IC.edit}</button><button type="button" class="chrome-btn" data-closeask aria-label="Close">${IC.close}</button></div>
-      <div class="ak-msgs">${log.length ? log.map((t, i) => turnHtml(x, t, i === log.length - 1)).join("") : emptyHtml(x)}</div>
+      <div class="ak-msgs">${log.length ? log.map((t, i) => turnHtml(t, i === log.length - 1)).join("") : emptyHtml(x)}</div>
       ${composerHtml(x)}`;
     if (quiet)
       keepFocus(el, () => {
@@ -391,7 +376,6 @@ export function initAsk({
       if (node) void playIn(node, turn, x.id);
       else p.streaming = false;
     });
-    syncThinkTimer();
   }
   function toEnd(): void {
     const box = need(el, ".ak-msgs");
@@ -411,29 +395,6 @@ export function initAsk({
     if (!t) return;
     t.focus();
     t.setSelectionRange(t.value.length, t.value.length);
-  }
-
-  // ---------- 考え中（入れ替わる一言） ----------
-  function syncThinkTimer(): void {
-    const x = item();
-    const any = !!x && isShown() && turns(x).some((t) => t.state === "answering");
-    if (any && !thinkTimer) thinkTimer = window.setInterval(swapThink, 1300);
-    if (!any && thinkTimer) {
-      clearInterval(thinkTimer);
-      thinkTimer = 0;
-    }
-  }
-  function swapThink(): void {
-    const x = item();
-    if (!x || !isShown()) return syncThinkTimer();
-    turns(x).forEach((t) => {
-      if (t.state !== "answering") return;
-      const p = play(t),
-        states = thinkStates(x, t);
-      p.ti = (p.ti + 1) % states.length;
-      const box = el.querySelector<HTMLElement>(`.ak-ai[data-turn="${CSS.escape(t.id)}"] .t-think`);
-      if (box) swapThinkText(box, states[p.ti] ?? "");
-    });
   }
 
   // ---------- 答え ----------

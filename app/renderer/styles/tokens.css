@@ -46,6 +46,12 @@
   --hover: color-mix(in srgb, var(--fg) 6%, transparent);
   --selected: color-mix(in srgb, var(--fg) 8%, transparent);
   --faint: color-mix(in srgb, var(--fg) 16%, transparent);
+  /* 知らせの、透けるガラス（後ろの色だけがうっすら見える）。黒いボタンに重なっても、小さい文字まで読める濃さ */
+  --glass: color-mix(in srgb, var(--popover) 55%, transparent);
+  --glass-blur: blur(12px) saturate(1.7);
+  --glass-edge: color-mix(in srgb, var(--fg) 11%, transparent);
+  --glass-shadow: 0 10px 28px -14px rgba(0, 0, 0, .38);
+  --glass-muted: color-mix(in srgb, var(--fg) 82%, transparent);
   --accent: #E8833A;   /* 未読の点、急ぎの優先度、知らせ */
   --working: #3E9E6B;  /* 作業中 */
   --ask: #8A7FD1;      /* 相談（バトンを渡さない会話） */
@@ -53,4 +59,9 @@
   --pop-shadow: 0 10px 28px -12px rgba(0, 0, 0, .45);
   --line-strong: color-mix(in srgb, var(--fg) 22%, transparent);
   --focus: color-mix(in srgb, var(--fg) 45%, transparent);
+}
+
+/* Mac の「透明度を下げる」がオンなら、透けさせない */
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass: var(--popover); --glass-blur: none; }
 }

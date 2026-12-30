@@ -11,7 +11,7 @@ import { markdown, rich } from "../shell/markdown";
 import type { Engine, Mode, Priority } from "@shared/codes";
 import type { DiffComment, Doing, ItemDetail, ItemSummary, Message } from "@shared/model/item";
 import { dictate, type Dictation } from "../shell/voice";
-import { DOING, SUGGESTIONS, THINK_STATES } from "../data/labels";
+import { DOING, SUGGESTIONS } from "../data/labels";
 import { once, store } from "../store";
 import { itemSource, sourceMark } from "../shell/item-source";
 import { captureSegs, playSegs } from "../shell/seg";
@@ -414,8 +414,6 @@ export function initNewThread({
   let entering = false;
   let dockOpen = false;
   let dockFresh = false;
-  let thinkTimer = 0;
-  let ti = 0; // 考え中の一言の番号
   let nowText = ""; // いま出している「何をしているか」（訳す前の文）
   let sending = false; // 裏に渡しているところ。答えが来るまで、もう一度は送らない
   // 続けてやる（Automate tasks like this）：任せ方のメニューの中で頻度を選ぶ。決めると箱の下に 🔁 の印。送ると今すぐ1回目が動いて、Automations に入る
@@ -928,7 +926,7 @@ ${esc(e.out)}</pre></details>`;
     }
     chrome();
     syncScene();
-    syncThink();
+    showNow();
     past.sync();
   }
   function chrome(): void {
@@ -959,7 +957,7 @@ ${esc(e.out)}</pre></details>`;
       syncSend();
       if (ta) fit(ta);
       if (view === "thread") chrome();
-      syncThink();
+      showNow();
       // 下の近くを見ているときだけ、新しいものに合わせて下へ送る
       const after = root.querySelectorAll(LINES).length;
       if (near && after !== before) scrollEnd();
@@ -978,31 +976,15 @@ ${esc(e.out)}</pre></details>`;
   // ---------- いま何をしているか（考え中と同じ部品） ----------
   const doingText = (d: Doing | null | undefined): string =>
     !d?.text ? "" : d.kind === "note" ? d.text : `${DOING[d.kind]} ${d.text}`;
-  function syncThink(): void {
-    const t = isOpen() && view === "thread" ? thread() : undefined;
-    // 分からないあいだは、考え中の一言を順に出す
-    const on = !!t && working(t) && !doingText(t.run?.doing);
-    if (on && !thinkTimer) {
-      thinkTimer = window.setInterval(() => {
-        ti = (ti + 1) % THINK_STATES.length;
-        showNow();
-      }, 1300);
-    }
-    if (!on && thinkTimer) {
-      clearInterval(thinkTimer);
-      thinkTimer = 0;
-    }
-    showNow();
-  }
   // 変わったときだけ、文を入れ替える
   function showNow(): void {
     const box = root.querySelector<HTMLElement>(".nt-think");
     if (!box) return;
-    const text = doingText(thread()?.run?.doing) || (THINK_STATES[ti] ?? "");
+    const text = doingText(thread()?.run?.doing) || "Thinking";
     const said = box.querySelector<HTMLElement>(".t-think");
     if (said && text === nowText) return;
     if (said) swapThinkText(said, text);
-    else box.innerHTML = thinkHtml([text]);
+    else box.innerHTML = thinkHtml(text);
     nowText = text;
     // 部品が入れ替わっても、点と光が頭から始まり直さないように、いつも同じ時計で動かす
     for (const a of box.getAnimations({ subtree: true })) if (a instanceof CSSAnimation) a.startTime = 0;
@@ -1226,7 +1208,6 @@ ${esc(e.out)}</pre></details>`;
     if (cur !== id) leave();
     view = "thread";
     cur = id;
-    ti = 0;
     // 続けて頼むときのモデルは、そのスレッドを動かしているもの
     const choice = thread()?.run?.choice;
     if (choice) picker.restore(choice);
@@ -1245,7 +1226,6 @@ ${esc(e.out)}</pre></details>`;
     // 隠れた欄にカーソルが残っていると、すぐ次に押したキーがそこへ入る
     if (root.contains(document.activeElement)) blurActive();
     root.hidden = true;
-    syncThink();
     leave();
     onExit(from, id, from === "thread" && done ? "done" : "progress");
   }
