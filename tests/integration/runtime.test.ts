@@ -999,6 +999,29 @@ it("並行する作業が終わるたびに、対象が分かる作業のうち�
   expect(await send(search, "failed")).toEqual({ kind: "reading", text: "a" });
   expect(await send(tool, "completed")).toBeNull();
 });
+it("許可を断った道具は、終わりの知らせが来なくても、いましていることに戻らない", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  const command: ToolCall = {
+    ...tool,
+    id: "cmd",
+    kind: "execute",
+    title: "rm -rf x",
+    paths: [],
+    command: { line: "rm -rf x", output: "", exit_code: null }
+  };
+  t.emit({ type: "tool", tool: { ...command, status: "running" } });
+  t.emit({ ...permission, tool: command });
+  const { request, proposal } = t.detail();
+  // 選択肢の1つめが「断る」
+  b.call("answer_request", { ...t.key, request_id: request!.id, option_id: proposal!.options[0]!.id });
+  await b.tick(4000);
+  expect(t.detail().item.state).toBe("in_progress");
+  t.emit({ type: "plan", steps: [{ text: "ほかの方法", done: false }] });
+  await b.tick(250);
+  expect(t.detail().run?.doing).toBeNull();
+});
 it("終了の通知がない作業も、同じストリームで次の依頼に持ち越さない", async () => {
   const b = fixture(),
     t = b.start();

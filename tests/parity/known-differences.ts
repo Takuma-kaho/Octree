@@ -344,8 +344,15 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     summary: "何をしているか分からないあいだは、Thinking だけを出す",
     prototypeBehavior: "「Reading your request」「Checking the details」など、していないことも順に出す",
     intendedAppBehavior: "点と光はそのままで、文は Thinking だけ（tests/e2e/thinking.spec.ts で確かめる）",
-    affectedScenes: ["thread-sent-finished", "act-thread-reply"],
-    allowedSelectors: [".nt-think", ".ak-think"]
+    affectedScenes: [
+      "thread-sent-finished",
+      "act-thread-reply",
+      "item-D01-ask-answer",
+      "act-ask",
+      "act-ask-again"
+    ],
+    allowedSelectors: [".nt-think", ".ak-think"],
+    droppedMotions: ["→transform@t-think-text", "→filter@t-think-text", "→opacity@t-think-text"]
   },
   {
     id: "see-through-notices",

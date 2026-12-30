@@ -8,7 +8,7 @@
 
 /* 周り：ぼかして暗くする。押すと閉じる */
 .st-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, .28); -webkit-backdrop-filter: blur(8px) saturate(1.1); backdrop-filter: blur(8px) saturate(1.1); cursor: pointer; animation: st-fade .2s ease both; }
-.st-modal { position: absolute; top: 30px; right: 38px; bottom: 30px; left: 38px; display: flex; max-width: 1320px; margin: 0 auto; overflow: hidden; border: 1px solid var(--hair); border-radius: 14px; outline: 0; background: var(--card); box-shadow: 0 30px 80px -30px rgba(0, 0, 0, .6); animation: itm-pop .22s var(--ease) both; }
+.st-modal { position: absolute; top: 30px; right: 38px; bottom: 30px; left: 38px; display: flex; max-width: 1320px; margin: 0 auto; overflow: hidden; border: 1px solid var(--hair); border-radius: 14px; outline: 0; background: var(--card); box-shadow: 0 30px 80px -30px rgba(0, 0, 0, .6); animation: itm-pop .22s var(--ease) backwards; }
 .st.is-closing .st-scrim { animation: st-fade-out .17s ease both; }
 .st.is-closing .st-modal { animation: st-modal-out .17s ease both; }
 @keyframes st-fade { from { opacity: 0; } }

@@ -29,7 +29,8 @@ function parseInline(line: string) {
       const before = line[m.index - 1] ?? "",
         after = line[at] ?? "";
       // 英数字の途中やファイルのパターンを除き、日本語の前後は空白なしでも許す。
-      const outside = mark.length === 1 ? /[\w/\\]/ : /[/\\]/;
+      // _ だけは、日本語の途中でも許さない（「企画書_v2_最終.pdf」のような名前を壊さない）
+      const outside = mark === "_" ? /[\p{L}\p{N}_/\\]/u : mark === "*" ? /[\w/\\]/ : /[/\\]/;
       const prev = open.findIndex((entry) => entry.mark === mark);
       if (
         prev >= 0 &&
@@ -46,6 +47,9 @@ function parseInline(line: string) {
         if (after && !/[\s./\\]/.test(after) && !outside.test(before)) {
           if (prev >= 0) open.length = prev;
           open.push({ mark, index: out.length });
+        } else if (prev >= 0 && !/\s/.test(before)) {
+          // ファイルのパターンの途中（*test*.ts）。後ろの別の記号と、組にしない
+          open.length = prev;
         }
         out.push(esc(mark));
       }

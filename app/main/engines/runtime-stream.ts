@@ -160,6 +160,11 @@ export class Stream {
       if (ext && bytes.length <= screenshotLimit) this.shots.set(group.id, { ext, bytes });
     }
   }
+  // 許可を聞いた道具は、答えが出るまで動いていない。断られたら、そのまま終わりの知らせが来ないこともある
+  asked(tool: string | undefined) {
+    if (tool) this.running.delete(tool);
+    this.doing = this.currentTool();
+  }
   private currentTool() {
     const tools = [...this.running.values()];
     return tools.findLast((tool) => tool.text) ?? tools.at(-1) ?? null;

@@ -15,7 +15,7 @@
 .itm-doc.is-entering { animation: itm-up .28s var(--ease) both; }
 @keyframes itm-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes itm-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
-/* 右のパネルは backwards で動かす。both だと動き終わっても効果が残り、中から開くモデルの選択のぼかしがパネルの外に届かない */
+/* 中にぼかしのある面（右のパネル、確認、設定の小窓）は backwards で動かす。both だと動き終わっても効果が残り、中から開くモデルの選択や知らせのぼかしが、面の外に届かない */
 @keyframes itm-slide { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
 @keyframes itm-blink { 50% { opacity: .25; } }
 
@@ -123,7 +123,7 @@
 .snd-toast .tr > span:first-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .itm-toast.snd-toast .line { animation-duration: 30s; }
 /* ほかにも待っているとき：何件のうちの何件目か。押すと次のもの。ほかの知らせが手前にあるあいだは、下に1行だけ */
-.snd-n { float: right; margin-left: 10px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; line-height: 1.6; }
+.snd-n { float: right; margin-left: 10px; color: var(--glass-muted); font-size: 13px; font-variant-numeric: tabular-nums; line-height: 1.6; }
 .snd-rest { order: 1; width: 330px; max-height: 50vh; overflow-y: auto; }
 .snd-rest .row { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; color: var(--glass-muted); font-size: 13.5px; }
 .snd-n:hover { color: var(--fg); }
@@ -131,7 +131,7 @@
 .snd-rest b { flex: none; max-width: 40%; overflow: hidden; color: var(--fg); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .snd-rest .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .snd-rest .t { font-variant-numeric: tabular-nums; }
-.snd-rest button { color: var(--muted); }
+.snd-rest button { color: inherit; }
 .snd-rest button:hover { color: var(--fg); }
 
 /* 下の真ん中：おすすめの操作・マイク・返答。乗せると 相談・完了・非表示 */
