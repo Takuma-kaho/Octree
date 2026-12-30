@@ -39,7 +39,6 @@ export function initThreadAsk({ root, item, onToggle, onPromote }: ThreadAskOpti
   side.className = "nt-side";
   side.hidden = true;
   side.innerHTML = `<button type="button" class="itm-sash" data-sash="ask" role="separator" aria-orientation="vertical" aria-label="Ask width" aria-valuemin="${MIN}" aria-valuemax="${MAX}"></button><aside class="itm-ask" aria-label="Ask"></aside>`;
-  root.after(side);
   const [sash, el] = side.children as unknown as [HTMLElement, HTMLElement];
   let width = DEFAULT;
 
@@ -83,6 +82,8 @@ export function initThreadAsk({ root, item, onToggle, onPromote }: ThreadAskOpti
   function open(): void {
     if (!item()) return;
     width = readAskWidth();
+    // 開いているあいだだけ、画面に置く（案件の画面の相談と、2つ並ばないように）
+    root.after(side);
     side.hidden = false;
     layout();
     panel.render();
@@ -95,6 +96,7 @@ export function initThreadAsk({ root, item, onToggle, onPromote }: ThreadAskOpti
     // 隠れた欄にカーソルが残っていると、すぐ次に押したキーがそこへ入る
     if (side.contains(document.activeElement)) blurActive();
     side.hidden = true;
+    side.remove();
     root.style.marginRight = "";
     onToggle();
   }
