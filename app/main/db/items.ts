@@ -10,11 +10,15 @@ function clientApp(value: unknown) {
   const app = json(value) as { kind: string; name: string } | null;
   return app?.kind ? app : null;
 }
+// 失敗した CI の会話。外の番号が「リポジトリ@知らせの題」（ほかの知らせは、@ のあとが番号だけ）
+const isCi = (r: Row) => r.source === "github" && /^[^@]+@.*\D/.test(String(r.external_id));
 function batch(r: Row) {
+  if (r.state === "done") return r.untouched && isCi(r) ? { kind: "closed", option_id: null } : null;
   if (r.state !== "needs_decision" || r.asking) return null;
   const option = json(r.batch_option) as { id: string; kind: string } | null;
   if (option?.kind === "merge") return { kind: "merge", option_id: option.id };
   if (option) return r.prep === "drafted" && r.connector_id ? { kind: "draft", option_id: option.id } : null;
+  if (isCi(r)) return { kind: "ci", option_id: null };
   return r.reason === "fyi" ? { kind: "report", option_id: null } : null;
 }
 export function summary(r: Row) {
@@ -38,6 +42,8 @@ export const itemColumns = `items.*, EXISTS(SELECT 1 FROM requests WHERE item_id
   AND o.next_state!='needs_decision' AND o.result_text!='' AND coalesce(o.action,o.rsvp,o.event,o.move) IS NULL
   AND NOT EXISTS(SELECT 1 FROM conversations WHERE item_id=items.id AND event IS NOT NULL)
   ORDER BY o.seq LIMIT 1) END AS batch_option,
+ items.state='done' AND items.outcome='marked_done' AND NOT EXISTS(SELECT 1 FROM decisions
+  WHERE item_id=items.id AND undone_at IS NULL AND at>=items.arrived_at) AS untouched,
  (SELECT json_object('kind',kind,'name',name) FROM client_apps WHERE id=items.client_app_id AND items.origin='other_app') AS app, CASE WHEN work_state='stopped' THEN
   (SELECT resume_at FROM runs WHERE item_id=items.id ORDER BY rowid DESC LIMIT 1) END AS resume_at`;
 export function itemRow(db: Db, key: string) {

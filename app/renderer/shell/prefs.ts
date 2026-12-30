@@ -92,6 +92,21 @@ export function timeLabel(at: number, { suffix = "" }: { suffix?: string } = {})
           : `${Math.round(min / 1440)}d`;
   return min < 1 || !suffix ? s : s + suffix;
 }
+// 日付の見出し（Done）。dayKey は、同じ日かを見分ける名前
+export const dayKey = (at: number): string => new Date(at).toDateString();
+export function dayLabel(at: number): string {
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const day = dayKey(at);
+  if (day === dayKey(Date.now())) return "Today";
+  if (day === yesterday.toDateString()) return "Yesterday";
+  return new Intl.DateTimeFormat(prefs().language, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(new Date(at).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" })
+  }).format(at);
+}
 // 設定の中の「2h ago」。設定では、時刻の出し方に関わらずいつもこの形
 export function agoLabel(at: number): string {
   const min = minutesAgo(at);

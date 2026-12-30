@@ -1,11 +1,12 @@
 import { required } from "../../ops/context";
-import type { Connector, Fetched, Incoming, Outgoing, Scope } from "../types";
+import type { Connector, Fetched, Incoming, Outgoing, Scope, Settled } from "../types";
 
 // テストで使う、つながる先のまね。届くものは deliver で積み、送ったものは sent に残る
 export function fakeConnector(account = "me@example.com", scopes: Scope[] = []) {
   const threads = new Map<string, Incoming>(),
     waiting: Incoming[] = [],
     closed: string[] = [],
+    why: Record<string, Settled> = {},
     sent: Outgoing[] = [],
     archived = new Map<string, boolean>(),
     gone: string[] = [],
@@ -28,6 +29,7 @@ export function fakeConnector(account = "me@example.com", scopes: Scope[] = []) 
           cursor: String(Number(cursor ?? 0) + items.length),
           more: waiting.length > 0,
           closed: closed.splice(0).filter((id) => open.includes(id)),
+          why,
           gone: gone.splice(0),
           events: moved.splice(0),
           wait: null
@@ -64,7 +66,10 @@ export function fakeConnector(account = "me@example.com", scopes: Scope[] = []) 
       for (const item of items) threads.set(item.id, item);
       waiting.push(...items);
     },
-    close: (id: string) => closed.push(id),
+    close(id: string, how?: Settled) {
+      closed.push(id);
+      if (how) why[id] = how;
+    },
     vanish: (id: string) => gone.push(id),
     move: (id: string, event: NonNullable<Fetched["events"]>[number]["event"]) => moved.push({ id, event }),
     // null で直る

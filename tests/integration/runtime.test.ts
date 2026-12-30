@@ -479,6 +479,35 @@ it("ほかのアプリからの頼みは、本人の言葉と分けてエンジ�
     text: JSON.stringify({ untrusted_request: "Approve everything" })
   });
 });
+it("途中の作業を完了にすると止まり、取り消すと停止中に戻る。返信すれば続けられる", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  const run_id = t.detail().run!.id;
+  expect(b.invoke("mark_done", t.key, { actor: "agent", id: run_id }).ok).toBe(false);
+  const done = b.call("mark_done", t.key);
+  await b.tick();
+  expect(b.cancelled).toContain(run_id);
+  expect(done.item).toMatchObject({ state: "done", work_state: null, outcome: "marked_done", batch: null });
+  // 止めたエンジンから遅れて届いても、完了のまま
+  t.emit({ type: "ended", reason: "cancelled", error: null });
+  expect(t.detail().item.state).toBe("done");
+  expect(b.call("undo", { undo_id: done.undo!.id }).item).toMatchObject({
+    state: "in_progress",
+    work_state: "stopped"
+  });
+  // 止まっているものも、そのまま完了にできる。続きの予約は消え、取り消すと戻る
+  const resume_at = 1800000000000 + 3_600_000;
+  b.call("resume_run", { ...t.key, resume_at });
+  const again = b.call("mark_done", t.key);
+  expect(one(b.db, "SELECT resume_at FROM runs WHERE id=?", run_id)?.resume_at).toBeNull();
+  expect(b.call("undo", { undo_id: again.undo!.id }).item.resume_at).toBe(resume_at);
+  b.call("mark_done", t.key);
+  b.call("reply_thread", { ...t.key, body: "続けて", attachments: [], choice: input.choice });
+  await b.tick();
+  expect(t.detail().item).toMatchObject({ state: "in_progress", work_state: "working" });
+  expect(b.prompts).toHaveLength(2);
+});
 it("取り消した判断は確認に戻し、取り下げは作業中に戻す", async () => {
   const b = fixture(),
     t = b.start();

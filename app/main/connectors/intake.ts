@@ -4,7 +4,7 @@ import { attachIncoming } from "../ops/attachments";
 import { changed, getItem, type Context } from "../ops/context";
 import { applySorted, matchRules } from "../ops/sorting";
 import type { EventInfo } from "@shared/model/item";
-import type { Incoming, IncomingMessage, LiveService, Sorted } from "./types";
+import type { Incoming, IncomingMessage, LiveService, Settled, Sorted } from "./types";
 
 function color(name: string) {
   const colors = ["#C98A5B", "#5B8AC9", "#6B7280", "#52525B"];
@@ -57,7 +57,7 @@ export function needsSort(db: Db, key: string, service: LiveService, x: Incoming
   if (
     old &&
     (old.deleted_at !== null ||
-      old.state === "hidden" ||
+      (old.state === "hidden" && !x.broke) ||
       pending(db, String(old.id)) ||
       !x.messages.some((m) => fresh(db, String(old.id), m)))
   )
@@ -108,7 +108,20 @@ export function refreshChange(ctx: Context, key: string, x: Incoming) {
   changed(ctx, item, true);
 }
 
-export function resolved(ctx: Context, key: string, remote: string, how: "replied" | "archived" | "closed") {
+const HOW = {
+  replied: "Replied in ",
+  archived: "Archived in ",
+  closed: "Closed in ",
+  passed: "Closed: a later check passed",
+  merged: "Closed: the PR was merged",
+  dropped: "Closed: the PR was closed"
+};
+export function resolved(
+  ctx: Context,
+  key: string,
+  remote: string,
+  how: "replied" | "archived" | "closed" | Settled
+) {
   const { db, now } = ctx;
   const row = one(
     db,
@@ -123,12 +136,12 @@ export function resolved(ctx: Context, key: string, remote: string, how: "replie
     one(db, "SELECT 1 FROM undo_changes WHERE item_id=? AND undone_at IS NULL AND until>?", item, now)
   )
     return;
-  const label = sourceName(getItem(db, item));
+  const line = HOW[how];
   update(db, "items", item, {
     state: "done",
     work_state: null,
     state_changed_at: now,
-    ai_line: { replied: "Replied in ", archived: "Archived in ", closed: "Closed in " }[how] + label,
+    ai_line: line.endsWith(" ") ? line + sourceName(getItem(db, item)) : line,
     outcome: how === "replied" ? "replied" : "marked_done",
     unread: false
   });
@@ -226,7 +239,8 @@ export function intake(
     changed(ctx, item, true);
     return;
   }
-  const hidden = old?.state === "hidden";
+  // 隠した CI も、main が新しく落ちたら、もう一度出す（隠す決まりに当たるものは、下でまた隠れる）
+  const hidden = old?.state === "hidden" && !x.broke;
   run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", item);
   run(db, "UPDATE conversations SET routine_body=NULL WHERE item_id=?", item);
   if (old?.state === "done") {

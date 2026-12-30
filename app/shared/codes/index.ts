@@ -9,7 +9,7 @@ export const Reason = z.enum(["reply_needed", "decision_needed", "review_needed"
 export const Mode = z.enum(["ask_first", "act_and_notify", "background"]);
 export const Prep = z.enum(["none", "drafted", "proposed", "answered"]);
 // 一覧で束ねる、似た案件の種類
-export const BatchKind = z.enum(["merge", "draft", "report"]);
+export const BatchKind = z.enum(["merge", "draft", "report", "ci", "closed"]);
 export const Priority = z.enum(["urgent", "high", "medium", "low"]);
 export const PrioritySource = z.enum(["ai", "user", "learned"]);
 export const WorkState = z.enum(["working", "queued", "stopped"]);

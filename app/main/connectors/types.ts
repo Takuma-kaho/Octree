@@ -71,6 +71,8 @@ export interface Move {
   id: string;
   name: string;
 }
+// よそで片づいた理由（失敗した CI）。あとの実行が通った、PR が取り込まれた、PR が取り込まずに閉じられた
+export type Settled = "passed" | "merged" | "dropped";
 // 1つの会話（メールのスレッド、Slack のスレッドか DM、PR や Issue）
 export interface Incoming {
   id: string;
@@ -88,6 +90,10 @@ export interface Incoming {
   reply: ReplyTo | null;
   // 「入れるもの」の設定の外のもの（every で頼んだときだけ）。自動の作業のきっかけにだけ使う
   aside?: boolean;
+  // 失敗した CI のとき。line は一覧に出す原因、main はリポジトリのはじめの枝、broke はその枝が、通っていたのに落ちた
+  line?: string | null;
+  main?: boolean;
+  broke?: boolean;
   // PR の差分
   change: Extract<ArtifactContent, { kind: "code_change" }> | null;
   // 招待のとき。free は、別の時間をお願いするときに出してよい、空いている時間
@@ -120,6 +126,7 @@ export interface Fetched {
   more: boolean;
   // open のうち、よそで片づいたもの
   closed: string[];
+  why?: Record<string, Settled>;
   // open のうち、なくなったもの（返事をする前に中止された招待）
   gone?: string[];
   // 会話は変わらず、予定の様子だけが変わったもの（その日のほかの予定が動いた）

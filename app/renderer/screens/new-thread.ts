@@ -28,7 +28,7 @@ import {
 } from "../shell/composer";
 import { attachTo } from "../shell/attach";
 import { draftBox, draftOf, setDraft } from "../shell/drafts";
-import { failed } from "../shell/failure";
+import { failed, undoFailed } from "../shell/failure";
 import { onKeys } from "../shell/front";
 import { fillField, keepFocus, paint, repaint, whenTyped } from "../shell/paint";
 import { mountScene } from "../shell/pixel-scene";
@@ -38,6 +38,7 @@ import { isSendKey, minutesAgo, prefs, resumeTime, timeLabel } from "../shell/pr
 import { bubbleHtml, exchangesHtml, initPast, LATEST, type Exchange, type Said } from "../shell/past";
 import { onePress } from "../shell/press";
 import { isReading, press, type Press } from "../shell/send";
+import { actBtn } from "../shell/item-acts";
 import { toast, toastShown } from "../shell/toast";
 import { here, newTurn } from "../shell/turn";
 import {
@@ -783,12 +784,15 @@ ${esc(e.out)}</pre></details>`;
   }
 
   // 止める・続ける（動いている作業は、いつでもここで止められる）
-  const haltHtml = ({ item: x }: ItemDetail, cls = "nt-halt"): string => {
+  const haltHtml = ({ item: x }: ItemDetail, cls = "itm-ib"): string => {
     const s = statusOf(x.id);
     return isPerson(x) || !(x.work_state === "working" || s === "stopped")
       ? ""
       : haltBtn(s === "stopped", cls, "data-nthalt", "S");
   };
+
+  // 途中でも、もう要らない作業は終わりにできる
+  const canFinish = (x: ItemSummary): boolean => x.state === "in_progress" && !x.app;
 
   function threadHtml(anim: boolean): string {
     const t = T(),
@@ -802,7 +806,8 @@ ${esc(e.out)}</pre></details>`;
       ? ""
       : dockOpen
         ? composerHtml("dock", anim)
-        : `<button type="button" class="nt-replypill${dockFresh ? " is-in" : ""}" data-ntdock data-tip="Reply|R">Reply…</button>${haltHtml(t)}`;
+        : // 判断待ちの下の帯と同じ部品。左が言葉のボタン、右が印
+          `<div class="itm-pill${dockFresh ? " is-in" : ""}"><button type="button" class="itm-go" data-ntdock>Reply <kbd>R</kbd></button>${haltHtml(t)}${canFinish(x) ? actBtn("done", "data-ntdone", true) : ""}</div>`;
     const tag =
       st === "done"
         ? `<span class="nt-tag is-done">${IC.check}${esc(x.state === "hidden" ? "Hidden" : x.ai_line || "Done")}</span>`
@@ -1246,6 +1251,23 @@ ${esc(e.out)}</pre></details>`;
   }
 
   // ---------- 操作 ----------
+  // 画面はそのまま。返信すれば、また続けられる
+  function finish(): void {
+    const x = T().item;
+    void once(`item:${x.id}`, () => store.call("mark_done", { item_id: x.id })).then((out) => {
+      if (!out) return;
+      const undo_id = out.undo?.id ?? "";
+      const shown = toast(x.title, out.item.ai_line ?? "", {
+        button: '<button type="button" data-iundo><kbd>Z</kbd>Undo</button>',
+        line: true,
+        undo: () =>
+          void once(`undo:${undo_id}`, () => store.call("undo", { undo_id })).then(
+            (back) => back && shown.close(),
+            undoFailed(x.title)
+          )
+      });
+    }, failed(x.title));
+  }
   function halt(): void {
     const x = T().item;
     void once(`run:${x.id}`, () =>
@@ -1416,6 +1438,7 @@ ${esc(e.out)}</pre></details>`;
       return;
     }
     if (t.closest("[data-nthalt]")) return halt();
+    if (t.closest("[data-ntdone]")) return finish();
     if (t.closest("[data-ntdock]")) {
       dockOpen = true;
       dockFresh = true;
@@ -1546,6 +1569,10 @@ ${esc(e.out)}</pre></details>`;
     if (e.key.toLowerCase() === "s" && root.querySelector("[data-nthalt]")) {
       e.preventDefault();
       halt();
+    }
+    if (e.key === "e" && root.querySelector("[data-ntdone]")) {
+      e.preventDefault();
+      finish();
     }
   });
 

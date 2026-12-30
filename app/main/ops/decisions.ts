@@ -22,6 +22,7 @@ import { learnAnswer, learnHide, recordSend, learnPriority } from "./learning";
 import { callerTrust } from "../policy";
 import { replyAttachments, replyViews } from "./attachments";
 import { saveUndo, type Change } from "./undo";
+import { threadHandlers } from "./threads";
 import { changed, fail, getItem, required, type Context } from "./context";
 
 export function saveReplyDraft(ctx: Context, item: ItemSummary, body: string) {
@@ -86,6 +87,18 @@ interface Plan {
 const asks = (o: Option) => o.next_kind === "continue_work" && o.next_state === "needs_decision";
 // エンジンの案件なら、別のエンジンに替えても同じ案件で続ける。ほかは、新しい案件で始める
 const staysHere = (item: ItemSummary) => !item.app && Engine.safeParse(item.source).success;
+// 途中の作業を終わりにできるのは、本人だけ。アプリの作業は、アプリが終える
+const finishes = (item: ItemSummary, human: boolean) => human && item.state === "in_progress" && !item.app;
+// 動いていれば止める（まだ送っていないものも止まる）。取り消すと「停止中」に戻り、続きの予約も戻る
+function stopFirst(ctx: Context, item_id: string): Change["run"] {
+  const { db } = ctx;
+  const row = required(
+    one(db, "SELECT id,state,resume_at FROM runs WHERE item_id=? ORDER BY rowid DESC", item_id)
+  );
+  if (row.state !== "stopped") threadHandlers.stop_run(ctx, { item_id });
+  update(db, "runs", String(row.id), { resume_at: null });
+  return row.state === "stopped" ? { id: row.id!, resume_at: row.resume_at! } : undefined;
+}
 // 差分に出ている行を指しているか
 const onDiff = (d: ItemDetail) => (c: DiffComment) => {
   const diff = d.artifacts.find((a) => a.id === c.artifact_id)?.content;
@@ -97,7 +110,8 @@ const onDiff = (d: ItemDetail) => (c: DiffComment) => {
 };
 function plan(db: Db, d: ItemDetail, op: Input, human: boolean): Plan {
   const { item, proposal, request, draft } = d;
-  if (item.state !== "needs_decision") fail("duplicate");
+  if (item.state !== "needs_decision" && !(op.name === "mark_done" && finishes(item, human)))
+    fail("duplicate");
   // アプリからの問いは、続きの作業もアプリが受け持つ。
   const app =
     item.app &&
@@ -498,6 +512,10 @@ export function decide(ctx: Context, op: Input) {
     );
     op = { name: "reply", input: { ...op.input, attachments } };
   }
+  const stopped =
+    op.name === "mark_done" && finishes(getItem(db, op.input.item_id), caller.actor === "user")
+      ? stopFirst(ctx, op.input.item_id)
+      : undefined;
   const d = detail(db, required(itemRow(db, op.input.item_id)));
   const { item, proposal } = d;
   if (caller.actor !== "user" && op.name === "mark_done" && (item.reason !== "fyi" || d.request))
@@ -554,7 +572,8 @@ export function decide(ctx: Context, op: Input) {
     },
     uploaded: uploaded.length ? uploaded : undefined,
     proposal: proposal?.id,
-    request: d.request?.id
+    request: d.request?.id,
+    run: stopped
   };
   const learned = p.kind === "hide" ? learnHide(ctx, item, previous, p.body ?? "") : null;
   if (learned) p.status = "Hidden · rule learned";

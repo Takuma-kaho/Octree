@@ -131,7 +131,8 @@ export const itemOps = {
     errors: ["not_found", "duplicate"]
   }),
   mark_done: defineOp({
-    about: "Close an item that needs nothing more. From an agent this works only on report-only items.",
+    about:
+      "Close an item that needs nothing more. For the user this also ends work in progress. From an agent this works only on report-only items.",
     input: ItemId,
     output: Changed,
     callers: { human: true, ai: "work", auto: false },

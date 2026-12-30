@@ -252,7 +252,8 @@
 /* 行に乗せたときの操作（優先度・完了・非表示） */
 /* 優先度と時刻に重ねて、同じ縦の列に置く：旗は優先度の棒の真ん中、右はしの印は時刻の右はし。題の幅も変わらない */
 .ibx-hover { display: flex; grid-row: 1; grid-column: 4; align-items: center; justify-content: space-between; margin: 0 -5.5px; visibility: hidden; }
-.ibx-hover > :only-child { margin-left: auto; }
+/* 進行中：完了は、判断待ちの完了と同じ列。右はしの列は、止める・続ける（順番待ちなら空ける） */
+.ibx-hover.is-work { display: grid; grid-template-columns: 28px 28px; gap: 3.5px; justify-content: end; }
 .ibx-row:is(:hover, .is-menu) .ibx-hover { visibility: visible; }
 .ibx-row:has(> .ibx-hover):is(:hover, .is-menu) .ibx-end { visibility: hidden; }
 .ibx-hb {
@@ -351,6 +352,7 @@
 .is-kid::after { position: absolute; top: 10px; left: 61px; width: 27px; height: 11px; border: solid var(--edge); border-width: 0 0 1px 1px; border-bottom-left-radius: 9px; content: ""; }
 .ibx-kids .is-kid.is-out { opacity: 0; transform: translateX(26px); }
 .ibx-kidbar { display: flex; padding: 8px 0 16px 92px; opacity: 0; transform: translateY(-10px); transition: opacity .2s, transform .28s cubic-bezier(.22, .8, .24, 1); }
+.ibx-kidbar[hidden] { display: block; height: 8px; padding: 0; }
 .is-open .ibx-kidbar { opacity: 1; transform: none; transition-delay: .08s; }
 .is-leaving .ibx-kidbar { opacity: 0; pointer-events: none; }
 /* まとめて決める帯 */
