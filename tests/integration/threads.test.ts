@@ -452,6 +452,25 @@ it("マージを決めてすぐ止めると、判断待ちに戻り、もう一�
   expect(call("get_item", key).item).toMatchObject({ state: "done", outcome: "merged" });
 });
 
+it("マージなど、外へ渡す前の判断があれば返信を断り、取り消しも残す。渡し終わったら続けられる", () => {
+  const { call, invoke, advance } = fixture();
+  const key = { item_id: "itm_D01" };
+  const merge = () =>
+    call("decide", {
+      ...key,
+      option_id: call("get_item", key).proposal?.options[0]?.id ?? "",
+      draft_body: null
+    });
+  const { undo } = merge();
+  advance(1000);
+  expect(invoke("reply_thread", { ...follow, ...key })).toMatchObject({ error: { code: "busy" } });
+  expect(call("undo", { undo_id: undo!.id }).item.state).toBe("needs_decision");
+  merge();
+  advance(11_000);
+  expect(call("get_item", key).item).toMatchObject({ state: "done", outcome: "merged" });
+  expect(call("reply_thread", { ...follow, ...key }).item.state).toBe("in_progress");
+});
+
 it("作業中の見本だけを巡回し、停止と再開も変化したときだけ知らせる", () => {
   const { call, events, advance } = fixture();
   const key = { item_id: "itm_P01" };

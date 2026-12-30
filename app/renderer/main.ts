@@ -186,6 +186,7 @@ const thread: NewThread = initNewThread({
   onOpenSettings: (page) => settings.open({ page }),
   onSettled: () => showDecision(),
   onExit: (from, id, tab) => {
+    plain = null;
     $("inbox").hidden = false;
     if (from === "thread") inbox.showTab(tab);
     else inbox.refresh();
@@ -242,8 +243,7 @@ const settings: SettingsScreen = initSettings({
   onProjectMenu: (id, button) => projectEditor.openMenu(id, "settings", button),
   // 自動の作業の最初のスレッドを開く
   onOpenThread: (id) => {
-    if (itemOpen()) item.exit();
-    thread.openThread(id);
+    navTo({ type: "item", id });
   }
 });
 
@@ -477,8 +477,9 @@ async function turnTo(id: string): Promise<Shown> {
   if (!d) return "failed";
   await typed();
   if (!fits()) return "late";
-  if (thread.sawWork() && isPlainAnswer(d)) {
-    plain = d.proposal?.id ?? null;
+  const now = store.detail(id) ?? d;
+  if (thread.sawWork() && isPlainAnswer(now)) {
+    plain = now.proposal?.id ?? null;
     thread.answered();
     return "shown";
   }

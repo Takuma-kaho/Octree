@@ -846,7 +846,7 @@ ${esc(e.out)}</pre></details>`;
       person = isPerson(x);
     const b = setBtns("nt-tag", anim, false);
     const st = statusOf(x.id);
-    if (st !== "waiting") worked = true;
+    if (st !== "waiting" && st !== "done") worked = true;
     const auto = store.automation(t.automation_id);
     // 人やサービスとのやり取りは、ここからは続けない
     const dock = person
@@ -934,7 +934,7 @@ ${esc(e.out)}</pre></details>`;
           next.dataset.key = img.dataset.key;
           next.dataset.shot = url;
           img.replaceWith(next);
-          if (near && !next.closest("details")) scrollEnd();
+          if (near && !next.closest("details") && follows()) follow();
         })
         .catch(() => {
           if (img.dataset.loading === url) delete img.dataset.loading;
@@ -1042,13 +1042,32 @@ ${esc(e.out)}</pre></details>`;
       showNow();
       // 下の近くを見ているときだけ、新しいものに合わせて下へ送る
       const after = root.querySelectorAll(LINES).length;
-      if (near && after !== before && !talking) scrollEnd();
+      if (near && after !== before && follows()) follow();
       past.sync();
     });
   }
   function fit(t: HTMLElement): void {
     t.style.height = "auto";
     t.style.height = `${Math.min(t.closest<HTMLElement>(".is-hero") ? 220 : 140, t.scrollHeight)}px`;
+  }
+  // 作業の記録は、届くたびに下へ送る。答えは頭から読むので、送らない
+  const follows = (): boolean => !talking && statusOf(cur) !== "waiting";
+  // 新しいものに合わせて下へ送る。ただし、いちばん下が文なら、その頭より先へは送らない。
+  // エンジンの最後の文は、判断待ちになった知らせより先に届くので、ここではまだ答えだと分からない
+  function follow(): void {
+    const s = root.querySelector<HTMLElement>(".nt-scroll");
+    if (!s) return;
+    const last = [...s.querySelectorAll<HTMLElement>(".nt-now, .nt-img, .nt-shot")].at(-1);
+    let to = s.scrollHeight - s.clientHeight;
+    if (last?.matches(".nt-now")) {
+      const box = s.getBoundingClientRect(),
+        head = last.previousElementSibling?.matches(".itm-q") ? last.previousElementSibling : last;
+      const top = (head.getBoundingClientRect().top - box.top) / (box.height / s.offsetHeight || 1);
+      // 頭がもう見えていれば、読んでいるところから動かさない
+      if (top < s.clientHeight * 0.6) return;
+      to = Math.min(to, s.scrollTop + top - 60);
+    }
+    if (to > s.scrollTop) s.scrollTop = to;
   }
   const scrollEnd = (): void => {
     const s = root.querySelector<HTMLElement>(".nt-scroll");
@@ -1332,6 +1351,8 @@ ${esc(e.out)}</pre></details>`;
         scrollEnd();
         // 既読にできなくても、読むのには困らない
         if (store.item(id)?.unread) store.call("mark_read", { item_id: id }).catch(() => {});
+        // 中身を取りに行くあいだに判断待ちになっていたら、ここで替える
+        onSettled();
       },
       (error: unknown) => {
         done();

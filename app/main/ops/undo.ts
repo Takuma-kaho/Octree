@@ -32,17 +32,19 @@ export function saveUndo(
 // 時計が戻っても、一度エンジンに渡した判断は取り消せない。
 const handed =
   "SELECT 1 FROM effect_outbox WHERE kind IN ('prompt_engine','answer_request') AND status!='pending'";
-// 直前の判断が、取り消しを待ってからエンジンに渡すものなら true（続きを頼むと、2回はじまる）。
+// 直前の判断が、取り消しを待ってからエンジンか外へ渡すものなら true。続きを頼むと、2回はじまったり、
+// あとから届いた送信の結果で、作業中の案件が戻されたりする。
 // 完了にしただけなど、渡すもののない判断は、続きを頼んだところで取り消せなくする
 export function pendingDecision({ db, now }: Context, item: string, runId: string) {
-  const waits = one(
-    db,
-    `SELECT 1 FROM effect_outbox WHERE status='pending' AND kind IN ('prompt_engine','answer_request') AND available_at>?
-     AND (run_id=? OR op_id IN (SELECT u.op_id FROM undo_changes u JOIN decisions d ON d.id=u.id WHERE u.item_id=? AND u.undone_at IS NULL))`,
-    now,
-    runId,
-    item
-  );
+  const waits =
+    one(
+      db,
+      `SELECT 1 FROM effect_outbox WHERE status='pending' AND kind IN ('prompt_engine','answer_request') AND available_at>?
+       AND (run_id=? OR op_id IN (SELECT u.op_id FROM undo_changes u JOIN decisions d ON d.id=u.id WHERE u.item_id=? AND u.undone_at IS NULL))`,
+      now,
+      runId,
+      item
+    ) ?? one(db, "SELECT 1 FROM outbound WHERE item_id=? AND state IN ('waiting','sending')", item);
   if (waits) return true;
   run(
     db,

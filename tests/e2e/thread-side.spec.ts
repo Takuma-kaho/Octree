@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 import { call, edit, enterInbox, expect, get, row, shape, stateOf, test } from "./app";
 
 const ID = "itm_P01";
@@ -30,7 +30,12 @@ async function openWorking(page: Page, dataDir: string, said = SAID): Promise<vo
 async function finish(
   page: Page,
   dataDir: string,
-  { n = 1, choose = false, extra = "" }: { n?: number; choose?: boolean; extra?: string } = {}
+  {
+    n = 1,
+    choose = false,
+    extra = "",
+    app
+  }: { n?: number; choose?: boolean; extra?: string; app?: ElectronApplication } = {}
 ): Promise<void> {
   const seq = 90 + n * 10;
   edit(
@@ -50,7 +55,15 @@ async function finish(
      ${extra}
      COMMIT;`
   );
-  // できごとが届く
+  // 本物のエンジンと同じく、最後の文が先に届き、そのあとで判断待ちになる
+  if (app) {
+    const message = (await get(page, ID)).messages.at(-1);
+    await app.evaluate(
+      ({ BrowserWindow }, event) => BrowserWindow.getAllWindows()[0]!.webContents.send("octree:event", event),
+      { type: "thread.message", item_id: ID, message }
+    );
+    await expect(page.locator("#newThreadView .itm-q").last()).toHaveText(`${n}回目の答え。`);
+  }
   await call(page, "mark_unread", { item_id: ID });
 }
 
@@ -134,6 +147,7 @@ test("進行中でも横で聞ける。作業は止まらず、終わっても�
 });
 
 test("見ているあいだは、答えが来ても画面が替わらず、そのまま続けられる。離れたら判断待ちに残る", async ({
+  app,
   page,
   dataDir,
   problems
@@ -142,9 +156,14 @@ test("見ているあいだは、答えが来ても画面が替わらず、そ�
   const view = page.locator("#newThreadView"),
     tag = view.locator(".nt-tag").first(),
     said = view.locator(".pst-bub");
-  await finish(page, dataDir);
+  // 自分で動かしたあとに長い答えが来ても、読んでいるところから飛ばない
+  await view.locator(".nt-title").hover();
+  await page.mouse.wheel(0, 3);
+  await finish(page, dataDir, { app });
   await expect(tag).toHaveText("判断待ち");
   await expect(view.locator(".itm-q")).toHaveText("1回目の答え。");
+  await page.waitForTimeout(400);
+  expect(await view.locator(".nt-scroll").evaluate((el) => el.scrollTop)).toBeLessThan(20);
   await expect(page.locator("#item")).toBeHidden();
   await expect.poll(async () => (await get(page, ID)).item.unread).toBe(false);
   await shot(page, "first");
