@@ -81,7 +81,9 @@ import { moveHold, moveTo } from "../shell/move";
 import type { PickProject } from "../shell/project-add";
 import { projMark } from "../shell/project-mark";
 import { calendarHtml, eventLabel, eventPlanHtml, skipEvent } from "./calendar";
+import type { Taken } from "./item";
 import { bodyHtml, madeImage, toggleBody, triggerHtml } from "./item-view";
+import { initThreadAsk } from "./thread-ask";
 
 const IC = {
   ...BASE_IC,
@@ -100,6 +102,7 @@ const IC = {
     '<path d="M5.5 3.5v6.2a1.8 1.8 0 0 0 1.8 1.8h0M5.5 6.2h3.2a1.8 1.8 0 0 0 1.8-1.8V3.5"/><circle cx="5.5" cy="3" r="1.2"/><circle cx="10.5" cy="3" r="1.2"/><circle cx="8.6" cy="12.6" r="1.2"/>'
   ),
   check: ic('<path d="M3.5 8.5 6.5 11.5 12.5 5"/>'),
+  ask: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8"/><path d="M6.4 6.4a1.7 1.7 0 1 1 2.4 1.6c-.5.2-.8.6-.8 1.1v.3"/><circle cx="8" cy="11.3" r=".5" fill="currentColor"/></svg>',
   clock: ic('<circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.3"/>'),
   term: ic('<rect x="2" y="3" width="12" height="10" rx="1.8"/><path d="M4.8 6.4 6.8 8l-2 1.6M8.4 10h2.8"/>')
 };
@@ -144,6 +147,8 @@ export interface NewThreadOptions {
   onChrome: (o: { view: ThreadView; title: string; done: boolean }) => void;
   onExit: (from: ThreadView, id: string | null, tab: "done" | "progress") => void;
   onOpenSettings: (page: "automations") => void;
+  // 送り終わったか、断られた（送っているあいだに答えが届いていれば、ここで画面を替える）
+  onSettled: () => void;
 }
 export interface NewThread {
   open: (o?: { proj?: string | undefined; near?: string | null }) => void;
@@ -155,6 +160,10 @@ export interface NewThread {
   focus: () => void;
   view: () => ThreadView;
   current: () => string | null;
+  // 送ったものを、裏が受けるのを待っているところ
+  isSending: () => boolean;
+  // 見ているスレッドを、案件の画面に渡して閉じる。moved：書きかけを移し、移した文がはじまるところを返す
+  handOver: (moved: () => number) => Taken;
   refresh: () => void;
 }
 
@@ -375,7 +384,8 @@ export function initNewThread({
   root,
   onChrome,
   onExit,
-  onOpenSettings
+  onOpenSettings,
+  onSettled
 }: NewThreadOptions): NewThread {
   const picker = createModelPicker();
   let view: ThreadView = "new";
@@ -454,6 +464,21 @@ export function initNewThread({
       copy: false
     };
   };
+
+  // 横の相談。スレッドを替えるか閉じると、閉じる（書きかけと会話は残る）
+  const ask = initThreadAsk({
+    root,
+    item: () => (isOpen() && view === "thread" ? thread()?.item : undefined),
+    onToggle: () => isOpen() && quiet(),
+    // 相談の答えを、作業への返信に使う。書きかけがあれば、その後ろに足す
+    onPromote: (text) => {
+      const now = box().text.trimEnd();
+      setBox({ text: now ? `${now}\n${text}` : text });
+      dockOpen = true;
+      dockFresh = true;
+      render(true);
+    }
+  });
 
   // ---------- 部品 ----------
   const trayHtml = (anim: boolean): string => tray({ anim });
@@ -789,6 +814,10 @@ ${esc(e.out)}</pre></details>`;
       : haltBtn(s === "stopped", cls, "data-nthalt", "S");
   };
 
+  // 横で聞く（案件の画面の相談と同じ印）。作業は止まらない
+  const askHtml = (): string =>
+    `<button type="button" class="itm-ib itm-askb${ask.isOpen ? " is-on" : ""}" data-ntask aria-label="Ask" data-tip="Ask|A">${IC.ask}</button>`;
+
   // 途中でも、もう要らない作業は終わりにできる
   const canFinish = (x: ItemSummary): boolean => x.state === "in_progress" && !x.app;
 
@@ -805,7 +834,7 @@ ${esc(e.out)}</pre></details>`;
       : dockOpen
         ? composerHtml("dock", anim)
         : // 判断待ちの下の帯と同じ部品。左が言葉のボタン、右が印
-          `<div class="itm-pill${dockFresh ? " is-in" : ""}"><button type="button" class="itm-go" data-ntdock>Reply <kbd>R</kbd></button>${haltHtml(t)}${canFinish(x) ? actBtn("done", "data-ntdone", true) : ""}</div>`;
+          `<div class="itm-pill${dockFresh ? " is-in" : ""}"><button type="button" class="itm-go" data-ntdock>Reply <kbd>R</kbd></button>${askHtml()}${haltHtml(t)}${canFinish(x) ? actBtn("done", "data-ntdone", true) : ""}</div>`;
     const tag =
       st === "done"
         ? `<span class="nt-tag is-done">${IC.check}${esc(x.state === "hidden" ? "Hidden" : x.ai_line || "Done")}</span>`
@@ -938,7 +967,9 @@ ${esc(e.out)}</pre></details>`;
   }
   // できごとが届いたとき。書いている返事、開いているたたみ、スクロールの位置は、そのまま残す
   function update(): void {
-    if (!sending) quiet();
+    if (sending) return;
+    quiet();
+    ask.update();
   }
   function quiet(): void {
     whenTyped(() => {
@@ -1053,6 +1084,7 @@ ${esc(e.out)}</pre></details>`;
     } finally {
       sending = false;
       update();
+      onSettled();
     }
   }
   // ここから先は、裏がもう受けたあと。画面を新しくできなくても、送れなかったことにはしない
@@ -1085,7 +1117,7 @@ ${esc(e.out)}</pre></details>`;
     );
     whenTyped(() => {
       if (!sent.untouched()) {
-        if (cur !== item.id) store.release(item.id);
+        store.release(item.id);
         return tell();
       }
       if (loaded) return show(item.id);
@@ -1144,6 +1176,7 @@ ${esc(e.out)}</pre></details>`;
   }
 
   // ---------- 開く・閉じる ----------
+  store.holds((id) => cur === id);
   // proj：プロジェクトの右クリック（New thread here）から来たとき、そのプロジェクトを選んでおく
   // near：見ていたプロジェクト。書きかけでもう別のプロジェクトを選んでいたら、そちらのまま
   function open({ proj, near }: { proj?: string | undefined; near?: string | null } = {}): void {
@@ -1164,11 +1197,45 @@ ${esc(e.out)}</pre></details>`;
     root.hidden = false;
     render(true);
   }
+  // 見ているスレッドが判断待ちになった。中身はもう案件の画面が持っているので、ここでは手放さない
+  function handOver(moved: () => number): Taken {
+    rec?.keep();
+    // 話している途中なら、聞き取ったところまでを残す
+    const talk = ask.isRecording;
+    ask.keepRec();
+    const ta = field(),
+      key = boxKey(),
+      { text, refs } = box(),
+      choice = picker.choice(),
+      asking = ask.isOpen;
+    const said = ask.hasFocus || talk ? ask.field : null;
+    // 欄を開いて書いていたとき。まだ空でも、カーソルがあれば、次の1文字が画面のキーになる
+    const writes = dockOpen && (ta === document.activeElement || !!text || refs.length > 0 || isReading(key));
+    const range = (t: HTMLTextAreaElement | null, at = 0): { from: number; to: number } => ({
+      from: at + (t?.selectionStart ?? text.length),
+      to: at + (t?.selectionEnd ?? text.length)
+    });
+    const here = range(ta),
+      start = moved();
+    const writing: Taken["writing"] = said
+      ? { in: "ask", ...range(said) }
+      : writes
+        ? { in: "reply", from: start + here.from, to: start + here.to }
+        : null;
+    menu = null;
+    root.hidden = true;
+    cur = null;
+    past.reset();
+    ask.close();
+    return { writing, asking, choice };
+  }
   // 見ていたスレッドの中身を手放す
   function leave(): void {
     rec?.cancel();
-    if (cur !== null) store.release(cur);
+    ask.close();
+    const was = cur;
     cur = null;
+    if (was !== null) store.release(was);
     past.reset();
   }
   type ThreadStatus = "done" | "queued" | "stopped" | "progress";
@@ -1190,7 +1257,7 @@ ${esc(e.out)}</pre></details>`;
       () => {
         done();
         if (!mine()) {
-          if (cur !== id) store.release(id);
+          store.release(id);
           return;
         }
         show(id);
@@ -1418,6 +1485,7 @@ ${esc(e.out)}</pre></details>`;
       return;
     }
     if (t.closest("[data-nthalt]")) return halt();
+    if (t.closest("[data-ntask]")) return ask.isOpen ? ask.close() : ask.open();
     if (t.closest("[data-ntdone]")) return finish();
     if (t.closest("[data-ntdock]")) {
       dockOpen = true;
@@ -1503,6 +1571,7 @@ ${esc(e.out)}</pre></details>`;
     }
     if (e.key !== "Escape") return;
     e.preventDefault();
+    if (ask.closeMenu()) return;
     if (hits(e, "[data-ak-mq]")) {
       menu = null;
       render(true);
@@ -1526,12 +1595,19 @@ ${esc(e.out)}</pre></details>`;
       if (e.key !== "Escape") return;
     } else if (hits(e, "input, textarea, [contenteditable='true']")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    // Esc は内側から順に閉じる：（メニュー →）聞き取り → 返事の欄 → Inbox へ戻る
+    // 相談に話しているあいだは、画面のキーは効かない。Esc は聞き取りだけをやめる
+    if (ask.isRecording) {
+      if (e.key === "Escape") ask.stopRec();
+      return;
+    }
+    // Esc は内側から順に閉じる：（メニュー →）聞き取り → 相談 → 返事の欄 → Inbox へ戻る
     if (e.key === "Escape") {
       e.preventDefault();
       if (rec) {
         rec.cancel();
         render(true);
+      } else if (ask.isOpen && !hits(e, "[data-ntin]")) {
+        ask.close();
       } else if (dockOpen) {
         dockOpen = false;
         dockFresh = true;
@@ -1550,6 +1626,11 @@ ${esc(e.out)}</pre></details>`;
       e.preventDefault();
       halt();
     }
+    if (e.key === "a" && view === "thread" && !isPerson(T().item)) {
+      e.preventDefault();
+      if (ask.isOpen) ask.close();
+      else ask.open();
+    }
     if (e.key === "e" && root.querySelector("[data-ntdone]")) {
       e.preventDefault();
       finish();
@@ -1565,6 +1646,8 @@ ${esc(e.out)}</pre></details>`;
     focus: () => root.querySelector<HTMLElement>("[data-ntin]")?.focus(),
     view: () => view,
     current: () => (isOpen() && view === "thread" ? cur : null),
+    isSending: () => sending,
+    handOver,
     refresh: syncScene
   };
 }

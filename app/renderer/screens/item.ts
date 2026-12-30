@@ -16,13 +16,14 @@ import { beside } from "../shell/folder-path";
 import { eventLabel, eventNotice } from "./calendar";
 import { follow, locate } from "./page-pins";
 import type { Artifact } from "@shared/model/artifact";
-import type { ItemDetail, ItemSummary, Option, Pin } from "@shared/model/item";
+import type { ItemDetail, ItemSummary, ModelChoice, Option, Pin } from "@shared/model/item";
 import type { Priority } from "@shared/codes";
 import type { OpOutput } from "@shared/ops";
 import { appendSpeech, dictate, listen, voiceNotice, type Dictation, type Recording } from "../shell/voice";
 import { once, store } from "../store";
 import { itemSource, sourceMark } from "../shell/item-source";
 import { initAsk, type AskPanel } from "./ask";
+import { ASK_COL, DOC_BESIDE_ASK, readAskWidth, writeAskWidth } from "../shell/ask-col";
 import { bindSash, readWidth, writeWidth } from "../shell/sash";
 import { captureSegs, playSegs } from "../shell/seg";
 import { moveHold, moveTo } from "../shell/move";
@@ -81,6 +82,7 @@ import {
   paneCanvas,
   past as pastOf,
   pastMarks,
+  askedHtml,
   shotHtml,
   triggerHtml,
   turnHtml,
@@ -96,16 +98,14 @@ import { hasLine, lineAt, lineKey } from "./diff-lines";
 const COLS = {
   DOC: { DEFAULT: 380, MIN: 320, MAX: 680 },
   PANE_MIN: 400,
-  ASK: { DEFAULT: 340, MIN: 300, MAX: 600 },
+  ASK: ASK_COL,
   CLOSE_DRAG: 110,
   STEP: 10
 };
 // 並べきれないときの決まり（fit）：本文＋成果物が入らない → 成果物を全画面に。成果物＋相談が入らない → タブで切り替え。
 // 本文＋相談が入らない → 相談を本文の上に重ねる。ドラッグで広げた幅も、狭くなったら入る幅まで縮める
 const SASH_W = 8;
-const OVERLAY_DOC = 340; // 相談を横に並べるとき、本文に残したい幅
 const KEY_DOC = "octree.item-doc-width.v1";
-const KEY_ASK = "octree.item-ask-width.v1";
 
 const ICON = {
   ask: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8"/><path d="M6.4 6.4a1.7 1.7 0 1 1 2.4 1.6c-.5.2-.8.6-.8 1.1v.3"/><circle cx="8" cy="11.3" r=".5" fill="currentColor"/></svg>',
@@ -175,8 +175,22 @@ export interface ItemOptions {
   onReopen: (id: string, ids: string[]) => void;
   onChrome: (o: ItemChrome) => void;
 }
+// late：待っているあいだに、ほかを頼まれたか、もう出すものではなくなった
+export type Shown = "shown" | "late" | "failed";
+// スレッドの画面から引き継ぐもの。書きかけは、もう案件の欄に移してある
+export interface Taken {
+  // 書いている途中だった欄と、選んでいた範囲。書いていなければ null
+  writing: { in: "reply" | "ask"; from: number; to: number } | null;
+  // 相談のパネルを開いていた
+  asking: boolean;
+  // 返信に選んでいたモデル
+  choice: ModelChoice;
+}
 export interface ItemScreen {
   open: (id: string, ids: string[]) => void;
+  // スレッドの画面から引き継いで開く。take は出す直前に1回だけ呼ぶ（それまでは前の画面のまま書ける）
+  // fits：出す直前に、まだ引き継いでよいか
+  takeOver: (id: string, ids: string[], take: () => Taken, fits: () => boolean) => Promise<Shown>;
   exit: () => void;
   go: (delta: number) => void;
   isOpen: () => boolean;
@@ -364,7 +378,7 @@ export function initItem({
       (full || ff
         ? W < COLS.PANE_MIN + COLS.ASK.MIN + SASH_W
         : W < COLS.DOC.MIN + COLS.PANE_MIN + COLS.ASK.MIN + SASH_W * 2);
-    const ov = !pane && askOpen && W < OVERLAY_DOC + COLS.ASK.MIN + SASH_W;
+    const ov = !pane && askOpen && W < DOC_BESIDE_ASK + COLS.ASK.MIN + SASH_W;
     const changed = ff !== forceFull || tb !== tabbed || ov !== overlayAsk;
     forceFull = ff;
     tabbed = tb;
@@ -475,7 +489,7 @@ export function initItem({
 
   // ---------- 列の幅（引っぱる・自動で閉じる） ----------
   let docW = readWidth(KEY_DOC, COLS.DOC);
-  let askW = readWidth(KEY_ASK, COLS.ASK);
+  let askW = readAskWidth();
   let animTimer = 0;
   const widthOf = (el: Element): number => el.getBoundingClientRect().width;
   const clamp = (v: number, lo: number, hi: number): number =>
@@ -486,7 +500,8 @@ export function initItem({
     Math.min(COLS.DOC.MAX, root.clientWidth - COLS.PANE_MIN - (askShown() ? widthOf(askEl) : 0));
   // 相談がとれる最大：本文（と成果物）の最小幅を残す
   const maxAsk = (): number => {
-    const rest = paneIdx === null ? OVERLAY_DOC : isFull() ? COLS.PANE_MIN : widthOf(leftEl) + COLS.PANE_MIN;
+    const rest =
+      paneIdx === null ? DOC_BESIDE_ASK : isFull() ? COLS.PANE_MIN : widthOf(leftEl) + COLS.PANE_MIN;
     return Math.min(COLS.ASK.MAX, root.clientWidth - rest);
   };
 
@@ -498,7 +513,7 @@ export function initItem({
   }
   function saveCols(): void {
     writeWidth(KEY_DOC, docW);
-    writeWidth(KEY_ASK, askW);
+    writeAskWidth(askW);
   }
   function smooth(): void {
     root.classList.add("is-animating");
@@ -596,9 +611,9 @@ export function initItem({
       if (d.mode === "closed") {
         if (-dx < COLS.CLOSE_DRAG) return;
         Object.assign(d, { mode: "open", startX: x, w0: COLS.ASK.MIN });
+        openAsk();
         askW = COLS.ASK.MIN;
         applyCols();
-        openAsk();
         return;
       }
       const next = d.w0 - dx;
@@ -757,7 +772,7 @@ export function initItem({
     const html = `
       <h1 class="itm-title" translate="no">${esc(x.title)}</h1>
       ${metaHtml(x)}
-      ${past.open ? `<div class="pst-log">${exchangesHtml(pastOf(d), true)}</div>` : triggerHtml(d.trigger)}
+      ${past.open ? `<div class="pst-log">${exchangesHtml(pastOf(d), true)}</div>` : askedHtml(d) || triggerHtml(d.trigger)}
       <div class="itm-thread">${current(d)
         .map((m) => turnHtml(m, d, ctx))
         .join("")}</div>
@@ -863,12 +878,13 @@ export function initItem({
   // 移るのをやめたのに、ほかの案件へも移っていない。いま出ている案件を、また使えるようにする
   let moves = 0;
   function stayAt(id: string | null, move: number): void {
-    if (move !== moves || !isOpen() || wanted === null) return;
+    if (move !== moves || wanted === null) return;
     wanted = id;
-    update();
+    if (isOpen()) update();
   }
   // 案件の中身を取りに行って、出す。待っているあいだにほかを頼まれたら、あとのほうだけを出す（late）
-  async function show(id: string): Promise<"shown" | "late" | "failed"> {
+  // fits：出す直前に、まだ出してよいか（頼まれずに出すとき。だめでも、知らせは出さない）
+  async function show(id: string, fits?: () => boolean): Promise<Shown> {
     const before = renderedId,
       mine = newTurn(),
       move = ++moves;
@@ -885,20 +901,20 @@ export function initItem({
       }
       wanted = before;
       update();
-      failed(store.item(id)?.title ?? "")(error);
+      if (!fits) failed(store.item(id)?.title ?? "")(error);
       return "failed";
     }
-    if (!mine()) {
+    if (!mine() || (fits && !fits())) {
       stayAt(before, move);
       if (wanted !== id && renderedId !== id) store.release(id);
       return "late";
     }
     if (before !== id) {
+      renderedId = id;
       if (before) {
         void saveDraft(before).catch(() => {});
         store.release(before);
       }
-      renderedId = id;
       reset();
     }
     return "shown";
@@ -1309,6 +1325,7 @@ export function initItem({
     askOpen = true;
     askOpened++;
     fit();
+    askWidthNow();
     if (tabbed && !stay) paneTab = "ask";
     layout();
     renderAsk();
@@ -1317,6 +1334,12 @@ export function initItem({
     if (!(tabbed && paneTab !== "ask")) askPanel.focus();
   }
   let askOpened = 0;
+  // スレッドの画面で幅を変えていれば、それに合わせる
+  function askWidthNow(): void {
+    askW = readAskWidth();
+    if (askShown()) askW = clamp(askW, COLS.ASK.MIN, maxAsk());
+    applyCols();
+  }
   function closeAsk(): void {
     askPanel.stopRec(false, false);
     askOpen = false;
@@ -1926,7 +1949,14 @@ export function initItem({
         if (!out) return;
         back?.();
         shown.close();
-        whenTyped(() => stay() && onReopen(x.id, ids));
+        whenTyped(() => {
+          if (stay()) return onReopen(x.id, ids);
+          // スレッドの画面で取り消したときは、もうこの案件が出ていることがある。戻した書きかけを、欄を開いて見せる
+          if (!back || !isOpen() || renderedId !== x.id || putBackTo !== x.id) return;
+          putBackTo = null;
+          mode = "reply";
+          renderDock();
+        });
       }, undoFailed(x.title));
     };
     const { to, count } = recipient;
@@ -2155,21 +2185,35 @@ export function initItem({
   );
 
   // ---------- 開く・閉じる ----------
-  function open(id: string, ids: string[]): void {
-    if (!store.item(id)) return;
+  store.holds((id) => renderedId === id || wanted === id);
+  async function enter(id: string, ids: string[], take?: () => Taken, fits?: () => boolean): Promise<Shown> {
+    if (!store.item(id)) return "failed";
     // 開いた同じ押し方が、開いた案件を決めないように
     const done = onePress();
     list = ids.includes(id) ? ids : [id, ...ids];
-    void show(id)
-      .then((shown) => {
-        if (shown !== "shown") return;
-        reset();
-        askOpen = false;
-        root.hidden = false;
-        onChrome({ show: true });
-        render(true);
-      })
-      .finally(done);
+    const shown = await show(id, fits).finally(done);
+    if (shown !== "shown") return shown;
+    const taken = take?.();
+    reset();
+    askOpen = !!taken?.asking;
+    root.hidden = false;
+    if (askOpen) {
+      fit();
+      askWidthNow();
+    }
+    onChrome({ show: true });
+    const at = taken?.writing;
+    if (taken) {
+      replyPickFor = id;
+      replyPicker.restore(taken.choice);
+      if (at?.in === "reply") putBackTo = id;
+    }
+    render(true);
+    // 書いていた続きから。1文字も、画面のキーにしない
+    if (at?.in === "ask") askPanel.focus();
+    const field = at?.in === "ask" ? askEl.querySelector<HTMLTextAreaElement>("[data-askin]") : replyInput();
+    if (at) field?.setSelectionRange(at.from, at.to);
+    return shown;
   }
   function exit(): void {
     // 進む（→）で戻れるように、まだ判断待ちなら、いまの案件と並びを渡す
@@ -2190,8 +2234,9 @@ export function initItem({
     newTurn();
     list = [];
     wanted = null;
-    if (renderedId) store.release(renderedId);
+    const shown = renderedId;
     renderedId = null;
+    if (shown) store.release(shown);
     onExit(was);
   }
   function go(delta: number): void {
@@ -2666,7 +2711,8 @@ export function initItem({
 
   // current：いま開いている案件（起動したとき前の画面に戻るため）
   return {
-    open,
+    open: (id, ids) => void enter(id, ids),
+    takeOver: enter,
     exit,
     go,
     isOpen,

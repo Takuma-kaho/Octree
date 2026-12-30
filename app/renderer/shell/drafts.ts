@@ -2,7 +2,7 @@
 // 画面を移っても、アプリを閉じても残す。送ったら消す
 import type { Ref } from "./composer";
 import { letGo } from "./previews";
-import { isReading, wrote, type Box, type Written } from "./send";
+import { isReading, readFor, readsOf, wrote, type Box, type Written } from "./send";
 
 export interface Draft {
   text: string;
@@ -76,6 +76,29 @@ export const draftBox = (key: string, show: (rest: Written) => void = () => {}):
     show(rest);
   }
 });
+// 書きかけを別の欄へ移す。移った先に書いてあったものは残し、その後ろに足す。
+// 読んでいる途中のファイルも、読み終わったら移った先に付ける（landed）。返すのは、移した文がはじまるところ
+export function moveDraft(from: string, to: string, landed: () => void = () => {}): number {
+  const move = (): number => {
+    const { text, refs } = draftOf(from),
+      there = draftOf(to);
+    if (!text && !refs.length) return there.text.length;
+    const before = there.text && text ? `${there.text}\n` : there.text;
+    all.delete(from);
+    setDraft(to, { text: before + text, refs: [...there.refs, ...refs] });
+    return before.length;
+  };
+  const at = move();
+  for (const work of readsOf(from))
+    void readFor(
+      to,
+      work.then((got) => {
+        move();
+        return got;
+      })
+    ).then(landed);
+  return at;
+}
 // もう書く場所のないものを捨てる
 export function pruneDrafts(stays: (key: string) => boolean): void {
   for (const key of all.keys()) if (!stays(key)) all.delete(key);

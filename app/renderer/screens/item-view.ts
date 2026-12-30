@@ -9,7 +9,7 @@ import { itemSource, sourceMark } from "../shell/item-source";
 import { engineName } from "../shell/agent-ui";
 import { commentsHtml, imageUrl, viewHtml } from "../shell/composer";
 import { bubbleHtml, clockLabel, type Exchange } from "../shell/past";
-import { timeLabel } from "../shell/prefs";
+import { minutesAgo, timeLabel } from "../shell/prefs";
 import { safeColor } from "../shell/project-mark";
 import { esc } from "../shell/dom";
 import {
@@ -282,7 +282,9 @@ function textHtml(m: Message, ps: string[]): string {
 // 引用や予定の説明が長いときは、3行でたたむ（下がうっすら消える）。押すと全部。エージェントの答えはたたまない
 export function bodyHtml(m: Message, ps: string[]): string {
   const h = textHtml(m, ps);
-  if (ps.join("").length < 140) return h;
+  return ps.join("").length < 140 ? h : foldHtml(h);
+}
+function foldHtml(h: string): string {
   return `<div class="itm-bodywrap"><div class="itm-body is-clamp" data-clamp>${h}</div><button type="button" class="itm-bodymore" data-clampbtn aria-label="Show all"><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></button></div>`;
 }
 export function toggleBody(target: Element): void {
@@ -312,6 +314,30 @@ function stepsOf(d: ItemDetail): Step[] {
   return steps;
 }
 const isMine = (s: Step): boolean => "pick" in s || s.m.author_kind === "user";
+// 吹き出しの中身：自分が書いた1通（つけたもの、文、行へのコメント）と、選んだボタン
+function saidHtml(m: Message, fold = false): string {
+  const files = m.attachments.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("");
+  const text = m.body ? `<p translate="no">${esc(m.body)}</p>` : "";
+  const long = (m.body?.length ?? 0) >= 140 || (m.body?.split("\n").length ?? 0) > 4;
+  return `${files ? `<div class="ak-attrow">${files}</div>` : ""}${fold && long ? foldHtml(text) : text}${commentsHtml(m.comments)}`;
+}
+const pickHtml = ({ label, own }: ItemDetail["picks"][number]): string =>
+  `<p${own ? ' translate="no"' : ""}>${esc(label)}</p>`;
+// いまの答えのもとになった、自分の最後の入力。エンジンに頼んだスレッドだけで、答えの上にいつも出す。
+// スレッドの画面と同じ吹き出しなので、作業が終わって画面が替わっても、頼んだ文は消えない
+export function askedHtml(d: ItemDetail): string {
+  if (d.item.app || !itemSource(d.item).engine) return "";
+  // いまの回に自分の入力が入っていれば、そこに出る
+  if (current(d).some((m) => m.author_kind === "user")) return "";
+  const last = stepsOf(d).findLast(isMine);
+  if (!last) return "";
+  const time = minutesAgo(last.at) < 1 ? "just now" : ago(last.at);
+  return `<div class="itm-asked">${
+    "pick" in last
+      ? bubbleHtml(time, pickHtml(last.pick))
+      : bubbleHtml(`${last.m.label === "Automation" ? "Automation · " : ""}${time}`, saidHtml(last.m, true))
+  }${triggerHtml(d.trigger)}</div>`;
+}
 // 前のやり取り：自分の入力（と、選んだボタン）ごとに分ける。答えがいまの回にある最後の入力は、入力だけになる
 export function past(d: ItemDetail): Exchange[] {
   const [now] = current(d),
@@ -324,23 +350,18 @@ export function past(d: ItemDetail): Exchange[] {
         said: { text: label, at: s.at, own },
         at: s.at,
         engine: undefined,
-        html: bubbleHtml(clockLabel(s.at), `<p${own ? ' translate="no"' : ""}>${esc(label)}</p>`)
+        html: bubbleHtml(clockLabel(s.at), pickHtml(s.pick))
       });
       continue;
     }
     const { m } = s;
     if (m.author_kind === "user") {
       const text = m.body || m.comments[0]?.body || m.attachments[0]?.name || "";
-      const files = m.attachments.map((r) => viewHtml(r, r.kind === "pin" ? r.name : undefined)).join("");
       list.push({
         said: { text, at: s.at, own: true },
         at: s.at,
         engine: undefined,
-        html:
-          bubbleHtml(
-            clockLabel(s.at),
-            `${files ? `<div class="ak-attrow">${files}</div>` : ""}${m.body ? `<p translate="no">${esc(m.body)}</p>` : ""}${commentsHtml(m.comments)}`
-          ) + triggerFor(m, d)
+        html: bubbleHtml(clockLabel(s.at), saidHtml(m)) + triggerFor(m, d)
       });
       continue;
     }

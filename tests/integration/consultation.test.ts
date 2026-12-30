@@ -56,6 +56,34 @@ esac
   });
   return { b, root, latest, host };
 }
+it("作業の途中でも相談でき、いましていることも渡す。作業は止まらない", async () => {
+  const { b, host } = setup();
+  const prompt = vi.spyOn(host, "prompt");
+  run(b.db, "UPDATE items SET work_state='working' WHERE id='itm_P01'");
+  run(
+    b.db,
+    'UPDATE runs SET state=\'working\',doing=\'{"kind":"running","text":"npm test"}\' WHERE item_id=\'itm_P01\''
+  );
+  const before = one(b.db, "SELECT state,work_state FROM items WHERE id='itm_P01'");
+  const out = b.call("ask", {
+    item_id: "itm_P01",
+    question: "いまどこまで進んだ？",
+    attachments: [],
+    replace_turn_id: null,
+    choice: { engine: "codex", model: "large", effort: "high", speed: "standard", permission: "ask" }
+  });
+  expect(out.ok).toBe(true);
+  await vi.waitFor(() => expect(prompt).toHaveBeenCalled());
+  const [data] = prompt.mock.calls[0]![1];
+  expect(data).toMatchObject({ type: "text" });
+  expect(data?.type === "text" && data.text).toContain(
+    '"status":{"state":"in_progress","work":"working","doing":{"kind":"running","text":"npm test"}}'
+  );
+  await vi.waitFor(() =>
+    expect(one(b.db, "SELECT state FROM ask_turns WHERE item_id='itm_P01'")?.state).toBe("done")
+  );
+  expect(one(b.db, "SELECT state,work_state FROM items WHERE id='itm_P01'")).toEqual(before);
+});
 it("別の会話で答えを受け、止めて同じ会話に戻り、終了時も答えを残す", async () => {
   const { b } = setup();
   const input = {

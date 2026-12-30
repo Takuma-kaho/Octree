@@ -36,6 +36,28 @@ describe("書きかけ", () => {
     expect(again.draftOf("new").choices).toBeUndefined();
   });
 
+  it("別の欄へ移すと、前の書きかけの後ろに足し、読んでいる途中のファイルも移った先に付く", async () => {
+    const { setDraft, draftOf, moveDraft } = await reopen();
+    const { readFor } = await import("../../app/renderer/shell/send");
+    const file = (name: string) => ({ kind: "file" as const, name, mime: "text/plain", data: "" });
+    setDraft("reply:a", { text: "前の文", refs: [file("1.txt")] });
+    setDraft("thread:a", { text: "続き", refs: [file("2.txt")] });
+    let done = (): void => {};
+    const read = new Promise<void>((go) => (done = go)).then(() => {
+      setDraft("thread:a", { refs: [...draftOf("thread:a").refs, file("3.txt")] });
+      return [file("3.txt")];
+    });
+    void readFor("thread:a", read);
+    const landed = vi.fn();
+    expect(moveDraft("thread:a", "reply:a", landed)).toBe("前の文\n".length);
+    expect(draftOf("reply:a").text).toBe("前の文\n続き");
+    expect(draftOf("thread:a")).toMatchObject({ text: "", refs: [] });
+    done();
+    await vi.waitFor(() => expect(landed).toHaveBeenCalled());
+    expect(draftOf("reply:a").refs.map((r) => "name" in r && r.name)).toEqual(["1.txt", "2.txt", "3.txt"]);
+    expect(draftOf("thread:a").refs).toEqual([]);
+  });
+
   it("下書きの直しは、すぐに残る。裏に残したら消すが、そのあとの直しは消さない", async () => {
     const { edits } = await reopen();
     edits.set("itm_D04", "直した文");

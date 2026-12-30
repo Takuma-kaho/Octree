@@ -29,7 +29,7 @@ import { initProjectAdd } from "./shell/project-add";
 import { initProjectEditor, type ProjectEditor } from "./shell/project-edit";
 import { initFolderPath } from "./shell/folder-path";
 import { initInbox, type Inbox, type InboxTitle, type TabKey } from "./screens/inbox";
-import { initItem, type ItemChrome, type ItemScreen } from "./screens/item";
+import { initItem, type ItemChrome, type ItemScreen, type Taken } from "./screens/item";
 import { initNewThread, type NewThread, type NewThreadOptions } from "./screens/new-thread";
 import { initSettings, INDEX, NAME, type SettingsScreen } from "./screens/settings";
 import { initTour, type Tour } from "./screens/tour";
@@ -38,8 +38,9 @@ import type { Settings } from "@shared/model/settings";
 import { api } from "./api";
 import { store } from "./store";
 import { applyLook, prefs } from "./shell/prefs";
-import { draftOf, flushDrafts, pruneDrafts, setDraft } from "./shell/drafts";
+import { flushDrafts, moveDraft, pruneDrafts } from "./shell/drafts";
 import { whenTyped } from "./shell/paint";
+import { covered, whenClear } from "./shell/front";
 import { startI18n, setLang } from "./shell/i18n";
 import { projMark } from "./shell/project-mark";
 import { esc, keysOf, must, near, need, oneOf } from "./shell/dom";
@@ -77,8 +78,9 @@ store.call("list_hidden", {}).then(
     pruneDrafts((key) => {
       const [kind, id = ""] = key.split(":");
       const state = store.item(id)?.state;
-      // スレッドの返信は、終わったあとでも続けて頼める
+      // スレッドの返信は、終わったあとでも続けて頼める。相談も、作業中と終わったあとに聞ける
       if (kind === "thread") return state !== undefined && state !== "hidden";
+      if (kind === "ask") return state !== undefined || hidden.has(id);
       return (
         kind === "new" ||
         kind === "batch" ||
@@ -181,6 +183,7 @@ const thread: NewThread = initNewThread({
   pickProject: (done) => projectAdd.pick(done),
   onChrome: setThreadChrome,
   onOpenSettings: (page) => settings.open({ page }),
+  onSettled: () => showDecision(),
   onExit: (from, id, tab) => {
     $("inbox").hidden = false;
     if (from === "thread") inbox.showTab(tab);
@@ -418,17 +421,49 @@ function onSettings(before: Settings): void {
   if (changed("text_size", "reduce_motion", "scenery")) thread.refresh();
 }
 // 見ているスレッドが判断待ちになったら、そのまま案件の画面にする（決めるところは、案件の画面だけにある）
+// 中身がそろうまではスレッドを出したままにし、入れ替えは一度に済ませる。あいだに Inbox が出ると、書いている文字が Inbox のキーになる
+let turning = false,
+  again = false,
+  waiting = false;
+// 見ているスレッドが判断待ちで、いま替えてよければ、その案件
+function toDecide(): string | null {
+  const id = threadOpen() && thread.view() === "thread" ? thread.current() : null;
+  return id && !thread.isSending() && !covered() && store.item(id)?.state === "needs_decision" ? id : null;
+}
 function showDecision(): void {
   whenTyped(() => {
-    const id = threadOpen() && thread.view() === "thread" ? thread.current() : null;
-    if (!id || store.item(id)?.state !== "needs_decision") return;
-    // 書きかけの返信は、案件の返信の欄に移す
-    const { text, refs } = draftOf(`thread:${id}`);
-    if (text || refs.length) {
-      setDraft(`reply:${id}`, { text, refs });
-      setDraft(`thread:${id}`, { text: "", refs: [] });
+    // 設定などを重ねているあいだは替えない。閉じたときに、カーソルが元の欄へ戻れるように
+    if (covered() && threadOpen()) {
+      if (waiting) return;
+      waiting = true;
+      return whenClear(() => {
+        waiting = false;
+        showDecision();
+      });
     }
-    navTo({ type: "item", id });
+    const id = toDecide();
+    if (!id) return;
+    // 替えている途中で変わったことは、終わってから見直す
+    if (turning) {
+      again = true;
+      return;
+    }
+    turning = true;
+    const take = (): Taken => {
+      closeWhy();
+      return thread.handOver(() => moveDraft(`thread:${id}`, `reply:${id}`, () => item.update()));
+    };
+    const next = (retry = false): void => {
+      turning = false;
+      // 待っているあいだに何かを重ねていたら、閉じてから替える
+      if (!again && !retry && !covered()) return;
+      again = false;
+      showDecision();
+    };
+    void item
+      .takeOver(id, decideIds(), take, () => toDecide() === id)
+      // 中身を取れなかったら、少し待ってからやり直す（できごとのたびに、くり返さない）
+      .then((shown) => (shown === "failed" ? void setTimeout(next, 3000, true) : next()));
   });
 }
 let wiped = false;
