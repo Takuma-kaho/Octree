@@ -277,6 +277,44 @@ const callers = [
   { actor: "agent", id: "run_P01" },
   { actor: "other_app", id: "cli_02" }
 ] as const;
+it("判断待ちを続けられるのは本人だけ。外から届いたものと許可待ちには送れない", () => {
+  const { call, invoke, db } = fixture();
+  const item_id = "itm_D01";
+  const reply = { ...follow, item_id };
+  const before = call("get_item", { item_id });
+  for (const caller of callers) expect(invoke("reply_thread", reply, caller)).toMatchObject(invalid);
+  expect(invoke("reply_thread", reply, { actor: "system" })).toMatchObject({
+    error: { code: "not_allowed" }
+  });
+  expect(call("get_item", { item_id })).toEqual(before);
+  for (const key of ["itm_D03", "itm_D04"]) {
+    const original = call("get_item", { item_id: key });
+    expect(invoke("reply_thread", { ...follow, item_id: key })).toMatchObject(invalid);
+    expect(call("get_item", { item_id: key })).toEqual(original);
+  }
+  // 作業が残っていても、接続が外れた案件やほかのアプリの案件は対象外。
+  for (const origin of ["connector", "other_app"]) {
+    run(db, "UPDATE items SET origin=? WHERE id=?", origin, item_id);
+    expect(invoke("reply_thread", reply)).toMatchObject(invalid);
+  }
+});
+it("下書きのある案件も通常の返信と同じ表示で続け、最近の先頭に戻す", () => {
+  const { call, db } = fixture();
+  const item_id = "itm_D01";
+  run(db, "UPDATE messages SET item_id=?,seq=6 WHERE id='msg_D04_2'", item_id);
+  run(db, "UPDATE items SET prep='drafted' WHERE id=?", item_id);
+  const normal = call("reply", { ...follow, item_id });
+  const d = call("get_item", { item_id });
+  call("undo", { undo_id: normal.undo!.id });
+  call("start_thread", start);
+  const now = call("reply_thread", { ...follow, item_id });
+  expect(now.item).toEqual(normal.item);
+  expect(call("get_item", { item_id })).toMatchObject({
+    draft: d.draft,
+    current_from_seq: d.current_from_seq
+  });
+  expect(call("get_overview", {}).recent[0]).toBe(item_id);
+});
 it.each(callers)("停止からの再開と繰り返しの作成は本人だけ（$actor）", (caller) => {
   const { call, invoke } = fixture();
   const key = { item_id: call("start_thread", start).item.id };
@@ -412,6 +450,25 @@ it("マージを決めてすぐ止めると、判断待ちに戻り、もう一�
   merge();
   advance(5000);
   expect(call("get_item", key).item).toMatchObject({ state: "done", outcome: "merged" });
+});
+
+it("マージなど、外へ渡す前の判断があれば返信を断り、取り消しも残す。渡し終わったら続けられる", () => {
+  const { call, invoke, advance } = fixture();
+  const key = { item_id: "itm_D01" };
+  const merge = () =>
+    call("decide", {
+      ...key,
+      option_id: call("get_item", key).proposal?.options[0]?.id ?? "",
+      draft_body: null
+    });
+  const { undo } = merge();
+  advance(1000);
+  expect(invoke("reply_thread", { ...follow, ...key })).toMatchObject({ error: { code: "busy" } });
+  expect(call("undo", { undo_id: undo!.id }).item.state).toBe("needs_decision");
+  merge();
+  advance(11_000);
+  expect(call("get_item", key).item).toMatchObject({ state: "done", outcome: "merged" });
+  expect(call("reply_thread", { ...follow, ...key }).item.state).toBe("in_progress");
 });
 
 it("作業中の見本だけを巡回し、停止と再開も変化したときだけ知らせる", () => {

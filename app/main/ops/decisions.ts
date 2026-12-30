@@ -22,7 +22,7 @@ import { learnAnswer, learnHide, recordSend, learnPriority } from "./learning";
 import { callerTrust } from "../policy";
 import { replyAttachments, replyViews } from "./attachments";
 import { saveUndo, type Change } from "./undo";
-import { threadHandlers } from "./threads";
+import { replyLine, threadHandlers } from "./threads";
 import { changed, fail, getItem, required, type Context } from "./context";
 
 export function saveReplyDraft(ctx: Context, item: ItemSummary, body: string) {
@@ -161,12 +161,11 @@ function plan(db: Db, d: ItemDetail, op: Input, human: boolean): Plan {
       const talk = conversation(db, item.id);
       const agent = !!talk?.external_id && !talk.reply;
       const engine = d.run?.choice.engine ?? getSettings(db).default_model.engine;
-      const status = "Sent to " + (agent ? sourceName({ ...item, source: engine }) : recipient(d));
       if (item.connector_id && !agent)
         return {
           kind: "reply",
           body,
-          status,
+          status: "Sent to " + recipient(d),
           state: "done",
           external: "send_reply",
           connector: item.connector_id,
@@ -178,7 +177,7 @@ function plan(db: Db, d: ItemDetail, op: Input, human: boolean): Plan {
         kind: "instruct",
         body,
         choice,
-        status: other ? "Started in " + sourceName({ ...item, source: choice.engine }) : status,
+        status: replyLine(item, choice, agent ? sourceName({ ...item, source: engine }) : draft?.to),
         state: other && !staysHere(item) ? "done" : "in_progress"
       };
     }

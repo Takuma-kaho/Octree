@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 import { call, edit, enterInbox, expect, get, row, shape, stateOf, test } from "./app";
 
 const ID = "itm_P01";
@@ -26,22 +26,44 @@ async function openWorking(page: Page, dataDir: string, said = SAID): Promise<vo
   await row(page, ID).click();
   await expect(page.locator("#newThreadView .nt-title")).toBeVisible();
 }
-// 見ているスレッドの作業が終わって、判断待ちになる
-async function finish(page: Page, dataDir: string): Promise<void> {
+// 見ているスレッドの作業が終わって、判断待ちになる。choose：選ぶものがある（なければ、ふつうの答え）
+async function finish(
+  page: Page,
+  dataDir: string,
+  {
+    n = 1,
+    choose = false,
+    extra = "",
+    app
+  }: { n?: number; choose?: boolean; extra?: string; app?: ElectronApplication } = {}
+): Promise<void> {
+  const seq = 90 + n * 10;
   edit(
     dataDir,
     `BEGIN;
+     DELETE FROM demo_messages;
+     UPDATE proposals SET state='replaced' WHERE item_id='${ID}' AND state='open';
+     UPDATE requests SET state='cancelled' WHERE item_id='${ID}';
      INSERT INTO messages(id,item_id,seq,author_kind,engine,kind,headline,body,comments,attachments,trust,failed,at)
-      VALUES ('fin','${ID}',90,'agent','claude_code','question','色を直しました。','3か所の文字を明るくしました。','[]','[]','local_workspace',0,${Date.now()});
+      VALUES ('fin${n}','${ID}',${seq},'agent','claude_code','question','${n}回目の答え。',${text("- 文字を明るくしました。\n".repeat(30))},'[]','[]','local_workspace',0,${Date.now()});
      UPDATE runs SET state='succeeded',doing=NULL WHERE item_id='${ID}';
-     UPDATE items SET state='needs_decision',work_state=NULL,current_from_seq=90 WHERE id='${ID}';
-     INSERT INTO proposals(id,item_id,question,state,created_at) VALUES ('prp_fin','${ID}','色を直しました。','open',${Date.now()});
+     UPDATE items SET state='needs_decision',work_state=NULL,current_from_seq=${seq} WHERE id='${ID}';
+     INSERT INTO proposals(id,item_id,question,state,created_at) VALUES ('prp${n}','${ID}','${n}回目の答え。','open',${Date.now()});
      INSERT INTO options(id,proposal_id,seq,label,next_kind,next_state,result_text,recommended) VALUES
-      ('opt_fin1','prp_fin',1,'Looks good','other','done','Marked done',1),
-      ('opt_fin2','prp_fin',2,'Write it myself','other','needs_decision','',0);
+      ('opt${n}a','prp${n}',1,${choose ? "'Merge it','merge','done','Merged'" : "'Looks good','other','done','Marked done'"},1),
+      ('opt${n}b','prp${n}',2,'Write it myself','other','needs_decision','',0);
+     ${extra}
      COMMIT;`
   );
-  // できごとが届く
+  // 本物のエンジンと同じく、最後の文が先に届き、そのあとで判断待ちになる
+  if (app) {
+    const message = (await get(page, ID)).messages.at(-1);
+    await app.evaluate(
+      ({ BrowserWindow }, event) => BrowserWindow.getAllWindows()[0]!.webContents.send("octree:event", event),
+      { type: "thread.message", item_id: ID, message }
+    );
+    await expect(page.locator("#newThreadView .itm-q").last()).toHaveText(`${n}回目の答え。`);
+  }
   await call(page, "mark_unread", { item_id: ID });
 }
 
@@ -49,7 +71,7 @@ test("頼んだ文は、作業が終わって画面が替わっても、答え�
   await openWorking(page, dataDir, LONG);
   const working = page.locator("#newThreadView .pst-bub");
   await expect(working).toHaveText(LONG);
-  await finish(page, dataDir);
+  await finish(page, dataDir, { choose: true });
   const asked = page.locator("#item .itm-asked");
   await expect(asked.locator(".pst-bub")).toHaveText(LONG);
   // 1往復だけなので、前のやり取りはない。長い文はたたみ、押すと全部出る
@@ -71,7 +93,7 @@ test("返信を書いている途中で作業が終わっても、欄は開い�
   await page.keyboard.press("r");
   const typing = page.keyboard.type("reads 1 and e, then more", { delay: 25 });
   await page.waitForTimeout(150);
-  await finish(page, dataDir);
+  await finish(page, dataDir, { choose: true });
   await typing;
   const field = page.locator("#item [data-replyin]");
   await expect(field).toHaveValue("reads 1 and e, then more");
@@ -114,7 +136,7 @@ test("進行中でも横で聞ける。作業は止まらず、終わっても�
   // 書いている途中で作業が終わっても、相談の続きを打てる
   await page.locator("[data-ntask]").click();
   await field.pressSequentially("この色は");
-  await finish(page, dataDir);
+  await finish(page, dataDir, { choose: true });
   const there = page.locator("#item [data-askin]");
   await expect(there).toBeFocused();
   await page.keyboard.type("読める？");
@@ -122,6 +144,69 @@ test("進行中でも横で聞ける。作業は止まらず、終わっても�
   await expect(page.locator("#item .ak-bub")).toHaveText("いまどこまで進んだ？");
   await shot(page, "after");
   expect(problems).toEqual([]);
+});
+
+test("見ているあいだは、答えが来ても画面が替わらず、そのまま続けられる。離れたら判断待ちに残る", async ({
+  app,
+  page,
+  dataDir,
+  problems
+}) => {
+  await openWorking(page, dataDir);
+  const view = page.locator("#newThreadView"),
+    tag = view.locator(".nt-tag").first(),
+    said = view.locator(".pst-bub");
+  // 自分で動かしたあとに長い答えが来ても、読んでいるところから飛ばない
+  await view.locator(".nt-title").hover();
+  await page.mouse.wheel(0, 3);
+  await finish(page, dataDir, { app });
+  await expect(tag).toHaveText("判断待ち");
+  await expect(view.locator(".itm-q")).toHaveText("1回目の答え。");
+  await page.waitForTimeout(400);
+  expect(await view.locator(".nt-scroll").evaluate((el) => el.scrollTop)).toBeLessThan(20);
+  await expect(page.locator("#item")).toBeHidden();
+  await expect.poll(async () => (await get(page, ID)).item.unread).toBe(false);
+  await shot(page, "first");
+
+  // 続きを頼むと、待たずにはじまる。前の答えはたたまず、欄も開いたまま
+  await page.keyboard.press("r");
+  await page.keyboard.type("ほかの画面も同じように");
+  await page.keyboard.press("Enter");
+  await expect(said).toHaveText([SAID, "ほかの画面も同じように"]);
+  await expect(page.locator("[data-ntin]")).toBeFocused();
+  expect(await stateOf(page, ID)).toBe("in_progress");
+  await expect(view.locator(".itm-q")).toHaveText("1回目の答え。");
+  // 頼んだ文は上に来て、答えはその下に伸びる
+  const top = (): Promise<number> =>
+    said.last().evaluate((el) => {
+      const box = el.closest(".nt-scroll")!.getBoundingClientRect();
+      return el.getBoundingClientRect().top - box.top;
+    });
+  await expect.poll(top).toBeLessThan(40);
+  await page.keyboard.type("書きかけ");
+  await finish(page, dataDir, { n: 2 });
+  await expect(view.locator(".itm-q")).toHaveText(["1回目の答え。", "2回目の答え。"]);
+  await expect.poll(top).toBeLessThan(40);
+  await expect(page.locator("[data-ntin]")).toHaveValue("書きかけ");
+  await expect(page.locator("[data-ntin]")).toBeFocused();
+  await shot(page, "second");
+
+  await page.locator("#navBack").click();
+  await expect(page.locator('.ibx-tab[data-tab="decide"]')).toHaveAttribute("aria-selected", "true");
+  await row(page, ID).click();
+  await expect(page.locator("#item .itm-q")).toHaveText("2回目の答え。");
+  await expect(page.locator("#item .itm-asked .pst-bub")).toHaveText("ほかの画面も同じように");
+  expect(problems).toEqual([]);
+});
+
+test("成果物の付いた答えは、見ていても案件の画面に替わる", async ({ page, dataDir }) => {
+  await openWorking(page, dataDir);
+  const diff = JSON.stringify({ kind: "code_change", files: [], added: 0, removed: 0, pull_request: null });
+  await finish(page, dataDir, {
+    extra: `INSERT INTO artifacts(id,item_id,message_id,kind,name,data,trust) VALUES ('art_fin','${ID}','fin1','code_change','',${text(diff)},'local_workspace');`
+  });
+  await expect(page.locator("#item .itm-q")).toHaveText("1回目の答え。");
+  await expect(page.locator("#newThreadView")).toBeHidden();
 });
 
 test("相談を送っている途中で画面が替わっても、送った文は欄に残らない", async ({
@@ -135,7 +220,7 @@ test("相談を送っている途中で画面が替わっても、送った文�
   await page.locator(".nt-side [data-askin]").fill("この色は読める？");
   await shape(app, { ask: { wait: 1200 } });
   await page.keyboard.press("Enter");
-  await finish(page, dataDir);
+  await finish(page, dataDir, { choose: true });
   const field = page.locator("#item [data-askin]");
   await expect(field).toBeVisible();
   await expect(page.locator("#item .ak-bub")).toHaveText("この色は読める？");
@@ -173,7 +258,7 @@ test("設定を重ねているあいだは替えず、閉じたら書いてい�
   await page.keyboard.type("続けて");
   // 替えるために中身を取りに行っているあいだに、設定を開いた
   await shape(app, { get_item: { wait: 600 } });
-  await finish(page, dataDir);
+  await finish(page, dataDir, { choose: true });
   await page.keyboard.press("Meta+,");
   await expect(page.locator("#settings")).toBeVisible();
   await page.waitForTimeout(1000);
@@ -202,7 +287,7 @@ test("相談に話している途中で画面が替わっても、聞き取っ�
   await expect(side).toBeVisible();
   await mic.click();
   await expect(field).not.toHaveValue("");
-  await finish(page, dataDir);
+  await finish(page, dataDir, { choose: true });
   const there = page.locator("#item [data-askin]");
   await expect(there).toBeFocused();
   await expect(there).not.toHaveValue("");

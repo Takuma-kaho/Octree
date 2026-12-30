@@ -1,14 +1,15 @@
-import { automaticProject } from "../db/search";
+import { automaticProject, sourceName } from "../db/search";
 import { scheduleResume } from "../engines/resume";
 import { scratchPath } from "../files/scratch";
 import type { threadOps } from "@shared/ops/threads";
 import type { OpParsed } from "@shared/ops";
-import type { ModelChoice } from "@shared/model/item";
-import { undo } from "./undo";
+import { Engine } from "@shared/codes";
+import type { ItemSummary, ModelChoice } from "@shared/model/item";
+import { pendingDecision, undo } from "./undo";
 import type { Automation } from "@shared/model/world";
 import { all, id, insert, one, run, update } from "../db";
 import { itemTrust } from "../db/access";
-import { currentRun } from "../db/items";
+import { currentDraft, currentRun, itemRow, summary } from "../db/items";
 import { engines, projects, automations } from "../db/world";
 import { guessPriority, guessProject, titleOf } from "../demo/content";
 import { weakest, callerTrust, automationChoice } from "../policy";
@@ -32,6 +33,11 @@ function runValues(ctx: Context, choice: ModelChoice) {
     ? required(engines(ctx.db).find((a) => a.engine === engine))
     : available(ctx.db, engine);
   return { ...config, agent_id: provider.id };
+}
+export function replyLine(item: ItemSummary, choice: ModelChoice | null, to?: string) {
+  return choice && choice.engine !== item.source
+    ? "Started in " + sourceName({ ...item, source: choice.engine })
+    : "Sent to " + (to?.trim() || item.sender?.trim() || sourceName(item));
 }
 function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) {
   const { db, now, caller } = ctx;
@@ -202,16 +208,27 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
   start_thread: start,
   reply_thread(ctx, { item_id, body, choice, attachments }) {
     const { db, now } = ctx;
-    const item = getItem(db, item_id),
+    const row = required(itemRow(db, item_id));
+    const item = summary(row),
       session = currentRun(db, item_id);
+    const waiting = item.state === "needs_decision";
     if (
       !session ||
       item.connector_id ||
-      !["in_progress", "done"].includes(item.state) ||
+      item.state === "hidden" ||
+      row.asking ||
+      (waiting &&
+        (ctx.caller.actor !== "user" ||
+          item.origin === "connector" ||
+          item.origin === "other_app" ||
+          !Engine.safeParse(item.source).success)) ||
       (!body.trim() && !attachments.length)
     )
       fail("invalid_request", "Reply to an agent thread with text or a file.");
+    // 判断直後はすでに進行中か完了。別の案件から頼んだ作業も、取り消すと消える。
+    if (pendingDecision(ctx, item_id, session.id)) fail("busy", "Wait for the previous operation to finish.");
     const config = runValues(ctx, choice);
+    if (waiting) run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", item_id);
     if (session.state === "stopped" && !services(db).live) resume(ctx, item_id, session.id);
     // 次の返信の許可を、今の作業には適用しない。
     const deferred = services(db).live && session.state === "working";
@@ -232,7 +249,14 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
       state: "in_progress",
       work_state: queued ? "queued" : "working",
       outcome: null,
-      ...(services(db).live && !deferred ? { source: choice.engine } : {}),
+      ...((services(db).live || waiting) && !deferred ? { source: choice.engine } : {}),
+      ...(waiting
+        ? {
+            state_changed_at: now,
+            unread: false,
+            ai_line: replyLine(item, choice, String(currentDraft(db, item_id)?.to ?? ""))
+          }
+        : {}),
       ...(item.state === "done"
         ? { state_changed_at: now, ai_line: body.trim().slice(0, 40) || item.ai_line }
         : {})

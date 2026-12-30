@@ -36,12 +36,12 @@ export const threadOps = {
   }),
   reply_thread: defineOp({
     about:
-      "Ask a thread to continue, change direction, or do more. Only the user can resume stopped work. Wait for them to restart it.",
+      "Continue an active or completed thread immediately. Only the user can resume stopped work or continue an engine thread awaiting a decision. Wait for the user to resolve permission requests and for any undo period to end.",
     input: ItemId.extend({ body: z.string(), attachments: z.array(Attachment), choice: ModelChoice }),
     output: z.object({ item: ItemSummary, message: Message }),
     callers: { human: true, ai: "work", auto: false },
     effect: "reversible",
-    errors: ["not_found", "invalid_request", "over_limit", "agent_unavailable", "usage_exhausted"]
+    errors: ["not_found", "invalid_request", "busy", "over_limit", "agent_unavailable", "usage_exhausted"]
   }),
   stop_run: defineOp({
     about: "Stop the work of an item right away. Nothing it queued is sent.",

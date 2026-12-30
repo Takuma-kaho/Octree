@@ -338,6 +338,27 @@ export function askedHtml(d: ItemDetail): string {
       : bubbleHtml(`${last.m.label === "Automation" ? "Automation · " : ""}${time}`, saidHtml(last.m, true))
   }${triggerHtml(d.trigger)}</div>`;
 }
+// 決めることのない、ふつうの答え。見ているスレッドの画面のまま読めて、そのまま続きを書ける。
+// 許可の確認、選択肢、失敗、成果物があるものは、それを出せる案件の画面で見せる
+export function isPlainAnswer(d: ItemDetail): boolean {
+  const { item, request, proposal, artifacts } = d,
+    now = current(d);
+  return (
+    item.state === "needs_decision" &&
+    !item.app &&
+    !item.connector_id &&
+    !!itemSource(item).engine &&
+    !!d.run &&
+    !request &&
+    !d.draft &&
+    !!proposal &&
+    proposal.options.every((o) => o.next_kind === "other" && !o.recovery && !o.event) &&
+    now.length > 0 &&
+    now.every((m) => !m.failed) &&
+    // 計画（report）は、スレッドの右にも出る
+    !artifacts.some((a) => a.content.kind !== "report" && now.some((m) => m.id === a.message_id))
+  );
+}
 // 前のやり取り：自分の入力（と、選んだボタン）ごとに分ける。答えがいまの回にある最後の入力は、入力だけになる
 export function past(d: ItemDetail): Exchange[] {
   const [now] = current(d),

@@ -7,7 +7,7 @@ import type { ItemDetail } from "@shared/model/item";
 import { engineName } from "./agent-ui";
 import { esc } from "./dom";
 import { sourceMark } from "./item-source";
-import { prefs } from "./prefs";
+import { isStill, prefs } from "./prefs";
 
 const svg = (d: string, cls = ""): string =>
   `<svg${cls ? ` class="${cls}"` : ""} viewBox="0 0 16 16"><path d="${d}"/></svg>`;
@@ -182,16 +182,12 @@ export function initPast({
     if (!s || !to) return;
     // 日の見出しがあれば、そこから見せる
     const from = to.previousElementSibling?.matches(".pst-sep") ? to.previousElementSibling : to;
-    const { reduce_motion } = prefs(),
-      still =
-        reduce_motion === "on" ||
-        (reduce_motion === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches);
     clearTimeout(jumping);
     jumping = window.setTimeout(land, 1500);
     mark(i);
     s.scrollTo({
       top: s.scrollTop + below(from, s) - 66,
-      behavior: still ? "auto" : "smooth"
+      behavior: isStill() ? "auto" : "smooth"
     });
     const bubble = to.querySelector<HTMLElement>(".pst-bub");
     bubble?.classList.remove("is-flash");
