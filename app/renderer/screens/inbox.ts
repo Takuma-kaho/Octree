@@ -730,12 +730,15 @@ export function initInbox({
     cardsEl.scrollTop = 0;
     render();
   }
+  // カードから案件を開いて戻っても、中身を取り直さない
+  store.holds((id) => loaded.has(id));
   function leavePage(): void {
     if (!page) return;
-    for (const id of loaded) store.release(id);
+    const was = [...loaded];
     loaded.clear();
     waiting.clear();
     page = null;
+    for (const id of was) store.release(id);
     ask.open(null);
   }
   // 中身を取りに行くのは、画面に並べる案件だけ
@@ -748,8 +751,8 @@ export function initInbox({
     if (!page) return draw(cardsEl, "");
     const kind = page;
     for (const { id } of list) {
-      if (store.detail(id) || waiting.has(id)) continue;
       loaded.add(id);
+      if (store.detail(id) || waiting.has(id)) continue;
       waiting.add(id);
       // 取れなかったものは、題と一言だけを出しておく
       store.load(id).then(

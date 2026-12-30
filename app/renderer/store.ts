@@ -39,6 +39,8 @@ export interface Store {
   // いちばん新しい中身だと確かめられたものだけを返す。確かめられなければ失敗する（送る前に使う）
   confirm(id: string): Promise<ItemDetail>;
   release(id: string): void;
+  // 画面がいま見せている案件か。ほかの画面が手放しても、残しておく
+  holds(shows: (id: string) => boolean): void;
   item(id: string | null | undefined): ItemSummary | undefined;
   // 一覧に出すもの。隠したものと、送るまで待っているもの（知らせで見せる）は入れない
   listed(): ItemSummary[];
@@ -192,6 +194,7 @@ export function createStore(port: Port): Store {
     }
   }
 
+  const holders: ((id: string) => boolean)[] = [];
   function load(id: string): Promise<ItemDetail> {
     const mine = (asked.get(id) ?? 0) + 1;
     asked.set(id, mine);
@@ -311,7 +314,9 @@ export function createStore(port: Port): Store {
     detail: (id) => details.get(id),
     load,
     confirm,
+    holds: (shows) => void holders.push(shows),
     release(id) {
+      if (holders.some((shows) => shows(id))) return;
       details.delete(id);
       loading.delete(id);
       // 取りに行っている途中の答えも、もう要らない

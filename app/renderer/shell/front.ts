@@ -85,6 +85,21 @@ export function whenCovered(then: () => void, button: () => HTMLElement | null):
   return () => watch.disconnect();
 }
 
+// 覆っているものがなくなったら、1回だけ呼ぶ（閉じて、カーソルが戻ったあと）
+export function whenClear(then: () => void): void {
+  const watch = new MutationObserver(() => {
+    if (covered()) return;
+    watch.disconnect();
+    then();
+  });
+  watch.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["hidden"]
+  });
+}
+
 // 押した1回の相手。button：フォーカスのあるボタンを Enter で押した（ほかには何も起こさない）
 const owner = new WeakMap<Event, Front | "button">();
 export const frontOf = (e: KeyboardEvent): Front | "button" | undefined => owner.get(e);

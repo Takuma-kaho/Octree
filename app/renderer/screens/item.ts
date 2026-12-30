@@ -175,6 +175,8 @@ export interface ItemOptions {
   onReopen: (id: string, ids: string[]) => void;
   onChrome: (o: ItemChrome) => void;
 }
+// late：待っているあいだに、ほかを頼まれたか、もう出すものではなくなった
+export type Shown = "shown" | "late" | "failed";
 // スレッドの画面から引き継ぐもの。書きかけは、もう案件の欄に移してある
 export interface Taken {
   // 書いている途中だった欄と、選んでいた範囲。書いていなければ null
@@ -187,7 +189,8 @@ export interface Taken {
 export interface ItemScreen {
   open: (id: string, ids: string[]) => void;
   // スレッドの画面から引き継いで開く。take は出す直前に1回だけ呼ぶ（それまでは前の画面のまま書ける）
-  takeOver: (id: string, ids: string[], take: () => Taken) => Promise<void>;
+  // fits：出す直前に、まだ引き継いでよいか
+  takeOver: (id: string, ids: string[], take: () => Taken, fits: () => boolean) => Promise<Shown>;
   exit: () => void;
   go: (delta: number) => void;
   isOpen: () => boolean;
@@ -608,9 +611,9 @@ export function initItem({
       if (d.mode === "closed") {
         if (-dx < COLS.CLOSE_DRAG) return;
         Object.assign(d, { mode: "open", startX: x, w0: COLS.ASK.MIN });
+        openAsk();
         askW = COLS.ASK.MIN;
         applyCols();
-        openAsk();
         return;
       }
       const next = d.w0 - dx;
@@ -875,12 +878,13 @@ export function initItem({
   // 移るのをやめたのに、ほかの案件へも移っていない。いま出ている案件を、また使えるようにする
   let moves = 0;
   function stayAt(id: string | null, move: number): void {
-    if (move !== moves || !isOpen() || wanted === null) return;
+    if (move !== moves || wanted === null) return;
     wanted = id;
-    update();
+    if (isOpen()) update();
   }
   // 案件の中身を取りに行って、出す。待っているあいだにほかを頼まれたら、あとのほうだけを出す（late）
-  async function show(id: string): Promise<"shown" | "late" | "failed"> {
+  // fits：出す直前に、まだ出してよいか（頼まれずに出すとき。だめでも、知らせは出さない）
+  async function show(id: string, fits?: () => boolean): Promise<Shown> {
     const before = renderedId,
       mine = newTurn(),
       move = ++moves;
@@ -897,20 +901,20 @@ export function initItem({
       }
       wanted = before;
       update();
-      failed(store.item(id)?.title ?? "")(error);
+      if (!fits) failed(store.item(id)?.title ?? "")(error);
       return "failed";
     }
-    if (!mine()) {
+    if (!mine() || (fits && !fits())) {
       stayAt(before, move);
       if (wanted !== id && renderedId !== id) store.release(id);
       return "late";
     }
     if (before !== id) {
+      renderedId = id;
       if (before) {
         void saveDraft(before).catch(() => {});
         store.release(before);
       }
-      renderedId = id;
       reset();
     }
     return "shown";
@@ -1319,9 +1323,9 @@ export function initItem({
   // stay：ピンを付けたときなど。タブで切り替えている幅でも、成果物の画面のまま残す（相談にはチップだけ足す）
   function openAsk({ stay = false }: { stay?: boolean } = {}): void {
     askOpen = true;
-    askWidthNow();
     askOpened++;
     fit();
+    askWidthNow();
     if (tabbed && !stay) paneTab = "ask";
     layout();
     renderAsk();
@@ -1332,7 +1336,8 @@ export function initItem({
   let askOpened = 0;
   // スレッドの画面で幅を変えていれば、それに合わせる
   function askWidthNow(): void {
-    askW = clamp(readAskWidth(), COLS.ASK.MIN, maxAsk());
+    askW = readAskWidth();
+    if (askShown()) askW = clamp(askW, COLS.ASK.MIN, maxAsk());
     applyCols();
   }
   function closeAsk(): void {
@@ -1944,7 +1949,14 @@ export function initItem({
         if (!out) return;
         back?.();
         shown.close();
-        whenTyped(() => stay() && onReopen(x.id, ids));
+        whenTyped(() => {
+          if (stay()) return onReopen(x.id, ids);
+          // スレッドの画面で取り消したときは、もうこの案件が出ていることがある。戻した書きかけを、欄を開いて見せる
+          if (!back || !isOpen() || renderedId !== x.id || putBackTo !== x.id) return;
+          putBackTo = null;
+          mode = "reply";
+          renderDock();
+        });
       }, undoFailed(x.title));
     };
     const { to, count } = recipient;
@@ -2173,38 +2185,35 @@ export function initItem({
   );
 
   // ---------- 開く・閉じる ----------
-  async function enter(id: string, ids: string[], take?: () => Taken): Promise<void> {
-    if (!store.item(id)) return;
+  store.holds((id) => renderedId === id || wanted === id);
+  async function enter(id: string, ids: string[], take?: () => Taken, fits?: () => boolean): Promise<Shown> {
+    if (!store.item(id)) return "failed";
     // 開いた同じ押し方が、開いた案件を決めないように
     const done = onePress();
     list = ids.includes(id) ? ids : [id, ...ids];
-    await show(id)
-      .then((shown) => {
-        if (shown !== "shown") return;
-        const taken = take?.();
-        reset();
-        askOpen = !!taken?.asking;
-        root.hidden = false;
-        if (askOpen) askWidthNow();
-        onChrome({ show: true });
-        const at = taken?.writing;
-        if (taken) {
-          replyPickFor = id;
-          replyPicker.restore(taken.choice);
-          if (at?.in === "reply") putBackTo = id;
-        }
-        // 設定などを重ねているあいだは、その中のカーソルを取らない
-        const front = taken && covered() ? document.activeElement : null;
-        render(true);
-        if (front instanceof HTMLElement) return front.focus();
-        if (!at) return;
-        // 書いていた続きから。1文字も、画面のキーにしない
-        if (at.in === "ask") askPanel.focus();
-        const field =
-          at.in === "ask" ? askEl.querySelector<HTMLTextAreaElement>("[data-askin]") : replyInput();
-        field?.setSelectionRange(at.from, at.to);
-      })
-      .finally(done);
+    const shown = await show(id, fits).finally(done);
+    if (shown !== "shown") return shown;
+    const taken = take?.();
+    reset();
+    askOpen = !!taken?.asking;
+    root.hidden = false;
+    if (askOpen) {
+      fit();
+      askWidthNow();
+    }
+    onChrome({ show: true });
+    const at = taken?.writing;
+    if (taken) {
+      replyPickFor = id;
+      replyPicker.restore(taken.choice);
+      if (at?.in === "reply") putBackTo = id;
+    }
+    render(true);
+    // 書いていた続きから。1文字も、画面のキーにしない
+    if (at?.in === "ask") askPanel.focus();
+    const field = at?.in === "ask" ? askEl.querySelector<HTMLTextAreaElement>("[data-askin]") : replyInput();
+    if (at) field?.setSelectionRange(at.from, at.to);
+    return shown;
   }
   function exit(): void {
     // 進む（→）で戻れるように、まだ判断待ちなら、いまの案件と並びを渡す
@@ -2225,8 +2234,9 @@ export function initItem({
     newTurn();
     list = [];
     wanted = null;
-    if (renderedId) store.release(renderedId);
+    const shown = renderedId;
     renderedId = null;
+    if (shown) store.release(shown);
     onExit(was);
   }
   function go(delta: number): void {

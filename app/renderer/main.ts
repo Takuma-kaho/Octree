@@ -40,6 +40,7 @@ import { store } from "./store";
 import { applyLook, prefs } from "./shell/prefs";
 import { flushDrafts, moveDraft, pruneDrafts } from "./shell/drafts";
 import { whenTyped } from "./shell/paint";
+import { covered, whenClear } from "./shell/front";
 import { startI18n, setLang } from "./shell/i18n";
 import { projMark } from "./shell/project-mark";
 import { esc, keysOf, must, near, need, oneOf } from "./shell/dom";
@@ -421,18 +422,48 @@ function onSettings(before: Settings): void {
 }
 // 見ているスレッドが判断待ちになったら、そのまま案件の画面にする（決めるところは、案件の画面だけにある）
 // 中身がそろうまではスレッドを出したままにし、入れ替えは一度に済ませる。あいだに Inbox が出ると、書いている文字が Inbox のキーになる
-let turning: string | null = null;
+let turning = false,
+  again = false,
+  waiting = false;
+// 見ているスレッドが判断待ちで、いま替えてよければ、その案件
+function toDecide(): string | null {
+  const id = threadOpen() && thread.view() === "thread" ? thread.current() : null;
+  return id && !thread.isSending() && !covered() && store.item(id)?.state === "needs_decision" ? id : null;
+}
 function showDecision(): void {
   whenTyped(() => {
-    const id = threadOpen() && thread.view() === "thread" ? thread.current() : null;
-    if (!id || turning === id || thread.isSending() || store.item(id)?.state !== "needs_decision") return;
-    turning = id;
-    closeWhy();
-    const take = (): Taken =>
-      thread.handOver(() => moveDraft(`thread:${id}`, `reply:${id}`, () => item.update()));
-    void item.takeOver(id, decideIds(), take).finally(() => {
-      turning = null;
-    });
+    // 設定などを重ねているあいだは替えない。閉じたときに、カーソルが元の欄へ戻れるように
+    if (covered() && threadOpen()) {
+      if (waiting) return;
+      waiting = true;
+      return whenClear(() => {
+        waiting = false;
+        showDecision();
+      });
+    }
+    const id = toDecide();
+    if (!id) return;
+    // 替えている途中で変わったことは、終わってから見直す
+    if (turning) {
+      again = true;
+      return;
+    }
+    turning = true;
+    const take = (): Taken => {
+      closeWhy();
+      return thread.handOver(() => moveDraft(`thread:${id}`, `reply:${id}`, () => item.update()));
+    };
+    const next = (retry = false): void => {
+      turning = false;
+      // 待っているあいだに何かを重ねていたら、閉じてから替える
+      if (!again && !retry && !covered()) return;
+      again = false;
+      showDecision();
+    };
+    void item
+      .takeOver(id, decideIds(), take, () => toDecide() === id)
+      // 中身を取れなかったら、少し待ってからやり直す（できごとのたびに、くり返さない）
+      .then((shown) => (shown === "failed" ? void setTimeout(next, 3000, true) : next()));
   });
 }
 let wiped = false;

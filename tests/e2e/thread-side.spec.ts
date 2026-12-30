@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { call, edit, enterInbox, expect, get, row, stateOf, test } from "./app";
+import { call, edit, enterInbox, expect, get, row, shape, stateOf, test } from "./app";
 
 const ID = "itm_P01";
 const SAID = "ダークモードで、文字が読みにくいところを直して";
@@ -122,4 +122,89 @@ test("進行中でも横で聞ける。作業は止まらず、終わっても�
   await expect(page.locator("#item .ak-bub")).toHaveText("いまどこまで進んだ？");
   await shot(page, "after");
   expect(problems).toEqual([]);
+});
+
+test("相談を送っている途中で画面が替わっても、送った文は欄に残らない", async ({
+  app,
+  page,
+  dataDir,
+  problems
+}) => {
+  await openWorking(page, dataDir);
+  await page.keyboard.press("a");
+  await page.locator(".nt-side [data-askin]").fill("この色は読める？");
+  await shape(app, { ask: { wait: 1200 } });
+  await page.keyboard.press("Enter");
+  await finish(page, dataDir);
+  const field = page.locator("#item [data-askin]");
+  await expect(field).toBeVisible();
+  await expect(page.locator("#item .ak-bub")).toHaveText("この色は読める？");
+  await expect(field).toHaveValue("");
+  expect((await get(page, ID)).ask.turns).toHaveLength(1);
+  expect(problems).toEqual([]);
+});
+
+test("相談のメニューは、Esc で1つずつ閉じる。記録は開いたまま", async ({ page, dataDir }) => {
+  await openWorking(page, dataDir);
+  const side = page.locator(".nt-side"),
+    steps = page.locator("#newThreadView details.nt-steps").first();
+  await steps.locator("> summary").click();
+  await page.keyboard.press("a");
+  await expect(side).toBeVisible();
+  await expect(steps).toHaveAttribute("open");
+  await side.locator("[data-ak-attach]").click();
+  await expect(side.locator(".ak-tray")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(side.locator(".ak-tray")).toHaveCount(0);
+  await expect(side).toBeVisible();
+  await side.locator("[data-ak-model]").click();
+  await side.locator(".ak-pop button").first().click();
+  await page.keyboard.press("Escape");
+  await expect(side.locator(".ak-pop")).toHaveCount(0);
+  await expect(side).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(side).toBeHidden();
+  await expect(steps).toHaveAttribute("open");
+});
+
+test("設定を重ねているあいだは替えず、閉じたら書いていた続きから打てる", async ({ app, page, dataDir }) => {
+  await openWorking(page, dataDir);
+  await page.keyboard.press("r");
+  await page.keyboard.type("続けて");
+  // 替えるために中身を取りに行っているあいだに、設定を開いた
+  await shape(app, { get_item: { wait: 600 } });
+  await finish(page, dataDir);
+  await page.keyboard.press("Meta+,");
+  await expect(page.locator("#settings")).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(page.locator("#item")).toBeHidden();
+  await page.keyboard.press("Escape");
+  const field = page.locator("#item [data-replyin]");
+  await expect(field).toBeFocused();
+  await page.keyboard.type("e1");
+  await expect(field).toHaveValue("続けてe1");
+  expect(await stateOf(page, ID)).toBe("needs_decision");
+});
+
+test("相談に話している途中で画面が替わっても、聞き取った文は残る", async ({ page, dataDir }) => {
+  await openWorking(page, dataDir);
+  await page.keyboard.press("a");
+  const side = page.locator(".nt-side"),
+    field = side.locator("[data-askin]"),
+    mic = side.locator("[data-ak-mic]");
+  await mic.click();
+  await expect(field).not.toHaveValue("");
+  // 話しているあいだは、画面のキーは効かない。Esc は聞き取りだけをやめる
+  await page.keyboard.press("e");
+  expect(await stateOf(page, ID)).toBe("in_progress");
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveValue("");
+  await expect(side).toBeVisible();
+  await mic.click();
+  await expect(field).not.toHaveValue("");
+  await finish(page, dataDir);
+  const there = page.locator("#item [data-askin]");
+  await expect(there).toBeFocused();
+  await expect(there).not.toHaveValue("");
+  await expect(page.locator("#item [data-ak-mic].is-rec")).toHaveCount(0);
 });

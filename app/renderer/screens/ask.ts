@@ -84,6 +84,8 @@ export interface AskPanel {
   focus: () => void;
   startRec: (o?: { hold?: boolean }) => void;
   stopRec: (insert?: boolean, back?: boolean) => void;
+  // 聞き取ったところまでを欄に残して、聞き取りをやめる
+  keepRec: () => void;
   isRecording: () => boolean;
   isHolding: () => boolean;
   addRef: (r: Ref) => void;
@@ -111,6 +113,12 @@ interface Play {
   shownAi: boolean;
 }
 type MenuKey = "tray" | "model" | null;
+// パネルは、案件（S02）とスレッド（S03）の横に1つずつある。会話は同じものなので、選んだモデルと、見せ方の途中も同じものを使う。
+// 送る・読むのを待っているあいだに画面が替わったら、いま出ているほうを直す
+const plays = new Map<string, Play>();
+let picker: ReturnType<typeof createModelPicker>;
+const panels = new Set<{ fill: (id: string, text: string) => void; redraw: (id: string) => void }>();
+
 export function initAsk({
   el,
   item,
@@ -124,13 +132,12 @@ export function initAsk({
   onFlashPin,
   onUnref
 }: AskOptions): AskPanel {
-  const plays = new Map<string, Play>();
   const key = (x: ItemSummary): string => `ask:${x.id}`;
   let lastId: string | null = null;
   let menu: MenuKey = null;
   let shownMenu: MenuKey = null;
   let opts: (PinRef | ArtRef)[] = [];
-  const picker = createModelPicker(); // モデル・速さ・許可（新しいスレッドと同じ部品）
+  picker ??= createModelPicker(); // モデル・速さ・許可（新しいスレッドと同じ部品）
   let rec: { hold: boolean; session: Dictation } | null = null; // 聞き取り中：{ hold }（スペースを押している間だけなら hold）
   let popin = false; // 聞き取った文が入った直後だけ、入力欄をふわっとさせる
 
@@ -143,9 +150,12 @@ export function initAsk({
   let drawnFor: ItemSummary | null = null;
   const field = (): HTMLTextAreaElement | null => el.querySelector<HTMLTextAreaElement>("[data-askin]");
   const boxOf = (x: ItemSummary): Box =>
-    draftBox(key(x), ({ text }) => {
-      if (drawnFor?.id === x.id) fillField(field(), text);
-    });
+    draftBox(key(x), ({ text }) => panels.forEach((p) => p.fill(x.id, text)));
+  const redraw = (id: string): void => panels.forEach((p) => p.redraw(id));
+  panels.add({
+    fill: (id, text) => drawnFor?.id === id && fillField(field(), text),
+    redraw: (id) => whenTyped(() => openFor(id) && render(true))
+  });
   // この画面で、押したあとに変わったら「触った」と見なすもの
   const look = (): unknown[] => [item()?.id, isShown(), menu, rec];
 
@@ -438,14 +448,18 @@ export function initAsk({
           `<h5>${esc(g.dataset.title || "")}</h5>${fields.map((f) => `<div class="f${f.startsWith("+") ? " is-new" : ""}">${esc(f.replace(/^\+/, ""))}<span></span></div>`).join("")}${g.dataset.button ? `<div class="b">${esc(g.dataset.button)}</div>` : ""}`,
           lab
         );
-      if (p.revealed) g.classList.add("is-revealed");
-      else if (t.state === "stopped") g.classList.add("is-stopped");
+      if (p.revealed) {
+        // もう片方のパネルで描き終わっていたら、ここの札も直す
+        if (g.classList.contains("is-revealed")) return;
+        g.classList.add("is-revealed");
+        need(g, ".lab").innerHTML = done;
+      } else if (t.state === "stopped") g.classList.add("is-stopped");
       else if (!p.streaming && !p.revealing) {
         p.revealing = true;
         syncSend(x);
         p.timer = window.setTimeout(() => {
           p.revealed = true;
-          if (!openFor(x.id)) return;
+          if (!openFor(x.id)) return redraw(x.id);
           syncSend(x);
           const g2 = answerEl(t.id)?.querySelector<HTMLElement>(".ak-gen");
           if (!g2) return;
@@ -491,7 +505,7 @@ export function initAsk({
         const p = plays.get(out.turn.id);
         if (again && p) p.shownAi = false;
         whenTyped(() => {
-          if (!openFor(x.id)) return;
+          if (!openFor(x.id)) return redraw(x.id);
           // できごとのほうが先に届いて、もう出ているときは、丸ごと描き直さない（出たときの動きが切れるため）
           const drawn = !again && !!p?.shownMe;
           render(drawn || !sent.untouched());
@@ -519,7 +533,7 @@ export function initAsk({
     await attachTo(box, files, (add) => {
       setDraft(box, { refs: [...draftOf(box).refs, ...add] });
       whenTyped(() => {
-        if (!openFor(x.id)) return;
+        if (!openFor(x.id)) return redraw(x.id);
         render(true);
         if (stay()) focus();
       });
@@ -763,6 +777,7 @@ export function initAsk({
     focus,
     startRec,
     stopRec,
+    keepRec: () => rec?.session.keep(),
     isRecording: () => !!rec,
     isHolding: () => !!rec?.hold,
     addRef(r: Ref) {

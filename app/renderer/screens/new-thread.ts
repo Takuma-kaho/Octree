@@ -469,7 +469,7 @@ export function initNewThread({
   const ask = initThreadAsk({
     root,
     item: () => (isOpen() && view === "thread" ? thread()?.item : undefined),
-    onToggle: () => isOpen() && render(),
+    onToggle: () => isOpen() && quiet(),
     // 相談の答えを、作業への返信に使う。書きかけがあれば、その後ろに足す
     onPromote: (text) => {
       const now = box().text.trimEnd();
@@ -1117,7 +1117,7 @@ ${esc(e.out)}</pre></details>`;
     );
     whenTyped(() => {
       if (!sent.untouched()) {
-        if (cur !== item.id) store.release(item.id);
+        store.release(item.id);
         return tell();
       }
       if (loaded) return show(item.id);
@@ -1176,6 +1176,7 @@ ${esc(e.out)}</pre></details>`;
   }
 
   // ---------- 開く・閉じる ----------
+  store.holds((id) => cur === id);
   // proj：プロジェクトの右クリック（New thread here）から来たとき、そのプロジェクトを選んでおく
   // near：見ていたプロジェクト。書きかけでもう別のプロジェクトを選んでいたら、そちらのまま
   function open({ proj, near }: { proj?: string | undefined; near?: string | null } = {}): void {
@@ -1199,13 +1200,15 @@ ${esc(e.out)}</pre></details>`;
   // 見ているスレッドが判断待ちになった。中身はもう案件の画面が持っているので、ここでは手放さない
   function handOver(moved: () => number): Taken {
     rec?.keep();
+    // 話している途中なら、聞き取ったところまでを残す
+    const talk = ask.isRecording;
+    ask.keepRec();
     const ta = field(),
       key = boxKey(),
       { text, refs } = box(),
       choice = picker.choice(),
       asking = ask.isOpen;
-    const said =
-      ask.hasFocus && document.activeElement instanceof HTMLTextAreaElement ? document.activeElement : null;
+    const said = ask.hasFocus || talk ? ask.field : null;
     // 欄を開いて書いていたとき。まだ空でも、カーソルがあれば、次の1文字が画面のキーになる
     const writes = dockOpen && (ta === document.activeElement || !!text || refs.length > 0 || isReading(key));
     const range = (t: HTMLTextAreaElement | null, at = 0): { from: number; to: number } => ({
@@ -1230,8 +1233,9 @@ ${esc(e.out)}</pre></details>`;
   function leave(): void {
     rec?.cancel();
     ask.close();
-    if (cur !== null) store.release(cur);
+    const was = cur;
     cur = null;
+    if (was !== null) store.release(was);
     past.reset();
   }
   type ThreadStatus = "done" | "queued" | "stopped" | "progress";
@@ -1253,7 +1257,7 @@ ${esc(e.out)}</pre></details>`;
       () => {
         done();
         if (!mine()) {
-          if (cur !== id) store.release(id);
+          store.release(id);
           return;
         }
         show(id);
@@ -1567,6 +1571,7 @@ ${esc(e.out)}</pre></details>`;
     }
     if (e.key !== "Escape") return;
     e.preventDefault();
+    if (ask.closeMenu()) return;
     if (hits(e, "[data-ak-mq]")) {
       menu = null;
       render(true);
@@ -1590,7 +1595,12 @@ ${esc(e.out)}</pre></details>`;
       if (e.key !== "Escape") return;
     } else if (hits(e, "input, textarea, [contenteditable='true']")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    // Esc は内側から順に閉じる：（メニュー →）聞き取り → 返事の欄 → Inbox へ戻る
+    // 相談に話しているあいだは、画面のキーは効かない。Esc は聞き取りだけをやめる
+    if (ask.isRecording) {
+      if (e.key === "Escape") ask.stopRec();
+      return;
+    }
+    // Esc は内側から順に閉じる：（メニュー →）聞き取り → 相談 → 返事の欄 → Inbox へ戻る
     if (e.key === "Escape") {
       e.preventDefault();
       if (rec) {
@@ -1616,7 +1626,7 @@ ${esc(e.out)}</pre></details>`;
       e.preventDefault();
       halt();
     }
-    if (e.key === "a" && root.querySelector("[data-ntask]")) {
+    if (e.key === "a" && view === "thread" && !isPerson(T().item)) {
       e.preventDefault();
       if (ask.isOpen) ask.close();
       else ask.open();

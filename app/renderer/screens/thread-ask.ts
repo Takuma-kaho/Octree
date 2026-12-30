@@ -19,6 +19,13 @@ export interface ThreadAsk {
   open: () => void;
   // カーソルがパネルの中にあれば true
   readonly hasFocus: boolean;
+  readonly field: HTMLTextAreaElement | null;
+  // 聞き取り。keep：聞き取ったところまでを残してやめる。stop：元の文に戻してやめる
+  readonly isRecording: boolean;
+  keepRec: () => void;
+  stopRec: () => void;
+  // 開いていたメニューを閉じたら true
+  closeMenu: () => boolean;
   close: () => void;
   update: () => void;
 }
@@ -59,8 +66,9 @@ export function initThreadAsk({ root, item, onToggle, onPromote }: ThreadAskOpti
   // 並べきれない幅では、本文の上に重ねる
   function layout(): void {
     if (side.hidden) return;
+    // 重ねているあいだは、幅は変えられない。選んである幅は、そのまま覚えておく
     const over = full() < DOC_BESIDE_ASK + MIN,
-      w = clamp(width);
+      w = over ? width : clamp(width);
     side.classList.toggle("is-over", over);
     side.style.width = `min(${w}px, 100%)`;
     root.style.marginRight = over ? "" : `${w}px`;
@@ -124,6 +132,15 @@ export function initThreadAsk({ root, item, onToggle, onPromote }: ThreadAskOpti
     get hasFocus() {
       return el.contains(document.activeElement);
     },
+    get field() {
+      return el.querySelector<HTMLTextAreaElement>("[data-askin]");
+    },
+    get isRecording() {
+      return panel.isRecording();
+    },
+    keepRec: panel.keepRec,
+    stopRec: () => panel.stopRec(false),
+    closeMenu: panel.closeMenu,
     open,
     close,
     update: panel.update
