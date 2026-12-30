@@ -413,8 +413,6 @@ test("S で、選んでいる行と開いているスレッドの作業を止め
   const button = page.locator("#newThreadView [data-nthalt]");
   // 案内は、判断待ちの丸いボタンと同じ吹き出し
   const tip = page.locator(".itm-tipf");
-  await page.locator("[data-ntdock]").hover();
-  await expect(tip).toHaveText("返信R");
   await button.hover();
   await expect(tip).toHaveText("止めるS");
   await expect(button).toHaveAttribute("data-tip", "Stop|S");

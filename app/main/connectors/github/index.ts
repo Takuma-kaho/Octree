@@ -1,8 +1,8 @@
 import { command } from "../../git/command";
 import { fail, Failure } from "../../ops/context";
-import type { Account, Connected, Connector, Incoming, Outgoing } from "../types";
+import type { Account, Connected, Connector, Incoming, Outgoing, Settled } from "../types";
 import { githubApi, ghToken, type Api } from "./api";
-import { ciId, ciThread, fixed } from "./ci";
+import { ciId, ciThread, settled, settledNow } from "./ci";
 import { notice, noticeId, parseId, reviewed, thread, type Issue, type Comment, type Notice } from "./thread";
 
 // 片づいたかを1件ずつ確かめる間隔。毎回だと、1時間に呼べる回数を使い切る
@@ -91,7 +91,13 @@ export function github(base = "https://api.github.com"): Connector {
         res.status === 304 ? [] : ((await res.json().catch(() => fail("not_connected"))) as Notice[]);
       const items: Incoming[] = [],
         closed: string[] = [],
-        updated: Incoming[] = [];
+        updated: Incoming[] = [],
+        why: Record<string, Settled> = {};
+      const settle = (id: string, how: Settled | null) => {
+        if (!how) return;
+        closed.push(id);
+        why[id] = how;
+      };
       const open = new Set(r.open);
       const failures = new Map<string, Notice[]>();
       const selected = (repo: string) => !r.scopes || r.scopes.includes(repo);
@@ -121,13 +127,20 @@ export function github(base = "https://api.github.com"): Connector {
       }
       const groups = [...failures.values()];
       for (let i = 0; i < groups.length; i += 5)
-        items.push(...(await Promise.all(groups.slice(i, i + 5).map((g) => ciThread(api, g)))));
+        await Promise.all(
+          groups.slice(i, i + 5).map(async (g) => {
+            const item = await ciThread(api, g);
+            items.push(item);
+            open.delete(item.id);
+            settle(item.id, await settledNow(api, item.id));
+          })
+        );
       // 自分の操作は通知に出ないことがある。
       if (recheck)
         for (const id of open) {
           if (id.includes("@")) {
             if (/@\d+$/.test(id) || !selected(id.slice(0, id.indexOf("@")))) continue;
-            if (await fixed(api, id).catch(skipMissing)) closed.push(id);
+            settle(id, await settled(api, id).catch(skipMissing));
             continue;
           }
           if (!id.includes("#")) continue;
@@ -141,7 +154,7 @@ export function github(base = "https://api.github.com"): Connector {
             if (full) updated.push(full.item);
           }
         }
-      return { items, more, closed, updated, cursor, wait };
+      return { items, more, closed, why, updated, cursor, wait };
     },
     async search(a, query, limit) {
       const api = await apiFor(a);

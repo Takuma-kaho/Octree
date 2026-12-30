@@ -260,6 +260,7 @@ it("puts failures of one branch together with the reason, and closes them once f
     name: "CI",
     display_title: "feat: " + id,
     html_url: "https://github.com/org/repo/actions/runs/" + id,
+    created_at: `2026-01-02T${hour}:00:00Z`,
     updated_at: `2026-01-02T${hour}:00:00Z`,
     status: "completed",
     conclusion
@@ -277,6 +278,8 @@ it("puts failures of one branch together with the reason, and closes them once f
             : failed
       };
     }
+    if (pathname === "/repos/org/repo") return { default_branch: "main" };
+    if (pathname.endsWith("/pulls")) return [];
     if (pathname.endsWith("/jobs"))
       return {
         jobs: [
@@ -292,6 +295,10 @@ it("puts failures of one branch together with the reason, and closes them once f
     {
       id,
       kind: "ci",
+      title: "CI failed on main",
+      line: "Failed at Test",
+      main: true,
+      broke: false,
       reply: null,
       url: "https://github.com/org/repo/actions/runs/20",
       messages: [
@@ -302,5 +309,122 @@ it("puts failures of one branch together with the reason, and closes them once f
   ]);
   expect(first.closed).toEqual([]);
   passed = true;
-  expect((await api.fetch(a, request)).closed).toEqual([id]);
+  expect(await api.fetch(a, request)).toMatchObject({ closed: [id], why: { [id]: "passed" } });
+});
+// 1つの枝の失敗だけがあるリポジトリ
+function ciRepo(o: {
+  branch: string;
+  title?: string;
+  message?: string;
+  pulls?: object[];
+  before?: string;
+  after?: string;
+}) {
+  const run = (id: number, hour: string, conclusion: string) => ({
+    id,
+    name: "CI",
+    display_title: "change",
+    html_url: "https://github.com/org/repo/actions/runs/" + id,
+    created_at: `2026-01-02T${hour}:00:00Z`,
+    updated_at: `2026-01-02T${hour}:05:00Z`,
+    status: "completed",
+    conclusion
+  });
+  const failed = run(2, "05", "failure");
+  return mock(({ pathname, searchParams }) => {
+    if (pathname === "/notifications")
+      return [
+        {
+          id: "1",
+          repository,
+          reason: "ci_activity",
+          updated_at: "2026-01-02T05:05:30Z",
+          subject: {
+            type: "CheckSuite",
+            title: o.title ?? `CI workflow run failed for ${o.branch} branch`,
+            url: null
+          }
+        }
+      ];
+    if (pathname.endsWith("/actions/runs"))
+      return {
+        workflow_runs: searchParams.get("status")
+          ? [failed]
+          : [
+              ...(o.after ? [run(3, "06", o.after)] : []),
+              failed,
+              ...(o.before ? [run(1, "04", o.before)] : [])
+            ]
+      };
+    if (pathname === "/repos/org/repo") return { default_branch: "main" };
+    if (pathname.endsWith("/pulls")) {
+      expect(searchParams.get("head")).toBe("org:" + o.branch);
+      return o.pulls ?? [];
+    }
+    if (pathname.endsWith("/jobs"))
+      return {
+        jobs: [
+          {
+            id: 7,
+            name: "check",
+            conclusion: "failure",
+            steps: [{ name: "Run pnpm test", conclusion: "failure" }]
+          }
+        ]
+      };
+    return [{ annotation_level: "failure", message: o.message ?? "Exit code 1" }];
+  }).then((api) => api.fetch(a, { feed: "mine", since: 0, scopes: null, cursor: null, open: [] }));
+}
+const pull = (closed_at: string | null, merged = true) => ({
+  state: closed_at ? "closed" : "open",
+  closed_at,
+  merged_at: merged ? closed_at : null,
+  head: { ref: "topic" }
+});
+it.each([
+  ["merged after the failure", [pull("2026-01-02T05:30:00Z")], "merged"],
+  // 落ちる前に取り込んでいても、動きはじめたあとなら、もう見なくてよい
+  ["merged while it was running", [pull("2026-01-02T05:01:00Z")], "merged"],
+  ["closed without merging", [pull("2026-01-02T05:30:00Z", false)], "dropped"],
+  ["still open", [pull(null)], undefined],
+  ["reopened as another PR", [pull("2026-01-02T05:30:00Z"), pull(null)], undefined],
+  ["pushed again after the merge", [pull("2026-01-02T04:00:00Z")], undefined],
+  ["without a PR", [], undefined]
+])("settles a failed branch by its PR: %s", async (_, pulls, how) => {
+  const id = "org/repo@CI workflow run failed for topic branch";
+  const r = await ciRepo({ branch: "topic", pulls });
+  expect(r.items).toMatchObject([{ id, title: "CI failed on topic", main: false }]);
+  expect(r.closed).toEqual(how ? [id] : []);
+  expect(r.why?.[id]).toBe(how);
+});
+it("never settles the default branch by a PR", async () => {
+  const pulls = [{ ...pull("2026-01-02T05:30:00Z"), head: { ref: "main" } }];
+  expect((await ciRepo({ branch: "main", pulls })).closed).toEqual([]);
+});
+it("keeps a retry with the first failure, and closes it when a later run passed", async () => {
+  const id = "org/repo@CI workflow run failed for main branch";
+  const title = "CI workflow run, Attempt #2 failed for main branch";
+  const r = await ciRepo({ branch: "main", title, after: "success" });
+  expect(r).toMatchObject({ items: [{ id }], closed: [id], why: { [id]: "passed" } });
+});
+it.each([
+  ["success", "main", true],
+  ["failure", "main", false],
+  ["success", "topic", false]
+])("tells when the default branch has just broken: after %s on %s", async (before, branch, broke) => {
+  expect((await ciRepo({ branch, before })).items[0]?.broke).toBe(broke);
+});
+it.each([
+  [
+    "The job was not started because recent account payments have failed or your spending limit needs to be increased.",
+    "Didn’t start: GitHub billing problem"
+  ],
+  [
+    "1) tests/e2e/voice.spec.ts:213:1 › slow\n2) tests/e2e/voice.spec.ts:9:1",
+    "Tests failed in voice.spec.ts"
+  ],
+  ["FAIL a.test.ts b.test.ts test_api.py", "Tests failed in a.test.ts and 2 more"],
+  ["Exit code 1", "Failed at pnpm test"]
+])("puts the cause of a failure in one line", async (message, line) => {
+  expect((await ciRepo({ branch: "topic", message })).items[0]?.line).toBe(line);
 });

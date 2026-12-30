@@ -78,11 +78,11 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 並べ方（判断待ち） | `priority` / `newest` / `oldest` | Priority / Newest / Oldest | 優先度 / 新しい順 / 古い順 | `priority` |
 | 並べ方（進行中・完了） | `newest` / `oldest` | Newest / Oldest | 新しい順 / 古い順 | `newest` |
 | まとめ方 | `none` / `similar` / `project` / `source` | None / Similar / Project / Source | なし / 似たもの / プロジェクト / 来たところ | `similar` |
-| 似たものの種類 | `merge` / `draft` / `report` | Ready to merge / Draft replies / Reports | マージ待ち / 返信の下書き / 報告だけ | — |
+| 似たものの種類 | `merge` / `draft` / `report` / `ci` / `closed` | Ready to merge / Draft replies / Reports / Failed checks / Auto-closed | マージ待ち / 返信の下書き / 報告だけ / 失敗したチェック / 自動で完了 | — |
 | FYI を出すか | `true` / `false` | Show FYI | お知らせも出す | `true` |
 
 - プロジェクトで絞っているときは、プロジェクトでまとめない
-- 似たものは判断待ちだけで束ねる。どの種類かは裏が決める：マージする選択肢があれば `merge`、送れる下書きがあれば `draft`、FYI なら `report`。許可を聞いているもの、予定の返事と案は束ねない
+- 似たものは、判断待ちと、完了の中の自動で閉じたものだけを束ねる。どの種類かは裏が決める：マージする選択肢があれば `merge`、送れる下書きがあれば `draft`、失敗した CI なら `ci`、FYI なら `report`。完了のうち、本人が何も決めないまま閉じた CI は `closed`。許可を聞いているもの、予定の返事と案は束ねない
 
 ## 4. 案件の中の1通
 

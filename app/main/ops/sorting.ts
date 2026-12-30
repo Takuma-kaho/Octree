@@ -249,7 +249,7 @@ export function applySorted(ctx: Context, item_id: string, incoming: Incoming, s
     ai_line:
       sorted?.line ??
       (incoming.kind === "ci"
-        ? "The automated check failed"
+        ? (incoming.line ?? "The automated check failed")
         : incoming.event?.cancelled
           ? "Cancelled"
           : incoming.event?.before
@@ -259,8 +259,11 @@ export function applySorted(ctx: Context, item_id: string, incoming: Incoming, s
               : null),
     reason,
     project_id,
-    ...(item.priority_source === "ai" && (priority || sorted)
-      ? { priority: priority ?? sorted?.priority, priority_source: priority ? "learned" : "ai" }
+    ...(item.priority_source === "ai" && (priority || sorted || incoming.main)
+      ? {
+          priority: priority ?? sorted?.priority ?? "high",
+          priority_source: priority ? "learned" : "ai"
+        }
       : {})
   });
   run(db, "UPDATE conversations SET routine_body=NULL WHERE item_id=?", item_id);

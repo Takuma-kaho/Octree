@@ -343,6 +343,57 @@ it("自動チェックの失敗は、文で書いた決まりがないかぎり 
   await f.check();
   expect(sort.mock.calls.at(-1)![0].map((x) => x.key)).toEqual(["d"]);
 });
+it("失敗した CI は原因を出して束ね、自動で閉じたものは分け、隠しても main が新しく落ちたら出す", async () => {
+  const f = fixture(),
+    github = fakeConnector("me", [{ id: "org/repo", name: "org/repo", selected: true }]);
+  f.outside.connectors.github = github.connector;
+  const id = (branch: string) => `org/repo@CI workflow run failed for ${branch} branch`;
+  const ci = (branch: string, o: Partial<Incoming> = {}) =>
+    incoming(id(branch), "CI failed on " + branch, {
+      reply: null,
+      kind: "ci",
+      line: "Failed at pnpm lint",
+      ...o
+    });
+  github.deliver(ci("main", { main: true }), ci("a"), ci("b"));
+  expect(
+    await f.call("connect", { service: "github", method: "api_key", fields: { token: "t" } })
+  ).toMatchObject({
+    ok: true
+  });
+  await flush();
+  const show = (branch: string) =>
+    (f.call("get_item", f.item(id(branch))) as { value: ItemDetail }).value.item;
+  const check = () => f.tick(3 * 60_000);
+  expect(show("main")).toMatchObject({
+    priority: "high",
+    ai_line: "Failed at pnpm lint",
+    batch: { kind: "ci", option_id: null }
+  });
+  expect(show("a").priority).toBe("medium");
+  github.close(id("a"), "merged");
+  await check();
+  expect(show("a")).toMatchObject({
+    state: "done",
+    ai_line: "Closed: the PR was merged",
+    batch: { kind: "closed" }
+  });
+  // 本人が片づけたものは、束ねない
+  f.call("mark_done", f.item(id("b")));
+  expect(show("b")).toMatchObject({ state: "done", batch: null });
+
+  f.call("hide", { ...f.item(id("main")), reason: null });
+  const again = (key: string, broke: boolean) => {
+    const x = ci("main", { main: true, broke });
+    return { ...x, messages: x.messages.map((m) => ({ ...m, id: key, at: f.now() })) };
+  };
+  github.deliver(again("m2", false));
+  await check();
+  expect(show("main").state).toBe("hidden");
+  github.deliver(again("m3", true));
+  await check();
+  expect(show("main")).toMatchObject({ state: "needs_decision", unread: true });
+});
 it("範囲の選択を外部IDで引き継ぎ、全選択のときだけ新規も選ぶ", async () => {
   const f = fixture();
   await f.connect();

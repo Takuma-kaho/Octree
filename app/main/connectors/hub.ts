@@ -247,12 +247,13 @@ export function createHub(options: {
               ctx,
               key,
               remote,
-              ["slack", "google_calendar", "x"].includes(service) ||
+              page.why?.[remote] ??
+                (["slack", "google_calendar", "x"].includes(service) ||
                 page.items.some((x) => x.id === remote && x.messages.at(-1)?.mine)
-                ? "replied"
-                : service === "gmail"
-                  ? "archived"
-                  : "closed"
+                  ? "replied"
+                  : service === "gmail"
+                    ? "archived"
+                    : "closed")
             )
           );
         for (const remote of page.gone ?? []) write((ctx) => resolved(ctx, key, remote, "closed"));

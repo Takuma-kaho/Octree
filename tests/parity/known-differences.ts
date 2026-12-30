@@ -31,7 +31,8 @@ export type KnownDifferenceId =
   | "attach-file-only"
   | "similar-in-group-menu"
   | "past-as-bubbles"
-  | "hover-icons-in-columns";
+  | "hover-icons-in-columns"
+  | "thread-actions-in-one-bar";
 
 export type KnownDifference = {
   id: KnownDifferenceId;
@@ -335,6 +336,23 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     intendedAppBehavior: "旗は優先度の棒の位置。メニューの影は後ろの行にもかかる",
     affectedScenes: ["inbox-priority-menu"],
     allowedSelectors: [".pri-menu", ".ibx-list"]
+  },
+  {
+    id: "thread-actions-in-one-bar",
+    summary: "スレッドの下は、判断待ちの下と同じ帯にまとめ、進行中のまま完了にもできる",
+    prototypeBehavior: "Reply… と ■ が、別々の丸いボタンで並ぶ。完了のボタンはない",
+    intendedAppBehavior:
+      "1つの帯の左に Reply、右に ■ か ▶ と ✓✓。完了のスレッドは Reply だけ（tests/e2e/quiet.spec.ts で確かめる）",
+    affectedScenes: [
+      "thread-P01",
+      "thread-P03",
+      "thread-C05",
+      "thread-sent-finished",
+      "tour-03-stop-working",
+      "tour-03-stop-stopped",
+      "tour-03-stop-resumed"
+    ],
+    allowedSelectors: [".nt-dock", ".tr-dock"]
   },
   {
     id: "past-as-bubbles",

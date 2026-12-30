@@ -1,6 +1,5 @@
 // まとめた案件の全員に伝える欄。返信・相談・新しいスレッドと同じ入力欄（shell/composer）を使う
 // モデルは出さない。エンジンの違う案件が混ざるので、それぞれの、いまのエンジンのまま続ける
-import type { BatchKind } from "@shared/codes";
 import type { Attachment } from "@shared/model/item";
 import { attachTo } from "../shell/attach";
 import { composerHtml, fitInput, toAttachments, trayHtml, type FileRef } from "../shell/composer";
@@ -10,14 +9,15 @@ import { fillField, whenTyped } from "../shell/paint";
 import { isSendKey } from "../shell/prefs";
 import { isReading, readsOf } from "../shell/send";
 import { dictate, type Dictation } from "../shell/voice";
+import type { Kind } from "./inbox-groups";
 
 export interface Said {
   body: string;
   attachments: Attachment[];
 }
 export interface AskAll {
-  readonly kind: BatchKind | null;
-  open: (kind: BatchKind | null) => void;
+  readonly kind: Kind | null;
+  open: (kind: Kind | null) => void;
   html: () => string;
   // 描き直したあと。focus：欄にカーソルを置く
   drawn: (focus?: boolean) => void;
@@ -36,9 +36,9 @@ export function initAskAll({
 }: {
   root: HTMLElement;
   draw: (quiet: boolean) => void;
-  onSend: (kind: BatchKind, said: Said, putBack: () => void) => Promise<boolean>;
+  onSend: (kind: Kind, said: Said, putBack: () => void) => Promise<boolean>;
 }): AskAll {
-  let kind: BatchKind | null = null,
+  let kind: Kind | null = null,
     tray = false,
     trayShown = false,
     sending = false,
@@ -61,7 +61,7 @@ export function initAskAll({
     draw(false);
     drawn(true);
   };
-  function open(to: BatchKind | null): void {
+  function open(to: Kind | null): void {
     rec?.cancel();
     kind = to;
     tray = false;

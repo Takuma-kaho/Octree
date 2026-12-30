@@ -107,14 +107,12 @@ button.nt-tag:hover, .nt-tag.is-on { background: var(--hover); border-color: var
 .nt-img .img { padding: 0; }
 .nt-img .ph { height: auto; }
 
-/* 下の真ん中：Reply… を押すと、同じ入力欄が出る */
+/* 下の真ん中：Reply を押すと、同じ入力欄が出る */
 .nt-dock { position: absolute; bottom: 16px; left: 50%; z-index: 4; display: flex; justify-content: center; width: min(580px, calc(100% - 48px)); transform: translateX(-50%); }
 .nt-cmp.is-dock { width: 100%; }
 .nt-cmp.is-dock .ak-comp { background: var(--popover); box-shadow: var(--pop-shadow); }
 .nt-cmp.is-dock .ak-pop { right: 0; left: 0; width: auto; height: min(410px, 60vh); }
-.nt-cmp.is-in, .nt-replypill.is-in { animation: itm-pop .2s var(--ease) both; }
-.nt-replypill { display: flex; align-items: center; height: 40px; padding: 0 18px; border: 1px solid var(--hair); border-radius: 999px; background: var(--popover); box-shadow: var(--pop-shadow); color: var(--muted); font-size: 14px; transition: color .15s, border-color .15s; }
-.nt-replypill:hover { border-color: var(--faint); color: var(--fg); }
+.nt-cmp.is-in, .nt-dock > .itm-pill.is-in { animation: itm-pop .2s var(--ease) both; }
 
 @container (max-width: 560px) {
   .nt-hero { padding: 20px 20px 60px; }
@@ -189,11 +187,6 @@ button.nt-tag:hover, .nt-tag.is-on { background: var(--hover); border-color: var
 .nt-rep-go .ak-ic { width: 12px; height: 12px; transform: rotate(-90deg); }
 .nt-rep-list.is-scroll { max-height: 222px; overflow-y: auto; }
 
-/* 止める・続ける（返信のボタンのとなり） */
-.nt-dock { gap: 8px; }
-.nt-halt { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border: 1px solid var(--hair); border-radius: 50%; background: var(--popover); box-shadow: var(--pop-shadow); color: var(--fg); transition: border-color .15s; }
-.nt-halt:hover { border-color: var(--faint); }
-.nt-halt svg { width: 18px; height: 18px; fill: currentColor; }
 .nt-tag.is-stopped { color: var(--muted); }
 .nt-tag.is-stopped::before { content: ""; width: 7px; height: 7px; border-radius: 1.5px; background: var(--muted); }
 

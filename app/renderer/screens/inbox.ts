@@ -1,5 +1,5 @@
 // S01 Inbox：タブ（To decide / In progress / Done）、つながる先・エンジンでの絞り込み、1行ずつの一覧
-import type { BatchKind, ItemState, Priority } from "@shared/codes";
+import type { ItemState, Priority } from "@shared/codes";
 import type { ItemDetail, ItemSummary } from "@shared/model/item";
 import type { Settings } from "@shared/model/settings";
 import type { Project } from "@shared/model/world";
@@ -8,7 +8,7 @@ import { APPS, SOURCES } from "../data/labels";
 import { once, store } from "../store";
 import { ACT } from "../shell/item-acts";
 import { itemSource, sourceMark } from "../shell/item-source";
-import { prefs, resumeTime, timeLabel } from "../shell/prefs";
+import { dayKey, dayLabel, prefs, resumeTime, timeLabel } from "../shell/prefs";
 import { captureSegs, playSegs } from "../shell/seg";
 import { projMark } from "../shell/project-mark";
 import { learnedLine, PRI, PRI_NAME, PRI_ORDER, priMenu } from "../shell/pri-menu";
@@ -25,7 +25,16 @@ import { toast as notify } from "../shell/toast";
 import { newTurn } from "../shell/turn";
 import { askWhy, closeWhy } from "../shell/why";
 import { initAskAll, type Said } from "./ask-all";
-import { barHtml, blocksOf, groupHtml, KINDS, pageHtml, type Block } from "./inbox-groups";
+import {
+  barHtml,
+  blocksOf,
+  groupHtml,
+  KINDS,
+  pageHtml,
+  shortTitle,
+  type Block,
+  type Kind
+} from "./inbox-groups";
 
 export type TabKey = "decide" | "progress" | "done";
 const STATE_OF: Record<TabKey, ItemState> = {
@@ -86,11 +95,11 @@ const readOpen = (): Set<string> => {
     return new Set();
   }
 };
-// 一覧で選べる1行。まとめなら kind がある
+// 一覧で選べる1行。まとめなら group がある
 interface Line {
   id: string;
   x?: ItemSummary;
-  kind?: BatchKind;
+  group?: Extract<Block, { key: string }>;
 }
 
 // onOpen(id, ids)：行を開くとき。ids は、いま一覧に見えている順番（案件の画面で前後に移るのに使う）
@@ -140,7 +149,7 @@ export function initInbox({
   let hiddenOn = false;
   // 開いているまとめと、中身を並べているまとめ
   const opened = readOpen();
-  let page: BatchKind | null = null;
+  let page: Kind | null = null;
   // まとめの画面のために取ってきた案件
   const loaded = new Set<string>(),
     waiting = new Set<string>();
@@ -225,21 +234,20 @@ export function initInbox({
   const sortBy = (): SortKey => (tab === "decide" ? prefs().sort_to_decide : prefs().sort_others);
   const groupBy = (): GroupKey =>
     hiddenOn || (prefs().group_by === "project" && project) ? "none" : prefs().group_by;
-  // 見出しで分けるのは Project と Source だけ。Similar は、To decide の中で行を束ねる
+  // 見出しで分けるのは Project と Source だけ。Similar は、To decide では行を束ね、Done では片づけた日で分ける
   const headed = (): boolean => groupBy() === "project" || groupBy() === "source";
   const blocks = (V = visible()): Block[] =>
-    tab === "decide" && groupBy() === "similar"
-      ? blocksOf(V, sortBy() === "priority")
+    groupBy() === "similar" && tab !== "progress"
+      ? blocksOf(V, tab === "decide" && sortBy() === "priority")
       : V.map((x) => ({ x }));
   const lines = (B = blocks()): Line[] =>
     B.flatMap((b): Line[] =>
       "x" in b
         ? [{ id: b.x.id, x: b.x }]
-        : [
-            { id: `g-${b.kind}`, kind: b.kind },
-            ...(opened.has(b.kind) ? b.list.map((x) => ({ id: x.id, x })) : [])
-          ]
+        : [{ id: `g-${b.key}`, group: b }, ...(opened.has(b.key) ? b.list.map((x) => ({ id: x.id, x })) : [])]
     );
+  // 一覧に出す時刻。Done は、届いたときではなく、片づけたとき
+  const timeOf = (x: ItemSummary): number => (x.state === "done" ? x.state_changed_at : x.arrived_at);
   // 見えている順の案件。閉じたまとめの中も入る（案件の画面で、前後に動く順）
   const idsNow = (): string[] => blocks().flatMap((b) => ("x" in b ? [b.x.id] : b.list.map((x) => x.id)));
   const groupKey = (x: ItemSummary): string =>
@@ -253,7 +261,7 @@ export function initInbox({
     if (hiddenOn) return L;
     if (tab === "decide" && !prefs().show_fyi) L = L.filter((x) => !isFyi(x));
     const s = sortBy();
-    const newest = (a: ItemSummary, b: ItemSummary): number => b.arrived_at - a.arrived_at;
+    const newest = (a: ItemSummary, b: ItemSummary): number => timeOf(b) - timeOf(a);
     L.sort(
       s === "priority"
         ? (a, b) => PRI[b.priority] - PRI[a.priority] || Number(isFyi(a)) - Number(isFyi(b)) || newest(a, b)
@@ -342,6 +350,9 @@ export function initInbox({
 
   // 止める・続けるボタンが出る行（S が効くのも同じ）
   const canHalt = (x: ItemSummary): boolean => !x.app && tab === "progress" && x.work_state !== "queued";
+  // 途中で終わりにできる作業。送るのを待っている返信は、知らせの取り消しで止める
+  const canFinish = (x: ItemSummary): boolean =>
+    x.state === "in_progress" && !x.app && !(x.connector_id && x.work_state === "queued");
   function whyHidden(id: string): string {
     const h = hidden.find((x) => x.item.id === id);
     return h?.by === "rule" ? "Hidden by a rule" : h?.reason ? `Reason: ${h.reason}` : "";
@@ -389,8 +400,8 @@ export function initInbox({
         ${unread ? '<i class="ibx-unread" aria-label="Unread"></i>' : ""}
         <span class="ibx-mark">${itemSource(x).mark}</span>
         <span class="ibx-name"${x.sender ? ' translate="no"' : ""}>${esc(nameOf(x))}</span>
-        <span class="ibx-line"><span class="ibx-title" translate="no">${esc(x.title)}</span>${line ? `<span class="ibx-ai">${esc(line)}</span>` : ""}</span>
-        <span class="ibx-end">${endHtml(x)}${hiddenOn ? "" : `<span class="ibx-time">${timeLabel(x.arrived_at)}</span>`}</span>
+        <span class="ibx-line"><span class="ibx-title" translate="no">${esc(kid ? shortTitle(x) : x.title)}</span>${line ? `<span class="ibx-ai">${esc(line)}</span>` : ""}</span>
+        <span class="ibx-end">${endHtml(x)}${hiddenOn ? "" : `<span class="ibx-time">${timeLabel(timeOf(x))}</span>`}</span>
         ${
           tab === "decide"
             ? `<span class="ibx-hover">
@@ -398,36 +409,52 @@ export function initInbox({
                 <button type="button" class="ibx-hb" aria-label="Mark done" data-act="done">${ACT.done}</button>
                 <button type="button" class="ibx-hb" aria-label="Hide" data-act="hide">${ACT.hide}</button>
               </span>`
-            : canHalt(x)
-              ? `<span class="ibx-hover">${haltBtn(x.work_state === "stopped", "ibx-hb", 'data-act="halt"')}</span>`
+            : canFinish(x)
+              ? `<span class="ibx-hover is-work"><button type="button" class="ibx-hb" aria-label="Mark done" data-act="done">${ACT.done}</button>${canHalt(x) ? haltBtn(x.work_state === "stopped", "ibx-hb", 'data-act="halt"') : ""}</span>`
               : ""
         }
       </li>`;
     };
+    // 片づけた日の見出し
+    const days = tab === "done" && groupBy() === "similar";
+    const first = (b: Block | undefined): ItemSummary | undefined => (b && "list" in b ? b.list[0] : b?.x);
+    const dayHead = (x: ItemSummary | undefined, before: ItemSummary | undefined, i: number): string =>
+      !x || (before && dayKey(timeOf(before)) === dayKey(timeOf(x)))
+        ? ""
+        : `<li class="ibx-group" data-key="d-${dayKey(timeOf(x))}" style="--i:${i}"><span>${dayLabel(timeOf(x))}</span></li>`;
     const barsOf = (list: ItemSummary[]): string =>
       bars(PRI_ORDER.find((p) => list.some((x) => x.priority === p)) ?? "low");
     draw(
       listEl,
       B.map((b, n) => {
+        const day = days ? dayHead(first(b), first(B[n - 1]), n) : "";
         if ("x" in b) {
           const { x } = b,
             before = V[n - 1];
           return (
             (grouped && (!before || groupKey(before) !== groupKey(x))
               ? groupHead(x, counts.get(groupKey(x)) ?? 0, n)
-              : "") + rowHtml(x)
+              : "") +
+            day +
+            rowHtml(x)
           );
         }
-        const index = R.findIndex((r) => r.kind === b.kind);
-        return groupHtml({
-          ...b,
-          open: opened.has(b.kind),
-          index,
-          selected: index === sel,
-          bars: barsOf(b.list),
-          foot: ask.kind === b.kind && !page ? ask.html() : barHtml(b.kind, b.list),
-          row: (x, end) => rowHtml(x, true, end)
-        });
+        const index = R.findIndex((r) => r.id === `g-${b.key}`);
+        const [top] = b.list;
+        return (
+          day +
+          groupHtml({
+            ...b,
+            open: opened.has(b.key),
+            index,
+            selected: index === sel,
+            bars: b.kind === "closed" ? "" : barsOf(b.list),
+            time: top ? timeLabel(timeOf(top)) : "",
+            foot:
+              b.kind === "closed" ? "" : ask.kind === b.kind && !page ? ask.html() : barHtml(b.kind, b.list),
+            row: (x, end) => rowHtml(x, true, end)
+          })
+        );
       }).join("")
     );
     if (!anim) return;
@@ -580,7 +607,7 @@ export function initInbox({
   const waits = (x: ItemSummary | undefined): x is ItemSummary => x?.state === "needs_decision";
   // 断られたら、行はそのまま残る
   function settle(x: ItemSummary | undefined, reason?: string | null): void {
-    if (!waits(x)) return;
+    if (!x || !(waits(x) || (reason === undefined && canFinish(x)))) return;
     const i = lines().findIndex((y) => y.id === x.id),
       at = picks;
     // 片づくと、同じ場所に次の行が来る
@@ -678,24 +705,25 @@ export function initInbox({
   });
 
   // ---------- 似た案件のまとめ ----------
-  function fold(kind: string): void {
-    if (!opened.delete(kind)) opened.add(kind);
-    if (ask.kind === kind) ask.open(null);
+  function fold(key: string): void {
+    if (!opened.delete(key)) opened.add(key);
+    if (ask.kind === key) ask.open(null);
     try {
-      localStorage.setItem(OPEN_KEY, JSON.stringify([...opened]));
+      // 日ごとのまとめは、増えつづけるので残さない
+      localStorage.setItem(OPEN_KEY, JSON.stringify([...opened].filter((k) => !k.startsWith("closed-"))));
     } catch {
       /* 残せなくても、いまは開閉できる */
     }
     // 印だけを変えると、開く動きが付く
     renderList(false, repaint);
   }
-  const inGroup = (kind: BatchKind): ItemSummary[] => {
+  const inGroup = (kind: Kind): ItemSummary[] => {
     const b = blocks().find((b) => "kind" in b && b.kind === kind);
     if (b && "list" in b) return b.list;
     // 画面で1件ずつ片づけて、残りが1件になったとき
     return page === kind ? visible().filter((x) => x.batch?.kind === kind) : [];
   };
-  function openPage(kind: BatchKind): void {
+  function openPage(kind: Kind): void {
     page = kind;
     ask.open(null);
     closeView();
@@ -766,7 +794,7 @@ export function initInbox({
   const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
   // putBack：取り消したとき、全員に伝えた文を欄に戻す。返すのは、全部うまくいったか
   async function settleAll(
-    kind: BatchKind,
+    kind: Kind,
     list: ItemSummary[],
     how: Act,
     putBack?: () => void
@@ -858,7 +886,7 @@ export function initInbox({
     },
     onSend: (kind, said, putBack) => settleAll(kind, inGroup(kind), said, putBack)
   });
-  function askAll(kind: BatchKind): void {
+  function askAll(kind: Kind): void {
     ask.open(kind);
     renderList(false);
     renderPage();
@@ -962,7 +990,10 @@ export function initInbox({
       priFor = null;
       priEl.innerHTML = "";
     }
-    if (line.kind) return openPage(line.kind);
+    if (line.group) {
+      const { kind, key } = line.group;
+      return kind === "closed" ? fold(key) : openPage(kind);
+    }
     if (line.x) openItem(line.x);
   }
   function openItem(x: ItemSummary): void {
@@ -1017,10 +1048,15 @@ export function initInbox({
       return;
     }
     // まとめの行では、→ で開き、← で閉じる
-    const kind = lines()[sel]?.kind;
-    if (kind && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+    const key = lines()[sel]?.group?.key;
+    if (key && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
       e.preventDefault();
-      if (opened.has(kind) !== (e.key === "ArrowRight")) fold(kind);
+      if (opened.has(key) !== (e.key === "ArrowRight")) fold(key);
+      return;
+    }
+    if (tab === "progress" && sel >= 0 && e.key === "e") {
+      e.preventDefault();
+      settle(store.item(selId));
       return;
     }
     if (tab === "decide" && sel >= 0 && (e.key === "e" || e.key === "x")) {

@@ -1,12 +1,13 @@
-// 似た案件のまとめ（To decide）。束ねた行と、中身を並べた画面の部品
-// - 束ねるのは3つだけ：取り込み待ち・返信の下書き・報告だけ。どれに当たるかは裏が決める（ItemSummary の batch）
+// 似た案件のまとめ。束ねた行と、中身を並べた画面の部品
+// - 何を束ねるか（取り込み待ち・返信の下書き・報告だけ・失敗した CI）は裏が決める（ItemSummary の batch）
 // - 束ねた行の左（矢印と重なった印）は開閉、ほかは中身を並べた画面を開く
+// - Done で束ねるのは、自動で閉じたものだけ。決めるものがないので、行のどこを押しても開閉する
 import type { BatchKind } from "@shared/codes";
 import type { ItemDetail, ItemSummary } from "@shared/model/item";
 import { esc } from "../shell/dom";
 import { actBtn } from "../shell/item-acts";
 import { itemSource } from "../shell/item-source";
-import { timeLabel } from "../shell/prefs";
+import { dayKey } from "../shell/prefs";
 import { ago, answerHtml } from "./item-view";
 
 interface Words {
@@ -16,7 +17,9 @@ interface Words {
   // 決めたあとの知らせ
   said: string;
 }
-export const KINDS: Record<BatchKind, Words> = {
+// まとめて決められるもの
+export type Kind = Exclude<BatchKind, "closed">;
+export const KINDS: Record<Kind, Words> = {
   merge: {
     name: "Ready to merge",
     count: (n) => (n === 1 ? "1 thread" : `${n} threads`),
@@ -34,20 +37,36 @@ export const KINDS: Record<BatchKind, Words> = {
     count: (n) => (n === 1 ? "1 report" : `${n} reports`),
     all: (n) => (n === 1 ? "Mark done" : `Mark ${n} done`),
     said: "Marked done"
+  },
+  ci: {
+    name: "Failed checks",
+    count: (n) => (n === 1 ? "1 check" : `${n} checks`),
+    all: (n) => (n === 1 ? "Mark done" : `Mark ${n} done`),
+    said: "Marked done"
   }
 };
+// 読んで片づけるだけのまとめ。決めるボタンが、そのまま「完了」になる
+const readOnly = (kind: Kind): boolean => kind === "report" || kind === "ci";
+// まとめの中の、短い題。見出しで失敗した CI と分かるので、枝だけを出す（作業の名前が CI でなければ添える）
+export function shortTitle(x: ItemSummary): string {
+  const [, workflow, branch] = (x.batch?.kind === "ci" && /^(.+?) failed on (.+)$/.exec(x.title)) || [];
+  return !workflow || !branch ? x.title : workflow === "CI" ? branch : `${workflow} · ${branch}`;
+}
 
-export type Block = { x: ItemSummary } | { kind: BatchKind; list: ItemSummary[] };
+// key：開閉を覚える名前。自動で閉じたものは、片づいた日ごとに分ける
+export type Block = { x: ItemSummary } | { kind: BatchKind; key: string; list: ItemSummary[] };
+const keyOf = (x: ItemSummary): string =>
+  x.batch?.kind === "closed" ? `closed-${dayKey(x.state_changed_at)}` : (x.batch?.kind ?? "");
 // 2件以上あるときだけ束ねる。場所は、いちばん上に来る1件のところ（last なら、報告だけはいちばん下）
 export function blocksOf(items: ItemSummary[], last: boolean): Block[] {
-  const by = new Map<BatchKind, ItemSummary[]>();
-  for (const x of items) if (x.batch) by.set(x.batch.kind, [...(by.get(x.batch.kind) ?? []), x]);
+  const by = new Map<string, ItemSummary[]>();
+  for (const x of items) if (x.batch) by.set(keyOf(x), [...(by.get(keyOf(x)) ?? []), x]);
   const out: Block[] = [];
   for (const x of items) {
-    const kind = x.batch?.kind,
-      list = kind && by.get(kind);
-    if (!kind || !list || list.length < 2) out.push({ x });
-    else if (list[0] === x) out.push({ kind, list });
+    const key = keyOf(x),
+      list = by.get(key);
+    if (!x.batch || !list || list.length < 2) out.push({ x });
+    else if (list[0] === x) out.push({ kind: x.batch.kind, key, list });
   }
   const reports = last ? out.findIndex((b) => "kind" in b && b.kind === "report") : -1;
   if (reports >= 0) out.push(...out.splice(reports, 1));
@@ -64,33 +83,46 @@ const canAsk = (list: ItemSummary[]): boolean => list.every((x) => !!itemSource(
 
 // まとめて決める帯。案件の下の帯と同じ部品。マイクと相談は1件ずつの操作なので、ここにはない
 // keys：中身を並べた画面だけ、⌘↵ で決められる
-export function barHtml(kind: BatchKind, list: ItemSummary[], keys = false): string {
-  return `<div class="itm-pill" data-kind="${kind}"><button type="button" class="itm-go${keys ? "" : " is-plain"}" data-group="go">${KINDS[kind].all(list.length)}${keys ? " <kbd>⌘↵</kbd>" : ""}</button>${canAsk(list) ? actBtn("reply", 'data-group="ask"') : ""}${kind === "report" ? "" : actBtn("done", 'data-group="done"')}${actBtn("hide", 'data-group="hide"')}</div>`;
+export function barHtml(kind: Kind, list: ItemSummary[], keys = false): string {
+  return `<div class="itm-pill" data-kind="${kind}"><button type="button" class="itm-go${keys ? "" : " is-plain"}" data-group="go">${KINDS[kind].all(list.length)}${keys ? " <kbd>⌘↵</kbd>" : ""}</button>${canAsk(list) ? actBtn("reply", 'data-group="ask"') : ""}${readOnly(kind) ? "" : actBtn("done", 'data-group="done"')}${actBtn("hide", 'data-group="hide"')}</div>`;
 }
 
 export interface GroupRow {
   kind: BatchKind;
+  key: string;
   list: ItemSummary[];
   open: boolean;
   index: number;
   selected: boolean;
   bars: string;
-  // 開いたときの、いちばん下。まとめて決める帯か、全員に伝える欄
+  time: string;
+  // 開いたときの、いちばん下。まとめて決める帯か、全員に伝える欄。決めるものがなければ空
   foot: string;
   // 中の行。last なら、つなぐ線はここで終わる
   row: (x: ItemSummary, last: boolean) => string;
 }
-export function groupHtml({ kind, list, open, index, selected, bars, foot, row }: GroupRow): string {
+export function groupHtml({
+  kind,
+  key,
+  list,
+  open,
+  index,
+  selected,
+  bars,
+  time,
+  foot,
+  row
+}: GroupRow): string {
   const [first] = list;
   if (!first) return "";
-  const name = KINDS[kind].name,
+  const name = kind === "closed" ? "Auto-closed" : KINDS[kind].name,
     unread = list.some((x) => x.unread);
-  return `<li class="ibx-row is-group${open ? " is-open" : ""}${selected ? " is-sel" : ""}${unread ? " is-unread" : ""}" data-key="g-${kind}" data-i="${index}" data-kind="${kind}" style="--i:${index}"><button type="button" class="ibx-zone" data-fold="${kind}" aria-expanded="${open}" aria-label="${name}">${ICON.arrow}<span class="ibx-stack"><s></s><s></s><span class="ibx-mark">${itemSource(first).mark}</span><em>${list.length}</em></span></button><span class="ibx-name">${name}</span><span class="ibx-line"><span class="ibx-ai" translate="no">${list.map((x) => esc(x.title)).join("<i>·</i>")}</span></span><span class="ibx-end">${bars}<span class="ibx-time">${timeLabel(first.arrived_at)}</span></span></li><li class="ibx-kids${open ? " is-open" : ""}" data-key="k-${kind}"${open ? "" : " inert"}><div><ul role="list">${list.map((x, i) => row(x, i === list.length - 1)).join("")}</ul><div class="ibx-kidbar">${foot}</div></div></li>`;
+  return `<li class="ibx-row is-group${open ? " is-open" : ""}${selected ? " is-sel" : ""}${unread ? " is-unread" : ""}" data-key="g-${key}" data-i="${index}" data-kind="${kind}" style="--i:${index}"><button type="button" class="ibx-zone" data-fold="${key}" aria-expanded="${open}" aria-label="${name}">${ICON.arrow}<span class="ibx-stack"><s></s><s></s><span class="ibx-mark">${itemSource(first).mark}</span><em>${list.length}</em></span></button><span class="ibx-name">${name}</span><span class="ibx-line"><span class="ibx-ai" translate="no">${list.map((x) => esc(shortTitle(x))).join("<i>·</i>")}</span></span><span class="ibx-end">${bars}<span class="ibx-time">${time}</span></span></li><li class="ibx-kids${open ? " is-open" : ""}" data-key="k-${key}"${open ? "" : " inert"}><div><ul role="list">${list.map((x, i) => row(x, i === list.length - 1)).join("")}</ul><div class="ibx-kidbar"${foot ? "" : " hidden"}>${foot}</div></div></li>`;
 }
 
 // 中身を並べた画面。d がまだなら、題と一言だけを先に出す
 export function pageHtml(
-  kind: BatchKind,
+  kind: Kind,
   list: ItemSummary[],
   detail: (id: string) => ItemDetail | undefined,
   draftOf: (d: ItemDetail) => string
@@ -109,12 +141,12 @@ export function pageHtml(
           ? d?.draft?.to
             ? `Send to ${esc(d.draft.to)}`
             : "Send"
-          : kind === "report"
+          : readOnly(kind)
             ? "Mark done"
             : option && option.label === option.result_text
               ? `<span translate="no">${esc(option.label)}</span>`
               : esc(option?.label ?? "Merge it");
-      return `<article class="ibx-card" data-key="${esc(x.id)}" data-id="${esc(x.id)}">${head}${body}<div class="itm-pill"><button type="button" class="itm-go is-plain" data-card="go"${d ? "" : " disabled"}>${go}</button>${actBtn("reply", 'data-card="open"')}${kind === "report" ? "" : actBtn("done", 'data-card="done"')}${actBtn("hide", 'data-card="hide"')}</div></article>`;
+      return `<article class="ibx-card" data-key="${esc(x.id)}" data-id="${esc(x.id)}">${head}${body}<div class="itm-pill"><button type="button" class="itm-go is-plain" data-card="go"${d ? "" : " disabled"}>${go}</button>${actBtn("reply", 'data-card="open"')}${readOnly(kind) ? "" : actBtn("done", 'data-card="done"')}${actBtn("hide", 'data-card="hide"')}</div></article>`;
     })
     .join("")}</div>`;
 }

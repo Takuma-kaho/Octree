@@ -149,6 +149,7 @@
 .itm-ib { position: relative; display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--muted); transition: background-color .15s, color .15s; }
 .itm-ib:hover { background: var(--hover); color: var(--fg); }
 .itm-ib svg, .itm-askb svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.itm-ib.is-halt svg { fill: currentColor; stroke: none; }
 .itm-more { display: flex; align-items: center; gap: 2px; max-width: 0; overflow: hidden; opacity: 0; transition: max-width .3s var(--ease), opacity .2s; }
 .itm-pill:hover .itm-more, .itm-pill:focus-within .itm-more { max-width: 220px; opacity: 1; }
 .itm-more .vr { flex: none; width: 1px; height: 18px; margin: 0 3px; background: var(--hair); }
