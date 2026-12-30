@@ -85,6 +85,7 @@ export class Stream {
   private plan?: ArtifactContent;
   // 判断を頼んだあとの締めの一言。問いの下に並べず、作業の記録に入れる
   private trailing = new Set<string>();
+  private running = new Map<string, Doing>();
   private doing: Doing | null = null;
   last = "";
   // この頼みを渡す直前の記録の番号。あとに出た提案と報告を見分ける
@@ -159,8 +160,16 @@ export class Stream {
       if (ext && bytes.length <= screenshotLimit) this.shots.set(group.id, { ext, bytes });
     }
   }
+  private currentTool() {
+    const tools = [...this.running.values()];
+    return tools.findLast((tool) => tool.text) ?? tools.at(-1) ?? null;
+  }
   add(db: Db, event: Extract<EngineEvent, { type: "text" | "tool" | "plan" }>) {
-    if (event.type === "tool" && event.tool.browser) return this.browse(event.tool, event.tool.browser);
+    if (event.type === "tool") {
+      // 更新された作業は末尾に入れ直す。終わった作業は取り除くだけ。
+      this.running.delete(event.tool.id);
+      if (event.tool.browser) return this.browse(event.tool, event.tool.browser);
+    }
     this.browser = undefined;
     const show = (s: string) => display(this.cwd, s);
     if (event.type === "text") {
@@ -176,7 +185,7 @@ export class Stream {
       return;
     }
     if (event.type === "plan") {
-      if (this.doing?.browser_id) this.doing = null;
+      if (this.doing?.browser_id) this.doing = this.currentTool();
       this.group = undefined;
       this.plan = {
         kind: "report",
@@ -200,7 +209,8 @@ export class Stream {
     // 中身が決まる前の仮の名前（Terminal など）は出さない
     const unnamed = ["execute", "read", "edit"].includes(t.kind);
     const target = t.command?.line ?? t.paths[0] ?? (unnamed ? null : t.title);
-    this.doing = t.status === "running" ? { kind, text: target && show(target) } : null;
+    if (t.status === "running") this.running.set(t.id, { kind, text: target && show(target) });
+    this.doing = this.currentTool();
     const known = this.tools.get(t.id);
     if (t.command) {
       if (!known) this.group = undefined;
@@ -286,6 +296,10 @@ export class Stream {
     this.dirty.clear();
     this.changes = undefined;
     this.plan = undefined;
-    setDoing(ctx, this.run, this.item, finished ? null : this.doing);
+    if (finished) {
+      this.running.clear();
+      this.doing = null;
+    }
+    setDoing(ctx, this.run, this.item, this.doing);
   }
 }

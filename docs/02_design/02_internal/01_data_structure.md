@@ -177,7 +177,7 @@
 `id`、`item_id`、`agent_id`、`started_by`（`user`・`automation`・`run`・`client_app`）、`parent_id`（始めた作業かアプリのID）、`model`、`effort`、`speed`、`permission`（始めた作業やアプリの上限より強くできない）、`trust`（読んだものの中で、いちばん信用の低い印）、`folder_id`、`copy_path`（別のコピーの場所。片づけ後は `rebuild/` で始まる印。作成元と枝はGitのコピー管理領域の `octree-source` に保存）、`scratch_path`（プロジェクトなしの作業場所）、`session_id`（エンジンの中の会話のID）、`state`（`queued`・`working`・`waiting_user`・`stopped`・`succeeded`・`failed`・`cancelled`）、`started_at`、`stopped_at`、`ended_at`
 
 - `resume_at` は停止中の再開予約時刻。案件の一覧と変更通知にも載せる。`timer_resumed_at` は予約から再開した時刻。10分以内にまた止まったら、予約をくり返さない。
-- `doing` は現在の作業（JSON の kind と text）。作業中以外は null を返す。
+- `doing` は現在の作業（JSON の kind と text）。並行する作業のうち、対象が分かるものを優先し、最後に開始・更新したものを示す。エンジンから文が届いたらその文を示す。作業中以外は null を返す。
 - 作業ごとの受け付け口の鍵は、メモリの中だけに持ち、ここには書かない
 
 ### 3-9. プロジェクトとつながる先
