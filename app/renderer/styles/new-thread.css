@@ -203,3 +203,6 @@ button.nt-tag:hover, .nt-tag.is-on { background: var(--hover); border-color: var
 /* 並べきれない幅では、本文の上に重ねる */
 .nt-side.is-over { box-shadow: -24px 0 48px -24px rgba(0, 0, 0, .55); }
 .nt-side.is-over .itm-sash { display: none; }
+
+/* 見ているあいだの会話：頼んだ文が上に来るまで、下をあける */
+.pst-ex + .nt-last { min-height: calc(100vh - 290px); margin-top: 46px; }

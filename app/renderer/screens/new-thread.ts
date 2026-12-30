@@ -34,7 +34,7 @@ import { fillField, keepFocus, paint, repaint, whenTyped } from "../shell/paint"
 import { mountScene } from "../shell/pixel-scene";
 import { COLS } from "../locales/strings";
 import { CANCEL_RESUME } from "../locales/thread";
-import { isSendKey, minutesAgo, prefs, resumeTime, timeLabel } from "../shell/prefs";
+import { isSendKey, isStill, minutesAgo, prefs, resumeTime, timeLabel } from "../shell/prefs";
 import { bubbleHtml, exchangesHtml, initPast, LATEST, type Exchange, type Said } from "../shell/past";
 import { onePress } from "../shell/press";
 import { isReading, press, type Press } from "../shell/send";
@@ -141,11 +141,13 @@ const PRI = PRI_ORDER.map((k): [Priority, string] => [k, PRI_NAME[k]]);
 // onChrome({ view, title })：上の帯を合わせる。onExit(view)：Inbox に戻る
 // onOpenSettings(page)：設定を開く（任せ方のメニューの「Automations ↗」と、スレッドの 🔁 のタグ）
 export type ThreadView = "new" | "thread";
+export type ThreadTab = "decide" | "progress" | "done";
 export interface NewThreadOptions {
   pickProject: PickProject;
   root: HTMLElement;
-  onChrome: (o: { view: ThreadView; title: string; done: boolean }) => void;
-  onExit: (from: ThreadView, id: string | null, tab: "done" | "progress") => void;
+  // at：いまの案件が並んでいる、一覧のタブ
+  onChrome: (o: { view: ThreadView; title: string; at: ThreadTab }) => void;
+  onExit: (from: ThreadView, id: string | null, tab: ThreadTab) => void;
   onOpenSettings: (page: "automations") => void;
   // 送り終わったか、断られた（送っているあいだに答えが届いていれば、ここで画面を替える）
   onSettled: () => void;
@@ -162,6 +164,10 @@ export interface NewThread {
   current: () => string | null;
   // 送ったものを、裏が受けるのを待っているところ
   isSending: () => boolean;
+  // いまのスレッドの作業を、開いているあいだに見ていた（はじめから判断待ちだったものは false）
+  sawWork: () => boolean;
+  // 見ているあいだに、ふつうの答えが届いた。画面を替えずに、ここで続ける
+  answered: () => void;
   // 見ているスレッドを、案件の画面に渡して閉じる。moved：書きかけを移し、移した文がはじまるところを返す
   handOver: (moved: () => number) => Taken;
   refresh: () => void;
@@ -718,10 +724,19 @@ ${esc(e.out)}</pre></details>`;
       at: e.at,
       own: e.k === "sent" || !e.chosen
     }));
+  // 開いたときに見えていた、はじめの入力。そこから下は、続きを頼んでもたたまない（読んでいた答えが消えないように）
+  let since: number | null = null;
+  function seenFrom(items: Entry[], done: boolean): number {
+    const last = shownFrom(items, done),
+      first = items[last];
+    since ??= first && isMine(first) ? first.at : null;
+    const seen = items.findIndex((e) => isMine(e) && e.at === since);
+    return seen < 0 ? last : Math.min(seen, last);
+  }
   // 開閉のボタン。前のやり取りがなければ、何も出さない
   function pastButton(d: ItemDetail, st: ThreadStatus): string {
     const items = itemsOf(d, st),
-      before = items.slice(0, shownFrom(items, st === "done"));
+      before = items.slice(0, seenFrom(items, st === "done"));
     const marks = new Set<string>();
     for (const e of before) {
       if (isMine(e)) marks.add('<span class="nt-me"></span>');
@@ -737,29 +752,32 @@ ${esc(e.out)}</pre></details>`;
     const first = items.find((e) => e.k === "you");
     if (first) first.trigger = d.trigger;
     const groups: Entry[][] = [];
-    for (const e of past.open ? items : items.slice(shownFrom(items, st === "done"))) {
+    for (const e of past.open ? items : items.slice(seenFrom(items, st === "done"))) {
       const group = groups.at(-1);
       if (group && !isMine(e)) group.push(e);
       else groups.push([e]);
     }
-    const html = exchangesHtml(
-      groups.map((list): Exchange => {
-        const [mine] = list,
-          at = list.find((e) => "at" in e);
-        return {
-          said: mine && isMine(mine) ? { text: mine.text, at: mine.at, own: true } : null,
-          at: at && "at" in at ? at.at : d.item.arrived_at,
-          engine: list.find((e): e is HeadEntry => e.k === "head")?.engine,
-          html: partsHtml(list)
-        };
-      }),
-      past.open
-    );
-    if (st === "stopped" && d.item.resume_at) {
-      const cancel = CANCEL_RESUME[COLS.indexOf(prefs().language)]!;
-      return `${html}<div class="nt-end is-wait">${IC.clock}<span>Continues at ${esc(resumeTime(d.item.resume_at))}</span><button type="button" class="st-btn is-sm is-ghost" data-nt-cancel-resume translate="no">${esc(cancel)}</button></div>`;
-    }
-    return working(d) ? `${html}<div class="nt-think"></div>` : html;
+    const list = groups.map((list): Exchange => {
+      const [mine] = list,
+        at = list.find((e) => "at" in e);
+      return {
+        said: mine && isMine(mine) ? { text: mine.text, at: mine.at, own: true } : null,
+        at: at && "at" in at ? at.at : d.item.arrived_at,
+        engine: list.find((e): e is HeadEntry => e.k === "head")?.engine,
+        html: partsHtml(list)
+      };
+    });
+    const cancel = CANCEL_RESUME[COLS.indexOf(prefs().language)]!;
+    const tail =
+      st === "stopped" && d.item.resume_at
+        ? `<div class="nt-end is-wait">${IC.clock}<span>Continues at ${esc(resumeTime(d.item.resume_at))}</span><button type="button" class="st-btn is-sm is-ghost" data-nt-cancel-resume translate="no">${esc(cancel)}</button></div>`
+        : working(d)
+          ? '<div class="nt-think"></div>'
+          : "";
+    // 会話のあいだは、いまの1往復に1画面ぶんの高さを取る。頼んだ文を上に置いたまま、答えが下に伸びる
+    return talking && !past.open && list.length > 1
+      ? `${exchangesHtml(list.slice(0, -1), false)}<div class="nt-last">${exchangesHtml(list.slice(-1), false)}${tail}</div>`
+      : exchangesHtml(list, past.open) + tail;
   }
   function partsHtml(items: Entry[]): string {
     const parts: (Segment | { entry: Entry })[] = [];
@@ -819,7 +837,8 @@ ${esc(e.out)}</pre></details>`;
     `<button type="button" class="itm-ib itm-askb${ask.isOpen ? " is-on" : ""}" data-ntask aria-label="Ask" data-tip="Ask|A">${IC.ask}</button>`;
 
   // 途中でも、もう要らない作業は終わりにできる
-  const canFinish = (x: ItemSummary): boolean => x.state === "in_progress" && !x.app;
+  const canFinish = (x: ItemSummary): boolean =>
+    ["in_progress", "needs_decision"].includes(x.state) && !x.app;
 
   function threadHtml(anim: boolean): string {
     const t = T(),
@@ -827,6 +846,7 @@ ${esc(e.out)}</pre></details>`;
       person = isPerson(x);
     const b = setBtns("nt-tag", anim, false);
     const st = statusOf(x.id);
+    if (st !== "waiting") worked = true;
     const auto = store.automation(t.automation_id);
     // 人やサービスとのやり取りは、ここからは続けない
     const dock = person
@@ -842,7 +862,9 @@ ${esc(e.out)}</pre></details>`;
           ? `<span class="nt-tag is-queued">${IC.clock}Queued</span>`
           : st === "stopped"
             ? '<span class="nt-tag is-stopped">Stopped</span>'
-            : '<span class="nt-tag is-status">In progress</span>';
+            : st === "waiting"
+              ? '<span class="nt-tag">To decide</span>'
+              : '<span class="nt-tag is-status">In progress</span>';
     return `<div class="nt-scroll"><div class="pst-frame"><div class="nt-doc${past.open ? " is-past" : ""}${entering ? " is-entering" : ""}">
         <h1 class="nt-title" translate="no">${esc(x.title)}</h1>
         <div class="nt-tags">${tag}${b.pri}${b.proj}${person ? "" : b.mode}${auto && auto.repeat.kind !== "similar" ? `<button type="button" class="nt-tag is-repeat" data-ntautolink>${IC.repeat}${esc(repeatShort(auto.repeat))}</button>` : ""}${pastButton(t, st)}</div>
@@ -962,9 +984,38 @@ ${esc(e.out)}</pre></details>`;
     onChrome({
       view,
       title: view === "thread" ? T().item.title : "",
-      done: view === "thread" && statusOf(cur) === "done"
+      at: tabOf(cur)
     });
   }
+  // 作業しているところを、この画面で見ていた
+  let worked = false;
+  // 見ているあいだに、答えが届いた。ここから先は会話として続ける
+  let talking = false;
+  // 答えを待つあいだに、自分で画面を動かした。読んでいるところから動かさない
+  let roamed = false;
+  function answered(): void {
+    talking = true;
+    const x = T().item;
+    // この画面に出したら読んだことにする。できなくても、読むのには困らない
+    if (x.unread) store.call("mark_read", { item_id: x.id }).catch(() => {});
+    quiet();
+    if (!roamed) toAsked();
+  }
+  // 頼んだ文を上に置いて、答えを頭から読めるようにする。1往復だけなら、題から見せる
+  function toAsked(): void {
+    const s = root.querySelector<HTMLElement>(".nt-scroll"),
+      asked = [...root.querySelectorAll<HTMLElement>(".nt-you")];
+    const last = asked.at(-1);
+    if (!s || !last || past.open) return;
+    const box = s.getBoundingClientRect(),
+      scale = box.height / s.offsetHeight || 1;
+    s.scrollTo({
+      top: asked.length < 2 ? 0 : s.scrollTop + (last.getBoundingClientRect().top - box.top) / scale - 22,
+      behavior: isStill() ? "auto" : "smooth"
+    });
+  }
+  root.addEventListener("wheel", () => (roamed = true), { passive: true });
+
   // できごとが届いたとき。書いている返事、開いているたたみ、スクロールの位置は、そのまま残す
   function update(): void {
     if (sending) return;
@@ -991,7 +1042,7 @@ ${esc(e.out)}</pre></details>`;
       showNow();
       // 下の近くを見ているときだけ、新しいものに合わせて下へ送る
       const after = root.querySelectorAll(LINES).length;
-      if (near && after !== before) scrollEnd();
+      if (near && after !== before && !talking) scrollEnd();
       past.sync();
     });
   }
@@ -1096,13 +1147,17 @@ ${esc(e.out)}</pre></details>`;
       if (cur !== id) return;
       // 待っているあいだに書きはじめた続きや、開いたメニューがあれば、欄はそのまま
       const done = sent.untouched();
+      roamed = false;
       if (done) {
-        dockOpen = false;
-        dockFresh = true;
-        render();
+        // 会話が続いているあいだは、欄を開けたまま次を待つ
+        dockOpen = talking;
+        dockFresh = !talking;
+        render(talking);
       } else quiet();
       [...root.querySelectorAll(".nt-you")].at(-1)?.classList.add("is-new");
-      if (done) scrollEnd();
+      if (!done) return;
+      if (talking) toAsked();
+      else scrollEnd();
     });
   }
   async function started(item: ItemSummary, engine: Engine, sent: Press): Promise<void> {
@@ -1225,9 +1280,14 @@ ${esc(e.out)}</pre></details>`;
     menu = null;
     root.hidden = true;
     cur = null;
+    forget();
     past.reset();
     ask.close();
     return { writing, asking, choice };
+  }
+  function forget(): void {
+    since = null;
+    talking = roamed = worked = false;
   }
   // 見ていたスレッドの中身を手放す
   function leave(): void {
@@ -1236,19 +1296,27 @@ ${esc(e.out)}</pre></details>`;
     const was = cur;
     cur = null;
     if (was !== null) store.release(was);
+    forget();
     past.reset();
   }
-  type ThreadStatus = "done" | "queued" | "stopped" | "progress";
+  // waiting：答えが届いて、次の番は自分
+  type ThreadStatus = "done" | "waiting" | "queued" | "stopped" | "progress";
   function statusOf(id: string | null): ThreadStatus {
     const x = store.item(id) ?? (id ? store.detail(id)?.item : undefined);
     return x?.state === "done" || x?.state === "hidden"
       ? "done"
-      : x?.work_state === "queued"
-        ? "queued"
-        : x?.work_state === "stopped"
-          ? "stopped"
-          : "progress";
+      : x?.state === "needs_decision"
+        ? "waiting"
+        : x?.work_state === "queued"
+          ? "queued"
+          : x?.work_state === "stopped"
+            ? "stopped"
+            : "progress";
   }
+  const tabOf = (id: string | null): ThreadTab => {
+    const st = statusOf(id);
+    return st === "done" ? "done" : st === "waiting" ? "decide" : "progress";
+  };
   // 続けて開いたときは、あとから頼んだほうだけを出す
   function openThread(id: string): void {
     const mine = newTurn(),
@@ -1286,7 +1354,7 @@ ${esc(e.out)}</pre></details>`;
     render();
   }
   function exit(from = view, id = cur): void {
-    const done = statusOf(id) === "done";
+    const tab = tabOf(id);
     newTurn();
     menu = null;
     rec?.cancel();
@@ -1294,7 +1362,7 @@ ${esc(e.out)}</pre></details>`;
     if (root.contains(document.activeElement)) blurActive();
     root.hidden = true;
     leave();
-    onExit(from, id, from === "thread" && done ? "done" : "progress");
+    onExit(from, id, tab);
   }
 
   // ---------- 操作 ----------
@@ -1486,7 +1554,7 @@ ${esc(e.out)}</pre></details>`;
     }
     if (t.closest("[data-nthalt]")) return halt();
     if (t.closest("[data-ntask]")) return ask.isOpen ? ask.close() : ask.open();
-    if (t.closest("[data-ntdone]")) return finish();
+    if (t.closest("[data-ntdone], [data-done]")) return finish();
     if (t.closest("[data-ntdock]")) {
       dockOpen = true;
       dockFresh = true;
@@ -1647,6 +1715,8 @@ ${esc(e.out)}</pre></details>`;
     view: () => view,
     current: () => (isOpen() && view === "thread" ? cur : null),
     isSending: () => sending,
+    sawWork: () => worked,
+    answered,
     handOver,
     refresh: syncScene
   };

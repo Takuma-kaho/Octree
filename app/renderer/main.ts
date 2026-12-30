@@ -29,7 +29,8 @@ import { initProjectAdd } from "./shell/project-add";
 import { initProjectEditor, type ProjectEditor } from "./shell/project-edit";
 import { initFolderPath } from "./shell/folder-path";
 import { initInbox, type Inbox, type InboxTitle, type TabKey } from "./screens/inbox";
-import { initItem, type ItemChrome, type ItemScreen, type Taken } from "./screens/item";
+import { initItem, type ItemChrome, type ItemScreen, type Shown, type Taken } from "./screens/item";
+import { isPlainAnswer } from "./screens/item-view";
 import { initNewThread, type NewThread, type NewThreadOptions } from "./screens/new-thread";
 import { initSettings, INDEX, NAME, type SettingsScreen } from "./screens/settings";
 import { initTour, type Tour } from "./screens/tour";
@@ -39,7 +40,7 @@ import { api } from "./api";
 import { store } from "./store";
 import { applyLook, prefs } from "./shell/prefs";
 import { flushDrafts, moveDraft, pruneDrafts } from "./shell/drafts";
-import { whenTyped } from "./shell/paint";
+import { typed, whenTyped } from "./shell/paint";
 import { covered, whenClear } from "./shell/front";
 import { startI18n, setLang } from "./shell/i18n";
 import { projMark } from "./shell/project-mark";
@@ -152,7 +153,7 @@ function setItemChrome(o: ItemChrome): void {
 }
 
 // 新しいスレッド：真ん中に箱。送ると、同じ場所がスレッドの画面になる
-const setThreadChrome: NewThreadOptions["onChrome"] = ({ view, title, done }) => {
+const setThreadChrome: NewThreadOptions["onChrome"] = ({ view, title, at }) => {
   setFwd(null);
   $("inbox").hidden = true;
   $("chromeInbox").hidden = false;
@@ -164,7 +165,7 @@ const setThreadChrome: NewThreadOptions["onChrome"] = ({ view, title, done }) =>
   $("pageTitle").innerHTML =
     view === "new"
       ? `<button type="button" class="crumb-link" data-back>Inbox</button><span class="sep">/</span><span class="crumb-now">New thread</span>`
-      : `<button type="button" class="crumb-link" data-back>${done ? "Done" : "In progress"}</button><span class="sep">/</span><span class="crumb-now" translate="no">${esc(title)}</span>`;
+      : `<button type="button" class="crumb-link" data-back>${{ decide: "Inbox", progress: "In progress", done: "Done" }[at]}</button><span class="sep">/</span><span class="crumb-now" translate="no">${esc(title)}</span>`;
 };
 
 // ---------- 画面 ----------
@@ -265,6 +266,8 @@ function navTo({ type, id }: Place): void {
   } else if (type === "item") {
     const x = store.item(id);
     if (x?.state === "needs_decision") {
+      // いま見ているスレッドで、もう答えを読んでいる
+      if (threadOpen() && thread.current() === x.id && isReadingPlain(x.id)) return;
       if (threadOpen()) thread.exit();
       item.open(x.id, decideIds());
     }
@@ -303,7 +306,7 @@ $("navForward").addEventListener("click", () => {
   const f = fwd;
   if (!f) return;
   if (f.type === "item" && store.item(f.id)?.state === "needs_decision") item.open(f.id, f.ids);
-  else if (f.type === "thread") thread.openThread(f.id);
+  else if (f.type === "thread") navTo({ type: "item", id: f.id });
   else if (f.type === "new") openNewThread();
   else setFwd(null);
 });
@@ -422,9 +425,16 @@ function onSettings(before: Settings): void {
 }
 // 見ているスレッドが判断待ちになったら、そのまま案件の画面にする（決めるところは、案件の画面だけにある）
 // 中身がそろうまではスレッドを出したままにし、入れ替えは一度に済ませる。あいだに Inbox が出ると、書いている文字が Inbox のキーになる
+// ふつうの答えなら、画面は替えない。見ているあいだは会話のまま続けられ、離れたら、いつもどおり To decide に残る
 let turning = false,
   again = false,
   waiting = false;
+// 見ているスレッドで、そのまま読ませている答え（proposals の id）
+let plain: string | null = null;
+function isReadingPlain(id: string): boolean {
+  const d = plain === null ? undefined : store.detail(id);
+  return !!d && d.proposal?.id === plain && isPlainAnswer(d);
+}
 // 見ているスレッドが判断待ちで、いま替えてよければ、その案件
 function toDecide(): string | null {
   const id = threadOpen() && thread.view() === "thread" ? thread.current() : null;
@@ -448,11 +458,8 @@ function showDecision(): void {
       again = true;
       return;
     }
+    if (isReadingPlain(id)) return;
     turning = true;
-    const take = (): Taken => {
-      closeWhy();
-      return thread.handOver(() => moveDraft(`thread:${id}`, `reply:${id}`, () => item.update()));
-    };
     const next = (retry = false): void => {
       turning = false;
       // 待っているあいだに何かを重ねていたら、閉じてから替える
@@ -460,11 +467,26 @@ function showDecision(): void {
       again = false;
       showDecision();
     };
-    void item
-      .takeOver(id, decideIds(), take, () => toDecide() === id)
-      // 中身を取れなかったら、少し待ってからやり直す（できごとのたびに、くり返さない）
-      .then((shown) => (shown === "failed" ? void setTimeout(next, 3000, true) : next()));
+    // 中身を取れなかったら、少し待ってからやり直す（できごとのたびに、くり返さない）
+    void turnTo(id).then((shown) => (shown === "failed" ? void setTimeout(next, 3000, true) : next()));
   });
+}
+async function turnTo(id: string): Promise<Shown> {
+  const fits = (): boolean => toDecide() === id;
+  const d = await store.load(id).catch(() => null);
+  if (!d) return "failed";
+  await typed();
+  if (!fits()) return "late";
+  if (thread.sawWork() && isPlainAnswer(d)) {
+    plain = d.proposal?.id ?? null;
+    thread.answered();
+    return "shown";
+  }
+  const take = (): Taken => {
+    closeWhy();
+    return thread.handOver(() => moveDraft(`thread:${id}`, `reply:${id}`, () => item.update()));
+  };
+  return item.takeOver(id, decideIds(), take, fits);
 }
 let wiped = false;
 store.on((change) => {
@@ -530,9 +552,9 @@ function restoreLast(): void {
   if (!w) return;
   // 種類のない古い記録は、Inbox のタブとプロジェクトとして読む
   if ("id" in w) {
-    const { type, id } = w;
+    const { id } = w;
     const x = id ? store.item(id) : undefined;
-    if (type === "item" && x?.state === "needs_decision") item.open(x.id, decideIds());
+    if (x?.state === "needs_decision") item.open(x.id, decideIds());
     else if (x && (x.state === "in_progress" || x.state === "done")) thread.openThread(x.id);
     return;
   }

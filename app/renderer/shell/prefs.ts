@@ -56,6 +56,14 @@ export function isSendKey(e: KeyboardEvent): boolean {
 }
 
 // 何分前か。時計が少し先に進んでいても、0 より小さくしない
+// 動きをへらす設定（アプリの設定か、Mac の設定）
+export const isStill = (): boolean => {
+  const { reduce_motion } = prefs();
+  return (
+    reduce_motion === "on" ||
+    (reduce_motion === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches)
+  );
+};
 export const minutesAgo = (at: number): number => Math.max(0, Math.floor((Date.now() - at) / 60000));
 
 // 予約は相対時刻にせず、別の日だけ日付も添える。
