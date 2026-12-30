@@ -69,10 +69,6 @@ export const THREAD: readonly StringRow[] = [
   ["File", "ファイル", "文件", "檔案", "파일", "Archivo", "Arquivo", "Fichier", "Datei"],
 
   // スレッドの中
-  ["Reading your request", "頼まれたことを読んでいます", "正在阅读你的请求", "正在閱讀你的請求", "요청을 읽는 중", "Leyendo tu petición", "Lendo seu pedido", "Lecture de votre demande", "Deine Anfrage wird gelesen"],
-  ["Looking through files", "ファイルを見ています", "正在查看文件", "正在查看檔案", "파일을 살펴보는 중", "Revisando archivos", "Olhando os arquivos", "Parcours des fichiers", "Dateien werden durchgesehen"],
-  ["Making changes", "変更しています", "正在修改", "正在修改", "변경하는 중", "Haciendo cambios", "Fazendo alterações", "Modifications en cours", "Änderungen werden vorgenommen"],
-  ["Checking it works", "動くか確かめています", "正在检查能否运行", "正在檢查能否運作", "동작을 확인하는 중", "Comprobando que funciona", "Verificando se funciona", "Vérification du fonctionnement", "Funktion wird geprüft"],
   ["Reading {x}", "{x} を読んでいます", "正在阅读 {x}", "正在閱讀 {x}", "{x} 읽는 중", "Leyendo {x}", "Lendo {x}", "Lecture de {x}", "{x} wird gelesen"],
   ["Changing {x}", "{x} を直しています", "正在修改 {x}", "正在修改 {x}", "{x} 수정 중", "Cambiando {x}", "Alterando {x}", "Modification de {x}", "{x} wird geändert"],
   ["Running {x}", "{x} を実行しています", "正在运行 {x}", "正在執行 {x}", "{x} 실행 중", "Ejecutando {x}", "Executando {x}", "Exécution de {x}", "{x} wird ausgeführt"],

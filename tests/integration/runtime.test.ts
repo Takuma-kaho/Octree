@@ -6,6 +6,7 @@ import type { OpInput, OpOutput } from "@shared/ops";
 import type { OctreeEvent } from "@shared/events";
 import type { EngineEvent, SessionStart, PromptPart, ToolCall } from "../../app/main/engines/types";
 import type { LiveOptions } from "../../app/main/engines/runtime";
+import { Stream } from "../../app/main/engines/runtime-stream";
 import type { PermissionEvent } from "../../app/main/engines/runtime-decisions";
 import { TurnEvents, unwrap } from "../../app/main/engines/events";
 import { createBackend } from "../../app/main/ops/entry";
@@ -973,6 +974,76 @@ it("予約の取り消しは停止を保ち、手動再開は予約を消す", a
   expect(b.call("resume_run", t.key).item).toMatchObject({ resume_at: null, work_state: "working" });
   await b.tick(2000);
   expect(b.prompts).toHaveLength(2);
+});
+it("並行する作業が終わるたびに、対象が分かる作業のうち最後に更新されたものを出す", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  const search: ToolCall = { ...tool, id: "find", kind: "search", title: "Octree", paths: [] };
+  const command: ToolCall = { ...tool, id: "cmd", kind: "execute", title: "Terminal", paths: [] };
+  async function send(call: ToolCall, status: ToolCall["status"] = "running") {
+    t.emit({ type: "tool", tool: { ...call, status } });
+    await b.tick(250);
+    return t.detail().run?.doing;
+  }
+  expect(await send(search)).toEqual({ kind: "searching", text: "Octree" });
+  expect(await send(tool)).toEqual({ kind: "reading", text: "a" });
+  expect(await send(command)).toEqual({ kind: "reading", text: "a" });
+  expect(await send(search)).toEqual({ kind: "searching", text: "Octree" });
+  command.command = { line: "pwd", output: "", exit_code: null };
+  expect(await send(command)).toEqual({ kind: "running", text: "pwd" });
+  t.emit({ type: "text", message_id: "progress", text: "Checking" });
+  await b.tick(250);
+  expect(t.detail().run?.doing).toEqual({ kind: "note", text: "Checking" });
+  expect(await send(command, "completed")).toEqual({ kind: "searching", text: "Octree" });
+  expect(await send(search, "failed")).toEqual({ kind: "reading", text: "a" });
+  expect(await send(tool, "completed")).toBeNull();
+});
+it("許可を断った道具は、終わりの知らせが来なくても、いましていることに戻らない", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  const command: ToolCall = {
+    ...tool,
+    id: "cmd",
+    kind: "execute",
+    title: "rm -rf x",
+    paths: [],
+    command: { line: "rm -rf x", output: "", exit_code: null }
+  };
+  t.emit({ type: "tool", tool: { ...command, status: "running" } });
+  t.emit({ ...permission, tool: command });
+  const { request, proposal } = t.detail();
+  // 選択肢の1つめが「断る」
+  b.call("answer_request", { ...t.key, request_id: request!.id, option_id: proposal!.options[0]!.id });
+  await b.tick(4000);
+  expect(t.detail().item.state).toBe("in_progress");
+  t.emit({ type: "plan", steps: [{ text: "ほかの方法", done: false }] });
+  await b.tick(250);
+  expect(t.detail().run?.doing).toBeNull();
+});
+it("終了の通知がない作業も、同じストリームで次の依頼に持ち越さない", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  const stream = new Stream(t.id, t.item.id, choice, "/copy");
+  const ctx = {
+    db: b.db,
+    now: 1800000000000,
+    opId: "test",
+    events: [],
+    caller: { actor: "system" as const },
+    route: { result: "allow" as const }
+  };
+  stream.add(b.db, { type: "tool", tool: { ...tool, status: "running" } });
+  stream.flush(ctx);
+  expect(t.detail().run?.doing?.text).toBe("a");
+  stream.flush(ctx, true);
+  stream.flush(ctx);
+  expect(t.detail().run?.doing).toBeNull();
+  stream.add(b.db, { type: "tool", tool: { ...tool, id: "next", paths: ["/copy/b"] } });
+  stream.flush(ctx);
+  expect(t.detail().run?.doing).toBeNull();
 });
 it("ブラウザは操作ごとに1回数え、入力と画像の履歴を残さず最後の画面だけを保存する", async () => {
   const dir = mkdtempSync(join(tmpdir(), "octree-browser-"));

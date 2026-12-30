@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { DOING, THINK_STATES } from "../../app/renderer/data/labels";
+import { DOING } from "../../app/renderer/data/labels";
 import { STRINGS } from "../../app/renderer/locales/strings";
 import { hasLine, lineAt, lineKey } from "../../app/renderer/screens/diff-lines";
 
@@ -22,6 +22,6 @@ it("消した行は前のファイル、ほかは新しいファイルの番号�
 });
 it("作業中の一言は、どれも訳の表に行がある", () => {
   const table = new Set(STRINGS.map((row) => row[0]));
-  const lines = [...THINK_STATES, ...Object.values(DOING).map((s) => `${s} {x}`)];
+  const lines = ["Thinking", ...Object.values(DOING).map((s) => `${s} {x}`)];
   expect(lines.filter((s) => !table.has(s))).toEqual([]);
 });

@@ -170,13 +170,10 @@ export const ITEM: readonly StringRow[] = [
   ["Ask about this item", "この案件について相談", "就此事项咨询", "就此事項諮詢", "이 항목에 대해 질문", "Pregunta sobre este elemento", "Pergunte sobre este item", "Posez une question sur cet élément", "Zu diesem Eintrag fragen"],
   ["Ask about this…", "これについて相談…", "就此咨询…", "就此諮詢…", "이것에 대해 질문…", "Pregunta sobre esto…", "Pergunte sobre isto…", "Posez une question…", "Frag dazu …"],
   ["Thinking", "考え中", "思考中", "思考中", "생각 중", "Pensando", "Pensando", "Réflexion", "Denkt nach"],
-  ["Checking the details", "細かいところを確認中", "正在核对细节", "正在核對細節", "세부 사항 확인 중", "Revisando los detalles", "Verificando os detalhes", "Vérification des détails", "Details werden geprüft"],
-  ["Reading {n} sources", "{n} 件の材料を読んでいます", "正在阅读 {n} 个来源", "正在閱讀 {n} 個來源", "자료 {n}개를 읽는 중", "Leyendo {n} fuentes", "Lendo {n} fontes", "Lecture de {n} sources", "{n} Quellen werden gelesen"],
   ["Retry", "やり直す", "重试", "重試", "다시 시도", "Reintentar", "Tentar novamente", "Réessayer", "Erneut versuchen"],
   ["Use as reply", "返信に使う", "用作回复", "用作回覆", "답장으로 사용", "Usar como respuesta", "Usar como resposta", "Utiliser comme réponse", "Als Antwort verwenden"],
   ["Drawing…", "描いています…", "正在绘制…", "正在繪製…", "그리는 중…", "Dibujando…", "Desenhando…", "Dessin…", "Zeichne …"],
   ["Preview · not applied yet", "見本 · まだ反映していません", "预览 · 尚未应用", "預覽 · 尚未套用", "미리보기 · 아직 적용되지 않음", "Vista previa · aún sin aplicar", "Prévia · ainda não aplicada", "Aperçu · pas encore appliqué", "Vorschau · noch nicht übernommen"],
-  ["Looking at the image", "画像を見ています", "正在查看图片", "正在查看圖片", "이미지를 보는 중", "Mirando la imagen", "Olhando a imagem", "Analyse de l’image", "Bild wird angesehen"],
   ["Stop and insert", "止めて入れる", "停止并插入", "停止並插入", "중지하고 넣기", "Detener e insertar", "Parar e inserir", "Arrêter et insérer", "Stoppen und einfügen"],
 
   // デモの案件に出てくる言葉（エージェントが書いた選択肢・成果物）
