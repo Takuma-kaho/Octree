@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,6 +81,28 @@ it("設定と途中経過を渡し、会話がなければ作り直す", async (
     session_id: "session",
     resumed: false
   });
+});
+it("作業から分けた相談にも読み取り専用を設定し、設定できなければ始めない", async () => {
+  const ask: SessionStart = { ...start, purpose: "ask", permission: "full", mcp: [], fork_from: "main" };
+  expect(await host.open(ask)).toEqual({ session_id: "forked", resumed: false, forked: true });
+  await prompt("stream");
+  await until("ended");
+  expect(events[0]?.type === "text" && events[0].text).toContain('"mode":"read-only"');
+  await prompt("edit:file");
+  await until("ended", 2);
+  expect(events.at(-2)).toMatchObject({ text: "deny" });
+  await host.close("run");
+  await host.open({ ...ask, engine: "claude_code" });
+  await prompt("meta");
+  await until("ended", 3);
+  expect(events.at(-2)).toMatchObject({
+    text: JSON.stringify({
+      claudeCode: { options: { tools: ["Read", "Glob", "Grep"], strictMcpConfig: true } }
+    })
+  });
+  await host.close("run");
+  writeFileSync(join(start.cwd, "locked-mode"), "");
+  await expect(host.open(ask)).rejects.toThrow(/^not_allowed$/);
 });
 it("作業内の許可は語の切れ目で比べ、恒久許可を返さない", async () => {
   await host.open(start);

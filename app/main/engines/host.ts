@@ -19,6 +19,7 @@ function block(part: PromptPart) {
   return part;
 }
 function errorCode(error: unknown) {
+  if (error instanceof Error && error.message === "not_allowed") return "not_allowed";
   if (error instanceof RequestError) {
     if (error.code === -32000) return "auth_expired";
     if (error.code === -32003) return "usage_exhausted";
@@ -173,7 +174,7 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
       void connection.closed.then(() => close(true));
       const timeout = setTimeout(() => void close(true), 60000);
       try {
-        const session = await prepare(
+        const { preamble: instructions, ...session } = await prepare(
           connection.agent,
           start,
           options.chromeConnected ?? (options.adapter ? () => false : undefined),
@@ -181,8 +182,8 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
         );
         if (closed) throw Error("agent_unavailable");
         sessionId = session.session_id;
-        preamble = session.preamble;
-        return { session_id: sessionId, resumed: session.resumed };
+        preamble = instructions;
+        return session;
       } finally {
         clearTimeout(timeout);
       }

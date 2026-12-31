@@ -83,7 +83,7 @@ export const askHandlers: Operations<keyof typeof askOps> = {
       ctx.events.push({ type: "item.detail_changed", item_id });
     }
     const result = notifyTurn(ctx, key);
-    services(db).engine.ask(item_id, result.turn, { ...choice, permission: "ask" }, now);
+    services(db).engine.ask(item_id, result.turn, { ...choice, permission: "ask" }, now, !!previous);
     if (refs.some((a) => a.kind === "pin")) ctx.events.push({ type: "item.detail_changed", item_id });
     return result;
   },
