@@ -586,6 +586,7 @@ export function initAsk({
   el.addEventListener("click", (e) => {
     const t = targetOf(e);
     const x = item();
+    if (t?.closest("[data-closeask]")) return onClose();
     if (!t || !x) return;
     if (t.closest("[data-ak-new]")) {
       if (isBusy(key(x))) return;

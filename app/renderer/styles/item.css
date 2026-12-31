@@ -614,7 +614,6 @@ button.pane-chip svg { width: 13px; height: 13px; fill: none; stroke: currentCol
 .xp.is-big .gen-new { width: 38px; height: 38px; }
 
 /* ---- 段階で見せる（提案） ---- */
-.itm-hme { flex: none; width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(135deg, #F2B880, #D9805B); }
 .itm-hav { display: grid; flex: none; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: #fff; font-size: 10px; font-weight: 600; }
 .itm-bodywrap { position: relative; }
 .itm-body.is-clamp { max-height: 88px; overflow: hidden; cursor: pointer; -webkit-mask-image: linear-gradient(#000 35%, transparent); mask-image: linear-gradient(#000 35%, transparent); }

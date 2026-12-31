@@ -30,7 +30,7 @@ type Packet = {
   method: string;
   params: {
     _meta?: object;
-    clientCapabilities?: { session?: { notices?: object } };
+    clientCapabilities?: { session?: { notices?: object; compaction?: object } };
     systemPrompt?: { content: { text: string }[] };
     mcpServers?: { headers?: { value: string }[] }[];
     sessionId: string;
@@ -64,6 +64,7 @@ const configOptions = Object.entries({
 const selected: Record<string, string> = {};
 let meta: object = {};
 let notices = false;
+let compaction = false;
 let key = "";
 let active = 0;
 let action = "";
@@ -103,6 +104,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       break;
     case "initialize":
       notices = !!params.clientCapabilities?.session?.notices;
+      compaction = !!params.clientCapabilities?.session?.compaction;
       reply(id, {
         protocolVersion: 1,
         agentCapabilities: { sessionCapabilities: { resume: {}, systemPrompt: {} } }
@@ -167,6 +169,22 @@ for await (const line of createInterface({ input: process.stdin })) {
           update({ sessionUpdate: "notice", title: "Could not start Remote Control", severity: "warning" });
         else text("unwanted");
         text("> **Could not start Remote Control:** quoted by user");
+        end();
+        break;
+      }
+      if (action === "compact") {
+        const step = (status: string) =>
+          compaction
+            ? update({ sessionUpdate: "compaction_update", compactionId: "c1", status })
+            : update({ sessionUpdate: "tool_call", toolCallId: "c1", title: "Compact conversation", status });
+        step("in_progress");
+        update({
+          sessionUpdate: "compaction_summary_chunk",
+          compactionId: "c1",
+          content: { type: "text", text: "private summary" }
+        });
+        step("completed");
+        text("after");
         end();
         break;
       }

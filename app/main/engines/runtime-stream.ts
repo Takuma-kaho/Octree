@@ -87,6 +87,9 @@ export class Stream {
   private trailing = new Set<string>();
   private running = new Map<string, Doing>();
   private doing: Doing | null = null;
+  private compacting = false;
+  // 会話の要約の記録（エンジンの番号 → 1通）
+  private compactions = new Map<string, string>();
   last = "";
   // この頼みを渡す直前の記録の番号。あとに出た提案と報告を見分ける
   since = 0;
@@ -165,11 +168,28 @@ export class Stream {
     if (tool) this.running.delete(tool);
     this.doing = this.currentTool();
   }
-  private currentTool() {
+  private currentTool(): Doing | null {
+    if (this.compacting) return { kind: "compacting", text: null };
     const tools = [...this.running.values()];
     return tools.findLast((tool) => tool.text) ?? tools.at(-1) ?? null;
   }
-  add(db: Db, event: Extract<EngineEvent, { type: "text" | "tool" | "plan" }>) {
+  // 会話の要約。最中は「いま」に出し、終わったら1通だけ残す（同じ番号で、終わりが2度届くことがある）。中止は残さない
+  private compact(key: string, status: Extract<EngineEvent, { type: "compaction" }>["status"]) {
+    this.compacting = status === "running";
+    this.doing = this.currentTool();
+    if (status !== "completed" && status !== "failed") return;
+    const message = this.compactions.get(key) ?? id("msg");
+    this.compactions.set(key, message);
+    const failed = status === "failed";
+    this.dirty.set(message, {
+      kind: "work_log",
+      body: failed ? "Couldn’t compact" : "Compacted",
+      failed,
+      work: { kind: "compacted", count: null }
+    });
+  }
+  add(db: Db, event: Extract<EngineEvent, { type: "text" | "tool" | "plan" | "compaction" }>) {
+    if (event.type === "compaction") return this.compact(event.id, event.status);
     if (event.type === "tool") {
       // 更新された作業は末尾に入れ直す。終わった作業は取り除くだけ。
       this.running.delete(event.tool.id);
@@ -303,6 +323,7 @@ export class Stream {
     this.plan = undefined;
     if (finished) {
       this.running.clear();
+      this.compacting = false;
       this.doing = null;
     }
     setDoing(ctx, this.run, this.item, this.doing);

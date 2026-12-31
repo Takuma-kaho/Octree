@@ -32,7 +32,7 @@ export function initialize(agent: ClientContext) {
   return agent.request("initialize", {
     protocolVersion: 1,
     clientCapabilities: {
-      session: { notices: {} },
+      session: { notices: {}, compaction: {} },
       fs: { readTextFile: false, writeTextFile: false },
       terminal: false
     },

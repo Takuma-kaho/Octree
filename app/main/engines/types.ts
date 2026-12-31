@@ -56,6 +56,8 @@ export type EngineEvent =
   // 同じ id で、変わるたびに全体を送る
   | { type: "tool"; tool: ToolCall }
   | { type: "plan"; steps: { text: string; done: boolean }[] }
+  // エンジンが、長くなった会話を自分で要約した。いつするかも、中身も、エンジンが決める
+  | { type: "compaction"; id: string; status: "running" | "completed" | "failed" | "cancelled" }
   // エンジンが答えを待っている。options は、エンジンが出したものだけ
   | {
       type: "permission";

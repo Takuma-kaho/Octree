@@ -8,7 +8,7 @@ import type { ItemDetail, ItemSummary, Message } from "@shared/model/item";
 import { itemSource, sourceMark } from "../shell/item-source";
 import { engineName } from "../shell/agent-ui";
 import { commentsHtml, imageUrl, viewHtml } from "../shell/composer";
-import { bubbleHtml, clockLabel, type Exchange } from "../shell/past";
+import { bubbleHtml, clockLabel, compactedHtml, isCompacted, type Exchange } from "../shell/past";
 import { minutesAgo, timeLabel } from "../shell/prefs";
 import { safeColor } from "../shell/project-mark";
 import { esc } from "../shell/dom";
@@ -323,6 +323,11 @@ function saidHtml(m: Message, fold = false): string {
 }
 const pickHtml = ({ label, own }: ItemDetail["picks"][number]): string =>
   `<p${own ? ' translate="no"' : ""}>${esc(label)}</p>`;
+// 頼んでから、次に頼むまでに、エンジンが会話を要約していれば、その1行（何度あっても1つ）
+function compactedIn(d: ItemDetail, from: number, to = Infinity): string {
+  const m = d.messages.findLast((v) => isCompacted(v) && v.at >= from && v.at < to);
+  return m ? compactedHtml(m) : "";
+}
 // いまの答えのもとになった、自分の最後の入力。エンジンに頼んだスレッドだけで、答えの上にいつも出す。
 // スレッドの画面と同じ吹き出しなので、作業が終わって画面が替わっても、頼んだ文は消えない
 export function askedHtml(d: ItemDetail): string {
@@ -336,7 +341,7 @@ export function askedHtml(d: ItemDetail): string {
     "pick" in last
       ? bubbleHtml(time, pickHtml(last.pick))
       : bubbleHtml(`${last.m.label === "Automation" ? "Automation · " : ""}${time}`, saidHtml(last.m, true))
-  }${triggerHtml(d.trigger)}</div>`;
+  }${triggerHtml(d.trigger)}${compactedIn(d, last.at)}</div>`;
 }
 // 決めることのない、ふつうの答え。見ているスレッドの画面のまま読めて、そのまま続きを書ける。
 // 許可の確認、選択肢、失敗、成果物があるものは、それを出せる案件の画面で見せる
@@ -364,14 +369,15 @@ export function past(d: ItemDetail): Exchange[] {
   const [now] = current(d),
     steps = stepsOf(d);
   const list: Exchange[] = [];
-  for (const s of steps) {
+  for (const [i, s] of steps.entries()) {
+    const compacted = isMine(s) ? compactedIn(d, s.at, steps.slice(i + 1).find(isMine)?.at) : "";
     if ("pick" in s) {
       const { label, own } = s.pick;
       list.push({
         said: { text: label, at: s.at, own },
         at: s.at,
         engine: undefined,
-        html: bubbleHtml(clockLabel(s.at), pickHtml(s.pick))
+        html: bubbleHtml(clockLabel(s.at), pickHtml(s.pick)) + compacted
       });
       continue;
     }
@@ -382,7 +388,7 @@ export function past(d: ItemDetail): Exchange[] {
         said: { text, at: s.at, own: true },
         at: s.at,
         engine: undefined,
-        html: bubbleHtml(clockLabel(s.at), saidHtml(m)) + triggerFor(m, d)
+        html: bubbleHtml(clockLabel(s.at), saidHtml(m)) + triggerFor(m, d) + compacted
       });
       continue;
     }
@@ -396,15 +402,15 @@ export function past(d: ItemDetail): Exchange[] {
   if (end) end.engine ??= now?.engine ?? undefined;
   return list;
 }
-// 前のやり取りで話している人とエンジンの印（自分・最近のエンジンの順）
-// 最新の答えのもとになった入力は、いまの1往復のものなので、含めない。それしかなければ空
-export function pastMarks(d: ItemDetail): string[] {
+// 前のやり取りで話している相手とエンジンの印。自分が書いているのは当たり前なので、自分の印は出さない
+// 最新の答えのもとになった入力は、いまの1往復のものなので、含めない。それしかなければ null
+export function pastMarks(d: ItemDetail): string[] | null {
   const steps = stepsOf(d),
-    list = steps.slice(0, steps.findLastIndex((s) => !isMine(s)) + 1),
+    end = Math.max(steps.findLastIndex((s) => !isMine(s)) + 1, steps.findLastIndex(isMine)),
+    list = steps.slice(0, end),
     marks = new Set<string>();
-  if (list.some(isMine)) marks.add('<span class="itm-hme"></span>');
   for (const s of list) if ("m" in s && !isMine(s)) marks.add(markOf(s.m, d.item));
-  return [...marks].slice(0, 4);
+  return list.length ? [...marks].slice(0, 4) : null;
 }
 const markOf = (m: Message, x: ItemSummary): string =>
   !x.app && m.author_kind === "person"

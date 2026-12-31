@@ -293,3 +293,93 @@ test("相談に話している途中で画面が替わっても、聞き取っ�
   await expect(there).not.toHaveValue("");
   await expect(page.locator("#item [data-ak-mic].is-rec")).toHaveCount(0);
 });
+
+test("相談の × は、進行中でも、判断待ちでも、完了でも閉じる", async ({ page, dataDir, problems }) => {
+  await openWorking(page, dataDir);
+  const side = page.locator(".nt-side"),
+    shut = async (): Promise<void> => {
+      await page.locator("#newThreadView [data-ntask]").click();
+      await expect(side.locator("[data-askin]")).toBeFocused();
+      await side.locator("[data-closeask]").click();
+      await expect(side).toHaveCount(0);
+      await expect(page.locator("#newThreadView [data-ntask]")).not.toHaveClass(/is-on/);
+    };
+  await shut();
+  // × のあとのキーは、隠れた欄に入らず、画面の操作になる
+  await page.keyboard.press("a");
+  await expect(side.locator("[data-askin]")).toHaveValue("");
+  await side.locator("[data-closeask]").click();
+  await finish(page, dataDir);
+  await expect(page.locator("#newThreadView .itm-q")).toHaveText("1回目の答え。");
+  await shut();
+  await call(page, "mark_done", { item_id: ID });
+  await expect(page.locator("#newThreadView .nt-tag.is-done")).toBeVisible();
+  await shut();
+  expect(problems).toEqual([]);
+});
+
+test("会話の要約は、最中は「いま」に、あとは頼んだ文と答えのあいだに1行。自分の印は出さない", async ({
+  app,
+  page,
+  dataDir,
+  problems
+}) => {
+  await openWorking(page, dataDir);
+  const view = page.locator("#newThreadView"),
+    note = (n: number, failed = 0): string =>
+      `INSERT INTO messages(id,item_id,seq,author_kind,engine,kind,body,work,comments,attachments,trust,failed,at)
+        VALUES ('cmp${n}','${ID}',${80 + n},'agent','claude_code','work_log','Compacted','{"kind":"compacted","count":null}','[]','[]','local_workspace',${failed},${Date.now()});`;
+  // 前に、答えのないまま頼み直している。前のやり取りは自分の文だけなので、印のない、文字だけのボタン
+  edit(
+    dataDir,
+    `DELETE FROM messages WHERE item_id='${ID}' AND author_kind='agent';
+     INSERT INTO messages(id,item_id,seq,author_kind,kind,body,comments,attachments,trust,failed,at)
+      VALUES ('again','${ID}',70,'user','message','もう一度お願い','[]','[]','user',0,${Date.now()});
+     UPDATE runs SET doing='{"kind":"compacting","text":null}' WHERE item_id='${ID}';`
+  );
+  // 開いているあいだは、見えていた入力をたたまない。開き直すと、最後の入力からになる
+  await page.locator("#navBack").click();
+  await row(page, ID).click();
+  await app.evaluate(({ BrowserWindow }, id) => {
+    const { webContents } = BrowserWindow.getAllWindows()[0]!;
+    webContents.send("octree:event", { type: "item.detail_changed", item_id: id });
+    webContents.send("octree:event", {
+      type: "run.doing",
+      item_id: id,
+      doing: { kind: "compacting", text: null }
+    });
+  }, ID);
+  await expect(view.locator(".nt-think .t-think-text:not(.is-exit)")).toHaveText("要約中");
+  await expect(view.locator(".pst-btn")).toHaveText("前のやり取り");
+  await expect(view.locator(".pst-who")).toHaveCount(0);
+  await shot(page, "compacting");
+
+  // 1回の作業で2度要約しても、1行だけ
+  edit(dataDir, note(1) + note(2));
+  await finish(page, dataDir);
+  await expect(view.locator(".itm-q")).toHaveText("1回目の答え。");
+  const line = view.locator(".pst-sep.is-compacted");
+  await expect(line).toHaveText("要約済み");
+  const order = await view
+    .locator(".pst-ex")
+    .last()
+    .evaluate((el) => [...el.children].map((c) => c.classList[0]));
+  expect(order.slice(0, 3)).toEqual(["pst-me", "pst-sep", "nt-who"]);
+  await shot(page, "compacted");
+
+  // 案件の画面でも同じところに出る。過去を開いても1行のまま
+  edit(dataDir, `UPDATE messages SET failed=1 WHERE id='cmp2'`);
+  await page.locator("#navBack").click();
+  await row(page, ID).click();
+  const inItem = page.locator("#item .pst-sep.is-compacted");
+  await expect(inItem).toHaveText("要約できませんでした");
+  await expect(page.locator("#item .itm-asked > :last-child")).toHaveClass(/is-compacted/);
+  await shot(page, "compacted-item");
+  await expect(page.locator("#item .pst-btn")).toHaveText("前のやり取り");
+  await expect(page.locator("#item .pst-who")).toHaveCount(0);
+  await page.locator("#item [data-pst-open]").click();
+  await expect(page.locator("#item .pst-bub")).toHaveText([SAID, "もう一度お願い"]);
+  await expect(inItem).toHaveCount(1);
+  await shot(page, "compacted-past");
+  expect(problems).toEqual([]);
+});
