@@ -227,6 +227,21 @@ for await (const line of createInterface({ input: process.stdin })) {
         text(action);
         break;
       }
+      // 答え終えたが、後片づけが終わらず、終わりを知らせてこない
+      if (action === "linger") {
+        text("answered");
+        send({
+          method: "_claude/sdkMessage",
+          params: {
+            sessionId,
+            message: {
+              type: "stream_event",
+              event: { type: "message_delta", delta: { stop_reason: "end_turn" } }
+            }
+          }
+        });
+        break;
+      }
       if (action === "meta") {
         text(JSON.stringify(meta));
         end();

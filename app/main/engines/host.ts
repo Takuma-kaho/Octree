@@ -109,6 +109,18 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
           );
         if (event) accept(event);
       })
+      // Claude Code は、ユーザーが入れたプラグインの後片づけ（Stop のフック）が済むまで、終わりを知らせない。
+      // 相談では待たずに、答え終えたところで終わりにする。少しだけ待つのは、会話の記録が書き終わるように
+      .onNotification("_claude/sdkMessage", fields, ({ params }) => {
+        const message = fields(params.message),
+          event = fields(message.event),
+          current = turn;
+        if (start.purpose !== "ask" || params.sessionId !== sessionId || message.parent_tool_use_id) return;
+        if (event.type !== "message_delta" || fields(event.delta).stop_reason !== "end_turn") return;
+        setTimeout(() => {
+          if (current && turn === current && !cancelling) finish("done");
+        }, 500);
+      })
       .onRequest("session/request_permission", ({ params, signal }) => {
         if (params.sessionId !== sessionId || !turn || cancelling) return withdrawn;
         if (reader) {

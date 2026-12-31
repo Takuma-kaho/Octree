@@ -105,6 +105,7 @@ test("文頭を直しても同じ文、全部を打ちかえたら別の文。�
   await page.locator("[data-ak-new]").click();
   await expect(page.locator(".itm-ask .ak-empty")).toBeVisible();
   await expect(asking(page)).toHaveValue("何枚まで？");
+  await page.waitForTimeout(400); // 新しいチャットにしているところでは、まだ送らない
   await asking(page).focus();
   await page.keyboard.press("Enter");
   await expect(asking(page)).toHaveValue("");

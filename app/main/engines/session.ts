@@ -134,6 +134,8 @@ export async function prepare(
   if (start.purpose === "ask" && start.engine === "claude_code")
     params._meta = {
       claudeCode: {
+        // 答え終えたところが分かるように、生の知らせも受ける（host.ts）
+        emitRawSDKMessages: [{ type: "stream_event" }],
         options: {
           tools: start.run_id.startsWith("sort_") ? [] : ["Read", "Glob", "Grep"],
           strictMcpConfig: true
