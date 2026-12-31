@@ -1,3 +1,4 @@
+import type { AskTurn } from "@shared/model/item";
 import { Engine } from "@shared/codes";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,8 +37,12 @@ esac
     decryptString: (b) => b.reverse().toString()
   });
   const path = join(root, "app.db");
+  const changes: AskTurn[] = [];
   const b = createBackend({
     path,
+    emit(event) {
+      if (event.type === "ask.changed") changes.push(event.turn);
+    },
     live: {
       host,
       secrets,
@@ -54,35 +59,127 @@ esac
     if (b.db.isOpen) await b.close();
     rmSync(root, { force: true, recursive: true });
   });
-  return { b, root, latest, host };
+  return { b, root, latest, host, changes };
 }
-it("作業の途中でも相談でき、いましていることも渡す。作業は止まらない", async () => {
-  const { b, host } = setup();
+function chat() {
+  const { b, host, root, changes } = setup();
+  const open = vi.spyOn(host, "open");
   const prompt = vi.spyOn(host, "prompt");
+  const item_id = "itm_P01";
+  run(b.db, "UPDATE runs SET session_id='main' WHERE item_id=?", item_id);
+  function ask(question: string, engine: Engine = "claude_code") {
+    const out = b.call("ask", {
+      item_id,
+      question,
+      attachments: [],
+      replace_turn_id: null,
+      choice: { engine, model: "large", effort: "high", speed: "standard", permission: "ask" }
+    });
+    if (!out.ok) throw Error(out.error.code);
+    return (out.value as { turn: AskTurn }).turn;
+  }
+  const turn = (t: AskTurn) => one(b.db, "SELECT * FROM ask_turns WHERE id=?", t.id);
+  const done = (t: AskTurn) => vi.waitFor(() => expect(turn(t)?.state).toBe("done"), { timeout: 4000 });
+  const data = (i: number) => {
+    const part = prompt.mock.calls[i]![1][0]!;
+    if (part.type !== "text") throw Error("資料なし");
+    return part.text;
+  };
+  return { b, root, open, prompt, changes, item_id, ask, turn, done, data };
+}
+it("作業の途中で分岐し、次の問いには増えた分だけを渡す。作業は止まらない", async () => {
+  const { b, ask, open, prompt, done, data } = chat();
   run(b.db, "UPDATE items SET work_state='working' WHERE id='itm_P01'");
   run(
     b.db,
-    'UPDATE runs SET state=\'working\',doing=\'{"kind":"running","text":"npm test"}\' WHERE item_id=\'itm_P01\''
+    `UPDATE runs SET state='working',doing='{"kind":"running","text":"npm test"}' WHERE item_id='itm_P01'`
   );
   const before = one(b.db, "SELECT state,work_state FROM items WHERE id='itm_P01'");
-  const out = b.call("ask", {
-    item_id: "itm_P01",
-    question: "いまどこまで進んだ？",
-    attachments: [],
-    replace_turn_id: null,
-    choice: { engine: "codex", model: "large", effort: "high", speed: "standard", permission: "ask" }
-  });
-  expect(out.ok).toBe(true);
-  await vi.waitFor(() => expect(prompt).toHaveBeenCalled());
-  const [data] = prompt.mock.calls[0]![1];
-  expect(data).toMatchObject({ type: "text" });
-  expect(data?.type === "text" && data.text).toContain(
+  const first = ask("いまどこまで進んだ？");
+  await done(first);
+  expect(open.mock.calls[0]![0]).toMatchObject({ fork_from: "main", session_id: null });
+  expect(data(0)).toContain("side conversation starts here");
+  expect(data(0)).toContain("appears interrupted here is still running there");
+  expect(data(0)).toContain(
     '"status":{"state":"in_progress","work":"working","doing":{"kind":"running","text":"npm test"}}'
   );
-  await vi.waitFor(() =>
-    expect(one(b.db, "SELECT state FROM ask_turns WHERE item_id='itm_P01'")?.state).toBe("done")
+  expect(data(0)).not.toMatch(/"messages"|"history"/);
+  const saved = () => one(b.db, "SELECT * FROM ask_chats WHERE id=?", first.chat_id);
+  const seq = Number(one(b.db, "SELECT max(seq) n FROM messages WHERE item_id='itm_P01'")?.n);
+  expect(saved()).toMatchObject({ session_id: "forked", engine: "claude_code", told_seq: seq });
+  run(
+    b.db,
+    `INSERT INTO messages(id,item_id,seq,author_kind,failed,kind,body,trust,at)
+    VALUES('new','itm_P01',?,'person',0,'message','new data','external_untrusted',1)`,
+    seq + 1
   );
+  await done(ask("次は？"));
+  expect(open.mock.calls[1]![0]).toMatchObject({ session_id: "forked", fork_from: null });
+  expect(data(1)).toContain("new data");
+  expect(data(1)).toContain('"trust":"external_untrusted"');
+  expect(data(1)).not.toMatch(/msg_P01_|"history"/);
+  expect(prompt.mock.calls[1]![1].at(-1)).toEqual({ type: "text", text: "次は？" });
+  expect(saved()?.told_seq).toBe(seq + 1);
   expect(one(b.db, "SELECT state,work_state FROM items WHERE id='itm_P01'")).toEqual(before);
+});
+it.each(["別のエンジン", "分岐なし", "分岐失敗"])(
+  "%s なら資料を渡して始め、次からその会話を続ける",
+  async (why) => {
+    const { b, root, open, ask, done, data } = chat();
+    if (why === "分岐なし") writeFileSync(join(root, "no-fork"), "");
+    if (why === "分岐失敗") run(b.db, "UPDATE runs SET session_id='missing' WHERE item_id='itm_P01'");
+    const engine = why === "別のエンジン" ? "codex" : "claude_code";
+    const first = ask("最初", engine);
+    const second = ask("次", engine);
+    await done(first);
+    expect(data(0)).toContain("msg_P01_1");
+    await done(second);
+    expect(open.mock.calls[1]![0].session_id).toBe("session");
+    expect(data(1)).not.toMatch(/"messages"|"history"/);
+  }
+);
+it("同じ相談は順に答え、待つ問いも答え中の問いも止められる。別の相談は並行できる", async () => {
+  const { b, ask, turn, done, item_id, open, prompt, data } = chat();
+  const other = ask("別の相談");
+  await done(other);
+  b.call("reset_ask", { item_id });
+  const first = ask("compact:wait");
+  const waiting = ask("待ち");
+  const last = ask("最後");
+  await vi.waitFor(() => expect(turn(first)?.compaction).toBe("running"));
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(turn(waiting)?.state).toBe("answering");
+  const stop = (t: AskTurn) => b.call("stop_ask", { turn_id: t.id, shown_answer: "" });
+  stop(waiting);
+  expect(turn(waiting)?.state).toBe("stopped");
+  b.call("open_ask_chat", { item_id, chat_id: other.chat_id });
+  await done(ask("別の相談の続き"));
+  expect(turn(first)?.state).toBe("answering");
+  expect(turn(last)?.state).toBe("answering");
+  run(b.db, "UPDATE ask_chats SET session_id='missing' WHERE id=?", first.chat_id);
+  stop(first);
+  expect(turn(first)).toMatchObject({ state: "stopped", compaction: null });
+  await done(last);
+  expect(prompt.mock.calls.map(([id]) => id)).toEqual([other.id, first.id, expect.any(String), last.id]);
+  expect(data(3)).toContain('"history":[{"question":"compact:wait"');
+  expect(data(3)).not.toContain("別の相談");
+});
+it("要約中はすぐに知らせ、完了の重複、失敗、取り消し、要約中の終了を扱う", async () => {
+  const { ask, done, changes } = chat();
+  for (const [status, expected] of [
+    ["completed", "done"],
+    ["failed", "failed"],
+    ["cancelled", null],
+    ["unfinished", null]
+  ] as const) {
+    const t = ask("compact:" + status);
+    await done(t);
+    const events = changes.filter((e) => e.id === t.id);
+    expect(events.filter((e) => e.state === "answering").map((e) => e.compaction)).toEqual(
+      status === "unfinished" ? [null, "running"] : [null, "running", expected]
+    );
+    expect(events.at(-1)).toMatchObject({ compaction: expected, answer: "after" });
+  }
 });
 it("別の会話で答えを受け、止めて同じ会話に戻り、終了時も答えを残す", async () => {
   const { b } = setup();
@@ -116,12 +213,18 @@ it("別の会話で答えを受け、止めて同じ会話に戻り、終了時�
     { timeout: 4000 }
   );
   const path = String(one(b.db, "PRAGMA database_list")?.file);
+  const running = current()?.id;
+  b.call("ask", { ...input, question: "順番待ち" });
   await b.close();
   const reopened = createBackend({ path });
   try {
-    expect(one(reopened.db, "SELECT state,answer FROM ask_turns ORDER BY rowid DESC LIMIT 1")).toMatchObject({
+    expect(one(reopened.db, "SELECT state,answer FROM ask_turns WHERE id=?", running!)).toMatchObject({
       state: "stopped",
       answer: "wait"
+    });
+    expect(one(reopened.db, "SELECT state,answer FROM ask_turns WHERE question='順番待ち'")).toMatchObject({
+      state: "stopped",
+      answer: ""
     });
   } finally {
     reopened.close();

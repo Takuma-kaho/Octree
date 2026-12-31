@@ -165,6 +165,17 @@ export async function prepare(
     response = await agent.request(method, { ...params, sessionId }).catch(() => undefined);
   }
   const resumed = !!response;
+  let forked = false;
+  if (!sessionId && start.fork_from && capabilities?.fork) {
+    const fork = await agent
+      .request("session/fork", { ...params, sessionId: start.fork_from })
+      .catch(() => undefined);
+    if (fork?.sessionId && fork.sessionId !== start.fork_from) {
+      response = fork;
+      sessionId = fork.sessionId;
+      forked = true;
+    }
+  }
   if (!response || !sessionId) {
     const session = await agent.request("session/new", params);
     response = session;
@@ -174,6 +185,7 @@ export async function prepare(
   return {
     session_id: sessionId,
     resumed,
+    ...(forked ? { forked: true as const } : {}),
     preamble: params.systemPrompt || appended ? "" : start.instructions
   };
 }

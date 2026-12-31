@@ -471,7 +471,11 @@ export function createRuntime(
   // 閉じるとき（quitting）と、開いたとき。開いたときにまだ動いている印が残っていたら、前は落ちて終わっている
   // 止めた作業には、次に開いたらすぐ続ける予約を付ける。本人が止めたものには付けない
   function recover(quitting = false) {
-    run(db, "UPDATE ask_turns SET state='stopped' WHERE state='answering' AND format='markdown'");
+    run(
+      db,
+      `UPDATE ask_turns SET state='stopped',compaction=nullif(compaction,'running')
+       WHERE state='answering' AND format='markdown'`
+    );
     write((ctx) => {
       const again = getSettings(db).continue_on_open;
       for (const row of all(

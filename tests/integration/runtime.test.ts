@@ -800,7 +800,8 @@ it("相談だけを止め、受信済みの文に同じ会話の続きを足す"
   expect(b.call("use_as_reply", id)).toMatchObject({ body: "one two three" });
   b.call("ask", { ...ask, attachments: [], replace_turn_id: turn.id });
   await b.tick();
-  expect(b.opens[2]?.session_id).toBeNull();
+  expect(b.opens[2]?.session_id).toBe("session");
+  expect(JSON.stringify(b.prompts[2])).toContain("again from scratch");
   expect(answer()?.attachments).toHaveLength(1);
   b.call("reset_ask", key);
   b.send(turn.id, done);

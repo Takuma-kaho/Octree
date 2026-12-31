@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
 
@@ -42,7 +42,8 @@ type Packet = {
 };
 const send = (data: object) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...data }) + "\n");
 const reply = (id: number, result: object) => send({ id, result });
-const sessionId = "session";
+let sessionId = "session";
+const fork = !existsSync("no-fork");
 function update(update: object) {
   send({ method: "session/update", params: { sessionId, update } });
 }
@@ -107,7 +108,9 @@ for await (const line of createInterface({ input: process.stdin })) {
       compaction = !!params.clientCapabilities?.session?.compaction;
       reply(id, {
         protocolVersion: 1,
-        agentCapabilities: { sessionCapabilities: { resume: {}, systemPrompt: {} } }
+        agentCapabilities: {
+          sessionCapabilities: { resume: {}, systemPrompt: {}, ...(fork ? { fork: {} } : {}) }
+        }
       });
       break;
     case "auth/status":
@@ -127,7 +130,16 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
       reply(id, { pools: [{ poolId: "p", meters: [{ meterId: "daily", usedPercent: 45 }] }] });
       break;
+    case "session/fork":
     case "session/new":
+      if (method === "session/fork") {
+        if (!fork) process.exit(1);
+        if (params.sessionId !== "main" && params.sessionId !== "session") {
+          send({ id, error: { code: -32002, message: "missing" } });
+          break;
+        }
+        sessionId = "forked";
+      }
       meta = params._meta ?? {};
       key = params.mcpServers?.[0]?.headers?.[0]?.value ?? "";
       if (params.systemPrompt?.content[0]?.text === "fail") {
@@ -137,10 +149,17 @@ for await (const line of createInterface({ input: process.stdin })) {
       reply(id, { sessionId, configOptions });
       break;
     case "session/resume":
-      if (params.sessionId === sessionId) reply(id, { configOptions });
-      else send({ id, error: { code: -32002, message: "missing" } });
+      if (params.sessionId === "session" || params.sessionId === "forked") {
+        sessionId = params.sessionId;
+        meta = params._meta ?? {};
+        reply(id, { configOptions });
+      } else send({ id, error: { code: -32002, message: "missing" } });
       break;
     case "session/set_config_option":
+      if (params.configId === "mode" && existsSync("locked-mode")) {
+        send({ id, error: { code: -32603, message: "locked" } });
+        break;
+      }
       selected[params.configId] = params.value;
       // 本物と同じく、速さは選べるモデルのときだけ返す
       reply(id, {
@@ -172,7 +191,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         end();
         break;
       }
-      if (action === "compact") {
+      if (action === "compact" || action.startsWith("compact:")) {
         const step = (status: string) =>
           compaction
             ? update({ sessionUpdate: "compaction_update", compactionId: "c1", status })
@@ -183,7 +202,10 @@ for await (const line of createInterface({ input: process.stdin })) {
           compactionId: "c1",
           content: { type: "text", text: "private summary" }
         });
-        step("completed");
+        const status = action.split(":")[1] ?? "completed";
+        if (status === "wait") break;
+        if (status !== "unfinished") step(status);
+        if (action === "compact:completed") step(status);
         text("after");
         end();
         break;

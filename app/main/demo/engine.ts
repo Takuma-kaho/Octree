@@ -101,7 +101,7 @@ export interface EnginePort {
   prompt(request: Request): void;
   cancel(runId: string, now: number): void;
   resume(runId: string, now: number): void;
-  ask(item: string, turn: AskTurn, choice: ModelChoice, now: number): void;
+  ask(item: string, turn: AskTurn, choice: ModelChoice, now: number, retry?: boolean): void;
   stopAsk?(key: string): string;
   stream(ctx: Context): void;
 }
