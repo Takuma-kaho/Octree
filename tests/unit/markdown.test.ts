@@ -67,6 +67,16 @@ it("計算式、ファイル名、閉じない記号、コードの記号は残�
   expect(markdown("> ```\n> > *code*\n> ```")).toBe("<blockquote><pre>&gt; *code*</pre></blockquote>");
 });
 
+it("表のますの <br> だけを改行にする。ほかのタグと、表の外の <br> は文字のまま", () => {
+  const html = markdown(
+    "|時期<br>（年）|b|\n|---|---|\n|**創業期**<BR />（2014年）|`a<br>b` <b>x</b><br onclick=x>|\n\n表の外<br>の文"
+  );
+  expect(html).toContain("<th>時期<br>（年）</th>");
+  expect(html).toContain("<td><b>創業期</b><br>（2014年）</td>");
+  expect(html).toContain("<td><code>a&lt;br&gt;b</code> &lt;b&gt;x&lt;/b&gt;&lt;br onclick=x&gt;</td>");
+  expect(html).toContain("<p>表の外&lt;br&gt;の文</p>");
+});
+
 it("引用、強調、閉じない記号の中のタグと属性を文字として残す", () => {
   const tag = '<img src="x" onerror="x">';
   const escaped = "&lt;img src=&quot;x&quot; onerror=&quot;x&quot;&gt;";

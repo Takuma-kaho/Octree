@@ -146,6 +146,13 @@ test("過去はボタン1つで全部開き、目次から探せる。読んで�
   await shot(page, "thread");
   await page.locator("#newThreadView [data-pst-open]").click();
   await expect(page.locator("#newThreadView .pst-me")).toHaveCount(8);
+  // 途中から Antigravity に替えても、ボタンの印は、エンジンごとに1つ
+  edit(dataDir, `UPDATE messages SET engine='antigravity' WHERE item_id='itm_D06' AND engine='codex'`);
+  await page.reload();
+  await page.locator(`[data-tab="${state === "done" ? "done" : "progress"}"]`).click();
+  await row(page, "itm_D06").click();
+  await expect(page.locator("#newThreadView .pst-who > *")).toHaveCount(2);
+  await shot(page, "marks");
   await shot(page, "thread-past");
   expect(problems).toEqual([]);
 });
