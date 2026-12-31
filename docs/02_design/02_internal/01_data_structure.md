@@ -33,7 +33,8 @@
 | `outbound` | T07 送るもの | 状態と送る予定の日時、鍵（一意） |
 | `artifacts` | T08 成果物 | 案件 |
 | `pins` | T09 ピン | 成果物 |
-| `ask_turns` | T10 相談 | 案件と順番 |
+| `ask_chats` | T29 相談のチャット | 案件 |
+| `ask_turns` | T10 相談 | 案件と順番（一意）、チャットと順番 |
 | `runs` | T11 エージェントの作業 | 案件、状態 |
 | `projects` | T12 プロジェクト | 状態と並び順 |
 | `project_folders` | T13 フォルダ | プロジェクトと順番 |
@@ -82,6 +83,7 @@
 | `work_state` | text | | `working`・`queued`・`stopped`（進行中のとき） |
 | `outcome` | text | | 結果の一行のコード |
 | `unread` | bool | 必 | |
+| `ask_chat_id` | text | | 開いている相談（同じ案件の `ask_chats.id`。新しい相談でまだ聞いていなければ空） |
 | `ask_reads` | text | | 相談役が読むもの（相談のパネルの上に出す） |
 | `ask_suggestions` | json | | すぐ聞ける質問 |
 | `arrived_at` | int | 必 | 届いた日時 |
@@ -164,13 +166,16 @@
 | `error` | text | | |
 | `sent_at` | int | | |
 
-### 3-7. `artifacts`・`pins`・`ask_turns`
+### 3-7. `artifacts`・`pins`・`ask_chats`・`ask_turns`
 
 | 表 | 項目 |
 |---|---|
 | `artifacts` | `id`、`item_id`、`message_id`、`trust`（出どころの印）、`kind`（成果物の種類）、`name`、`data`（json：小さな中身）、`file_path`（files/ からの場所）、`pages`（json：ページの名前） |
-| `pins` | `id`、`artifact_id`、`item_id`、`n`（表示の番号）、`page`、`path`（部品の場所）、`fx`・`fy`（部品の中の位置 0〜1）、`x`・`y`（部品がないときの位置 %）、`sent`（bool）、`created_at` |
-| `ask_turns` | `id`、`item_id`、`seq`、`question`、`refs`（json：ピン、画像、成果物）、`answer`、`state`（`answering`・`done`・`stopped`）、`model`、`at`、`deleted_at` |
+| `pins` | `id`、`artifact_id`、`item_id`、`chat_id`（最初の質問までは空）、`n`（表示の番号）、`page`、`path`（部品の場所）、`fx`・`fy`（部品の中の位置 0〜1）、`x`・`y`（部品がないときの位置 %）、`sent`（bool）、`created_at` |
+| `ask_chats` | `id`、`item_id`、`engine`、`session_id`（エンジンの中の会話）、`told_seq`（伝えた最後の `messages.seq`。はじめは0）、`created_at` |
+| `ask_turns` | `id`、`item_id`、`chat_id`、`seq`（案件の中の順番）、`question`、`refs`（json：ピン、画像、ファイル、成果物）、`answer`、`state`（`answering`・`done`・`stopped`）、`engine`、`model`、`effort`、`speed`、`format`、`session_id`、`failure`、`compaction`（要約の状態）、`at` |
+
+1つの案件にいくつでもチャットを持てる。質問とピンの `chat_id` は同じ案件の `ask_chats.id` を指す。26版では旧版の相談を案件と `deleted_at` ごとに分け、消した印のない相談を開く。残っているピンもそこに入れる。
 
 ### 3-8. `runs`
 
@@ -217,7 +222,7 @@
 | 任せる範囲 | 当たる行がなければ `human_first`。相手を決めた行は `connector_id` を必ず持ち、ほかのアカウントには当てない。いくつも当たったら、相手 → 種類 → プロジェクト → コネクターの順に、細かく決めたものを使う。同じ細かさなら、きつい方 |
 | 止める | `runs.state` と `items.work_state` を `stopped` にし、その作業・案件の送信待ちを判断ごと取り消す。エンジンへの返答と差分コメントは再開まで保留する。1回の書き込みで行う |
 | 取り消し | `decisions.undone_at` を入れ、変えたものを元に戻す。`outbound` と、まだ始まっていない `effect_outbox` は `cancelled` にする |
-| ピンの番号 | 送っていないピンを消したら、同じ成果物の送っていないピンの `n` を詰める |
+| ピンの番号 | チャットと成果物ごとに1から付ける。送った番号は固定し、消したときは同じ組の未送信分だけを詰める。参照にはピンのIDを使う |
 | 設定の値 | 中の値はコード定義書 13章の値。画面の短い書き方は使わない。`settings` には変えたものだけを残し、ほかは読むときに、今のはじめの値で補う（あとから設定が増えても、前のデータのまま開ける） |
 | 片付け | `deleted_at` から30日たったもの、完了を残す期間を過ぎた案件を消す。`files/` も消す |
 

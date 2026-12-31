@@ -1,5 +1,5 @@
 import { all, json, one, type Db } from "../db";
-import { detail } from "../db/items";
+import { askTurnFromRow, detail, pinFromRow } from "../db/items";
 import { automations, projects, rules } from "../db/world";
 import { getSettings } from "../db/settings";
 import { readAttachment } from "./storage";
@@ -8,7 +8,13 @@ import { writeZip } from "./zip";
 export function exportData(db: Db, root: string, path: string, now: number, appVersion: string) {
   const files = new Set<string>();
   const items = all(db, "SELECT * FROM items WHERE deleted_at IS NULL").map((row) => {
-    const { item, messages, artifacts, ask, pins } = detail(db, row);
+    const { item, messages, artifacts, ask } = detail(db, row);
+    // 画面に出ていない相談も、やり取りとピンをチャットのIDでたどれるようにする。
+    ask.turns = all(db, "SELECT * FROM ask_turns WHERE item_id=? ORDER BY seq", item.id).map(askTurnFromRow);
+    const pins = all(db, "SELECT * FROM pins WHERE item_id=? ORDER BY chat_id,n", item.id).map((p) => ({
+      ...pinFromRow(p),
+      chat_id: p.chat_id
+    }));
     for (const file of all(
       db,
       "SELECT json_extract(f.value,'$.src') src FROM artifacts a,json_each(a.pages) f WHERE f.type='object' AND a.item_id=? AND a.kind='prototype'",

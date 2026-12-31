@@ -1,5 +1,4 @@
-import { z } from "zod";
-import { AskChat, AttachmentView, ItemSummary, ItemDetail, Message, Run, Proposal } from "@shared/model/item";
+import { AskChat, AskTurn, Pin, ItemSummary, ItemDetail, Message, Run, Proposal } from "@shared/model/item";
 import { Artifact } from "@shared/model/artifact";
 import { all, one, insert, update, id, json, type Row, type Db } from ".";
 import { itemTrust } from "./access";
@@ -57,15 +56,24 @@ export function messages(db: Db, key: string) {
 export function askChats(db: Db, item: string): AskChat[] {
   return all(
     db,
-    `SELECT c.id,f.question,f.refs,l.engine,l.at FROM ask_chats c
+    `SELECT c.id,coalesce(nullif(f.question,''),json_extract(f.refs,'$[0].name'),'') title,l.engine,l.at
+     FROM ask_chats c
      JOIN ask_turns f ON f.id=(SELECT id FROM ask_turns WHERE chat_id=c.id ORDER BY seq LIMIT 1)
-     JOIN ask_turns l ON l.id=(SELECT id FROM ask_turns WHERE chat_id=c.id ORDER BY seq DESC LIMIT 1)
+     JOIN ask_turns l ON l.id=(SELECT id FROM ask_turns WHERE chat_id=c.id ORDER BY at DESC,seq DESC LIMIT 1)
      WHERE c.item_id=? ORDER BY l.at DESC,l.seq DESC`,
     item
-  ).map(({ question, refs, ...c }) => {
-    const [first] = z.array(AttachmentView).parse(json(refs) ?? []);
-    return AskChat.parse({ ...c, title: question || first?.name || "" });
+  ).map((c) => AskChat.parse(c));
+}
+export function askTurnFromRow(row: Row) {
+  return AskTurn.parse({
+    ...row,
+    attachments: json(row.refs) ?? [],
+    answer: row.answer ?? "",
+    format: row.format ?? "markdown"
   });
+}
+export function pinFromRow(row: Row) {
+  return Pin.parse({ ...row, sent: !!row.sent });
 }
 export function messageFromRow(m: Row) {
   return Message.parse({
@@ -257,17 +265,17 @@ export function detail(db: Db, row: Row) {
       "SELECT * FROM pins WHERE item_id=? AND chat_id IS ? ORDER BY n",
       key,
       row.ask_chat_id ?? null
-    ).map((p) => ({
-      ...p,
-      sent: !!p.sent
-    })),
+    ).map(pinFromRow),
     ask: {
       reads: row.ask_reads ?? "",
       suggestions: json(row.ask_suggestions) ?? [],
       chat_id: row.ask_chat_id ?? null,
-      turns: all(db, "SELECT * FROM ask_turns WHERE chat_id=? ORDER BY seq", row.ask_chat_id ?? null).map(
-        (t) => ({ ...t, attachments: json(t.refs) })
-      ),
+      turns: all(
+        db,
+        "SELECT * FROM ask_turns WHERE item_id=? AND chat_id=? ORDER BY seq",
+        key,
+        row.ask_chat_id ?? null
+      ).map(askTurnFromRow),
       chats: askChats(db, key)
     }
   });
