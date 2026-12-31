@@ -512,6 +512,7 @@ export function initNewThread({
   });
 
   function openDock(): void {
+    keepTalk();
     dockOpen = true;
     dockFresh = true;
     render(true);
@@ -1190,6 +1191,8 @@ ${esc(e.out)}</pre></details>`;
           choice
         }));
         if (out) await replied(t.id, sent);
+        // 付けたファイルが読めず、送らなかった。話した文も残っているので、見えるように開く
+        else if (cur === t.id && box().text) dockOpen = true;
         return;
       }
       const out = await sent.send("start_thread", (refs) => ({
@@ -1220,20 +1223,26 @@ ${esc(e.out)}</pre></details>`;
     if (talk) return;
     if (!click) eatKey(" ");
     if (!click && ask.isOpen && document.activeElement?.closest(".itm-ask")) return ask.holdRec();
-    if (ask.isRecording) ask.stopRec();
-    const { text, refs } = box(),
-      id = cur;
+    // カーソルを相談の欄に戻さない。戻すと、R や Esc が話しているバーに届かない
+    if (ask.isRecording) ask.stopRec(false, false);
+    const id = cur;
+    const empty = (): boolean => {
+      const { text, refs } = box();
+      return !text.trim() && !refs.length && !isReading(boxKey()) && !sending;
+    };
     talk = startTalk({
       at: { place: "thread", item_id: id },
       click,
-      sends: !text.trim() && !refs.length && !sending,
+      sends: empty(),
       dock: () => root.querySelector<HTMLElement>(".nt-dock"),
       end(how, body) {
         talk = null;
         if (cur !== id) return;
         if (how === "cancel") return quiet();
+        // 話しているあいだに何か書かれていたら、確かめてもらってから送る
+        const sends = how === "send" && empty();
         setBox({ text: appendSpeech(box().text, body) });
-        if (how === "send") {
+        if (sends) {
           render();
           return void send();
         }
@@ -1243,6 +1252,14 @@ ${esc(e.out)}</pre></details>`;
     });
     menu = null;
     render();
+  }
+  // 話している途中でやめて、聞き取ったところまでを欄に残す。残したものがあれば true
+  function keepTalk(): boolean {
+    if (!talk) return false;
+    const { heard } = talk;
+    talk.cancel();
+    if (heard) setBox({ text: appendSpeech(box().text, heard) });
+    return !!heard;
   }
   // ここから先は、裏がもう受けたあと。画面を新しくできなくても、送れなかったことにはしない
   async function replied(id: string, sent: Press): Promise<void> {
@@ -1362,14 +1379,8 @@ ${esc(e.out)}</pre></details>`;
   function handOver(moved: () => number): Taken {
     rec?.keep();
     // 話している途中なら、聞き取ったところまでを残す
-    if (talk) {
-      const { heard } = talk;
-      talk.cancel();
-      if (heard) {
-        setBox({ text: appendSpeech(box().text, heard) });
-        dockOpen = true;
-      }
-    }
+    const spoke = keepTalk();
+    if (spoke) dockOpen = true;
     const asked = ask.isRecording;
     ask.keepRec();
     const ta = field(),
@@ -1384,7 +1395,7 @@ ${esc(e.out)}</pre></details>`;
       from: at + (t?.selectionStart ?? text.length),
       to: at + (t?.selectionEnd ?? text.length)
     });
-    const here = range(ta),
+    const here = range(spoke ? null : ta),
       start = moved();
     const writing: Taken["writing"] = said
       ? { in: "ask", ...range(said) }
@@ -1647,7 +1658,8 @@ ${esc(e.out)}</pre></details>`;
         if (popin) render(true);
         else quiet();
       });
-      return render();
+      // カーソルは欄に置く。打ちはじめたら、聞き取ったところまでを残してやめる
+      return render(true);
     }
     if (t.closest("[data-ak-attach]")) {
       menu = menu === "tray" ? null : "tray";
@@ -1792,7 +1804,7 @@ ${esc(e.out)}</pre></details>`;
       if (e.key !== "Escape") return;
     } else if (hits(e, "input, textarea, [contenteditable='true']")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === " " && view === "thread" && !isPerson(T().item)) {
+    if (e.key === " " && view === "thread" && !rec && !isPerson(T().item)) {
       e.preventDefault();
       if (e.repeat) return;
       // 離したことが届かないまま録音が残っていたら、送らずにやめる

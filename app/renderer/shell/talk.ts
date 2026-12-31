@@ -34,14 +34,15 @@ export function startTalk({ at, click, sends, dock, end }: TalkOptions): Talk {
   let heard = { fixed: "", draft: "" };
   let writes = !sends,
     stopping = false;
+  let stopped = 0;
   const clock = (): string => {
-    const s = Math.floor((Date.now() - from) / 1000);
+    const s = Math.floor(((stopped || Date.now()) - from) / 1000);
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   };
+  // まだ何も聞き取っていなくても、場所だけは置く。あとから足すと、できごとで描き直すたびに帯が丸ごと入れ替わり、
+  // 押しかけたボタンが消える
   const heardHtml = (): string =>
-    heard.fixed || heard.draft
-      ? `<div class="voice-heard" translate="no">${esc(heard.fixed)}<i>${esc(heard.draft)}</i></div>`
-      : "";
+    `<div class="voice-heard" translate="no"${heard.fixed || heard.draft ? "" : " hidden"}>${esc(heard.fixed)}<i>${esc(heard.draft)}</i></div>`;
   const timer = window.setInterval(() => {
     const time = dock()?.querySelector("[data-vtime]");
     if (time) time.textContent = clock();
@@ -50,11 +51,11 @@ export function startTalk({ at, click, sends, dock, end }: TalkOptions): Talk {
     button: () => dock()?.querySelector<HTMLElement>("[data-vsend]") ?? null,
     text(v) {
       heard = v;
-      const target = dock();
-      target?.querySelector(".voice-heard")?.remove();
-      target?.insertAdjacentHTML("afterbegin", heardHtml());
-      const box = target?.querySelector(".voice-heard");
-      if (box) box.scrollTop = box.scrollHeight;
+      const box = dock()?.querySelector<HTMLElement>(".voice-heard");
+      if (!box) return;
+      box.hidden = !v.fixed && !v.draft;
+      box.innerHTML = `${esc(v.fixed)}<i>${esc(v.draft)}</i>`;
+      box.scrollTop = box.scrollHeight;
     },
     cancel() {
       clearInterval(timer);
@@ -72,6 +73,7 @@ export function startTalk({ at, click, sends, dock, end }: TalkOptions): Talk {
   function stop(): void {
     if (stopping) return;
     stopping = true;
+    stopped = Date.now();
     clearInterval(timer);
     session.stop();
   }

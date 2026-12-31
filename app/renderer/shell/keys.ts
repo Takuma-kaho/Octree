@@ -44,6 +44,7 @@ const SETS: Record<ScreenKey, [name: string, rows: KeyRow[] | (() => KeyRow[])]>
       ["New line", prefs().send_key === "cmd_enter" ? ["↵"] : ["⇧", "↵"]],
       ["Reply", ["R"]],
       ["Ask", ["A"]],
+      ["Talk (hold)", ["Space"]],
       ["Stop / Continue", ["S"]],
       ["Done", ["E"]],
       ["Back", ["esc"]]

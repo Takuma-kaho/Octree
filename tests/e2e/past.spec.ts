@@ -134,6 +134,13 @@ test("過去はボタン1つで全部開き、目次から探せる。読んで�
   await expect(page.locator("[data-replyin]")).toBeFocused();
   expect(await topOf(page, 3)).toBeLessThan(200);
   await page.keyboard.press("Escape");
+  // 乗せても動かない（動くと、左に伸びたボタンを押してしまう）
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(400);
+  const at = await latest.boundingBox();
+  await latest.hover();
+  await page.waitForTimeout(400);
+  expect(await latest.boundingBox()).toEqual(at);
   await latest.click();
   await expect(latest).toBeHidden();
   await expect(page.locator('#item [data-ex="6"] .pst-bub')).toBeInViewport();
