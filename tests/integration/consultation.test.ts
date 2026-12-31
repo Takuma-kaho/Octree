@@ -99,7 +99,7 @@ it("作業の途中で分岐し、次の問いには増えた分だけを渡す�
   await done(first);
   expect(open.mock.calls[0]![0]).toMatchObject({ fork_from: "main", session_id: null });
   expect(data(0)).toContain("side conversation starts here");
-  expect(data(0)).toContain("appears interrupted here is still running there");
+  expect(data(0)).toContain("was not interrupted: it is still running there");
   expect(data(0)).toContain(
     '"status":{"state":"in_progress","work":"working","doing":{"kind":"running","text":"npm test"}}'
   );
@@ -171,6 +171,18 @@ it("枝分かれのあとに書き変わった報告と成果物、まだ作業�
   expect(data(1)).not.toContain("まだ届いていない返信");
   await done(ask("その次"));
   expect(data(2)).not.toMatch(/最後の答え|"id":"diff"/);
+});
+it("作業が許可を待っているなら、まだ動かしていないと伝える", async () => {
+  const { b, ask, done, data } = chat();
+  run(
+    b.db,
+    `INSERT INTO requests(id,item_id,run_id,kind,state,engine_options,created_at)
+     SELECT 'req','itm_P01',id,'command','pending','[]',1 FROM runs WHERE item_id='itm_P01'`
+  );
+  await done(ask("許可していい？"));
+  expect(data(0)).toContain("It has not run yet: it was not interrupted");
+  expect(data(0)).toContain('"approval":{"kind":"command"');
+  expect(data(0)).not.toContain("is still working right now");
 });
 it("エンジンが受け取らずに終わった問いの資料は、次にもう一度渡す", async () => {
   const { ask, turn, done, data, open } = chat();

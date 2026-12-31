@@ -46,7 +46,12 @@ it.concurrent.each((process.env["OCTREE_LIVE"] ?? "").split(",").filter(Boolean)
     const get = () => call("get_item", { item_id });
     const until = async (what: string, ready: () => boolean, ms = 90000) => {
       for (const end = Date.now() + ms; !ready(); await wait(150))
-        if (Date.now() > end) throw Error("待ちきれない：" + what + JSON.stringify(get().ask.turns));
+        if (Date.now() > end) {
+          const { item, run, messages, ask } = get();
+          throw Error(
+            "待ちきれない：" + what + JSON.stringify([item.state, run, messages.slice(-3), ask.turns])
+          );
+        }
       log(what);
     };
     const scratch = () =>
@@ -69,13 +74,17 @@ it.concurrent.each((process.env["OCTREE_LIVE"] ?? "").split(",").filter(Boolean)
         return now;
       };
       const allow = async () => {
-        // エンジンによっては、作業のフォルダの中なら聞かずに動かす
+        // 読むだけのコマンドは、聞かずに動かすエンジンもある
         await until(
           "確認が来たか、動き出した",
-          () => !!get().request || existsSync(join(scratch(), "out.txt"))
+          () => !!get().request || get().run?.doing?.kind === "running"
         );
+        await wait(2500);
         const { request } = get();
         if (!request) return;
+        const asked = await ask("One line: has the shell command run yet, and is it safe to approve?");
+        expect(asked.answer).not.toMatch(/interrupted|中断/i);
+        call("reset_ask", { item_id });
         call("answer_request", {
           item_id,
           request_id: request.id,
@@ -83,7 +92,7 @@ it.concurrent.each((process.env["OCTREE_LIVE"] ?? "").split(",").filter(Boolean)
         });
       };
       item_id = call("start_thread", {
-        text: "The code word is PINE-42. Run the shell command `echo SECRET-$((70+7)) > out.txt; cat out.txt; sleep 40; echo done > end.txt` once in the foreground, then reply with just: finished",
+        text: "The code word is PINE-42. Run the shell command `echo SECRET-$((70+7)); sleep 40; echo done` once in the foreground, then reply with just: finished",
         attachments: [],
         project_id: null,
         folder_id: null,
