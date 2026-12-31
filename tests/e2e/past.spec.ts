@@ -189,15 +189,9 @@ test("似た案件を束ねて、まとめて決めて、取り消せる", async
   await merge.locator("[data-fold]").hover();
   await shot(page, "open");
   // 1往復だけの案件には、前のやり取りのボタンを出さない
-  edit(
-    dataDir,
-    `UPDATE messages SET seq=seq+100 WHERE item_id='itm_D12';
-     UPDATE items SET current_from_seq=current_from_seq+100 WHERE id='itm_D12';
-     INSERT INTO messages(id,item_id,seq,author_kind,kind,body,comments,attachments,trust,failed,at)
-     VALUES ('one','itm_D12',1,'user','message','作り方を考えて','[]','[]','user',0,1)`
-  );
   await row(page, "itm_D12").click();
   await expect(page.locator("#item .itm-turn").first()).toBeVisible();
+  await expect(page.locator("#item .itm-asked .pst-bub")).toHaveCount(1);
   await expect(page.locator("#item [data-pst-open]")).toHaveCount(0);
   await page.keyboard.press("Escape");
   // 開閉は残る。キーでも閉じられる
