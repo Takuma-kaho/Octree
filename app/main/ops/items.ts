@@ -63,7 +63,19 @@ export const handlers: Handlers = {
   },
   get_item({ db, caller, now }, { item_id }) {
     if (caller.actor === "other_app" && !appCanRead(db, caller.id, item_id, now)) fail("not_found");
-    return detail(db, required(itemRow(db, item_id)));
+    const result = detail(db, required(itemRow(db, item_id)));
+    // 外からは従来どおり、いまのやり取りだけ。履歴やチャットの識別子は渡さない。
+    if (caller.actor !== "user") {
+      for (const message of result.messages)
+        message.attachments = message.attachments.filter((a) => a.kind !== "chat");
+      result.ask.chats = [];
+      result.ask.chat_id = null;
+      for (const turn of result.ask.turns) {
+        turn.chat_id = "";
+        delete turn.compaction;
+      }
+    }
+    return result;
   },
   get_artifact({ db, caller, now }, { artifact_id }) {
     const found = artifact(
