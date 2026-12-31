@@ -9,13 +9,13 @@
 .pst-btn { display: flex; align-items: center; gap: 7px; height: 28px; margin-left: auto; padding: 0 8px; border-radius: 8px; color: var(--muted); font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .itm-meta .pst-btn { height: 26px; margin-right: -8px; }
 .pst-btn:hover { background: var(--hover); color: var(--fg); }
-.pst-btn:focus-visible, .pst-to:focus-visible, .pst-head:focus-visible, .pst-finish:focus-visible, .pst-latest:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.pst-btn:focus-visible, .pst-to:focus-visible, .pst-head:focus-visible, .pst-finish:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .pst-who { display: flex; }
 .pst-who > * { flex: none; width: 17px; height: 17px; border-radius: 50%; background-color: var(--card); box-shadow: 0 0 0 2px var(--card); }
 .pst-who > * + * { margin-left: -3px; }
 .pst-who .src { display: grid; place-items: center; }
 .pst-who .src .logo { width: 13px; height: 13px; }
-:is(.pst-btn, .pst-head, .pst-latest) .chev { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform .18s var(--ease); }
+:is(.pst-btn, .pst-head) .chev { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform .18s var(--ease); }
 .pst-btn.is-on .chev { transform: rotate(180deg); }
 /* 開いているあいだは、上にはり付けて、いつでも閉じられるようにする */
 .is-past :is(.itm-meta, .nt-tags) { position: sticky; top: 0; z-index: 5; margin: 2px -8px 0; padding: 8px; background: var(--card); }
@@ -74,11 +74,19 @@
 .pst-to:hover { background: var(--hover); color: var(--fg); }
 .pst-to.is-on { background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg); }
 
-/* 過去を読んでいるあいだは、決めるボタンと返信を引っこめて、いちばん新しいところへ戻るボタンにする */
-.pst-latest { position: absolute; bottom: 16px; left: 50%; z-index: 4; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 16px; border: 1px solid var(--hair); border-radius: 999px; background: var(--popover); box-shadow: var(--pop-shadow); font-size: 14px; white-space: nowrap; opacity: 0; visibility: hidden; transform: translate(-50%, 10px); transition: opacity .16s, transform .2s var(--ease), visibility .16s; }
-:is(.itm-dock, .nt-dock) { transition: opacity .16s, translate .2s var(--ease), visibility .16s; }
-.is-away > :is(.itm-dock, .nt-dock):not(:has(.itm-replywrap, .nt-cmp, .voice-bar)) { opacity: 0; visibility: hidden; translate: 0 14px; }
-.is-away:not(:has(.itm-replywrap, .nt-cmp, .voice-bar)) > .pst-latest { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+/* 過去を読んでいるあいだだけ、下の帯の右はしに、いちばん新しいところへ戻るボタンが伸びて出る */
+.pst-latest { display: flex; align-items: center; gap: 2px; max-width: 0; overflow: hidden; opacity: 0; visibility: hidden; transition: max-width .26s var(--ease), opacity .18s, visibility .18s; }
+.pst-latest .vr { flex: none; width: 1px; height: 18px; margin: 0 3px; background: var(--hair); }
+.pst-latest .itm-ib { color: var(--fg); }
+.is-away .pst-latest { max-width: 48px; opacity: 1; visibility: visible; }
+.itm-pill.is-settled .pst-latest { margin: 0 -10px 0 -4px; }
+.itm-pill.is-settled .pst-latest svg { stroke: currentColor; }
+/* 返信できないスレッドには帯がないので、戻るボタンだけを丸く出す */
+.itm-pill.is-latest { opacity: 0; visibility: hidden; transition: opacity .18s, visibility .18s; }
+.is-away .itm-pill.is-latest { opacity: 1; visibility: visible; }
+.itm-pill.is-latest .vr { display: none; }
+.nt-dock:has(> .is-latest) { pointer-events: none; }
+.itm-pill.is-latest .itm-ib { pointer-events: auto; }
 
 /* 横に入らなければ、残りの作業は答えの下に出す。目次は出さない */
 @container (max-width: 779px) {
@@ -89,7 +97,7 @@
 }
 /* 右に出しているあいだは、下の操作を本文の真ん中にそろえる */
 @container (min-width: 780px) {
-  .itm-scroll:has(.pst-side) ~ :is(.itm-dock, .pst-latest), .nt-scroll:has(.pst-side) ~ :is(.nt-dock, .pst-latest) { left: calc(50% - 124px); }
+  .itm-scroll:has(.pst-side) ~ .itm-dock, .nt-scroll:has(.pst-side) ~ .nt-dock { left: calc(50% - 124px); }
   .itm-scroll:has(.pst-side) ~ .itm-fade { right: 270px; }
 }
 /* 案件の画面で、答えの上にいつも出す、頼んだ文。スレッドの画面と同じところに同じ形で出る */

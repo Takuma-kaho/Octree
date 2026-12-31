@@ -94,7 +94,7 @@ const shot = async (page: Page, name: string): Promise<void> => {
   await page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 };
 
-test("過去はボタン1つで全部開き、目次から探せる。読んでいる途中の Enter では決めない", async ({
+test("過去はボタン1つで全部開き、目次から探せる。読んでいる途中も、下の操作と返信は使える", async ({
   page,
   dataDir,
   problems
@@ -123,12 +123,20 @@ test("過去はボタン1つで全部開き、目次から探せる。読んで�
   await page.locator('#item [data-pst-to="3"]').click();
   await expect.poll(() => topOf(page, 3)).toBeLessThan(200);
   await expect(page.locator("#item .pst-to.is-on")).toHaveText(/^コイルの巻数/);
-  await expect(page.locator("#item .pst-latest")).toBeVisible();
-  await expect(page.locator("#item .itm-dock")).toBeHidden();
+  // 下の操作はそのまま。右はしに、最新へ戻るボタンが増える
+  const latest = page.locator("#item .itm-dock [data-pst-latest]");
+  await expect(latest).toBeVisible();
+  await expect(page.locator("#item .itm-stack-opts .itm-op").first()).toBeVisible();
   await shot(page, "jump");
+  // 読んでいるところのまま、返信を書ける
   await page.waitForTimeout(300);
-  await page.keyboard.press("Enter");
-  await expect(page.locator("#item .itm-dock")).toBeVisible();
+  await page.keyboard.press("r");
+  await expect(page.locator("[data-replyin]")).toBeFocused();
+  expect(await topOf(page, 3)).toBeLessThan(200);
+  await page.keyboard.press("Escape");
+  await latest.click();
+  await expect(latest).toBeHidden();
+  await expect(page.locator('#item [data-ex="6"] .pst-bub')).toBeInViewport();
   expect((await get(page, "itm_D06")).item.state).toBe("needs_decision");
 
   // 閉じても、最新の答えのもとになった入力だけは残る

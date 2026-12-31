@@ -23,7 +23,11 @@ export interface ThreadAsk {
   // 聞き取り。keep：聞き取ったところまでを残してやめる。stop：元の文に戻してやめる
   readonly isRecording: boolean;
   keepRec: () => void;
-  stopRec: () => void;
+  // insert：聞き取った文を欄に入れて終わる
+  stopRec: (insert?: boolean) => void;
+  // Space を押しているあいだ、相談に話す
+  holdRec: () => void;
+  readonly isHolding: boolean;
   // 開いていたメニューを閉じたら true
   closeMenu: () => boolean;
   close: () => void;
@@ -141,7 +145,11 @@ export function initThreadAsk({ root, item, onToggle, onPromote }: ThreadAskOpti
       return panel.isRecording();
     },
     keepRec: panel.keepRec,
-    stopRec: () => panel.stopRec(false),
+    stopRec: (insert = false) => panel.stopRec(insert),
+    holdRec: () => panel.startRec({ hold: true }),
+    get isHolding() {
+      return panel.isHolding();
+    },
     closeMenu: panel.closeMenu,
     open,
     close,

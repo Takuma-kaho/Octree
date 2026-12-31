@@ -368,7 +368,7 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     summary: "スレッドの下は、判断待ちの下と同じ帯にまとめ、進行中のまま完了にもできる",
     prototypeBehavior: "Reply… と ■ が、別々の丸いボタンで並ぶ。完了のボタンはない",
     intendedAppBehavior:
-      "1つの帯の左に Reply と Ask、右に ■ か ▶ と ✓✓。完了のスレッドは Reply と Ask だけ（tests/e2e/quiet.spec.ts で確かめる）",
+      "1つの帯の左に Reply とマイクと Ask、右に ■ か ▶ と ✓✓。完了のスレッドは Reply とマイクと Ask だけ（tests/e2e/quiet.spec.ts で確かめる）",
     affectedScenes: [
       "thread-P01",
       "thread-P03",

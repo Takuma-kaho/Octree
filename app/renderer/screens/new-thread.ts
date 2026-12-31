@@ -10,7 +10,8 @@ import { markdown, rich } from "../shell/markdown";
 // - スレッドの中身（1通ずつ）は裏が持つ。ここが持つのは、書きかけと、箱の下で選んでいる途中のものだけ
 import type { Engine, Mode, Priority } from "@shared/codes";
 import type { DiffComment, Doing, ItemDetail, ItemSummary, Message } from "@shared/model/item";
-import { dictate, type Dictation } from "../shell/voice";
+import { eatKey, fitTalk, startTalk, type Talk } from "../shell/talk";
+import { appendSpeech, dictate, type Dictation } from "../shell/voice";
 import { DOING, SUGGESTIONS } from "../data/labels";
 import { once, store } from "../store";
 import { itemSource, sourceMark } from "../shell/item-source";
@@ -439,6 +440,7 @@ export function initNewThread({
       setDraft(NEW, { choices: { set: { ...set }, choice: picker.choice() } });
   }
   let rec: Dictation | null = null;
+  let talk: Talk | null = null; // 下の帯で話しているところ
   let menu: MenuKey | null = null;
   let shownMenu: MenuKey | null = null;
   let popin = false;
@@ -873,11 +875,15 @@ ${esc(e.out)}</pre></details>`;
     const auto = store.automation(t.automation_id);
     // 人やサービスとのやり取りは、ここからは続けない
     const dock = person
-      ? ""
-      : dockOpen
-        ? composerHtml("dock", anim)
-        : // 判断待ちの下の帯と同じ部品。左が言葉のボタン、右が印
-          `<div class="itm-pill${dockFresh ? " is-in" : ""}"><button type="button" class="itm-go" data-ntdock>Reply <kbd>R</kbd></button>${askHtml()}${haltHtml(t)}${canFinish(x) ? actBtn("done", "data-ntdone", true) : ""}</div>`;
+      ? past.open
+        ? `<div class="itm-pill is-latest">${LATEST}</div>`
+        : ""
+      : talk
+        ? talk.html
+        : dockOpen
+          ? composerHtml("dock", anim)
+          : // 判断待ちの下の帯と同じ部品。左が言葉のボタン、右が印
+            `<div class="itm-pill${dockFresh ? " is-in" : ""}"><button type="button" class="itm-go" data-ntdock>Reply <kbd>R</kbd></button><button type="button" class="itm-ib" data-mic aria-label="Talk" data-tip="Talk|Space">${IC.mic}</button>${askHtml()}${haltHtml(t)}${canFinish(x) ? actBtn("done", "data-ntdone", true) : ""}${past.open ? LATEST : ""}</div>`;
     const tag =
       st === "done"
         ? `<span class="nt-tag is-done">${IC.check}${esc(x.state === "hidden" ? "Hidden" : x.ai_line || "Done")}</span>`
@@ -893,7 +899,7 @@ ${esc(e.out)}</pre></details>`;
         <div class="nt-tags">${tag}${b.pri}${b.proj}${person ? "" : b.mode}${auto && auto.repeat.kind !== "similar" ? `<button type="button" class="nt-tag is-repeat" data-ntautolink>${IC.repeat}${esc(repeatShort(auto.repeat))}</button>` : ""}${pastButton(t, st)}</div>
         <div class="nt-log">${logHtml(t, st)}</div>
       </div>${past.side(t, past.open ? saidIn(itemsOf(t, st)) : [])}</div></div>
-      <div class="nt-dock">${dock}</div>${past.open ? LATEST : ""}`;
+      <div class="nt-dock">${dock}</div>`;
   }
 
   // モデルの小窓は、窓に入る高さまで縮める。はみ出すと、画面ごとスクロールしてしまう
@@ -934,7 +940,13 @@ ${esc(e.out)}</pre></details>`;
   function drawThread(draw: () => void) {
     const shots = () => [...root.querySelectorAll<HTMLImageElement>("img[data-shot]")];
     const previous = new Map(shots().map((img) => [img.dataset.key, img]));
+    // マイクの知らせは、描き直しても消えるまで残す
+    const note = root.querySelector(".nt-dock > .voice-notice");
+    note?.remove();
     draw();
+    const dock = root.querySelector<HTMLElement>(".nt-dock");
+    if (note) dock?.prepend(note);
+    if (dock && talk) fitTalk(dock);
     for (const slot of shots()) {
       const url = slot.dataset.shot!;
       const img = previous.get(slot.dataset.key) ?? slot;
@@ -1129,6 +1141,7 @@ ${esc(e.out)}</pre></details>`;
     cur,
     menu,
     rec,
+    talk,
     dockOpen,
     JSON.stringify([set, picker.choice()])
   ];
@@ -1179,12 +1192,43 @@ ${esc(e.out)}</pre></details>`;
       }));
       if (out) await started(out.item, choice.engine, sent);
     } catch (error) {
+      // 話して送った文も、送れなければ欄に残っている。見えるように開く
+      if (t && cur === t.id && box().text) dockOpen = true;
       failed(t?.title ?? "New thread", { engine: choice.engine })(error);
     } finally {
       sending = false;
       update();
       onSettled();
     }
+  }
+  // 下の帯で話す。書きかけがあれば送らず、その後ろに足す
+  function startVoice(click: boolean): void {
+    if (talk) return;
+    if (!click) eatKey(" ");
+    if (!click && ask.isOpen && document.activeElement?.closest(".itm-ask")) return ask.holdRec();
+    if (ask.isRecording) ask.stopRec();
+    const { text, refs } = box(),
+      id = cur;
+    talk = startTalk({
+      at: { place: "thread", item_id: id },
+      click,
+      sends: !text.trim() && !refs.length && !sending,
+      dock: () => root.querySelector<HTMLElement>(".nt-dock"),
+      end(how, body) {
+        talk = null;
+        if (cur !== id) return;
+        if (how === "cancel") return quiet();
+        setBox({ text: appendSpeech(box().text, body) });
+        if (how === "send") {
+          render();
+          return void send();
+        }
+        dockOpen = dockFresh = popin = true;
+        render(true);
+      }
+    });
+    menu = null;
+    render();
   }
   // ここから先は、裏がもう受けたあと。画面を新しくできなくても、送れなかったことにはしない
   async function replied(id: string, sent: Press): Promise<void> {
@@ -1304,14 +1348,22 @@ ${esc(e.out)}</pre></details>`;
   function handOver(moved: () => number): Taken {
     rec?.keep();
     // 話している途中なら、聞き取ったところまでを残す
-    const talk = ask.isRecording;
+    if (talk) {
+      const { heard } = talk;
+      talk.cancel();
+      if (heard) {
+        setBox({ text: appendSpeech(box().text, heard) });
+        dockOpen = true;
+      }
+    }
+    const asked = ask.isRecording;
     ask.keepRec();
     const ta = field(),
       key = boxKey(),
       { text, refs } = box(),
       choice = picker.choice(),
       asking = ask.isOpen;
-    const said = ask.hasFocus || talk ? ask.field : null;
+    const said = ask.hasFocus || asked ? ask.field : null;
     // 欄を開いて書いていたとき。まだ空でも、カーソルがあれば、次の1文字が画面のキーになる
     const writes = dockOpen && (ta === document.activeElement || !!text || refs.length > 0 || isReading(key));
     const range = (t: HTMLTextAreaElement | null, at = 0): { from: number; to: number } => ({
@@ -1340,6 +1392,7 @@ ${esc(e.out)}</pre></details>`;
   // 見ていたスレッドの中身を手放す
   function leave(): void {
     rec?.cancel();
+    talk?.cancel();
     ask.close();
     const was = cur;
     cur = null;
@@ -1397,6 +1450,7 @@ ${esc(e.out)}</pre></details>`;
     const choice = thread()?.run?.choice;
     if (choice) picker.restore(choice);
     rec?.cancel();
+    talk?.cancel();
     menu = null;
     dockOpen = false;
     entering = true;
@@ -1603,6 +1657,10 @@ ${esc(e.out)}</pre></details>`;
       return;
     }
     if (t.closest("[data-nthalt]")) return halt();
+    if (t.closest("[data-mic]")) return startVoice(true);
+    if (t.closest("[data-vsend]")) return talk?.stop();
+    if (t.closest("[data-vcancel]")) return talk?.cancel();
+    if (t.closest("[data-vedit]")) return talk?.edit();
     if (t.closest("[data-ntask]")) return ask.isOpen ? ask.close() : ask.open();
     if (t.closest("[data-ntdone], [data-done]")) return finish();
     if (t.closest("[data-ntdock]")) {
@@ -1671,6 +1729,13 @@ ${esc(e.out)}</pre></details>`;
     void addFiles(e.dataTransfer?.files);
   });
   bindMotionCleanup(root);
+  document.addEventListener("keyup", (e) => {
+    if (e.key !== " ") return;
+    if (talk && !talk.click) talk.stop();
+    else if (ask.isHolding) ask.stopRec(true);
+    else return;
+    e.preventDefault();
+  });
 
   // ---------- キー ----------
   onKeys("menu", (e) => {
@@ -1713,6 +1778,24 @@ ${esc(e.out)}</pre></details>`;
       if (e.key !== "Escape") return;
     } else if (hits(e, "input, textarea, [contenteditable='true']")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === " " && view === "thread" && !isPerson(T().item)) {
+      e.preventDefault();
+      if (e.repeat) return;
+      // 離したことが届かないまま録音が残っていたら、送らずにやめる
+      if (talk && !talk.click) talk.cancel();
+      else if (ask.isHolding) ask.stopRec();
+      else startVoice(false);
+      return;
+    }
+    if (talk) {
+      if (e.key === "Escape") talk.cancel();
+      else if (e.key.toLowerCase() === "r") {
+        e.preventDefault();
+        eatKey(e.key);
+        talk.edit();
+      }
+      return;
+    }
     // 相談に話しているあいだは、画面のキーは効かない。Esc は聞き取りだけをやめる
     if (ask.isRecording) {
       if (e.key === "Escape") ask.stopRec();
