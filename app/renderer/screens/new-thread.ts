@@ -35,7 +35,16 @@ import { mountScene } from "../shell/pixel-scene";
 import { COLS } from "../locales/strings";
 import { CANCEL_RESUME } from "../locales/thread";
 import { isSendKey, isStill, minutesAgo, prefs, resumeTime, timeLabel } from "../shell/prefs";
-import { bubbleHtml, exchangesHtml, initPast, LATEST, type Exchange, type Said } from "../shell/past";
+import {
+  bubbleHtml,
+  compactedHtml,
+  exchangesHtml,
+  initPast,
+  isCompacted,
+  LATEST,
+  type Exchange,
+  type Said
+} from "../shell/past";
 import { onePress } from "../shell/press";
 import { isReading, press, type Press } from "../shell/send";
 import { actBtn } from "../shell/item-acts";
@@ -200,6 +209,8 @@ type Entry =
   // 終わったときの一行と、順番待ちの理由
   | { k: "done"; text: string; at: number }
   | { k: "wait"; text: string }
+  // エンジンが会話を要約した記録
+  | { k: "compacted"; html: string }
   // 別のプロジェクトへ移した記録
   | { k: "moved"; name: string; path: string };
 type TextEntry = Extract<Entry, { k: "p" | "s" }>;
@@ -228,6 +239,10 @@ function entries(messages: Message[], d: ItemDetail, picks: ItemDetail["picks"] 
   for (const m of messages) {
     if (m.kind === "draft") continue;
     pick(m.at);
+    if (isCompacted(m)) {
+      out.push({ k: "compacted", html: compactedHtml(m) });
+      continue;
+    }
     const text = [m === proposal ? null : m.headline, m.body].filter(Boolean).join("\n\n");
     if (x.app && (m.author_kind === "agent" || m.author_kind === "person")) {
       out.push({ k: "from", who: x.app.name, text, at: m.at });
@@ -671,7 +686,7 @@ export function initNewThread({
   const ago = (at: number): string => (minutesAgo(at) < 1 ? "just now" : timeLabel(at, { suffix: " ago" }));
   function entryHtml(e: Entry): string {
     // 相手からのメッセージ（Gmail・Slack など）と、あなたが送った返事
-    if (e.k === "plan") return e.html;
+    if (e.k === "plan" || e.k === "compacted") return e.html;
     if (e.k === "from")
       return `<div class="nt-you is-from"><div class="nt-who">${itemSource(T().item).mark}<b translate="no">${esc(e.who)}</b><span class="t">${ago(e.at)}</span></div>${e.calendar ?? `<p translate="no">${esc(e.text)}</p>`}</div>`;
     if (e.k === "sent")
@@ -739,11 +754,10 @@ ${esc(e.out)}</pre></details>`;
       before = items.slice(0, seenFrom(items, st === "done"));
     const marks = new Set<string>();
     for (const e of before) {
-      if (isMine(e)) marks.add('<span class="nt-me"></span>');
-      else if (e.k === "from") marks.add(itemSource(d.item).mark);
+      if (e.k === "from") marks.add(itemSource(d.item).mark);
       else if (e.k === "head") marks.add(sourceMark(e.engine));
     }
-    return past.button([...marks]);
+    return past.button(marks.size || before.some(isMine) ? [...marks] : null);
   }
   function logHtml(d: ItemDetail, st: ThreadStatus): string {
     const items = itemsOf(d, st);
@@ -764,7 +778,7 @@ ${esc(e.out)}</pre></details>`;
         said: mine && isMine(mine) ? { text: mine.text, at: mine.at, own: true } : null,
         at: at && "at" in at ? at.at : d.item.arrived_at,
         engine: list.find((e): e is HeadEntry => e.k === "head")?.engine,
-        html: partsHtml(list)
+        html: partsHtml(raiseCompacted(list))
       };
     });
     const cancel = CANCEL_RESUME[COLS.indexOf(prefs().language)]!;
@@ -778,6 +792,14 @@ ${esc(e.out)}</pre></details>`;
     return talking && !past.open && list.length > 1
       ? `${exchangesHtml(list.slice(0, -1), false)}<div class="nt-last">${exchangesHtml(list.slice(-1), false)}${tail}</div>`
       : exchangesHtml(list, past.open) + tail;
+  }
+  // 会話の要約は、頼んだ文のすぐ下に1行だけ出す。起きたところに出すと、作業の記録が2つに割れる
+  function raiseCompacted(list: Entry[]): Entry[] {
+    const note = list.findLast((e) => e.k === "compacted");
+    if (!note) return list;
+    const rest = list.filter((e) => e.k !== "compacted"),
+      n = rest[0] && isMine(rest[0]) ? 1 : 0;
+    return [...rest.slice(0, n), note, ...rest.slice(n)];
   }
   function partsHtml(items: Entry[]): string {
     const parts: (Segment | { entry: Entry })[] = [];
@@ -1076,7 +1098,13 @@ ${esc(e.out)}</pre></details>`;
 
   // ---------- いま何をしているか（考え中と同じ部品） ----------
   const doingText = (d: Doing | null | undefined): string =>
-    !d?.text ? "" : d.kind === "note" ? d.text : `${DOING[d.kind]} ${d.text}`;
+    d?.kind === "compacting"
+      ? "Compacting"
+      : !d?.text
+        ? ""
+        : d.kind === "note"
+          ? d.text
+          : `${DOING[d.kind]} ${d.text}`;
   // 変わったときだけ、文を入れ替える
   function showNow(): void {
     const box = root.querySelector<HTMLElement>(".nt-think");

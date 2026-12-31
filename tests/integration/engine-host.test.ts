@@ -242,6 +242,18 @@ it("部品の通知と同じ文を本文に引用しても残す", async () => {
     { type: "ended" }
   ]);
 });
+it("会話の要約は、道具ではなく専用の知らせで受け、中身は渡さない", async () => {
+  await host.open({ ...start, engine: "claude_code" });
+  await prompt("compact");
+  await until("ended");
+  expect(events).toMatchObject([
+    { type: "compaction", id: "c1", status: "running" },
+    { type: "compaction", id: "c1", status: "completed" },
+    { type: "text", text: "after" },
+    { type: "ended" }
+  ]);
+  expect(JSON.stringify(events)).not.toContain("private summary");
+});
 it("ブラウザの作業内許可は同じサーバーで共有し、別のサイトでは聞き直す", async () => {
   await host.open(start);
   await prompt("browser:playwright:browser_navigate:example.com/private");

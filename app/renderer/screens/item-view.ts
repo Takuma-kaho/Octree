@@ -8,7 +8,7 @@ import type { ItemDetail, ItemSummary, Message } from "@shared/model/item";
 import { itemSource, sourceMark } from "../shell/item-source";
 import { engineName } from "../shell/agent-ui";
 import { commentsHtml, imageUrl, viewHtml } from "../shell/composer";
-import { bubbleHtml, clockLabel, type Exchange } from "../shell/past";
+import { bubbleHtml, clockLabel, compactedHtml, isCompacted, type Exchange } from "../shell/past";
 import { minutesAgo, timeLabel } from "../shell/prefs";
 import { safeColor } from "../shell/project-mark";
 import { esc } from "../shell/dom";
@@ -323,20 +323,34 @@ function saidHtml(m: Message, fold = false): string {
 }
 const pickHtml = ({ label, own }: ItemDetail["picks"][number]): string =>
   `<p${own ? ' translate="no"' : ""}>${esc(label)}</p>`;
+// エンジンが会話を要約した1行。要約の前の、自分の最後の入力の下に出す（何度あっても1つ）。並べ方はスレッドの画面と同じ
+export function compactedUnder(d: ItemDetail, said: Message | ItemDetail["picks"][number]): string {
+  const picks = [...d.picks];
+  let last: typeof said | undefined, found: Message | undefined;
+  for (const m of d.messages) {
+    while (picks[0] && picks[0].at < m.at) last = picks.shift();
+    if (m.author_kind === "user" && m.kind !== "draft") last = m;
+    else if (last === said && isCompacted(m)) found = m;
+  }
+  return found ? compactedHtml(found) : "";
+}
+// 答えの上に出しておく、自分の最後の入力。いまの回に自分の入力が入っていれば、そこに出る
+function askedStep(d: ItemDetail): Step | undefined {
+  if (d.item.app || !itemSource(d.item).engine) return;
+  if (current(d).some((m) => m.author_kind === "user")) return;
+  return stepsOf(d).findLast(isMine);
+}
 // いまの答えのもとになった、自分の最後の入力。エンジンに頼んだスレッドだけで、答えの上にいつも出す。
 // スレッドの画面と同じ吹き出しなので、作業が終わって画面が替わっても、頼んだ文は消えない
 export function askedHtml(d: ItemDetail): string {
-  if (d.item.app || !itemSource(d.item).engine) return "";
-  // いまの回に自分の入力が入っていれば、そこに出る
-  if (current(d).some((m) => m.author_kind === "user")) return "";
-  const last = stepsOf(d).findLast(isMine);
+  const last = askedStep(d);
   if (!last) return "";
   const time = minutesAgo(last.at) < 1 ? "just now" : ago(last.at);
   return `<div class="itm-asked">${
     "pick" in last
       ? bubbleHtml(time, pickHtml(last.pick))
       : bubbleHtml(`${last.m.label === "Automation" ? "Automation · " : ""}${time}`, saidHtml(last.m, true))
-  }${triggerHtml(d.trigger)}</div>`;
+  }${triggerHtml(d.trigger)}${compactedUnder(d, "pick" in last ? last.pick : last.m)}</div>`;
 }
 // 決めることのない、ふつうの答え。見ているスレッドの画面のまま読めて、そのまま続きを書ける。
 // 許可の確認、選択肢、失敗、成果物があるものは、それを出せる案件の画面で見せる
@@ -371,7 +385,7 @@ export function past(d: ItemDetail): Exchange[] {
         said: { text: label, at: s.at, own },
         at: s.at,
         engine: undefined,
-        html: bubbleHtml(clockLabel(s.at), pickHtml(s.pick))
+        html: bubbleHtml(clockLabel(s.at), pickHtml(s.pick)) + compactedUnder(d, s.pick)
       });
       continue;
     }
@@ -382,7 +396,7 @@ export function past(d: ItemDetail): Exchange[] {
         said: { text, at: s.at, own: true },
         at: s.at,
         engine: undefined,
-        html: bubbleHtml(clockLabel(s.at), saidHtml(m)) + triggerFor(m, d)
+        html: bubbleHtml(clockLabel(s.at), saidHtml(m)) + triggerFor(m, d) + compactedUnder(d, m)
       });
       continue;
     }
@@ -396,15 +410,17 @@ export function past(d: ItemDetail): Exchange[] {
   if (end) end.engine ??= now?.engine ?? undefined;
   return list;
 }
-// 前のやり取りで話している人とエンジンの印（自分・最近のエンジンの順）
-// 最新の答えのもとになった入力は、いまの1往復のものなので、含めない。それしかなければ空
-export function pastMarks(d: ItemDetail): string[] {
+// 前のやり取りで話している相手とエンジンの印。自分が書いているのは当たり前なので、自分の印は出さない
+// 答えの上に出している最後の入力は、いまの1往復のものなので、含めない。それしかなければ null
+export function pastMarks(d: ItemDetail): string[] | null {
   const steps = stepsOf(d),
-    list = steps.slice(0, steps.findLastIndex((s) => !isMine(s)) + 1),
+    end = askedStep(d)
+      ? Math.max(steps.findLastIndex((s) => !isMine(s)) + 1, steps.findLastIndex(isMine))
+      : steps.length,
+    list = steps.slice(0, end),
     marks = new Set<string>();
-  if (list.some(isMine)) marks.add('<span class="itm-hme"></span>');
   for (const s of list) if ("m" in s && !isMine(s)) marks.add(markOf(s.m, d.item));
-  return [...marks].slice(0, 4);
+  return list.length ? [...marks].slice(0, 4) : null;
 }
 const markOf = (m: Message, x: ItemSummary): string =>
   !x.app && m.author_kind === "person"
@@ -445,7 +461,7 @@ export function turnHtml(m: Message, d: ItemDetail, ctx: ArtContext): string {
     .map((a) => artifact(a, ctx))
     .join("");
   if (m.author_kind === "user")
-    return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:#7a7a7a">中</span><b>You</b><span class="t">${t}</span></div>${ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${commentsHtml(m.comments)}${triggerFor(m, d)}</div>`;
+    return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:#7a7a7a">中</span><b>You</b><span class="t">${t}</span></div>${ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${commentsHtml(m.comments)}${triggerFor(m, d)}</div>${compactedUnder(d, m)}`;
   if (!x.app && m.author_kind === "person")
     return `<div class="itm-turn"><div class="itm-th"><span class="itm-av" style="background:${safeColor(m.author_color)}">${esc(initial(m))}</span><b translate="no">${esc(m.author_name ?? "")}</b><span class="sub" translate="no">${esc(m.author_address ?? "")}</span><span class="t">${itemSource(x).mark} ${t}</span></div>${m.quote ? `<div class="itm-quote" translate="no">${bodyHtml(m, m.quote.split(/\n{2,}/))}</div>` : ""}${d.event && m === d.messages.findLast((a) => a.author_kind === "person") ? calendarHtml(d.event, x.title, m.body ?? "", (text) => bodyHtml(m, text.split(/\n{2,}/))) : ps.map((p) => `<p class="itm-p" translate="no">${esc(p)}</p>`).join("")}${arts}</div>`;
   const options = d.proposal?.options;

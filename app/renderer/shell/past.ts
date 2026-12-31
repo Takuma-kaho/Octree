@@ -3,7 +3,7 @@
 // - 自分の入力は右の吹き出し、その答えはすぐ下。1往復ごとに大きくあけて、どれがどの答えかを見分けられるようにする
 // - 右は、エンジンが立てた計画の進み具合。長い案件で過去を開くと、下に自分の入力の目次が出る（押すとそこへ飛ぶ）
 import type { Engine } from "@shared/codes";
-import type { ItemDetail } from "@shared/model/item";
+import type { ItemDetail, Message } from "@shared/model/item";
 import { engineName } from "./agent-ui";
 import { esc } from "./dom";
 import { sourceMark } from "./item-source";
@@ -52,6 +52,11 @@ function dayName(at: number): string {
 export const bubbleHtml = (time: string, inner: string, cls = "", key = ""): string =>
   `<div class="pst-me${cls}"${key ? ` data-key="${esc(key)}"` : ""}><span class="t">${time}</span><div class="pst-bub">${inner}</div></div>`;
 
+// エンジンが、長くなった会話を要約した記録。頼んだ文と答えのあいだに、エンジンが替わったときと同じ1行で出す
+export const isCompacted = (m: Message): boolean => m.work?.kind === "compacted";
+export const compactedHtml = (m: Message): string =>
+  `<div class="pst-sep is-compacted"><span class="tk">${m.engine ? sourceMark(m.engine) : ""}<span>${m.failed ? "Couldn’t compact" : "Compacted"}</span></span></div>`;
+
 // 日が変わったところと、エンジンが替わったところに、1行はさむ
 export function exchangesHtml(list: Exchange[], open: boolean): string {
   let n = -1;
@@ -78,8 +83,8 @@ export interface Past {
   readonly open: boolean;
   // ほかの案件に移ったとき
   reset: () => void;
-  // 開閉のボタン。marks：前に話した人とエンジンの印。いなければ、前のやり取りがないので出さない
-  button: (marks: string[]) => string;
+  // 開閉のボタン。marks：前に話した相手とエンジンの印（自分の印は出さない）。null なら、前のやり取りがないので出さない
+  button: (marks: string[] | null) => string;
   side: (d: ItemDetail, said: Said[]) => string;
   // 押されたものが、ここの部品なら true
   click: (t: Element) => boolean;
@@ -237,8 +242,8 @@ export function initPast({
       root.classList.remove("is-away");
     },
     button: (marks) =>
-      marks.length
-        ? `<button type="button" class="pst-btn${open ? " is-on" : ""}" data-pst-open aria-expanded="${open}"><span class="pst-who">${marks.join("")}</span><span>${open ? "Hide earlier messages" : "Earlier messages"}</span>${CHEV}</button>`
+      marks
+        ? `<button type="button" class="pst-btn${open ? " is-on" : ""}" data-pst-open aria-expanded="${open}">${marks.length ? `<span class="pst-who">${marks.join("")}</span>` : ""}<span>${open ? "Hide earlier messages" : "Earlier messages"}</span>${CHEV}</button>`
         : "",
     side(d, said) {
       const index = open && said.length >= LONG;

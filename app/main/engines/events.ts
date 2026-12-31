@@ -193,6 +193,15 @@ export class TurnEvents {
       const whole = tool.status === "completed" && this.whole.get(tool.id);
       return { type: "tool", tool: whole ? { ...tool, diffs: whole } : tool };
     }
+    if (u.sessionUpdate === "compaction_update") {
+      this.message = null;
+      const { compactionId: id, status } = u;
+      return {
+        type: "compaction",
+        id,
+        status: status === "completed" || status === "failed" || status === "cancelled" ? status : "running"
+      };
+    }
     if (u.sessionUpdate === "plan")
       return {
         type: "plan",

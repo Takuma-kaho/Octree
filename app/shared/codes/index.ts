@@ -33,10 +33,19 @@ export const WorkKind = z.enum([
   "made_image",
   "used_browser",
   "moved",
+  "compacted",
   "note"
 ]);
 // いま何をしているか
-export const DoingKind = z.enum(["reading", "changing", "running", "searching", "drawing", "note"]);
+export const DoingKind = z.enum([
+  "reading",
+  "changing",
+  "running",
+  "searching",
+  "drawing",
+  "compacting",
+  "note"
+]);
 // 差分のどちら側の行か
 export const DiffSide = z.enum(["old", "new"]);
 export const Outcome = z.enum(["replied", "sent", "merged", "posted", "marked_done", "ran_in_background"]);

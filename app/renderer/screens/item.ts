@@ -2520,7 +2520,6 @@ export function initItem({
         .catch(failed(x.title));
     }
     if (t.closest("[data-ask]")) return askOpen ? closeAsk() : openAsk();
-    if (t.closest("[data-closeask]")) return closeAsk();
     if (t.closest("[data-reply]")) {
       if (!waits(item())) return;
       purpose = null;

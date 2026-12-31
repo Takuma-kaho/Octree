@@ -43,7 +43,7 @@ interface Turn {
   stream: Stream;
   waiting?: { key: string; token: string };
   permissions: PermissionEvent[];
-  records: Extract<EngineEvent, { type: "text" | "tool" | "plan" }>[];
+  records: Extract<EngineEvent, { type: "text" | "tool" | "plan" | "compaction" }>[];
   flushed: number;
 }
 const unavailable = "Check the engine and sign in, then reply to try again.";
@@ -142,7 +142,7 @@ export function createRuntime(
       return;
     }
     const s = t.stream;
-    if (e.type === "text" || e.type === "plan" || e.type === "tool") {
+    if (e.type === "text" || e.type === "plan" || e.type === "tool" || e.type === "compaction") {
       const last = t.records.at(-1);
       if (e.type === "text" && last?.type === "text" && e.message_id === last.message_id) last.text += e.text;
       else if (e.type === "tool" && e.tool.command) {

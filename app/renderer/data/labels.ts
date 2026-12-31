@@ -237,8 +237,8 @@ export const SUGGESTIONS: Record<string, string[]> = {
     "反応がよかった投稿を調べて"
   ]
 };
-// いま何をしているか。うしろに対象が付く（note は、エンジンが書いた文をそのまま出す）
-export const DOING: Record<Exclude<DoingKind, "note">, string> = {
+// いま何をしているか。うしろに対象が付く（note は、エンジンが書いた文をそのまま出す。compacting は、対象がない）
+export const DOING: Record<Exclude<DoingKind, "note" | "compacting">, string> = {
   reading: "Reading",
   changing: "Changing",
   running: "Running",

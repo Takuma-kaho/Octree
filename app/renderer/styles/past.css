@@ -28,6 +28,7 @@
 .pst-sep i { font-style: normal; }
 .pst-sep .tk { display: flex; align-items: center; gap: 6px; }
 .pst-sep .src, .pst-sep .src .logo { width: 15px; height: 15px; background: none; }
+.pst-sep.is-compacted { margin: 20px 0 18px; }
 .pst-me { display: flex; align-items: flex-end; justify-content: flex-end; gap: 10px; }
 .pst-me > .t { flex: none; max-width: 40%; padding-bottom: 11px; overflow: hidden; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .pst-bub { min-width: 0; max-width: 78%; padding: 10px 16px; border-radius: 20px; background: color-mix(in srgb, var(--fg) 10%, var(--card)); font-size: 15px; line-height: 1.6; }

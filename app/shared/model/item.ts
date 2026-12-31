@@ -240,7 +240,7 @@ export const AskTurn = z.object({
 });
 export type AskTurn = z.infer<typeof AskTurn>;
 
-// いま何をしているか。text は、対象（ファイルの名前、コマンド、探している言葉）。note なら、エンジンが書いた一文
+// いま何をしているか。text は、対象（ファイルの名前、コマンド、探している言葉）。note なら、エンジンが書いた一文。compacting なら null
 export const Doing = z.object({
   kind: C.DoingKind,
   text: z.string().nullable(),

@@ -1125,6 +1125,49 @@ it("許可を断った道具は、終わりの知らせが来なくても、い�
   await b.tick(250);
   expect(t.detail().run?.doing).toBeNull();
 });
+it("会話の要約は、最中だけ「いま」に出し、終わりを1通だけ残す。失敗は分け、中止は残さない", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  const doing = () => t.detail().run?.doing;
+  const kept = () => t.detail().messages.filter((m) => m.work?.kind === "compacted");
+  const compact = async (id: string, status: "running" | "completed" | "failed" | "cancelled") => {
+    t.emit({ type: "compaction", id, status });
+    await b.tick(250);
+  };
+  t.emit({ type: "tool", tool: { ...tool, status: "running" } });
+  await compact("c1", "running");
+  expect(doing()).toEqual({ kind: "compacting", text: null });
+  expect(kept()).toEqual([]);
+  // 同じ番号の終わりが2度届いても、1通のまま
+  await compact("c1", "completed");
+  await compact("c1", "completed");
+  expect(doing()).toMatchObject({ kind: "reading", text: "a" });
+  expect(kept()).toMatchObject([{ kind: "work_log", engine: "codex", failed: false }]);
+  await compact("c2", "running");
+  await compact("c2", "cancelled");
+  expect(kept()).toHaveLength(1);
+  await compact("c3", "failed");
+  expect(kept().map((m) => m.failed)).toEqual([false, true]);
+  // 終わりの知らせが来ないまま先へ進んでも、あとの道具を隠さない
+  await compact("lost", "running");
+  t.emit({ type: "tool", tool: { ...tool, id: "next", paths: ["/copy/next"], status: "running" } });
+  await b.tick(250);
+  expect(doing()).toMatchObject({ kind: "reading", text: "next" });
+  await compact("lost2", "running");
+  t.emit({ type: "plan", steps: [{ text: "つぎ", done: false }] });
+  await b.tick(250);
+  expect(doing()).toMatchObject({ kind: "reading", text: "next" });
+  // 答えと取り違えない。終わりの知らせがなくても、次に持ち越さない
+  t.emit({ type: "text", message_id: "m1", text: "できました。" });
+  await compact("c4", "running");
+  t.emit(done);
+  await b.tick(250);
+  const d = t.detail();
+  expect(d.item).toMatchObject({ state: "needs_decision", ai_line: "できました。" });
+  expect(d.run?.doing).toBeNull();
+  expect(kept()).toHaveLength(2);
+});
 it("終了の通知がない作業も、同じストリームで次の依頼に持ち越さない", async () => {
   const b = fixture(),
     t = b.start();
