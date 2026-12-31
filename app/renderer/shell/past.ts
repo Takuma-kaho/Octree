@@ -94,11 +94,9 @@ export interface Past {
   click: (t: Element) => boolean;
   // 描き直したあとに、いま読んでいる場所を目次に合わせる
   sync: () => void;
-  // いちばん新しいやり取りが、画面の外にある
-  readonly away: boolean;
-  latest: () => void;
 }
-export const LATEST = `<button type="button" class="pst-latest" data-pst-latest><span>Latest</span>${CHEV}</button>`;
+// 下の帯の右はしに置く。過去を読んでいるあいだ（is-away）だけ伸びて出る
+export const LATEST = `<span class="pst-latest"><span class="vr"></span><button type="button" class="itm-ib" data-pst-latest aria-label="Latest" data-tip="Latest">${svg("M8 3v10M4 9l4 4 4-4")}</button></span>`;
 
 // scroll：中身が動く枠。redraw：開閉したあとに画面を描き直す。away の印（is-away）は root に付ける
 export function initPast({
@@ -176,8 +174,8 @@ export function initPast({
     const s = scroll(),
       all = exchanges(),
       last = all.at(-1);
-    const away = open && !!s && !!last && below(last, s) > s.clientHeight - 90;
-    root.classList.toggle("is-away", away);
+    // いちばん新しいやり取りが、画面の外にある
+    root.classList.toggle("is-away", open && !!s && !!last && below(last, s) > s.clientHeight - 90);
     if (!open || jumping || !s || !last) return;
     let at = 0;
     for (const e of all) if (below(e, s) < 130) at = Number(e.dataset.ex);
@@ -237,9 +235,6 @@ export function initPast({
     get open() {
       return open;
     },
-    get away() {
-      return root.classList.contains("is-away");
-    },
     reset() {
       open = false;
       land();
@@ -277,7 +272,6 @@ export function initPast({
       }
       return true;
     },
-    sync,
-    latest
+    sync
   };
 }

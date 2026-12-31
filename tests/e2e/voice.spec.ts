@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { chromium, type Page } from "@playwright/test";
-import { call, called, enterInbox, expect, openSettings, row, shape, test } from "./app";
+import { call, called, enterInbox, expect, get, openSettings, row, shape, test } from "./app";
 
 const reply = "あと、急ぎじゃないので丁寧めにお願い";
 const shots = process.env["OCTREE_VOICE_SHOTS"];
@@ -52,6 +52,75 @@ test("人への返事は送らず、返信欄へ。欄では Esc で戻し、打
   await expect(mic).not.toHaveClass(/is-rec/);
   await expect(field).toHaveValue(/^X先にあと/);
   expect(await field.evaluate((e: HTMLTextAreaElement) => e.selectionStart)).toBe(1);
+});
+
+test("進行中と完了のスレッドでも、話して返せる。書きかけがあれば、送らずに足す", async ({ app, page }) => {
+  await ready(page);
+  const dock = page.locator("#newThreadView .nt-dock"),
+    field = page.locator("[data-ntin]");
+  await page.locator('.ibx-tab[data-tab="done"]').click();
+  await row(page, "itm_C05").click();
+  await shape(app, {});
+  // 押しているあいだだけ録る。R で、送らずに欄へ
+  await page.keyboard.down(" ");
+  await expect(dock.locator(".voice-heard")).toContainText("あと、急ぎ");
+  await page.keyboard.down("r");
+  await expect(field).toHaveValue(reply);
+  await page.keyboard.up("r");
+  await page.keyboard.up(" ");
+  await expect(field).toHaveValue(reply);
+  await page.keyboard.press("Escape");
+  // 書きかけが残っているので、送らずに後ろへ足す
+  await dock.locator("[data-mic]").click();
+  await expect(dock.locator(".voice-rec")).toContainText("クリックで入力");
+  await shot(page, "thread-write");
+  await dock.locator("[data-vsend]").click();
+  await expect(field).toHaveValue(reply + reply);
+  await field.fill("");
+  await page.keyboard.press("Escape");
+  expect(await called(app, "reply_thread")).toBe(0);
+  await dock.locator("[data-mic]").click();
+  await expect(dock.locator(".voice-heard")).toContainText(reply);
+  await shot(page, "thread-talk");
+  await page.keyboard.press("Escape");
+  await expect(dock.locator("[data-ntdock]")).toBeVisible();
+  await dock.locator("[data-mic]").click();
+  await dock.locator("[data-vsend]").click();
+  await expect(page.locator("#newThreadView .pst-bub").last()).toHaveText(reply);
+  await expect(page.locator("#newThreadView .is-status")).toBeVisible();
+  expect(await called(app, "reply_thread")).toBe(1);
+  expect((await get(page, "itm_C05")).item.state).toBe("in_progress");
+});
+
+test("相談や返信の欄のマイクを使っていても、下の帯の声と混ざらない。できごとが届いてもバーは入れ替わらない", async ({
+  app,
+  page
+}) => {
+  await ready(page);
+  const dock = page.locator("#newThreadView .nt-dock"),
+    field = page.locator("[data-ntin]");
+  await page.locator('.ibx-tab[data-tab="done"]').click();
+  await row(page, "itm_C05").click();
+  await shape(app, {});
+  // 相談のマイクのあとに話しても、R は話しているバーに届く
+  await page.keyboard.press("a");
+  await page.locator(".itm-ask:visible [data-ak-mic]").click();
+  await dock.locator("[data-mic]").click();
+  await expect(dock.locator(".voice-heard")).toContainText(reply);
+  await dock.locator(".voice-bar").evaluate((e) => (e.id = "same-bar"));
+  await call(page, "set_priority", { item_id: "itm_C05", priority: "high" });
+  await expect(page.locator("#newThreadView .nt-tags")).toContainText("高");
+  await expect(dock.locator("#same-bar")).toBeVisible();
+  await page.keyboard.press("r");
+  await expect(field).toHaveValue(reply);
+  // 返信の欄のマイク中の Space は、ただの1文字。聞き取った文は消えない
+  await field.fill("");
+  await dock.locator("[data-ak-mic]").click();
+  await expect(field).toHaveValue(/^あと、急ぎ/);
+  await page.keyboard.press(" ");
+  await expect(dock.locator(".voice-bar")).toHaveCount(0);
+  await expect(field).toHaveValue(/^あと、急ぎ.* $/);
+  expect(await called(app, "reply_thread")).toBe(0);
 });
 
 test("途中で編集に移り、押したままのキーを欄に入れない。相談は別の欄に入る", async ({ page }) => {

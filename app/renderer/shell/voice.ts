@@ -238,9 +238,12 @@ export function dictate(
   function write(value: string) {
     const box = field();
     if (!box || box.value === value) return;
-    const { selectionStart, selectionEnd, selectionDirection } = box;
+    const { selectionStart, selectionEnd, selectionDirection } = box,
+      atEnd = selectionStart === box.value.length;
     box.value = value;
-    box.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+    // 文の終わりにいたら、足した文の終わりへ。途中に置いたカーソルは動かさない
+    if (atEnd) box.setSelectionRange(value.length, value.length);
+    else box.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
     box.dispatchEvent(new Event("input", { bubbles: true }));
     box.scrollTop = box.scrollHeight;
   }

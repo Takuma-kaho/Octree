@@ -116,12 +116,12 @@ test("進行中も、一覧とスレッドから完了にして、取り消せ�
 
   await row(page, "itm_P02").click();
   const bar = page.locator("#newThreadView .nt-dock .itm-pill");
-  await expect(bar.locator("button")).toHaveCount(4);
+  await expect(bar.locator("button")).toHaveCount(5);
   await expect(bar.locator("[data-ntdock]")).toHaveText("返信 R");
   await shot(page, "thread");
   await page.keyboard.press("e");
   await expect(page.locator("#newThreadView .nt-tag.is-done")).toBeVisible();
-  await expect(bar.locator("button")).toHaveCount(2);
+  await expect(bar.locator("button")).toHaveCount(3);
   await shot(page, "thread-done");
   await page.keyboard.press("z");
   await expect(bar.locator("[data-nthalt]")).toHaveAttribute("aria-label", "続ける");
