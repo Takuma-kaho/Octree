@@ -412,16 +412,22 @@ export function past(d: ItemDetail): Exchange[] {
 }
 // 前のやり取りで話している相手とエンジンの印。自分が書いているのは当たり前なので、自分の印は出さない
 // 答えの上に出している最後の入力は、いまの1往復のものなので、含めない。それしかなければ null
-export function pastMarks(d: ItemDetail): string[] | null {
+export function pastMarks(d: ItemDetail): Map<string, string> | null {
   const steps = stepsOf(d),
     end = askedStep(d)
       ? Math.max(steps.findLastIndex((s) => !isMine(s)) + 1, steps.findLastIndex(isMine))
       : steps.length,
     list = steps.slice(0, end),
-    marks = new Set<string>();
-  for (const s of list) if ("m" in s && !isMine(s)) marks.add(markOf(s.m, d.item));
-  return list.length ? [...marks].slice(0, 4) : null;
+    marks = new Map<string, string>();
+  for (const s of list) if ("m" in s && !isMine(s)) marks.set(whoOf(s.m, d.item), markOf(s.m, d.item));
+  return list.length ? marks : null;
 }
+const whoOf = (m: Message, x: ItemSummary): string =>
+  !x.app && m.author_kind === "person"
+    ? `person:${m.author_address ?? m.author_name ?? ""}`
+    : x.app
+      ? itemSource(x).key
+      : (m.engine ?? x.source);
 const markOf = (m: Message, x: ItemSummary): string =>
   !x.app && m.author_kind === "person"
     ? `<span class="itm-hav" style="background:${safeColor(m.author_color)}">${esc(initial(m))}</span>`

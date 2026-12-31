@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import type { Engine } from "@shared/codes";
 import type { ItemDetail, Message } from "@shared/model/item";
 import { askedHtml, compactedUnder, past, pastMarks } from "../../app/renderer/screens/item-view";
 import { createBackend } from "../../app/main/ops/entry";
@@ -24,7 +25,12 @@ type Who = "user" | "agent" | "person" | "compacted";
 function thread(
   who: Who[],
   current: number,
-  { source = "claude_code", at = (seq: number) => AT + seq, picks = [] as ItemDetail["picks"] } = {}
+  {
+    source = "claude_code",
+    engines = ["claude_code"] as Engine[],
+    at = (seq: number) => AT + seq,
+    picks = [] as ItemDetail["picks"]
+  } = {}
 ): ItemDetail {
   const messages = who.map((w, i): Message => {
     const compacted = w === "compacted";
@@ -35,7 +41,7 @@ function thread(
       at: at(i + 1),
       kind: compacted ? "work_log" : "message",
       author_kind: compacted ? "agent" : w,
-      engine: compacted || w === "agent" ? "claude_code" : null,
+      engine: compacted || w === "agent" ? engines[i % engines.length]! : null,
       body: `${w}${i + 1}`,
       work: compacted ? { kind: "compacted", count: null } : null,
       failed: false
@@ -48,13 +54,23 @@ function thread(
 it("前のやり取りのボタンは、隠れている文があるときだけ出し、自分の印は付けない", () => {
   // いまの答えの上に出している入力しかない
   expect(pastMarks(thread(["user", "agent"], 2))).toBeNull();
-  expect(pastMarks(thread(["user", "user", "agent"], 3))).toEqual([]);
-  expect(pastMarks(thread(["user", "agent", "user", "agent"], 4))).toHaveLength(1);
+  expect(pastMarks(thread(["user", "user", "agent"], 3))?.size).toBe(0);
+  expect(pastMarks(thread(["user", "agent", "user", "agent"], 4))?.size).toBe(1);
   // 人とのやり取りでは、自分の文を答えの上に出さないので、1通だけでも隠れている
   const mail = thread(["user", "person"], 2, { source: "gmail" });
   expect(askedHtml(mail)).toBe("");
-  expect(pastMarks(mail)).toEqual([]);
+  expect(pastMarks(mail)?.size).toBe(0);
   expect(pastMarks(thread(["person"], 1, { source: "gmail" }))).toBeNull();
+});
+it("同じエンジンの印は、何度やり取りしても1つ", () => {
+  // Antigravity のロゴは、描くたびに中の id が変わる
+  const long = Array.from({ length: 200 }, (_, i): Who => (i % 2 ? "agent" : "user"));
+  expect([...pastMarks(thread(long, 200, { engines: ["antigravity"] }))!.keys()]).toEqual(["antigravity"]);
+  // 途中で替えたら、その分だけ
+  const mixed = thread(["user", "agent", "agent", "agent", "user", "agent"], 6, {
+    engines: ["codex", "antigravity"]
+  });
+  expect([...pastMarks(mixed)!.keys()]).toEqual(["antigravity", "codex"]);
 });
 it("会話の要約は、その前の最後の入力の下に1行だけ出す", () => {
   const line = "is-compacted";

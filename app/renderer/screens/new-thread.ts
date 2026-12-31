@@ -752,12 +752,13 @@ ${esc(e.out)}</pre></details>`;
   function pastButton(d: ItemDetail, st: ThreadStatus): string {
     const items = itemsOf(d, st),
       before = items.slice(0, seenFrom(items, st === "done"));
-    const marks = new Set<string>();
+    const marks = new Map<string, string>(),
+      from = itemSource(d.item);
     for (const e of before) {
-      if (e.k === "from") marks.add(itemSource(d.item).mark);
-      else if (e.k === "head") marks.add(sourceMark(e.engine));
+      if (e.k === "from") marks.set(from.key, from.mark);
+      else if (e.k === "head") marks.set(e.engine, sourceMark(e.engine));
     }
-    return past.button(marks.size || before.some(isMine) ? [...marks] : null);
+    return past.button(marks.size || before.some(isMine) ? marks : null);
   }
   function logHtml(d: ItemDetail, st: ThreadStatus): string {
     const items = itemsOf(d, st);

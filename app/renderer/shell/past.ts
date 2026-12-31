@@ -79,12 +79,16 @@ export function exchangesHtml(list: Exchange[], open: boolean): string {
     .join("");
 }
 
+// 開閉のボタンに並べる印は、ここまで
+const MARKS = 4;
+
 export interface Past {
   readonly open: boolean;
   // ほかの案件に移ったとき
   reset: () => void;
-  // 開閉のボタン。marks：前に話した相手とエンジンの印（自分の印は出さない）。null なら、前のやり取りがないので出さない
-  button: (marks: string[] | null) => string;
+  // 開閉のボタン。marks：前に話した相手とエンジン → その印（自分の印は出さない）。null なら、前のやり取りがないので出さない
+  // 印の HTML は、同じロゴでも描くたびに中の id が変わる。同じものは、だれの印かでまとめる
+  button: (marks: ReadonlyMap<string, string> | null) => string;
   side: (d: ItemDetail, said: Said[]) => string;
   // 押されたものが、ここの部品なら true
   click: (t: Element) => boolean;
@@ -243,7 +247,7 @@ export function initPast({
     },
     button: (marks) =>
       marks
-        ? `<button type="button" class="pst-btn${open ? " is-on" : ""}" data-pst-open aria-expanded="${open}">${marks.length ? `<span class="pst-who">${marks.join("")}</span>` : ""}<span>${open ? "Hide earlier messages" : "Earlier messages"}</span>${CHEV}</button>`
+        ? `<button type="button" class="pst-btn${open ? " is-on" : ""}" data-pst-open aria-expanded="${open}">${marks.size ? `<span class="pst-who">${[...marks.values()].slice(0, MARKS).join("")}</span>` : ""}<span>${open ? "Hide earlier messages" : "Earlier messages"}</span>${CHEV}</button>`
         : "",
     side(d, said) {
       const index = open && said.length >= LONG;

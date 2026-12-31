@@ -8,17 +8,19 @@ const tags = new Map<string, [string, string]>([
 ]);
 
 // 元の文だけを読み、作ったタグをもう一度解釈しない。
-function parseInline(line: string) {
+// cell：表のます。中で改行する書き方が <br> しかないので、そこだけ改行として読む。ほかの所では文字のまま
+function parseInline(line: string, cell = false) {
   const out: string[] = [];
   const open: { mark: string; index: number }[] = [];
   let at = 0,
     emphasis = false;
   for (const m of line.matchAll(
-    /`([^`]+)`|(\*+|_+)|\[([^[\]]{1,500})\]\((?:(https?:\/\/[^\s()<>"]+)|<?(?!\s*[a-z][a-z\d+.-]*:)[^()<>]+>?)\)/gi
+    /`([^`]+)`|(\*+|_+)|\[([^[\]]{1,500})\]\((?:(https?:\/\/[^\s()<>"]+)|<?(?!\s*[a-z][a-z\d+.-]*:)[^()<>]+>?)\)|<br\s*\/?>/gi
   )) {
     out.push(esc(line.slice(at, m.index)));
     at = m.index + m[0].length;
     if (m[1]) out.push("<code>" + esc(m[1]) + "</code>");
+    else if (cell && m[0].startsWith("<")) out.push("<br>");
     else if (m[2]) {
       const mark = m[2],
         pair = tags.get(mark);
@@ -79,7 +81,7 @@ function row(line: string, tag: "td" | "th") {
   return (
     "<tr>" +
     cells(line)
-      .map((v) => `<${tag}>${inline(v)}</${tag}>`)
+      .map((v) => `<${tag}>${parseInline(v, true).html}</${tag}>`)
       .join("") +
     "</tr>"
   );
