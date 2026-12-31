@@ -1,6 +1,6 @@
 import { z } from "zod";
 import * as C from "../codes";
-import { Attachment, ItemSummary, Message, ModelChoice } from "../model/item";
+import { Attachment, DiffComment, ItemSummary, Message, ModelChoice } from "../model/item";
 import { Automation, Repeat } from "../model/world";
 import { defineOp, HUMAN } from "./define";
 
@@ -37,7 +37,12 @@ export const threadOps = {
   reply_thread: defineOp({
     about:
       "Continue an active or completed thread immediately. Only the user can resume stopped work or continue an engine thread awaiting a decision. Wait for the user to resolve permission requests and for any undo period to end.",
-    input: ItemId.extend({ body: z.string(), attachments: z.array(Attachment), choice: ModelChoice }),
+    input: ItemId.extend({
+      body: z.string(),
+      attachments: z.array(Attachment),
+      comments: z.array(DiffComment).optional(),
+      choice: ModelChoice
+    }),
     output: z.object({ item: ItemSummary, message: Message }),
     callers: { human: true, ai: "work", auto: false },
     effect: "reversible",

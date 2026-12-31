@@ -105,7 +105,7 @@
 | `failed` | bool | 必 | 失敗を知らせる1通か |
 | `comments` | json | 必 | 差分の行へのコメントの配列（artifact_id、path、side、line、body）。既定は空配列 |
 | `image` | json | | 作業で作る画像（name、src）。描いている間の src は null |
-| `attachments` | json | | 付けたもの（種類、名前、files/ からの場所） |
+| `attachments` | json | | 付けたもの（種類、名前、files/ からの場所または参照先のID）。相談はチャットのIDと、送信時の質問・添付名・回答の写し（`snapshot`）を持つ |
 | `kind` | text | 必 | 1通の種類（コード定義書 4章） |
 | `body` | text | | 本文。段落は空行で分ける |
 | `quote` | text | | 何についての文か（X の返信先の投稿、Notion のコメントが付いた文）。本文の上に、背景を付けて出す |

@@ -1,11 +1,55 @@
 import type { Trust } from "@shared/codes";
-import type { Attachment, AttachmentView } from "@shared/model/item";
+import { z } from "zod";
+import { Attachment, AttachmentView } from "@shared/model/item";
 import type { Automation } from "@shared/model/world";
-import { id, insert, one, update, type Db } from "../db";
+import { id, insert, json, one, update, type Db } from "../db";
 import { askChats } from "../db/items";
 import { imageType, readAttachment } from "../files/storage";
 import { fail, getItem, required } from "./context";
 import { services } from "./services";
+
+export const outsideAttachment = z.union(Attachment.options.filter((a) => a.shape.kind.value !== "chat"));
+
+// 下書きなど、入力検査で添付欄が落ちる操作でも先に断る
+export function hasChat(input: unknown) {
+  return (
+    input !== null &&
+    typeof input === "object" &&
+    "attachments" in input &&
+    Array.isArray(input.attachments) &&
+    input.attachments.some((a: unknown) => a && typeof a === "object" && "kind" in a && a.kind === "chat")
+  );
+}
+
+// 行列も再送も1通のIDをたどるので、その1通の添付に送信時の相談を残す。画面には AttachmentView だけを返す
+export function storedAttachments(db: Db, attachments: AttachmentView[]) {
+  return attachments.map((a) => {
+    if (a.kind !== "chat") return a;
+    const exchanges = [];
+    let remaining = 32000;
+    let omitted = false;
+    const turns = db.prepare(
+      "SELECT question,answer,refs FROM ask_turns WHERE chat_id=? AND state='done' AND trim(answer)!='' ORDER BY seq DESC"
+    );
+    for (const turn of turns.iterate(required(a.src))) {
+      const names = AttachmentView.array()
+        .parse(json(turn.refs) ?? [])
+        .map((v) => v.name);
+      const exchange = {
+        question: turn.question,
+        ...(names.length ? { attachments: names } : {}),
+        answer: turn.answer
+      };
+      remaining -= JSON.stringify(exchange).length + 1;
+      if (remaining < 0) {
+        omitted = true;
+        break;
+      }
+      exchanges.push(exchange);
+    }
+    return { ...a, snapshot: { earlier_exchanges_omitted: omitted, exchanges: exchanges.reverse() } };
+  });
+}
 
 type Upload = Extract<Attachment, { data: string }>;
 type Saved = Automation["attachments"][number];
@@ -106,7 +150,7 @@ export function replyAttachments(
       uploaded.push(artifact_id);
       return { kind: "artifact", artifact_id };
     }
-    attach(db, item, a);
+    if (a.kind !== "chat") attach(db, item, a);
     return a;
   });
 }
@@ -117,6 +161,7 @@ export function replyViews(db: Db, item: string, files: Attachment[]): Attachmen
       const pin = one(db, "SELECT n FROM pins WHERE item_id=? AND id=?", item, a.pin_id);
       return pin ? [{ kind: "pin", name: "Pin " + String(pin.n), src: a.pin_id }] : [];
     }
+    if (a.kind === "chat") return [attach(db, item, a)];
     if (a.kind !== "artifact") return [];
     const row = one(db, "SELECT * FROM artifacts WHERE item_id=? AND id=?", item, a.artifact_id);
     if (!row) return [];

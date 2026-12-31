@@ -4,12 +4,12 @@ import { scratchPath } from "../files/scratch";
 import type { threadOps } from "@shared/ops/threads";
 import type { OpParsed } from "@shared/ops";
 import { Engine } from "@shared/codes";
-import type { ItemSummary, ModelChoice } from "@shared/model/item";
+import type { DiffComment, ItemDetail, ItemSummary, ModelChoice } from "@shared/model/item";
 import { pendingDecision, undo } from "./undo";
 import type { Automation } from "@shared/model/world";
 import { all, id, insert, one, run, update } from "../db";
 import { itemTrust } from "../db/access";
-import { currentDraft, currentRun, itemRow, summary } from "../db/items";
+import { currentDraft, currentRun, detail, itemRow, summary } from "../db/items";
 import { engines, projects, automations } from "../db/world";
 import { guessPriority, guessProject, titleOf } from "../demo/content";
 import { weakest, callerTrust, automationChoice } from "../policy";
@@ -34,6 +34,15 @@ function runValues(ctx: Context, choice: ModelChoice) {
     : available(ctx.db, engine);
   return { ...config, agent_id: provider.id };
 }
+// 差分に出ている行を指しているか
+export const onDiff = (d: ItemDetail) => (c: DiffComment) => {
+  const diff = d.artifacts.find((a) => a.id === c.artifact_id)?.content;
+  const hunk = diff?.kind === "code_change" ? diff.files.find((f) => f.path === c.path)?.hunk : null;
+  if (!hunk) return false;
+  const length = hunk.lines.filter((l) => l.sign !== (c.side === "old" ? "+" : "-")).length;
+  const start = c.side === "old" ? hunk.old_start : hunk.new_start;
+  return c.line >= start && c.line < start + length;
+};
 export function replyLine(item: ItemSummary, choice: ModelChoice | null, to?: string) {
   return choice && choice.engine !== item.source
     ? "Started in " + sourceName({ ...item, source: choice.engine })
@@ -206,7 +215,7 @@ export function stopSends(ctx: Context, runId: string, item_id: string) {
 }
 export const threadHandlers: Operations<keyof typeof threadOps> = {
   start_thread: start,
-  reply_thread(ctx, { item_id, body, choice, attachments }) {
+  reply_thread(ctx, { item_id, body, choice, attachments, comments = [] }) {
     const { db, now } = ctx;
     const row = required(itemRow(db, item_id));
     const item = summary(row),
@@ -222,9 +231,10 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
           item.origin === "connector" ||
           item.origin === "other_app" ||
           !Engine.safeParse(item.source).success)) ||
-      (!body.trim() && !attachments.length)
+      (!body.trim() && !attachments.length && !comments.length)
     )
       fail("invalid_request", "Reply to an agent thread with text or a file.");
+    if (comments.length && !comments.every(onDiff(detail(db, row)))) fail("invalid_request");
     // 判断直後はすでに進行中か完了。別の案件から頼んだ作業も、取り消すと消える。
     if (pendingDecision(ctx, item_id, session.id)) fail("busy", "Wait for the previous operation to finish.");
     const config = runValues(ctx, choice);
@@ -264,6 +274,7 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
     const written = writeMessage(ctx, item_id, {
       kind: "message",
       body: body.trim(),
+      comments,
       author_kind: "user",
       trust: callerTrust(ctx.caller)
     });

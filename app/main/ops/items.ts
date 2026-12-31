@@ -63,7 +63,13 @@ export const handlers: Handlers = {
   },
   get_item({ db, caller, now }, { item_id }) {
     if (caller.actor === "other_app" && !appCanRead(db, caller.id, item_id, now)) fail("not_found");
-    return detail(db, required(itemRow(db, item_id)));
+    const value = detail(db, required(itemRow(db, item_id)));
+    if (caller.actor !== "user") {
+      value.ask = { reads: "", suggestions: [], chat_id: null, turns: [], chats: [] };
+      value.pins = [];
+      for (const m of value.messages) m.attachments = m.attachments.filter((a) => a.kind !== "chat");
+    }
+    return value;
   },
   get_artifact({ db, caller, now }, { artifact_id }) {
     const found = artifact(
