@@ -19,6 +19,8 @@ export interface SessionStart {
   cwd: string;
   // 前の会話を続けるとき。残っていなければ、新しく始める
   session_id: string | null;
+  // 相談の最初の問い。作業のほうの会話を枝分かれさせて始める。できないエンジンなら、新しく始める
+  fork_from?: string | null;
   model: string;
   effort: Effort;
   speed: Speed;
@@ -102,7 +104,8 @@ export interface EngineHost {
   latest?(engine: Engine): Promise<string | null>;
   discover?(engine: Engine): Promise<FoundServer[]>;
   // 会話を用意する。session_id は、次に続けるときのために残す
-  open(start: SessionStart): Promise<{ session_id: string; resumed: boolean }>;
+  // forked は、fork_from の会話を引き継いだときだけ付く
+  open(start: SessionStart): Promise<{ session_id: string; resumed: boolean; forked?: true }>;
   // 頼む。受け付けたら返る（終わりは ended で届く）
   prompt(run_id: string, parts: PromptPart[]): Promise<void>;
   answer(run_id: string, permission_id: string, answer: RequestAnswer): Promise<void>;

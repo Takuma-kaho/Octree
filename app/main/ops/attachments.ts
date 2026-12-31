@@ -2,6 +2,7 @@ import type { Trust } from "@shared/codes";
 import type { Attachment, AttachmentView } from "@shared/model/item";
 import type { Automation } from "@shared/model/world";
 import { id, insert, one, update, type Db } from "../db";
+import { askChats } from "../db/items";
 import { imageType, readAttachment } from "../files/storage";
 import { fail, getItem, required } from "./context";
 import { services } from "./services";
@@ -83,6 +84,10 @@ export function attach(
   if (a.kind === "artifact") {
     const art = required(one(db, "SELECT * FROM artifacts WHERE item_id=? AND id=?", item, a.artifact_id));
     return { kind: a.kind, name: String(art.name || art.kind), src: a.artifact_id };
+  }
+  if (a.kind === "chat") {
+    const chat = required(askChats(db, item).find((c) => c.id === a.chat_id));
+    return { kind: a.kind, name: chat.title, src: chat.id };
   }
   return save(db, item, a, message, trust).view;
 }

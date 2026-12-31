@@ -37,6 +37,16 @@ function choose(ctx: Context, a: Artifact, index: number) {
   ctx.events.push({ type: "item.detail_changed", item_id: a.item_id });
   return { artifact: a };
 }
+// 開いているチャット。まだなければ作り、聞く前に付けたピンもそこに入れる
+function openChat(db: Db, item_id: string, now: number): string {
+  const open = one(db, "SELECT ask_chat_id FROM items WHERE id=?", item_id)?.ask_chat_id;
+  if (open) return String(open);
+  const key = id("chat");
+  insert(db, "ask_chats", { id: key, item_id, created_at: now });
+  update(db, "items", item_id, { ask_chat_id: key });
+  run(db, "UPDATE pins SET chat_id=? WHERE item_id=? AND chat_id IS NULL", key, item_id);
+  return key;
+}
 export const askHandlers: Operations<keyof typeof askOps> = {
   ask(ctx, { item_id, question, attachments, choice, replace_turn_id }) {
     const { db, now } = ctx;
@@ -69,7 +79,8 @@ export const askHandlers: Operations<keyof typeof askOps> = {
       update(db, "ask_turns", key, values);
     } else {
       const seq = one(db, "SELECT coalesce(max(seq),0)+1 n FROM ask_turns WHERE item_id=?", item_id)!.n;
-      insert(db, "ask_turns", { id: key, item_id, seq, ...values });
+      insert(db, "ask_turns", { id: key, item_id, chat_id: openChat(db, item_id, now), seq, ...values });
+      ctx.events.push({ type: "item.detail_changed", item_id });
     }
     const result = notifyTurn(ctx, key);
     services(db).engine.ask(item_id, result.turn, { ...choice, permission: "ask" }, now);
@@ -113,19 +124,22 @@ export const askHandlers: Operations<keyof typeof askOps> = {
     );
     return result;
   },
-  reset_ask({ db, now, events }, { item_id }) {
+  reset_ask({ db, events }, { item_id }) {
     getItem(db, item_id);
     const { engine } = services(db);
     if (engine.stopAsk)
-      for (const row of all(
-        db,
-        "SELECT id FROM ask_turns WHERE item_id=? AND state='answering' AND deleted_at IS NULL",
-        item_id
-      ))
+      for (const row of all(db, "SELECT id FROM ask_turns WHERE item_id=? AND state='answering'", item_id))
         engine.stopAsk(String(row.id));
     run(db, "DELETE FROM demo_answers WHERE turn_id IN (SELECT id FROM ask_turns WHERE item_id=?)", item_id);
-    run(db, "UPDATE ask_turns SET deleted_at=? WHERE item_id=? AND deleted_at IS NULL", now, item_id);
-    run(db, "DELETE FROM pins WHERE item_id=?", item_id);
+    run(db, "DELETE FROM pins WHERE item_id=? AND chat_id IS NULL", item_id);
+    update(db, "items", item_id, { ask_chat_id: null });
+    events.push({ type: "item.detail_changed", item_id });
+    return {};
+  },
+  open_ask_chat({ db, events }, { item_id, chat_id }) {
+    getItem(db, item_id);
+    required(one(db, "SELECT 1 FROM ask_chats WHERE id=? AND item_id=?", chat_id, item_id));
+    update(db, "items", item_id, { ask_chat_id: chat_id });
     events.push({ type: "item.detail_changed", item_id });
     return {};
   },
@@ -154,7 +168,15 @@ export const askHandlers: Operations<keyof typeof askOps> = {
     )
       fail("invalid_request", "Choose a position on the page.");
     const n = one(db, "SELECT coalesce(max(n),0)+1 n FROM pins WHERE artifact_id=?", a.id)!.n;
-    insert(db, "pins", { ...input, id: id("pin"), n, item_id: a.item_id, sent: false, created_at: ctx.now });
+    insert(db, "pins", {
+      ...input,
+      id: id("pin"),
+      n,
+      item_id: a.item_id,
+      chat_id: one(db, "SELECT ask_chat_id FROM items WHERE id=?", a.item_id)?.ask_chat_id ?? null,
+      sent: false,
+      created_at: ctx.now
+    });
     return pinList(ctx, a);
   },
   remove_pin(ctx, { pin_id }) {

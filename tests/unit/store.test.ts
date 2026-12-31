@@ -287,6 +287,7 @@ describe("画面の写し（store）", () => {
     const item_id = "itm_D01";
     const turn = (state: AskTurn["state"]): AskTurn => ({
       id: "ask_1",
+      chat_id: "chat_1",
       seq: 1,
       question: "なぜ？",
       attachments: [],

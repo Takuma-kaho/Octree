@@ -31,7 +31,7 @@ export const dataOps: Operations<
       DELETE FROM demo_deliveries; DELETE FROM learning_counts; DELETE FROM effect_outbox;
       DELETE FROM run_events; DELETE FROM undo_changes; DELETE FROM op_receipts;
       DELETE FROM search_index; DELETE FROM logs; DELETE FROM sync_state;
-      DELETE FROM settings; DELETE FROM rules; DELETE FROM ask_turns; DELETE FROM pins;
+      DELETE FROM settings; DELETE FROM rules; DELETE FROM pins; DELETE FROM ask_turns; DELETE FROM ask_chats;
       DELETE FROM artifacts; DELETE FROM outbound; DELETE FROM requests; DELETE FROM runs;
       DELETE FROM conversations; DELETE FROM decisions; DELETE FROM options; DELETE FROM proposals; DELETE FROM messages;
       DELETE FROM items; DELETE FROM automations; DELETE FROM policies; DELETE FROM client_apps;

@@ -42,8 +42,16 @@ export const askOps = {
     errors: ["not_found", "agent_unavailable"]
   }),
   reset_ask: defineOp({
-    about: "Start a new side conversation. Pins of the item are removed too.",
+    about: "Start a new side conversation. The current one stays in the history of the item.",
     input: z.object({ item_id: z.string() }),
+    output: z.object({}),
+    callers: HUMAN,
+    effect: "reversible",
+    errors: ["not_found"]
+  }),
+  open_ask_chat: defineOp({
+    about: "Go back to an earlier side conversation of an item.",
+    input: z.object({ item_id: z.string(), chat_id: z.string() }),
     output: z.object({}),
     callers: HUMAN,
     effect: "reversible",

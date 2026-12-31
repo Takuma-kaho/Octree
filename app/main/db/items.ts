@@ -1,4 +1,5 @@
-import { ItemSummary, ItemDetail, Message, Run, Proposal } from "@shared/model/item";
+import { z } from "zod";
+import { AskChat, AttachmentView, ItemSummary, ItemDetail, Message, Run, Proposal } from "@shared/model/item";
 import { Artifact } from "@shared/model/artifact";
 import { all, one, insert, update, id, json, type Row, type Db } from ".";
 import { itemTrust } from "./access";
@@ -51,6 +52,20 @@ export function itemRow(db: Db, key: string) {
 }
 export function messages(db: Db, key: string) {
   return all(db, "SELECT * FROM messages WHERE item_id=? ORDER BY seq", key).map(messageFromRow);
+}
+// 質問のないチャットは出さない
+export function askChats(db: Db, item: string): AskChat[] {
+  return all(
+    db,
+    `SELECT c.id,f.question,f.refs,l.engine,l.at FROM ask_chats c
+     JOIN ask_turns f ON f.id=(SELECT id FROM ask_turns WHERE chat_id=c.id ORDER BY seq LIMIT 1)
+     JOIN ask_turns l ON l.id=(SELECT id FROM ask_turns WHERE chat_id=c.id ORDER BY seq DESC LIMIT 1)
+     WHERE c.item_id=? ORDER BY l.at DESC,l.seq DESC`,
+    item
+  ).map(({ question, refs, ...c }) => {
+    const [first] = z.array(AttachmentView).parse(json(refs) ?? []);
+    return AskChat.parse({ ...c, title: question || first?.name || "" });
+  });
 }
 export function messageFromRow(m: Row) {
   return Message.parse({
@@ -237,16 +252,23 @@ export function detail(db: Db, row: Row) {
         "SELECT i.id item_id,i.source,i.sender_name sender,i.title,i.arrived_at at FROM items i WHERE i.id=? AND i.deleted_at IS NULL AND i.origin='connector'",
         row.parent_item_id ?? null
       ) ?? null,
-    pins: all(db, "SELECT * FROM pins WHERE item_id=? ORDER BY n", key).map((p) => ({
+    pins: all(
+      db,
+      "SELECT * FROM pins WHERE item_id=? AND chat_id IS ? ORDER BY n",
+      key,
+      row.ask_chat_id ?? null
+    ).map((p) => ({
       ...p,
       sent: !!p.sent
     })),
     ask: {
       reads: row.ask_reads ?? "",
       suggestions: json(row.ask_suggestions) ?? [],
-      turns: all(db, "SELECT * FROM ask_turns WHERE item_id=? AND deleted_at IS NULL ORDER BY seq", key).map(
+      chat_id: row.ask_chat_id ?? null,
+      turns: all(db, "SELECT * FROM ask_turns WHERE chat_id=? ORDER BY seq", row.ask_chat_id ?? null).map(
         (t) => ({ ...t, attachments: json(t.refs) })
-      )
+      ),
+      chats: askChats(db, key)
     }
   });
 }

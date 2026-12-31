@@ -54,7 +54,7 @@ export function consultations(
       !!one(
         db,
         `SELECT 1 FROM ask_turns t JOIN items i ON i.id=t.item_id
-      WHERE t.id=? AND t.deleted_at IS NULL AND i.deleted_at IS NULL AND t.state='answering'`,
+      WHERE t.id=? AND i.deleted_at IS NULL AND t.state='answering'`,
         key
       )
     );

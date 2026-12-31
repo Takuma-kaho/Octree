@@ -8,7 +8,7 @@ export function getTurn(db: Db, key: string) {
     one(
       db,
       `SELECT t.* FROM ask_turns t JOIN items i ON t.item_id=i.id
-    WHERE t.id=? AND t.deleted_at IS NULL AND i.deleted_at IS NULL`,
+    WHERE t.id=? AND i.deleted_at IS NULL`,
       key
     )
   );

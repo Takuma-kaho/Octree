@@ -57,6 +57,13 @@ function put<T extends { id: string }>(list: T[], value: T): T[] {
     : [...list, value];
 }
 
+// 相談の1往復は、開いているチャットのものだけを入れる。前のチャットに届いた続きは、戻ったときに取り直す
+function withTurn(d: ItemDetail, turn: AskTurn): ItemDetail {
+  const { chat_id, turns, chats } = d.ask;
+  if (chat_id === null ? chats.some((c) => c.id === turn.chat_id) : chat_id !== turn.chat_id) return d;
+  return { ...d, ask: { ...d.ask, chat_id: turn.chat_id, turns: put(turns, turn) } };
+}
+
 // 操作の答えに入っている1つと、それが並ぶ一覧
 const LISTS = [
   ["project", "projects"],
@@ -154,10 +161,7 @@ export function createStore(port: Port): Store {
         return edit(event.item_id, (d) => ({ ...d, messages: put(d.messages, event.message) }));
       case "ask.changed":
         touch(`turn:${event.turn.id}`);
-        return edit(event.item_id, (d) => ({
-          ...d,
-          ask: { ...d.ask, turns: put(d.ask.turns, event.turn) }
-        }));
+        return edit(event.item_id, (d) => withTurn(d, event.turn));
       case "send.waiting":
         data.waiting_sends = [
           ...data.waiting_sends.filter((s) => s.outbound_id !== event.send.outbound_id),
@@ -222,7 +226,7 @@ export function createStore(port: Port): Store {
     // 相談も同じ。止めたあとに、答えている途中の古い答えで戻さない
     const isNew = (key: string): boolean => (changedAt.get(key) ?? 0) > start;
     const newer = old?.ask.turns.filter((t) => isNew(`turn:${t.id}`)) ?? [];
-    if (newer.length) d = { ...d, ask: { ...d.ask, turns: newer.reduce(put, d.ask.turns) } };
+    d = newer.reduce(withTurn, d);
     // 描き終わった画像や「いま何をしているか」も、描きかけや前のものへ戻さない
     const messages = old?.messages.filter((m) => isNew(`message:${m.id}`)) ?? [];
     if (messages.length) d = { ...d, messages: messages.reduce(put, d.messages) };
@@ -255,8 +259,7 @@ export function createStore(port: Port): Store {
     if (typeof settings === "object" && isNew("settings")) setSettings(settings);
     if (turn && isNew(`turn:${turn.id}`))
       for (const [id, d] of details)
-        if (id === item_id || d.ask.turns.some((t) => t.id === turn.id))
-          edit(id, (x) => ({ ...x, ask: { ...x.ask, turns: put(x.ask.turns, turn) } }));
+        if (id === item_id || d.ask.turns.some((t) => t.id === turn.id)) edit(id, (x) => withTurn(x, turn));
     const lists: Record<string, unknown> = policies && isNew("policies") ? { policies } : {};
     for (const [one, list] of LISTS) {
       const value = out[one];
