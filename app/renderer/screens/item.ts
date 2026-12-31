@@ -19,7 +19,8 @@ import type { Artifact } from "@shared/model/artifact";
 import type { ItemDetail, ItemSummary, ModelChoice, Option, Pin } from "@shared/model/item";
 import type { Priority } from "@shared/codes";
 import type { OpOutput } from "@shared/ops";
-import { appendSpeech, dictate, listen, voiceNotice, type Dictation, type Recording } from "../shell/voice";
+import { eatKey, fitTalk, startTalk, type Talk } from "../shell/talk";
+import { appendSpeech, dictate, type Dictation } from "../shell/voice";
 import { once, store } from "../store";
 import { itemSource, sourceMark } from "../shell/item-source";
 import { initAsk, type AskPanel } from "./ask";
@@ -131,13 +132,6 @@ const ICON = {
   hideMi:
     '<svg class="ak-ic" viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z"/><circle cx="8" cy="8" r="1.8"/><path d="M3 13 13 3"/></svg>'
 };
-const wave = (): string =>
-  `<span class="itm-wave">${Array.from({ length: 10 }, (_, i) => `<i style="animation-delay:${i * 70}ms"></i>`).join("")}</span>`;
-// 録音中の帯。人宛てと Edit（R）は返信の欄に入れる
-const vside = (attr: string, name: string, key: string, d: string): string =>
-  `<button type="button" class="voice-side" ${attr} aria-label="${name}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg><span>${name}</span> <kbd>${key}</kbd></button>`;
-const voiceBar = (click: boolean, send: boolean): string =>
-  `<div class="voice-bar">${vside("data-vcancel", "Cancel", "esc", "M4 4l8 8M12 4l-8 8")}<button type="button" class="voice-rec" data-vsend>${wave()}<span class="lb">${send ? (click ? "Click to send" : "Release to send") : click ? "Click to insert" : "Release to insert"}</span><span class="voice-time" data-vtime>0:00</span></button>${vside("data-vedit", "Edit", "R", "M11.2 2.8a1.4 1.4 0 0 1 2 2L6 12l-2.7.7.7-2.7Z")}</div>`;
 
 // 選べるもの。needsReply：決めずに返信の欄を開く（「自分で書く」など）
 interface Choice {
@@ -216,16 +210,8 @@ export function initItem({
   let askOpen = false;
   // 裏に頼んでいるところの案件。答えが来るまで、同じ案件をもう一度は決めない
   let acting: string | null = null;
-  // 録音中。話しはじめたときの案件のもの。click：ボタンで始めた（Space を押している間ではない）
-  let rec: {
-    id: string;
-    click: boolean;
-    timer: number;
-    session: Recording;
-    edit: boolean;
-    stopping: boolean;
-    heard: string;
-  } | null = null;
+  // 録音中。話しはじめたときの案件のもの
+  let rec: { id: string; talk: Talk } | null = null;
   // 右のパネル（成果物）
   let paneIdx: number | null = null;
   let paneArts: Of<OpenKind>[] = [];
@@ -246,7 +232,6 @@ export function initItem({
       <div class="itm-scroll"><div class="pst-frame"><div class="itm-doc"></div><div class="pst-box"></div></div></div>
       <div class="itm-fade"></div>
       <div class="itm-dock"></div>
-      ${LATEST}
       <div class="itm-zoom" hidden></div>
     </div>
     <button type="button" class="itm-sash" data-sash="doc" role="separator" aria-orientation="vertical" aria-label="Item width"></button>
@@ -968,7 +953,7 @@ export function initItem({
         <button type="button" class="itm-ib itm-askb${askOpen ? " is-on" : ""}" data-ask aria-label="Ask" data-tip="Ask|A">${ICON.ask}</button>
         ${actBtn("done", "data-done", true)}
         ${actBtn("hide", "data-hide", true)}
-      </span>`;
+      </span>${LATEST}`;
 
   // ---------- 返信のモデル（エージェントの案件だけ）。はじめはその案件を動かしているエンジン ----------
   // 同じエンジンの中ならそのまま続ける。別のエンジンを選んだら、要約を渡して新しいスレッドで始める
@@ -1078,7 +1063,7 @@ export function initItem({
     if (!waits(x) && !writingOn(x)) {
       mode = "pill";
       draw(
-        `<div class="itm-pill is-settled">${ACT.done}<span>${esc(x.ai_line ?? (x.state === "in_progress" ? "In progress" : "Done"))}</span></div>`
+        `<div class="itm-pill is-settled">${ACT.done}<span>${esc(x.ai_line ?? (x.state === "in_progress" ? "In progress" : "Done"))}</span>${LATEST}</div>`
       );
       return;
     }
@@ -1101,13 +1086,8 @@ export function initItem({
       return;
     }
     if (mode === "voice") {
-      draw((rec?.heard ?? "") + voiceBar(!!rec?.click, isAgent(x)));
-      // 訳したあとの幅で見て、入らなければ両脇をアイコンだけにする
-      requestAnimationFrame(() => {
-        const b = target.querySelector<HTMLElement>(".voice-bar");
-        b?.classList.toggle("is-tight", b.scrollWidth > (target.parentElement?.clientWidth ?? 0) - 24);
-      });
-      return;
+      draw(rec?.talk.html ?? "");
+      return fitTalk(target);
     }
     const sel = selIdx(x),
       [first, ...more] = choices(x);
@@ -2089,91 +2069,47 @@ export function initItem({
   function startVoice(click = false): void {
     const x = item();
     if (rec || !x) return;
-    if (!click) eat.add(" ");
+    if (!click) eatKey(" ");
     if (!click && askOpen && document.activeElement?.closest?.(".itm-ask"))
       return askPanel.startRec({ hold: true });
     if (!waits(x)) return;
     if (askPanel.isRecording()) askPanel.stopRec(false);
-    const t0 = Date.now();
     mode = "voice";
-    const timer = window.setInterval(() => {
-      const s = Math.floor((Date.now() - t0) / 1000);
-      root.querySelectorAll<HTMLElement>("[data-vtime]").forEach((el) => {
-        el.textContent = `0:${String(s).padStart(2, "0")}`;
-      });
-    }, 250);
-    const id = x.id;
-    const session = listen(
-      { place: "reply", item_id: id },
-      {
-        button: () => dock().querySelector("[data-vsend]"),
-        text: ({ fixed, draft }) => {
-          if (!rec) return;
-          rec.heard =
-            fixed || draft
-              ? `<div class="voice-heard" translate="no">${esc(fixed)}<i>${esc(draft)}</i></div>`
-              : "";
-          const target = dock();
-          target.querySelector(".voice-heard")?.remove();
-          target.insertAdjacentHTML("afterbegin", rec.heard);
-          const heard = target.querySelector(".voice-heard");
-          if (heard) heard.scrollTop = heard.scrollHeight;
-        },
-        cancel: () => {
-          resetVoice();
+    const { id } = x;
+    const talk = startTalk({
+      at: { place: "reply", item_id: id },
+      click,
+      sends: isAgent(x),
+      dock,
+      end(how, body) {
+        rec = null;
+        mode = "pill";
+        if (how === "cancel") {
           if (item()?.id === id) renderDock(true);
-        },
-        error: (problem) => voiceNotice(dock(), problem),
-        done: (body, interrupted) => {
-          const edit = rec?.edit || interrupted || !isAgent(x);
-          resetVoice();
-          if (item()?.id !== id || !waits(item())) return renderDock();
-          if (edit) {
-            setDraft(replyKey(x), { text: appendSpeech(replyText(x), body) });
-            mode = "reply";
-            renderDock();
-            replyInput()?.classList.add("is-popin");
-            return;
-          }
-          const sent = press(`voice:${id}`);
-          void settle(x, () => sent.send("reply_by_voice", () => ({ item_id: id, body })), replyAim());
+          return;
         }
+        if (item()?.id !== id || !waits(item())) return renderDock();
+        if (how === "write") {
+          setDraft(replyKey(x), { text: appendSpeech(replyText(x), body) });
+          mode = "reply";
+          renderDock();
+          replyInput()?.classList.add("is-popin");
+          return;
+        }
+        const sent = press(`voice:${id}`);
+        void settle(x, () => sent.send("reply_by_voice", () => ({ item_id: id, body })), replyAim());
       }
-    );
-    rec = { id, click, timer, session, edit: false, stopping: false, heard: "" };
+    });
+    rec = { id, talk };
     renderDock();
   }
-  function resetVoice(): void {
-    if (!rec) return;
-    clearInterval(rec.timer);
-    rec = null;
-    mode = "pill";
-  }
   function cancelVoice(): void {
-    rec?.session.cancel();
+    rec?.talk.cancel();
   }
   function stopVoice(send: boolean): void {
     if (!rec) return;
     if (!send || item()?.id !== rec.id) return cancelVoice();
-    if (rec.stopping) return;
-    rec.stopping = true;
-    clearInterval(rec.timer);
-    rec.session.stop();
-  }
-  // 押したまま別の欄や検索へ移っても、離すまで文字にしない
-  const eat = new Set<string>();
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (!e.repeat) eat.delete(e.key);
-      else if (eat.has(e.key)) e.preventDefault();
-    },
-    true
-  );
-  function editVoice(): void {
-    if (!rec || rec.stopping) return;
-    rec.edit = true;
-    stopVoice(true);
+    rec.talk.stop();
   }
 
   // 答えの届かなかった決め方は、案件が判断待ちを離れたら終わり。戻ってきて同じことを選んでも、別のもの
@@ -2530,7 +2466,7 @@ export function initItem({
     if (t.closest("[data-mic]")) return rec ? stopVoice(true) : startVoice(true);
     if (t.closest("[data-vsend]")) return stopVoice(true);
     if (t.closest("[data-vcancel]")) return stopVoice(false);
-    if (t.closest("[data-vedit]")) return editVoice();
+    if (t.closest("[data-vedit]")) return rec?.talk.edit();
     if (t.closest("[data-done]")) return done();
     if (t.closest("[data-hide]")) return openWhy();
     if (past.click(t)) return;
@@ -2596,7 +2532,7 @@ export function initItem({
     if (e.key === " ") {
       e.preventDefault();
       // 離したことが届かないまま（ほかのアプリへ移ったなど）録音が残っていたら、送らずにやめる
-      if (!e.repeat && rec && !rec.click) stopVoice(false);
+      if (!e.repeat && rec && !rec.talk.click) stopVoice(false);
       else if (!e.repeat && askPanel.isHolding()) askPanel.stopRec(false);
       else if (!e.repeat) startVoice();
       return;
@@ -2605,8 +2541,8 @@ export function initItem({
       if (e.key === "Escape") stopVoice(false);
       else if (e.key.toLowerCase() === "r") {
         e.preventDefault();
-        eat.add(e.key);
-        editVoice();
+        eatKey(e.key);
+        rec.talk.edit();
       }
       return;
     }
@@ -2615,13 +2551,6 @@ export function initItem({
       return;
     }
 
-    // 過去を読んでいて選択肢が見えていないあいだは、決めない。↵ で、いちばん新しいところへ戻る
-    if (past.away && mode === "pill" && /^([1-9]|Enter|ArrowUp|ArrowDown)$/.test(e.key)) {
-      if (e.key.startsWith("Arrow")) return;
-      e.preventDefault();
-      past.latest();
-      return;
-    }
     if (/^[1-9]$/.test(e.key)) {
       const n = Number(e.key) - 1,
         x = item();
@@ -2697,9 +2626,8 @@ export function initItem({
     }
   });
   document.addEventListener("keyup", (e) => {
-    eat.delete(e.key);
     if (e.key !== " ") return;
-    if (rec && !rec.click) {
+    if (rec && !rec.talk.click) {
       e.preventDefault();
       stopVoice(true);
     } else if (askPanel.isHolding()) {

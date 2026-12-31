@@ -654,7 +654,7 @@ button.pane-chip svg { width: 13px; height: 13px; fill: none; stroke: currentCol
 .itm-replywrap .ak-pop { right: 0; left: 0; width: auto; height: min(410px, 60vh); }
 
 /* 話した文と、マイクの知らせ */
-.itm-dock:has(> :is(.voice-heard,.voice-notice)), .pane-dock:has(> :is(.voice-heard,.voice-notice)) { display: flex; flex-direction: column; align-items: center; }
+:is(.itm-dock, .pane-dock, .nt-dock):has(> :is(.voice-heard,.voice-notice)) { display: flex; flex-direction: column; align-items: center; }
 .voice-heard, .voice-notice { width: max-content; max-width: min(520px, 100%); margin: 0 auto 10px; padding: 11px 16px; border: 1px solid var(--hair); border-radius: 16px; background: var(--popover); box-shadow: var(--pop-shadow); color: var(--fg); font-size: 15px; line-height: 1.65; text-align: left; pointer-events: auto; }
 .voice-heard { max-height: calc(5lh + 24px); overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 .voice-heard i { color: var(--muted); font-style: normal; }
