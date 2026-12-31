@@ -315,6 +315,19 @@ test("相談の × は、進行中でも、判断待ちでも、完了でも閉�
   await call(page, "mark_done", { item_id: ID });
   await expect(page.locator("#newThreadView .nt-tag.is-done")).toBeVisible();
   await shut();
+  // 案件の画面で、メニューを開いたまま閉じても、次に開いたときは残っていない
+  await page.locator('[data-nav="inbox"]').first().click();
+  await page.locator('.ibx-tab[data-tab="decide"]').click();
+  await row(page, "itm_D06").click();
+  await page.keyboard.press("a");
+  const inItem = page.locator("#item .itm-ask");
+  await inItem.locator("[data-ak-model]").click();
+  await expect(inItem.locator(".ak-pop")).toBeVisible();
+  await inItem.locator("[data-closeask]").click();
+  await expect(inItem).toBeHidden();
+  await page.keyboard.press("a");
+  await expect(inItem).toBeVisible();
+  await expect(inItem.locator(".ak-pop")).toHaveCount(0);
   expect(problems).toEqual([]);
 });
 

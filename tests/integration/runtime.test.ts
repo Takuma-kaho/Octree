@@ -1149,6 +1149,15 @@ it("会話の要約は、最中だけ「いま」に出し、終わりを1通だ
   expect(kept()).toHaveLength(1);
   await compact("c3", "failed");
   expect(kept().map((m) => m.failed)).toEqual([false, true]);
+  // 終わりの知らせが来ないまま先へ進んでも、あとの道具を隠さない
+  await compact("lost", "running");
+  t.emit({ type: "tool", tool: { ...tool, id: "next", paths: ["/copy/next"], status: "running" } });
+  await b.tick(250);
+  expect(doing()).toMatchObject({ kind: "reading", text: "next" });
+  await compact("lost2", "running");
+  t.emit({ type: "plan", steps: [{ text: "つぎ", done: false }] });
+  await b.tick(250);
+  expect(doing()).toMatchObject({ kind: "reading", text: "next" });
   // 答えと取り違えない。終わりの知らせがなくても、次に持ち越さない
   t.emit({ type: "text", message_id: "m1", text: "できました。" });
   await compact("c4", "running");
