@@ -63,19 +63,13 @@ export const handlers: Handlers = {
   },
   get_item({ db, caller, now }, { item_id }) {
     if (caller.actor === "other_app" && !appCanRead(db, caller.id, item_id, now)) fail("not_found");
-    const result = detail(db, required(itemRow(db, item_id)));
-    // 外からは従来どおり、いまのやり取りだけ。履歴やチャットの識別子は渡さない。
+    const value = detail(db, required(itemRow(db, item_id)));
+    // 相談は本人だけのもの。作業のエージェントにも、ほかのアプリにも、中身も履歴も渡さない
     if (caller.actor !== "user") {
-      for (const message of result.messages)
-        message.attachments = message.attachments.filter((a) => a.kind !== "chat");
-      result.ask.chats = [];
-      result.ask.chat_id = null;
-      for (const turn of result.ask.turns) {
-        turn.chat_id = "";
-        delete turn.compaction;
-      }
+      value.ask = { reads: "", suggestions: [], chat_id: null, turns: [], chats: [] };
+      for (const m of value.messages) m.attachments = m.attachments.filter((a) => a.kind !== "chat");
     }
-    return result;
+    return value;
   },
   get_artifact({ db, caller, now }, { artifact_id }) {
     const found = artifact(

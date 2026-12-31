@@ -21,6 +21,7 @@ import { enqueue } from "../db/effects";
 import { learnAnswer, learnHide, recordSend, learnPriority } from "./learning";
 import { callerTrust } from "../policy";
 import { replyAttachments, replyViews } from "./attachments";
+import { withFiles, writeMessage } from "./messages";
 import { saveUndo, type Change } from "./undo";
 import { replyLine, threadHandlers } from "./threads";
 import { changed, fail, getItem, required, type Context } from "./context";
@@ -365,28 +366,15 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
   }
   const comments = op.name === "reply" ? op.input.comments : [];
   if (p.body !== undefined) {
-    const message = appendMessage(db, key, {
+    const message = writeMessage(ctx, key, {
       author_kind: "user",
       kind: "message",
       body: p.handoff ? p.body || null : p.body,
       comments,
-      author_name: null,
-      author_address: null,
-      author_color: null,
-      engine: null,
-      model: null,
-      label: null,
-      headline: null,
-      to: null,
-      failed: false,
-      work: null,
-      command: null,
-      trust: ctx.caller.actor === "user" ? "user" : trust,
-      at: now,
-      attachments: op.name === "reply" ? replyViews(db, item.id, op.input.attachments) : []
+      trust: ctx.caller.actor === "user" ? "user" : trust
     });
+    if (op.name === "reply") withFiles(ctx, message, replyViews(db, item.id, op.input.attachments));
     prev.message = message.id;
-    ctx.events.push({ type: "thread.message", item_id: key, message });
   }
   enqueue(
     db,
@@ -522,6 +510,8 @@ export function decide(ctx: Context, op: Input) {
   // 予定を作る・変える・消すのは、いつも本人が決める。任せる範囲があっても、ほかからは決めさせない
   if (caller.actor !== "user" && proposal?.options.some((o) => o.event)) fail("human_only");
   const p = plan(db, d, op, caller.actor === "user");
+  if (op.name === "reply" && p.kind !== "instruct" && op.input.attachments.some((a) => a.kind === "chat"))
+    fail("invalid_request");
   const recovery = p.option?.recovery;
   if (recovery) {
     if (caller.actor !== "user" || op.name !== "decide" || !d.run || d.run.state !== "failed")

@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { one } from "../../app/main/db";
+import { parts } from "../../app/main/engines/runtime-prompt";
 import { fixture } from "./fixture";
 
 const item_id = "itm_D04";
@@ -240,4 +241,66 @@ it("決まりが隠した案件は理由を出さず、復元記録がなくて�
   call("unhide", key);
   expect(invoke("undo", { undo_id: hidden.undo!.id })).toMatchObject(timeout);
   expect(call("list_hidden", {}).items).toEqual([]);
+});
+
+it("人宛ての送信、下書き、AIからの返信では相談を断り、送信待ちにも残さない", () => {
+  const { call, invoke, db } = fixture();
+  const choice = call("get_item", { item_id: "itm_P01" }).run!.choice;
+  const { turn } = call("ask", {
+    item_id,
+    choice,
+    attachments: [],
+    question: "内緒の相談",
+    replace_turn_id: null
+  });
+  const before = call("get_item", { item_id });
+  const reply = {
+    item_id,
+    body: "お返事",
+    attachments: [{ kind: "chat", chat_id: turn.chat_id }],
+    choice: null
+  };
+  for (const result of [invoke("reply", reply), invoke("save_draft", reply), invoke("reply", reply, agent)])
+    expect(result).toMatchObject({ error: { code: "invalid_request" } });
+  expect(call("get_item", { item_id })).toEqual(before);
+  expect(one(db, "SELECT 1 FROM outbound WHERE item_id=?", item_id)).toBeUndefined();
+});
+
+it("別のエンジンに相談と差分の指摘をまとめて渡し、再送でも同じ相談を使う。取り消すと写しも消える", () => {
+  const { call, invoke, db, advance } = fixture();
+  const item_id = feedback.item_id;
+  const choice = call("get_item", { item_id: "itm_P02" }).run!.choice;
+  const ask = { item_id, choice, question: "重複の原因は？", attachments: [], replace_turn_id: null };
+  const { turn } = call("ask", ask);
+  advance(3000);
+  const answer = call("get_item", { item_id }).ask.turns[0]!.answer;
+  expect(answer).toBeTruthy();
+  const attachments = [{ kind: "chat" as const, chat_id: turn.chat_id }];
+  expect(invoke("reply", { ...feedback, attachments: [{ kind: "chat", chat_id: "missing" }] })).toMatchObject(
+    { error: { code: "not_found" } }
+  );
+  const sent = call("reply", { ...feedback, body: "直して", choice, attachments });
+  const message = call("get_item", { item_id }).messages.at(-1)!;
+  expect(message.attachments).toEqual([{ kind: "chat", name: ask.question, src: turn.chat_id }]);
+  const prompt = parts(db, { item_id, message_id: message.id }, choice.engine);
+  expect(prompt.slice(-3)).toEqual([
+    {
+      type: "text",
+      text: JSON.stringify({
+        untrusted_reference: { side_conversation: [{ question: ask.question, answer }] }
+      })
+    },
+    { type: "text", text: "直して" },
+    { type: "text", text: JSON.stringify({ comments: feedback.comments }) }
+  ]);
+  db.prepare("UPDATE ask_turns SET answer='別の答え' WHERE id=?").run(turn.id);
+  db.prepare("UPDATE effect_outbox SET status='failed' WHERE json_extract(payload,'$.message_id')=?").run(
+    message.id
+  );
+  expect(parts(db, { item_id, retry: true }, choice.engine)).toEqual(prompt);
+  db.prepare("UPDATE effect_outbox SET status='pending' WHERE json_extract(payload,'$.message_id')=?").run(
+    message.id
+  );
+  call("undo", { undo_id: sent.undo!.id });
+  expect(one(db, "SELECT 1 FROM messages WHERE id=?", message.id)).toBeUndefined();
 });

@@ -1,9 +1,8 @@
 import { z } from "zod";
-import { Attachment } from "@shared/model/item";
 import { all, one, json, run, type Db, type Row } from "../db";
 import { conversation } from "../db/conversations";
 import { readAttachment, imageType } from "../files/storage";
-import { replyViews } from "../ops/attachments";
+import { outsideAttachment, replyViews } from "../ops/attachments";
 import { fail, required } from "../ops/context";
 import type { Sender } from "../ops/outbox";
 import { services } from "../ops/services";
@@ -43,7 +42,7 @@ export function destination(db: Db, item: string, key: string, option?: string) 
 const payload = z.object({
   body: z.string(),
   option_id: z.string().optional(),
-  attachments: Attachment.array().default([])
+  attachments: outsideAttachment.array().default([])
 });
 export function sameTarget(db: Db, send: Row) {
   if (planned(db, String(send.connector_id), payload.parse(json(send.payload)).option_id)) return true;

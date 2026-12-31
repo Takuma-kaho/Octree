@@ -16,6 +16,7 @@ import { services, type Prepared } from "./services";
 import { handlers, register, type RuntimeOptions, type ImmediateOp, type DemoImmediateOp } from "./registry";
 import { changed, fail, Failure, getItem, touchRecent, type Context } from "./context";
 import { fakeSender, processOne, restartGrace, type Sender } from "./outbox";
+import { hasChat } from "./attachments";
 import { saveReplyDraft } from "./decisions";
 
 // 本人がすると、その案件が「最近」の先頭に来る操作（画面レイアウト S01）
@@ -147,6 +148,8 @@ export function createBackend(options: Options = {}) {
     try {
       if (typeof name !== "string" || !isOpName(name))
         fail("invalid_request", "Choose a supported operation.");
+      if ((identity.actor !== "user" || (name !== "reply" && name !== "reply_thread")) && hasChat(raw))
+        fail("invalid_request");
       const parsed = OPS[name].input.safeParse(raw);
       if (!parsed.success) fail("invalid_request", "Check the operation arguments and try again.");
       const input: Record<string, unknown> = parsed.data;

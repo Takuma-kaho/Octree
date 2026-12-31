@@ -251,8 +251,8 @@ it("作業やほかのアプリには前の相談を見せず、MCPには相談�
   ] as const) {
     const reply = invoke("get_item", key, caller);
     if (!reply.ok) throw Error(reply.error.code);
-    expect(reply.value).toMatchObject({ ask: { chats: [], turns: [{ question: next.question }] } });
-    for (const secret of [first.question, first.chat_id, next.chat_id])
+    expect(reply.value).toMatchObject({ ask: { chat_id: null, chats: [], turns: [] } });
+    for (const secret of [first.question, next.question, first.chat_id, next.chat_id])
       expect(JSON.stringify(reply.value)).not.toContain(secret);
     const mcp = present(db, caller.id, "get_item", reply.value, 0, key, caller);
     expect(JSON.stringify(mcp)).not.toContain(next.question);

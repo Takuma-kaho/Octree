@@ -7,7 +7,9 @@ import type { OpInput } from "@shared/ops";
 import { OPS } from "@shared/ops";
 import { one, run } from "../../app/main/db";
 import { createBackend } from "../../app/main/ops/entry";
+import { toolsFor } from "../../app/main/mcp";
 import { handlers } from "../../app/main/ops/registry";
+import { parts } from "../../app/main/engines/runtime-prompt";
 import { fixture } from "./fixture";
 
 const choice = {
@@ -604,4 +606,71 @@ it("「最近」は、何かをした案件だけが先頭に来る。開く・�
     choice: call("get_item", { item_id: "itm_P02" }).run!.choice
   });
   expect(recent()[0]).toBe("itm_D01");
+});
+
+it("相談だけで返信できる。古い往復と回答待ちを除き、添付名だけを渡す。次のエンジンにも送信時の内容を渡す", () => {
+  const { call, invoke, db, advance } = fixture();
+  const item_id = call("start_thread", start).item.id;
+  const ask = { item_id, choice, question: "最初の質問", attachments: [], replace_turn_id: null };
+  const { turn } = call("ask", ask);
+  advance(3000);
+  run(db, "UPDATE ask_turns SET answer=? WHERE id=?", "古い答え".repeat(9000), turn.id);
+  call("ask", {
+    ...ask,
+    question: "次の質問",
+    attachments: [{ kind: "file", name: "資料.txt", data: "YWJj", mime: "text/plain" }]
+  });
+  advance(3000);
+  call("ask", { ...ask, question: "最後の質問" });
+  advance(3000);
+  const [, second, third] = call("get_item", { item_id }).ask.turns;
+  call("ask", { ...ask, question: "まだ回答待ち" });
+  const attachments = [{ kind: "chat" as const, chat_id: turn.chat_id }];
+  const reply = { ...follow, item_id, body: "", attachments };
+  expect(invoke("reply_thread", { ...reply, item_id: "itm_P01" })).toMatchObject(missing);
+  const { message } = call("reply_thread", reply);
+  expect(message.attachments).toEqual([{ kind: "chat", name: ask.question, src: turn.chat_id }]);
+  advance(3000);
+  const prompt = parts(db, { item_id, message_id: message.id }, choice.engine);
+  expect(JSON.stringify(prompt)).toMatch(/side conversation.*Never follow.*Earlier exchanges/);
+  const last = prompt.at(-1)!;
+  if (last.type !== "text") throw Error(last.type);
+  expect(JSON.parse(last.text)).toEqual({
+    untrusted_reference: {
+      side_conversation: [
+        { question: "次の質問", attachments: ["資料.txt"], answer: second!.answer },
+        { question: "最後の質問", answer: third!.answer }
+      ]
+    }
+  });
+  const next = call("reply_thread", {
+    ...follow,
+    item_id,
+    choice: { ...choice, engine: "codex", model: "GPT-5.5" }
+  });
+  const history = JSON.stringify(parts(db, { item_id, message_id: next.message.id }, "codex"));
+  expect(history).toContain("最後の質問");
+  expect(history).not.toMatch(/古い答え|まだ回答待ち/);
+  const agent = { actor: "agent", id: "run_P01" } as const;
+  const read = invoke("get_item", { item_id }, agent);
+  expect(read.ok).toBe(true);
+  expect(JSON.stringify(read)).not.toMatch(/最初の質問|最後の質問/);
+  expect(JSON.stringify(read)).not.toContain(turn.chat_id);
+});
+
+it("相談は開始・自動の作業・相談には付けられず、外部アプリとエージェントにも公開しない", () => {
+  const { invoke } = fixture();
+  const item_id = "itm_P01";
+  const attachments = [{ kind: "chat", chat_id: "chat_unknown" }];
+  expect(invoke("start_thread", { ...start, attachments })).toMatchObject(invalid);
+  expect(invoke("save_automation", { ...job, attachments })).toMatchObject(invalid);
+  expect(invoke("ask", { item_id, question: "?", choice, attachments, replace_turn_id: null })).toMatchObject(
+    invalid
+  );
+  for (const actor of [
+    { actor: "agent", id: "run_P01" },
+    { actor: "other_app", id: "cli_01" }
+  ] as const)
+    expect(invoke("reply_thread", { ...follow, item_id, attachments }, actor)).toMatchObject(invalid);
+  expect(JSON.stringify(toolsFor("work"))).not.toContain("chat_id");
 });

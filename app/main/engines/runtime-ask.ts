@@ -151,7 +151,7 @@ export function consultations(
           one(
             db,
             `SELECT c.session_id,c.engine,c.told_seq,r.session_id AS source,r.copy_path,i.project_id,
-          EXISTS(SELECT 1 FROM ask_turns WHERE chat_id=c.id AND seq<t.seq) AS earlier,
+          EXISTS(SELECT 1 FROM ask_turns WHERE chat_id=c.id AND seq<t.seq AND trim(coalesce(answer,''))!='') AS earlier,
           CASE WHEN i.project_id IS NULL THEN r.scratch_path ELSE coalesce(f.path,
           (SELECT path FROM project_folders WHERE project_id=i.project_id ORDER BY seq LIMIT 1)) END folder
           FROM ask_turns t JOIN ask_chats c ON c.id=t.chat_id JOIN items i ON i.id=t.item_id LEFT JOIN runs r ON r.id=?

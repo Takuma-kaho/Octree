@@ -101,6 +101,7 @@ const references = `SELECT file_path path FROM artifacts WHERE file_path IS NOT 
   UNION SELECT substr(json_extract(f.value,'$.src'),6) FROM automations a,json_each(a.files) f
   UNION SELECT substr(json_extract(f.value,'$.src'),6) FROM ask_turns t,json_each(t.refs) f
   UNION SELECT substr(json_extract(f.value,'$.src'),6) FROM messages m,json_each(m.attachments) f
+    WHERE json_extract(f.value,'$.kind') IN ('image','file')
   UNION SELECT substr(json_extract(image,'$.src'),6) FROM messages`;
 export class Storage {
   private readonly temporary: boolean;

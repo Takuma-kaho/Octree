@@ -14,6 +14,7 @@ import { z } from "zod";
 import { AppLevel } from "@shared/codes";
 import { OPS, isOpName, type OpReply, type OpName } from "@shared/ops";
 import type { OctreeEvent } from "@shared/events";
+import { hasChat, outsideAttachment } from "../ops/attachments";
 import { clientApps } from "../db/world";
 import { all, run as execute, one, type Db } from "../db";
 import { identify, type Identity } from "../db/access";
@@ -45,6 +46,11 @@ export function toolsFor(level: AppLevel): Tool[] {
     const min = def.callers.ai;
     if (!min || AppLevel.options.indexOf(min) > AppLevel.options.indexOf(level)) return [];
     const schema = z.toJSONSchema(def.input, { io: "input", target: "draft-7" });
+    if (schema.properties?.attachments)
+      schema.properties.attachments = z.toJSONSchema(outsideAttachment.array(), {
+        io: "input",
+        target: "draft-7"
+      });
     if (schema.required) schema.required = schema.required.filter((k) => k !== "item_id");
     if (paged.has(name) && schema.properties)
       schema.properties.cursor = { type: "string", pattern: "^[0-9]{1,9}$" };
@@ -113,7 +119,7 @@ export async function openGateway({
     const offset = paged.has(name) ? Number(input.cursor ?? 0) : 0;
     if (!Number.isSafeInteger(offset) || offset < 0) return result(error("invalid_request"), true);
     const parsed = OPS[name].input.safeParse(input);
-    if (!parsed.success)
+    if (!parsed.success || hasChat(input))
       return result(
         error(
           "invalid_request",
