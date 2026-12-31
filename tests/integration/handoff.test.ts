@@ -350,3 +350,30 @@ it("GitHub：リポジトリのフォルダで始め、終わったら書いた�
       }
     ]);
 });
+
+it("Issue の相談を新しいスレッドに付けると、送信時の答えをそこだけに渡す", async () => {
+  const f = await fixture("linear");
+  const item_id = (await f.only("linear"))[0]!.id;
+  const { turn } = await f.call("ask", {
+    item_id,
+    question: "対策は？",
+    attachments: [],
+    choice,
+    replace_turn_id: null
+  });
+  await f.until(() => f.prompts.length).toBe(1);
+  f.finish("先に測定しましょう");
+  const attachments = [{ kind: "chat" as const, chat_id: turn.chat_id }];
+  const sent = await f.call("reply", { item_id, body: "進めて", attachments, choice });
+  expect(sent.new_item_id).toBeTruthy();
+  run(f.db, "UPDATE ask_turns SET answer='変更後の答え' WHERE id=?", turn.id);
+  await f.pass(5000);
+  await f.until(() => f.prompts.length).toBe(2);
+  const prompt = f.prompts.at(-1)!.parts;
+  expect(prompt.at(-1)).toEqual({ type: "text", text: "進めて" });
+  expect(JSON.stringify(prompt)).toContain("先に測定しましょう");
+  expect(JSON.stringify(prompt)).not.toContain("変更後の答え");
+  const child = await f.call("get_item", { item_id: sent.new_item_id! });
+  expect(child.messages[0]?.attachments).toEqual([{ kind: "chat", name: "対策は？", src: turn.chat_id }]);
+  expect(JSON.stringify(f.server.writes)).not.toContain("先に測定しましょう");
+});

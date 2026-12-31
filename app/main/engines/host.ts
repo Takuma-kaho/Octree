@@ -19,6 +19,7 @@ function block(part: PromptPart) {
   return part;
 }
 function errorCode(error: unknown) {
+  if (error instanceof Error && error.message === "not_allowed") return "not_allowed";
   if (error instanceof RequestError) {
     if (error.code === -32000) return "auth_expired";
     if (error.code === -32003) return "usage_exhausted";
@@ -108,6 +109,18 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
           );
         if (event) accept(event);
       })
+      // Claude Code は、ユーザーが入れたプラグインの後片づけ（Stop のフック）が済むまで、終わりを知らせない。
+      // 相談では待たずに、答え終えたところで終わりにする。少しだけ待つのは、会話の記録が書き終わるように
+      .onNotification("_claude/sdkMessage", fields, ({ params }) => {
+        const message = fields(params.message),
+          event = fields(message.event),
+          current = turn;
+        if (start.purpose !== "ask" || params.sessionId !== sessionId || message.parent_tool_use_id) return;
+        if (event.type !== "message_delta" || fields(event.delta).stop_reason !== "end_turn") return;
+        setTimeout(() => {
+          if (current && turn === current && !cancelling) finish("done");
+        }, 500);
+      })
       .onRequest("session/request_permission", ({ params, signal }) => {
         if (params.sessionId !== sessionId || !turn || cancelling) return withdrawn;
         if (reader) {
@@ -173,7 +186,7 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
       void connection.closed.then(() => close(true));
       const timeout = setTimeout(() => void close(true), 60000);
       try {
-        const session = await prepare(
+        const { preamble: instructions, ...session } = await prepare(
           connection.agent,
           start,
           options.chromeConnected ?? (options.adapter ? () => false : undefined),
@@ -181,8 +194,8 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
         );
         if (closed) throw Error("agent_unavailable");
         sessionId = session.session_id;
-        preamble = session.preamble;
-        return { session_id: sessionId, resumed: session.resumed };
+        preamble = instructions;
+        return session;
       } finally {
         clearTimeout(timeout);
       }

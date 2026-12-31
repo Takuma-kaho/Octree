@@ -89,6 +89,9 @@
 .ak-ref { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 5px 0 4px; border: 1px solid color-mix(in srgb, var(--ask) 40%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--ask) 8%, var(--card)); font-size: 13px; white-space: nowrap; cursor: pointer; }
 .ak-ref.is-art { padding-left: 7px; border-color: var(--hair); background: var(--card); cursor: default; }
 .ak-ref.is-art .ak-ic { width: 15px; height: 15px; color: var(--muted); }
+.ak-ref.is-chat { max-width: 260px; padding-left: 7px; border-color: var(--hair); background: var(--card); cursor: default; }
+.ak-ref.is-chat > .ak-ic { width: 14px; height: 14px; color: var(--muted); }
+.ak-ref.is-chat .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ak-ref .pin, .ak-tray .pin { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50% 50% 50% 3px; background: var(--ask); color: #fff; font-size: 11px; font-weight: 700; }
 .ak-ref .x { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; color: var(--muted); }
 .ak-ref .x:hover { background: var(--hover); color: var(--fg); }

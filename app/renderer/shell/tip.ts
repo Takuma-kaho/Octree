@@ -1,5 +1,7 @@
-// ボタンの名前とキーの吹き出し。data-tip="Reply|R" と書いた、下に並ぶ丸いボタン（案件・スレッド）で同じものを使う
+// ボタンの名前とキーの吹き出し。data-tip="Reply|R" と書いた丸いボタン（案件・スレッドの下、相談の上）で同じものを使う
+// ふつうはボタンの上に出す。画面の上のはしにあるものは、data-tip-below を付けて下に出す
 import { esc, near } from "./dom";
+import { t } from "./i18n";
 
 const WAIT = 350;
 const el = document.createElement("div");
@@ -21,11 +23,13 @@ export function initTip(): void {
     timer = window.setTimeout(() => {
       if (!b.isConnected) return;
       const [label = "", key] = (b.dataset.tip ?? "").split("|");
-      el.innerHTML = `${esc(label)}${key ? `<kbd>${esc(key)}</kbd>` : ""}`;
+      // 訳してから置く。あとで訳すと幅が変わり、はしのボタンでは窓からはみ出す
+      el.innerHTML = `${esc(t(label))}${key ? `<kbd>${esc(key)}</kbd>` : ""}`;
       el.hidden = false;
       const r = b.getBoundingClientRect();
-      el.style.left = `${Math.round(r.left + r.width / 2 - el.offsetWidth / 2)}px`;
-      el.style.top = `${Math.round(r.top - el.offsetHeight - 8)}px`;
+      const left = r.left + r.width / 2 - el.offsetWidth / 2;
+      el.style.left = `${Math.round(Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, left)))}px`;
+      el.style.top = `${Math.round("tipBelow" in b.dataset ? r.bottom + 7 : r.top - el.offsetHeight - 8)}px`;
     }, WAIT);
   });
   document.addEventListener("pointerout", (e) => {

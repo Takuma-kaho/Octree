@@ -1,3 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { all, one } from "../../app/main/db";
+import { exportData } from "../../app/main/files/export";
+import { present } from "../../app/main/mcp/results";
 import { services } from "../../app/main/ops/services";
 import { expect, it, vi } from "vitest";
 import { fixture } from "./fixture";
@@ -49,7 +54,7 @@ it("考え中を先に出し、回答の表示途中で止め、続けてから�
     "done"
   ]);
 });
-it("考え中の停止とリセットは古い回答を届けない。下書きと汎用の回答を使い分ける", () => {
+it("停止中の回答は届かない。新しい相談に切り替えても前の回答は続く", () => {
   const { call, advance, events: allEvents } = fixture();
   const events = () => allEvents.filter((e) => e.type !== "run.doing");
   const { turn } = call("ask", { ...ask, item_id: "itm_D04", question: "不明" });
@@ -70,11 +75,21 @@ it("考え中の停止とリセットは古い回答を届けない。下書き�
   expect(call("get_item", { item_id: "itm_D06" }).ask.turns[0]?.answer).toContain(
     "おすすめは1つ目の選択肢です"
   );
-  call("ask", ask);
-  call("reset_ask", { item_id: ask.item_id });
-  const n = events().length;
+  const item = { item_id: ask.item_id };
+  const first = call("ask", ask).turn;
+  call("reset_ask", item);
+  const next = call("ask", { ...ask, question: "別の質問" }).turn;
   advance(4000);
-  expect(events()).toHaveLength(n);
+  expect(call("get_item", item).ask).toMatchObject({
+    chat_id: next.chat_id,
+    turns: [{ id: next.id, state: "done" }],
+    chats: [{ id: next.chat_id }, { id: first.chat_id }]
+  });
+  call("open_ask_chat", { ...item, chat_id: first.chat_id });
+  expect(call("get_item", item).ask.turns).toMatchObject([{ id: first.id, state: "done" }]);
+  const follow = call("ask", { ...ask, question: "続き" }).turn;
+  expect(follow.chat_id).toBe(first.chat_id);
+  expect(call("get_item", item).ask.chats.map((c) => c.title)).toEqual([ask.question, "別の質問"]);
 });
 it("送信済みのピンの番号は固定し、未送信だけを詰める", () => {
   const { call, invoke, advance } = fixture();
@@ -91,7 +106,34 @@ it("送信済みのピンの番号は固定し、未送信だけを詰める", (
   const key = { item_id: ask.item_id };
   expect(call("get_item", key).ask.turns[0]?.answer).toContain("Pin 1 の場所");
   call("reset_ask", key);
-  expect(call("get_item", key)).toMatchObject({ pins: [], ask: { turns: [] } });
+  const { chats } = call("get_item", key).ask;
+  // 前のチャットのピンは、そのチャットのものとして残る。番号は、新しいチャットで1から
+  const fresh = call("get_item", key);
+  expect(fresh.ask).toMatchObject({ chat_id: null, turns: [] });
+  expect(fresh.pins.map((p) => p.chat_id)).toEqual([chats[0]!.id, chats[0]!.id]);
+  const shown = () => {
+    const { pins, ask } = call("get_item", key);
+    return pins.filter((p) => p.chat_id === ask.chat_id);
+  };
+  const draft = call("add_pin", pin).pins;
+  expect(draft).toMatchObject([{ n: 1, sent: false }]);
+  expect(invoke("ask", { ...ask, attachments: [{ kind: "pin", pin_id: first.id }] })).toMatchObject(missing);
+  call("add_pin", pin);
+  const left = call("remove_pin", { pin_id: draft[0]!.id }).pins;
+  expect(left).toMatchObject([{ n: 1, sent: false }]);
+  const chat_id = chats[0]!.id;
+  expect(invoke("open_ask_chat", { item_id: "itm_D01", chat_id })).toMatchObject(missing);
+  call("open_ask_chat", { ...key, chat_id });
+  expect(invoke("remove_pin", { pin_id: left[0]!.id })).toMatchObject(missing);
+  expect(shown()).toMatchObject([
+    { id: first.id, n: 1, sent: true },
+    { n: 2, sent: false }
+  ]);
+  call("reset_ask", key);
+  expect(shown()).toEqual(left);
+  call("reset_ask", key);
+  expect(shown()).toEqual([]);
+  expect(call("get_item", key).ask).toMatchObject({ chats, chat_id: null });
 });
 it("画像案を選択・追加する", () => {
   const { call, invoke } = fixture();
@@ -167,4 +209,93 @@ it("やり直すとき、付けたものを渡さなければ、前に付けた�
   expect(call("get_item", { item_id: ask.item_id }).ask.turns[0]?.answer).toContain(
     "Pin 1 の場所についてですね。画像も見ました。"
   );
+});
+
+it("開いていない相談の停止・再開・やり直し・返信は元の相談だけに反映する", () => {
+  const { db, call, advance } = fixture();
+  const key = { item_id: ask.item_id };
+  const first = call("ask", ask).turn;
+  const id = { turn_id: first.id };
+  call("ask", { ...ask, question: "続き" });
+  const stopAsk = vi.fn(() => "");
+  services(db).engine.stopAsk = stopAsk;
+  call("reset_ask", key);
+  expect(stopAsk).not.toHaveBeenCalled();
+  delete services(db).engine.stopAsk;
+  const next = call("ask", { ...ask, question: "別の質問" }).turn;
+  expect(call("stop_ask", { ...id, shown_answer: "" }).turn.state).toBe("stopped");
+  expect(call("resume_ask", id).turn.chat_id).toBe(first.chat_id);
+  advance(3000);
+  expect(call("use_as_reply", id).target).toBe("reply");
+  db.exec("UPDATE ask_turns SET compaction='done'");
+  const retry = call("ask", { ...ask, question: "修正", replace_turn_id: first.id }).turn;
+  expect(retry).toMatchObject({ chat_id: first.chat_id, compaction: null });
+  expect(call("get_item", key).ask).toMatchObject({
+    chat_id: next.chat_id,
+    turns: [{ id: next.id }],
+    chats: [{ title: "修正" }, { title: "別の質問" }]
+  });
+  call("open_ask_chat", { ...key, chat_id: first.chat_id });
+  expect(call("get_item", key).ask.turns).toMatchObject([
+    { id: first.id, question: "修正" },
+    { question: "続き" }
+  ]);
+});
+
+it("作業やほかのアプリには前の相談を見せず、MCPには相談自体を載せない", () => {
+  const { db, call, invoke } = fixture();
+  const key = { item_id: ask.item_id };
+  const first = call("ask", ask).turn;
+  call("reset_ask", key);
+  const next = call("ask", { ...ask, question: "いまの質問" }).turn;
+  db.prepare("UPDATE messages SET attachments=? WHERE item_id=?").run(
+    JSON.stringify([{ kind: "chat", name: first.question, src: first.chat_id }]),
+    key.item_id
+  );
+  expect(call("get_item", key).messages[0]?.attachments[0]?.src).toBe(first.chat_id);
+  for (const caller of [
+    { actor: "agent", id: "run_P01" },
+    { actor: "other_app", id: "cli_01" }
+  ] as const) {
+    const reply = invoke("get_item", key, caller);
+    if (!reply.ok) throw Error(reply.error.code);
+    expect(reply.value).toMatchObject({ ask: { chat_id: null, chats: [], turns: [] } });
+    for (const secret of [first.question, next.question, first.chat_id, next.chat_id])
+      expect(JSON.stringify(reply.value)).not.toContain(secret);
+    const mcp = present(db, caller.id, "get_item", reply.value, 0, key, caller);
+    expect(JSON.stringify(mcp)).not.toContain(next.question);
+    expect(invoke("open_ask_chat", { ...key, chat_id: first.chat_id }, caller).ok).toBe(false);
+  }
+});
+
+it("過去の相談の添付も復旧・書き出しの対象にし、全消去ではすべて消す", () => {
+  const { db, call } = fixture();
+  const key = { item_id: ask.item_id };
+  const { storage } = services(db);
+  const file = {
+    kind: "file",
+    name: "memo.txt",
+    mime: "text/plain",
+    data: Buffer.from("private memo").toString("base64")
+  } as const;
+  const pin_id = call("add_pin", pin).pins[0]!.id;
+  const first = call("ask", { ...ask, question: "", attachments: [file, { kind: "pin", pin_id }] }).turn;
+  call("reset_ask", key);
+  const next = call("ask", ask).turn;
+  expect(call("get_item", key).ask.chats.map((c) => c.title)).toEqual([ask.question, file.name]);
+  storage.recover();
+  const zip = join(storage.dir, "test.zip");
+  exportData(db, storage.root, zip, 1800000000000, "test");
+  const data = readFileSync(zip);
+  const body = data.subarray(41, 41 + data.readUInt32LE(18)).toString();
+  const { items } = JSON.parse(body) as { items: { id: string }[] };
+  expect(items.find((item) => item.id === ask.item_id)).toMatchObject({
+    ask: { chat_id: next.chat_id, turns: [first, next] },
+    pins: [{ chat_id: first.chat_id, id: pin_id }]
+  });
+  expect(data.includes("private memo")).toBe(true);
+  call("delete_all", {});
+  for (const table of ["ask_chats", "ask_turns", "pins", "demo_answers"])
+    expect(one(db, `SELECT 1 FROM ${table}`)).toBeUndefined();
+  expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
 });

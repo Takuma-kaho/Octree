@@ -2,7 +2,9 @@
 // 作業している会話とは別に聞くので、聞いても作業は止まらず、作業への指示にもならない
 import type { ItemSummary } from "@shared/model/item";
 import { ASK_COL, DOC_BESIDE_ASK, readAskWidth, writeAskWidth } from "../shell/ask-col";
+import type { ChatRef } from "../shell/composer";
 import { blurActive } from "../shell/dom";
+import { itemSource } from "../shell/item-source";
 import { bindSash } from "../shell/sash";
 import { initAsk } from "./ask";
 
@@ -13,6 +15,7 @@ export interface ThreadAskOptions {
   // 開け閉めしたあと（下の帯の印を合わせる）
   onToggle: () => void;
   onPromote: (text: string) => void;
+  onAttach: (chat: ChatRef) => void;
 }
 export interface ThreadAsk {
   readonly isOpen: boolean;
@@ -38,7 +41,7 @@ const { DEFAULT, MIN, MAX } = ASK_COL;
 const CLOSE_DRAG = 110,
   STEP = 10;
 
-export function initThreadAsk({ root, item, onToggle, onPromote }: ThreadAskOptions): ThreadAsk {
+export function initThreadAsk({ root, item, onToggle, onPromote, onAttach }: ThreadAskOptions): ThreadAsk {
   const side = document.createElement("div");
   side.className = "nt-side";
   side.hidden = true;
@@ -59,6 +62,15 @@ export function initThreadAsk({ root, item, onToggle, onPromote }: ThreadAskOpti
     onPromote: (text) => {
       close();
       onPromote(text);
+    },
+    // 人とのやり取りは、ここからは続けられないので、付ける先もない
+    attach: () => {
+      const x = item();
+      if (!x || !itemSource(x).engine) return null;
+      return (chat) => {
+        close();
+        onAttach(chat);
+      };
     },
     onFlashPin: () => {},
     onUnref: () => {}

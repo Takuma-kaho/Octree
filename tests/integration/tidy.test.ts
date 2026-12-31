@@ -130,28 +130,33 @@ it("添付のファイルも消す。自動の作業がまだ使っている添�
 it("相談の途中か最近の相談がある案件と、結果を届ける先になっている案件は残す", () => {
   const { db, left, age, day } = setup();
   const [asking, asked, parent, child, old] = left() as [string, string, string, string, string];
-  const turn = (id: string, item: string, state: string, at: number) =>
+  const turn = (id: string, item: string, state: string, at: number) => {
+    run(db, "INSERT INTO ask_chats(id,item_id,created_at) VALUES(?,?,?)", "chat_" + id, item, at);
     run(
       db,
-      `INSERT INTO ask_turns(id,item_id,seq,question,state,model,at)
-       SELECT ?,?,coalesce(max(seq),0)+1,'?',?,'m',? FROM ask_turns WHERE item_id=?`,
+      `INSERT INTO ask_turns(id,item_id,chat_id,seq,question,state,model,at)
+       SELECT ?,?,?,coalesce(max(seq),0)+1,'?',?,'m',? FROM ask_turns WHERE item_id=?`,
       id,
       item,
+      "chat_" + id,
       state,
       at,
       item
     );
-  run(db, "DELETE FROM demo_answers");
-  run(db, "DELETE FROM ask_turns");
+  };
   for (const id of [asking, asked, parent, old]) age(id, "done", 200);
   turn("t1", asking, "answering", 1);
   turn("t2", asked, "done", 1800000000000 - 5 * DAY);
   turn("t3", old, "done", 1800000000000 - 200 * DAY);
+  turn("t4", old, "done", 1800000000000 - 150 * DAY);
+  run(db, "UPDATE items SET ask_chat_id='chat_t4' WHERE id=?", old);
   age(child, "needs_decision", 0);
   run(db, "UPDATE items SET parent_item_id=? WHERE id=?", parent, child);
   day();
   expect(left()).toEqual(expect.arrayContaining([asking, asked, parent, child]));
   expect(left()).not.toContain(old);
+  expect(all(db, "SELECT id FROM ask_chats ORDER BY id")).toEqual([{ id: "chat_t1" }, { id: "chat_t2" }]);
+  expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
 });
 
 it("外から来た文でできた決まりは、もとの案件を片付けても、外から来たものとして残る", () => {

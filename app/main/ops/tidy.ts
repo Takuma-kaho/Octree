@@ -31,6 +31,7 @@ const mine = "(SELECT id FROM runs WHERE item_id=?1)";
 // 参照している側から順に
 const steps = [
   "UPDATE items SET parent_item_id=NULL WHERE parent_item_id=?1",
+  "UPDATE items SET ask_chat_id=NULL WHERE id=?1",
   "UPDATE automations SET first_item_id=NULL WHERE first_item_id=?1",
   "DELETE FROM demo_answers WHERE turn_id IN (SELECT id FROM ask_turns WHERE item_id=?1)",
   "DELETE FROM demo_messages WHERE run_id IN " + mine,
@@ -45,6 +46,7 @@ const steps = [
   "DELETE FROM pins WHERE item_id=?1 OR artifact_id IN (SELECT id FROM artifacts WHERE item_id=?1)",
   "DELETE FROM artifacts WHERE item_id=?1",
   "DELETE FROM ask_turns WHERE item_id=?1",
+  "DELETE FROM ask_chats WHERE item_id=?1",
   "DELETE FROM outbound WHERE item_id=?1",
   "DELETE FROM undo_changes WHERE item_id=?1",
   "DELETE FROM decisions WHERE item_id=?1",

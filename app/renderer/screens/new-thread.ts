@@ -25,6 +25,7 @@ import {
   toAttachments,
   trayHtml as tray,
   viewHtml,
+  type ChatRef,
   type FileRef
 } from "../shell/composer";
 import { attachTo } from "../shell/attach";
@@ -426,11 +427,16 @@ export function initNewThread({
   // 真ん中の箱は、箱の下で選んだものとモデルも一緒に残す
   const NEW = "new";
   const boxKey = (): string => (view === "thread" ? `thread:${cur}` : NEW);
-  const box = (key = boxKey()): { text: string; refs: FileRef[] } => {
+  // スレッドの返信には、相談のチャットも付けられる
+  type BoxRef = FileRef | ChatRef;
+  const box = (key = boxKey()): { text: string; refs: BoxRef[] } => {
     const d = draftOf(key);
-    return { text: d.text, refs: d.refs.filter((r) => r.kind === "image" || r.kind === "file") };
+    return {
+      text: d.text,
+      refs: d.refs.filter((r) => r.kind === "image" || r.kind === "file" || r.kind === "chat")
+    };
   };
-  const setBox = (change: { text?: string; refs?: FileRef[] }): void => {
+  const setBox = (change: { text?: string; refs?: BoxRef[] }): void => {
     setDraft(boxKey(), change);
     keepChoices();
   };
@@ -497,12 +503,20 @@ export function initNewThread({
     onPromote: (text) => {
       const now = box().text.trimEnd();
       setBox({ text: now ? `${now}\n${text}` : text });
-      keepTalk();
-      dockOpen = true;
-      dockFresh = true;
-      render(true);
+      openDock();
+    },
+    onAttach: (chat) => {
+      setBox({ refs: [...box().refs.filter((r) => r.kind !== "chat" || r.id !== chat.id), chat] });
+      openDock();
     }
   });
+
+  function openDock(): void {
+    keepTalk();
+    dockOpen = true;
+    dockFresh = true;
+    render(true);
+  }
 
   // ---------- 部品 ----------
   const trayHtml = (anim: boolean): string => tray({ anim });

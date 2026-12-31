@@ -21,9 +21,15 @@ export interface ArtRef {
   id: string;
   label: string;
 }
+// 相談のチャットをまるごと。label は最初の質問
+export interface ChatRef {
+  kind: "chat";
+  id: string;
+  label: string;
+}
 // 差分の1行へのコメント。id は持たない（書き直したものは、送っている途中の前のものとは別）
 export type CommentRef = DiffComment & { kind: "comment" };
-export type Ref = FileRef | PinRef | ArtRef | CommentRef;
+export type Ref = FileRef | PinRef | ArtRef | ChatRef | CommentRef;
 // もう裏にあるもの（自動の作業を直すとき、前に付けたもの）
 export type KeptRef = AttachmentView & { kind: "image" | "file"; src: string };
 // 裏に渡す形。コメントだけは、付けたものとは別に渡す
@@ -35,7 +41,9 @@ export const toAttachments = (refs: Ref[]): Attachment[] =>
         ? [{ kind: "pin", pin_id: r.id }]
         : r.kind === "artifact"
           ? [{ kind: "artifact", artifact_id: r.id }]
-          : [r]
+          : r.kind === "chat"
+            ? [{ kind: "chat", chat_id: r.id }]
+            : [r]
   );
 export const toComments = (refs: Ref[]): DiffComment[] =>
   refs.flatMap((r) =>
@@ -103,6 +111,8 @@ const pinChip = (id: string, n: number, label: string, rm = ""): string =>
   `<span class="ak-ref" data-ak-flash="${esc(id)}"><span class="pin">${n}</span>${esc(label)}${rm}</span>`;
 const docChip = (name: string, rm = ""): string =>
   `<span class="ak-ref is-art">${IC.doc}${esc(name)}${rm}</span>`;
+const chatChip = (title: string, rm = ""): string =>
+  `<span class="ak-ref is-chat">${IC.chat}<span class="tx" translate="no" data-full="${esc(title)}">${esc(title)}</span>${rm}</span>`;
 const placeOf = (c: DiffComment): string => `${c.path.split("/").at(-1) ?? ""}:${c.line}`;
 
 // つけたもののチップ（画像・ピン・成果物・ファイル・行へのコメント）。× で外す
@@ -110,6 +120,7 @@ export function refHtml(r: Ref | KeptRef, i: number, unrefAttr = "data-ak-unref"
   const rm = `<button type="button" class="x" ${unrefAttr}="${i}" aria-label="Remove">${IC.x}</button>`;
   if (r.kind === "image") return thumb("src" in r ? imageUrl(r.src) : preview(r), r.name, rm);
   if (r.kind === "pin") return pinChip(r.id, r.n, r.label, rm);
+  if (r.kind === "chat") return chatChip(r.label, rm);
   if (r.kind === "comment")
     return `<span class="ak-ref is-line" data-ak-line="${i}">${IC.chat}<span translate="no" data-full="${esc(`${r.path}:${r.line}`)}">${esc(placeOf(r))}</span>${rm}</span>`;
   return docChip(r.kind === "artifact" ? r.label : r.name, rm);
@@ -117,6 +128,7 @@ export function refHtml(r: Ref | KeptRef, i: number, unrefAttr = "data-ak-unref"
 // 送ったあとのチップ。名前だけでは分からないもの（ピンの場所など）は、label で補う
 export function viewHtml(a: AttachmentView, label?: string): string {
   if (a.kind === "image") return thumb(imageUrl(a.src), a.name);
+  if (a.kind === "chat") return chatChip(a.name);
   if (a.kind === "pin") return pinChip(a.src ?? "", Number(/\d+/.exec(a.name)?.[0] ?? 0), label ?? "");
   return docChip(label ?? a.name);
 }

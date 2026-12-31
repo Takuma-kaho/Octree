@@ -1,14 +1,15 @@
 import { Effort, Speed } from "@shared/codes";
-import { AskTurn, type AttachmentView, type Message } from "@shared/model/item";
-import { json, one, update, type Db } from "../db";
-import { appendMessage } from "../db/items";
+import type { AttachmentView, Message } from "@shared/model/item";
+import { one, update, type Db } from "../db";
+import { appendMessage, askTurnFromRow } from "../db/items";
+import { storedAttachments } from "./attachments";
 import { required, type Context } from "./context";
 export function getTurn(db: Db, key: string) {
   const row = required(
     one(
       db,
       `SELECT t.* FROM ask_turns t JOIN items i ON t.item_id=i.id
-    WHERE t.id=? AND t.deleted_at IS NULL AND i.deleted_at IS NULL`,
+    WHERE t.id=? AND i.deleted_at IS NULL`,
       key
     )
   );
@@ -16,7 +17,7 @@ export function getTurn(db: Db, key: string) {
     item_id: String(row.item_id),
     effort: Effort.parse(row.effort),
     speed: Speed.parse(row.speed),
-    turn: AskTurn.parse({ ...row, attachments: json(row.refs) })
+    turn: askTurnFromRow(row)
   };
 }
 export function notifyTurn(ctx: Context, key: string) {
@@ -31,7 +32,16 @@ export function writeMessage(
     Partial<
       Pick<
         Message,
-        "id" | "image" | "engine" | "model" | "command" | "work" | "label" | "failed" | "headline"
+        | "id"
+        | "comments"
+        | "image"
+        | "engine"
+        | "model"
+        | "command"
+        | "work"
+        | "label"
+        | "failed"
+        | "headline"
       >
     >
 ) {
@@ -57,7 +67,7 @@ export function writeMessage(
 export function withFiles({ db, events }: Context, message: Message, attachments: AttachmentView[]): Message {
   if (!attachments.length) return message;
   const value = { ...message, attachments };
-  update(db, "messages", message.id, { attachments });
+  update(db, "messages", message.id, { attachments: storedAttachments(db, attachments) });
   for (const event of events)
     if (event.type === "thread.message" && event.message.id === message.id) event.message = value;
   return value;

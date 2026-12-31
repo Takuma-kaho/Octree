@@ -166,6 +166,8 @@ export const ITEM: readonly StringRow[] = [
   ["Listening…", "聞き取り中…", "正在聆听…", "正在聆聽…", "듣는 중…", "Escuchando…", "Ouvindo…", "Écoute…", "Höre zu …"],
 
   // 相談（右のパネル）
+  ["History", "履歴", "历史", "歷史", "기록", "Historial", "Histórico", "Historique", "Verlauf"],
+  ["Attach", "添付", "附加", "附加", "첨부", "Adjuntar", "Anexar", "Joindre", "Anhängen"],
   ["New conversation", "新しい相談", "新对话", "新對話", "새 대화", "Nueva conversación", "Nova conversa", "Nouvelle conversation", "Neues Gespräch"],
   ["Ask about this item", "この案件について相談", "就此事项咨询", "就此事項諮詢", "이 항목에 대해 질문", "Pregunta sobre este elemento", "Pergunte sobre este item", "Posez une question sur cet élément", "Zu diesem Eintrag fragen"],
   ["Ask about this…", "これについて相談…", "就此咨询…", "就此諮詢…", "이것에 대해 질문…", "Pregunta sobre esto…", "Pergunte sobre isto…", "Posez une question…", "Frag dazu …"],

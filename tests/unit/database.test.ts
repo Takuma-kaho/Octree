@@ -6,6 +6,7 @@ import { createBackend } from "../../app/main/ops/entry";
 import { initial } from "../../app/main/db/migrations/001-initial";
 import { sending } from "../../app/main/db/migrations/002-sending";
 import { all, openDatabase, one } from "../../app/main/db";
+import { detail, itemRow } from "../../app/main/db/items";
 import { engineList } from "../../app/main/db/migrations/022-engine-list";
 
 it("既存のDBを更新前にコピーし失敗時は全体を戻す", () => {
@@ -119,6 +120,58 @@ it("エンジンの一覧を表から外しても、案件・作業・設定と�
     ).toThrow();
     db.exec("INSERT INTO agents(id,engine,state,enabled) VALUES ('new','later','not_installed',1)");
     db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("旧版で隠した相談を別々に戻し、続きとピンは開いていた相談に残す", () => {
+  const dir = mkdtempSync(join(tmpdir(), "octree-chats-"));
+  const path = join(dir, "app.db");
+  try {
+    const old = openDatabase(path, [initial, sending]);
+    try {
+      old.exec(`
+        INSERT INTO items(id,state,origin,source,title,reason,prep,priority,priority_source,unread,arrived_at,state_changed_at)
+          VALUES ('a','done','user','codex','A','fyi','none','medium','user',0,1,1),
+                 ('b','done','user','codex','B','fyi','none','medium','user',0,1,1);
+        INSERT INTO artifacts(id,item_id,trust,kind,name,data)
+          VALUES ('art','a','user','file','file','{"kind":"file","src":"file:a/art.bin","size":1}');
+        INSERT INTO ask_turns(id,item_id,seq,question,answer,state,engine,model,format,at,deleted_at)
+          VALUES ('q2','a',1,'最初','一','done','codex','m','markdown',1,10),
+                 ('q1','a',2,'続き','二','done','codex','m','markdown',2,10),
+                 ('q3','a',3,'次','途中','answering','codex','m','markdown',11,20),
+                 ('q4','a',4,'現在','四','done','codex','m','markdown',22,NULL),
+                 ('q5','b',1,'別件','五','done','codex','m','markdown',1,10);
+        INSERT INTO pins(id,item_id,artifact_id,n,page,path,fx,fy,x,y,sent,created_at)
+          VALUES ('sent','a','art',1,0,'',0,0,0,0,1,21),('draft','a','art',2,0,'',0,0,0,0,0,23);
+      `);
+    } finally {
+      old.close();
+    }
+    const db = openDatabase(path);
+    try {
+      const row = itemRow(db, "a")!;
+      const { ask, pins } = detail(db, row);
+      expect(ask.chats.map((c) => c.title)).toEqual(["現在", "次", "最初"]);
+      expect(ask.chat_id).toBe(ask.chats[0]!.id);
+      expect(ask.turns).toMatchObject([{ id: "q4", answer: "四" }]);
+      expect(pins.map((p) => [p.id, p.sent, p.chat_id])).toEqual([
+        ["sent", true, ask.chat_id],
+        ["draft", false, ask.chat_id]
+      ]);
+      const history = (i: number) => detail(db, { ...row, ask_chat_id: ask.chats[i]!.id });
+      expect(history(2)).toMatchObject({ ask: { turns: [{ answer: "一" }, { answer: "二" }] } });
+      expect(history(1).ask.turns).toMatchObject([{ answer: "途中", state: "stopped" }]);
+      expect(detail(db, itemRow(db, "b")!).ask).toMatchObject({
+        chat_id: null,
+        turns: [],
+        chats: [{ title: "別件" }]
+      });
+      expect(all(db, "PRAGMA foreign_key_check")).toEqual([]);
+    } finally {
+      db.close();
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

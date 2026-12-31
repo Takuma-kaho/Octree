@@ -34,6 +34,7 @@ export type KnownDifferenceId =
   | "hover-icons-in-columns"
   | "thread-actions-in-one-bar"
   | "only-says-thinking"
+  | "ask-floating-actions"
   | "see-through-notices";
 
 export type KnownDifference = {
@@ -353,6 +354,22 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     ],
     allowedSelectors: [".nt-think", ".ak-think"],
     droppedMotions: ["→transform@t-think-text", "→filter@t-think-text", "→opacity@t-think-text"]
+  },
+  {
+    id: "ask-floating-actions",
+    summary: "相談の見出しの帯をなくし、丸いボタンだけを浮かせる",
+    prototypeBehavior: "「Ask」の見出しの帯に、新しい会話と閉じるのボタンが並ぶ",
+    intendedAppBehavior:
+      "左に新しいチャットと履歴、右に返信に付けると閉じる。会話は上に行くほどうすくなる（tests/e2e/ask-chats.spec.ts で確かめる）",
+    affectedScenes: [
+      "item-D01-ask-answer",
+      "item-D01-pane-ask",
+      "item-D11-ask",
+      "item-D11-comment-pins",
+      "act-ask",
+      "act-ask-again"
+    ],
+    allowedSelectors: [".itm-ask"]
   },
   {
     id: "see-through-notices",

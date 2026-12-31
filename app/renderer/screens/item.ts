@@ -317,7 +317,9 @@ export function initItem({
   // - 番号は裏が付ける。送る前のピンは、消したら詰める。送ったピンは会話の「Pin 3」とずれないように、そのまま残す
   const pinsOf = (a: Artifact): Pin[] => {
     const x = item();
-    return x ? detail(x).pins.filter((p) => p.artifact_id === a.id) : [];
+    if (!x) return [];
+    const { pins, ask } = detail(x);
+    return pins.filter((p) => p.artifact_id === a.id && p.chat_id === ask.chat_id);
   };
   const pinPage = (a: Artifact): number => (isKind(a, "prototype") ? page : 0);
   const pinLabel = (a: Artifact, pg: number): string =>
@@ -333,8 +335,9 @@ export function initItem({
   const freshRefs = (refs: Ref[]): Ref[] => {
     const x = item();
     if (!x) return refs;
-    const { pins, artifacts } = detail(x);
+    const { pins, artifacts, ask } = detail(x);
     return refs.flatMap((r): Ref[] => {
+      if (r.kind === "chat") return ask.chats.some((c) => c.id === r.id) ? [r] : [];
       if (r.kind === "pin") {
         const p = pins.find((q) => q.id === r.id);
         return p ? [{ ...r, n: p.n }] : [];
@@ -455,6 +458,18 @@ export function initItem({
     isShown: () => isOpen() && askOpen && !(tabbed && paneTab !== "ask"),
     onClose: () => closeAsk(),
     onPromote: (text, toDraft) => promote(text, toDraft),
+    attach: () => {
+      const x = item();
+      if (!x || !waits(x) || !isAgent(x)) return null;
+      return (chat) => {
+        const k = replyKey(x);
+        setDraft(k, { refs: [...draftOf(k).refs.filter((r) => !("id" in r) || r.id !== chat.id), chat] });
+        closeAsk();
+        purpose = null;
+        mode = "reply";
+        renderDock();
+      };
+    },
     onFlashPin: flashPin,
     // 送る前のチップを消したら、そのピンも消す
     onUnref: (r) => {
@@ -1322,6 +1337,7 @@ export function initItem({
   }
   function closeAsk(): void {
     askPanel.stopRec(false, false);
+    askPanel.closeMenu();
     askOpen = false;
     // 隠れた欄にカーソルが残っていると、すぐ次に押したキーがそこへ入る
     if (askEl.contains(document.activeElement)) blurActive();

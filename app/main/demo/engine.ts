@@ -101,7 +101,7 @@ export interface EnginePort {
   prompt(request: Request): void;
   cancel(runId: string, now: number): void;
   resume(runId: string, now: number): void;
-  ask(item: string, turn: AskTurn, choice: ModelChoice, now: number): void;
+  ask(item: string, turn: AskTurn, choice: ModelChoice, now: number, retry?: boolean): void;
   stopAsk?(key: string): string;
   stream(ctx: Context): void;
 }
@@ -213,7 +213,7 @@ export function demoEngine(db: Db, random = Math.random, started = Date.now()): 
       for (const row of all(
         db,
         `SELECT a.* FROM demo_answers a JOIN ask_turns t ON t.id=a.turn_id JOIN items i ON i.id=t.item_id
-        WHERE a.due_at<=? AND t.state='answering' AND t.deleted_at IS NULL AND i.deleted_at IS NULL ORDER BY a.due_at,a.rowid`,
+        WHERE a.due_at<=? AND t.state='answering' AND i.deleted_at IS NULL ORDER BY a.due_at,a.rowid`,
         now
       )) {
         const key = String(row.turn_id);

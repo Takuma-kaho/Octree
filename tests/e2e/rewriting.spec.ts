@@ -103,10 +103,10 @@ test("文頭を直しても同じ文、全部を打ちかえたら別の文。�
   await expect.poll(async () => (await turns(page)).length).toBe(6);
   await expect(failure(page)).toBeVisible();
   await page.locator("[data-ak-new]").click();
-  await asking(page).focus();
-  await page.keyboard.press("End");
-  await page.keyboard.type("何枚まで？");
+  await expect(page.locator(".itm-ask .ak-empty")).toBeVisible();
   await expect(asking(page)).toHaveValue("何枚まで？");
+  await page.waitForTimeout(400); // 新しいチャットにしているところでは、まだ送らない
+  await asking(page).focus();
   await page.keyboard.press("Enter");
   await expect(asking(page)).toHaveValue("");
   expect((await turns(page)).map((t) => t.question)).toEqual(["何枚まで？"]);

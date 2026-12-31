@@ -1,6 +1,9 @@
 // S02 案件の右パネル「Ask」（相談のサイドチャット）
 // - 相談しても、エージェントには何も送らない（バトンは渡さない）
-// - 見出しは「Ask」と操作だけ。何を読んで答えるかは、はじめの画面の「Uses …」の1行で見せる
+// - 見出しの帯はない。丸いボタンだけを会話の上に浮かせ、会話は上に行くほどうすくなる
+//   左：新しいチャット、履歴（戻れるチャットがあるとき）。右：チャットをまるごと返信に付ける、閉じる
+// - 1つのチャットは、作業の会話から枝分かれさせた1つの会話。だから、はじめは作業と同じモデルにしておく
+// - 何を読んで答えるかは、はじめの画面の「Uses …」の1行で見せる
 // - 考え中：ドットのくるくると「Thinking」（シマー）だけ
 // - 答えは少しずつ流れて出る。表・数式・コード・出典・絵（直したあとの見た目）も出せる
 //   答えの下はアイコンだけ（コピー・やり直し・返答の欄に入れる）。返答の案のカードは出さない
@@ -34,8 +37,7 @@ import { copyText, esc, fieldAt, hits, inputAt, near, need, targetOf } from "../
 import { failed } from "../shell/failure";
 import { frontOf, onKeys } from "../shell/front";
 import { fillField, keepFocus, paint, repaint, typed, whenTyped } from "../shell/paint";
-import { isSendKey } from "../shell/prefs";
-import { hold, isReading, press, type Box } from "../shell/send";
+import { isReading, press, type Box } from "../shell/send";
 import { tries } from "../shell/tries";
 import { here } from "../shell/turn";
 import {
@@ -44,16 +46,24 @@ import {
   trayHtml as tray,
   viewHtml,
   type ArtRef,
+  type ChatRef,
   type PinRef,
   type Ref
 } from "../shell/composer";
 import { markdown } from "../shell/markdown";
+import { compactedLine } from "../shell/past";
+import { isSendKey, timeLabel } from "../shell/prefs";
 import { ATOMIC, SLOW, shownPart, unitEnds } from "./answer";
 
 // 共通の部品（入力欄・モデル・考え中・流れて出る動き）は shell/agent-ui.ts。ここは相談だけのもの
 const IC = {
   ...BASE_IC,
   close: ic('<path d="M4 4l8 8M12 4l-8 8"/>'),
+  past: ic('<path d="M2.8 5.2A5.8 5.8 0 1 1 2.2 8M2.6 2.4v3h3"/><path d="M8 5v3.2l2.2 1.3"/>'),
+  // 吹き出しから左（本文）へ
+  give: ic(
+    '<path d="M13.5 7.8c0 2.8-2.5 5-5.5 5-.9 0-1.8-.2-2.5-.5l-3 1.2 1-2.6c-.6-.9-1-2-1-3.1 0-2.8 2.5-5 5.5-5s5.5 2.2 5.5 5Z"/><path d="M10.4 7.8H5.9M7.6 6 5.8 7.8l1.8 1.8"/>'
+  ),
   edit: ic('<path d="M11.2 2.8a1.4 1.4 0 0 1 2 2L6 12l-2.7.7.7-2.7Z"/>'),
   copy: ic('<rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M3 10.5V3.5A1 1 0 0 1 4 2.5h7"/>'),
   ok: ic('<path d="M3.5 8.5l3 3 6-7"/>'),
@@ -74,6 +84,8 @@ export interface AskOptions {
   isShown: () => boolean;
   onClose: () => void;
   onPromote: (text: string, toDraft: boolean) => void;
+  // チャットをまるごと、返信に付ける。人への返信には付けられないので、そのときは null
+  attach: () => ((chat: ChatRef) => void) | null;
   onFlashPin: (id: string) => void;
   onUnref: (ref: Ref) => void;
 }
@@ -112,11 +124,13 @@ interface Play {
   shownMe: boolean;
   shownAi: boolean;
 }
-type MenuKey = "tray" | "model" | null;
+type MenuKey = "tray" | "model" | "past" | null;
 // パネルは、案件（S02）とスレッド（S03）の横に1つずつある。会話は同じものなので、選んだモデルと、見せ方の途中も同じものを使う。
 // 送る・読むのを待っているあいだに画面が替わったら、いま出ているほうを直す
 const plays = new Map<string, Play>();
 let picker: ReturnType<typeof createModelPicker>;
+// いま選んでいるモデルが、どの案件のどのチャットのものか
+let pickedFor = "";
 const panels = new Set<{ fill: (id: string, text: string) => void; redraw: (id: string) => void }>();
 
 export function initAsk({
@@ -129,6 +143,7 @@ export function initAsk({
   isShown,
   onClose,
   onPromote,
+  attach,
   onFlashPin,
   onUnref
 }: AskOptions): AskPanel {
@@ -143,14 +158,28 @@ export function initAsk({
 
   const ask = (x: ItemSummary): ItemDetail["ask"] | undefined => store.detail(x.id)?.ask;
   const turns = (x: ItemSummary): AskTurn[] => ask(x)?.turns ?? [];
-  const refsOf = (x: ItemSummary): Ref[] => freshRefs(draftOf(key(x)).refs);
+  // ほかのチャットで立てて、まだ送っていないピン。そのチャットに戻るまで、見せずに取っておく
+  const isAway = (x: ItemSummary, r: Ref): boolean => {
+    const d = store.detail(x.id);
+    return r.kind === "pin" && !!d?.pins.some((p) => p.id === r.id && p.chat_id !== d.ask.chat_id);
+  };
+  const refsOf = (x: ItemSummary): Ref[] => freshRefs(draftOf(key(x)).refs).filter((r) => !isAway(x, r));
+  const setRefs = (x: ItemSummary, refs: Ref[]): void =>
+    setDraft(key(x), { refs: [...draftOf(key(x)).refs.filter((r) => isAway(x, r)), ...refs] });
   const textOf = (x: ItemSummary): string => draftOf(key(x)).text;
   const openFor = (id: string): boolean => item()?.id === id && isShown();
   // 見えている欄は、描いたときの案件のもの。次の案件を待っているあいだに書いた文も、そちらに残す
   let drawnFor: ItemSummary | null = null;
   const field = (): HTMLTextAreaElement | null => el.querySelector<HTMLTextAreaElement>("[data-askin]");
-  const boxOf = (x: ItemSummary): Box =>
-    draftBox(key(x), ({ text }) => panels.forEach((p) => p.fill(x.id, text)));
+  const boxOf = (x: ItemSummary): Box => {
+    const box = draftBox(key(x), ({ text }) => panels.forEach((p) => p.fill(x.id, text)));
+    const kept = draftOf(key(x)).refs.filter((r) => isAway(x, r));
+    return {
+      ...box,
+      read: () => ({ ...box.read(), refs: box.read().refs.filter((r) => !kept.includes(r)) }),
+      write: (rest) => box.write({ ...rest, refs: [...kept, ...rest.refs] })
+    };
+  };
   const redraw = (id: string): void => panels.forEach((p) => p.redraw(id));
   panels.add({
     fill: (id, text) => drawnFor?.id === id && fillField(field(), text),
@@ -289,11 +318,38 @@ export function initAsk({
     const body = t.answer
       ? `<div class="ak-md"${t.format === "markdown" ? ' translate="no"' : ""}>${answerHtml(t)}</div>`
       : "";
-    return `<div class="ak-me${me}">${refs ? `<div class="ak-atts">${refs}</div>` : ""}${t.question ? `<div class="ak-bub" translate="no">${esc(t.question)}</div>` : ""}</div>${
+    const compacting = t.compaction === "running",
+      compacted = t.compaction && !compacting ? compactedLine(t.compaction === "failed") : "";
+    return `<div class="ak-me${me}">${refs ? `<div class="ak-atts">${refs}</div>` : ""}${t.question ? `<div class="ak-bub" translate="no">${esc(t.question)}</div>` : ""}</div>${compacted}${
       t.state === "answering"
-        ? `<div class="ak-ai${ai}" data-turn="${esc(t.id)}">${head}${body || thinkBox()}</div>`
+        ? `<div class="ak-ai${ai}" data-turn="${esc(t.id)}">${head}${body}${compacting ? thinkBox("Compacting") : body ? "" : thinkBox()}</div>`
         : `<div class="ak-ai${ai}${last ? " is-last" : ""}" data-turn="${esc(t.id)}">${head}${body}${t.state === "stopped" ? `<div class="ak-cut">${esc(t.failure ?? "Stopped")}</div>` : ""}${p.streaming ? "" : actsHtml(t)}</div>`
     }`;
+  }
+
+  function headHtml(x: ItemSummary): string {
+    const { chats = [], chat_id = null } = ask(x) ?? {},
+      back = chats.some((c) => c.id !== chat_id),
+      open = menu === "past";
+    const round = (attr: string, name: string, icon: string, tip = name): string =>
+      `<button type="button" class="ak-round" ${attr} aria-label="${name}" data-tip="${tip}" data-tip-below>${icon}</button>`;
+    const history = back
+      ? `<span class="ak-past"><button type="button" class="ak-round${open ? " is-on" : ""}" data-ak-past aria-label="History" aria-haspopup="menu" aria-expanded="${open}"${open ? "" : ' data-tip="History" data-tip-below'}>${IC.past}</button>${
+          open
+            ? `<div class="ak-menu${shownMenu === "past" ? "" : " is-new"}" role="menu">${chats
+                .map(
+                  (c) =>
+                    `<button type="button" class="ak-mi" role="menuitemradio" aria-checked="${c.id === chat_id}" data-ak-chat="${esc(c.id)}">${av(c.engine)}<span class="tx" translate="no" data-full>${esc(c.title)}</span>${c.id === chat_id ? '<span class="chk">✓</span>' : `<span class="end">${timeLabel(c.at)}</span>`}</button>`
+                )
+                .join("")}</div>`
+            : ""
+        }</span>`
+      : "";
+    const give =
+      attach() && turns(x).some((t) => t.answer && t.state !== "answering")
+        ? round("data-ak-give", "Attach", IC.give)
+        : "";
+    return `<div class="ask-h">${headExtra()}${round("data-ak-new", "New conversation", IC.edit, "New")}${history}<span class="grow"></span>${give}${round("data-closeask", "Close", IC.close)}</div>`;
   }
 
   function emptyHtml(x: ItemSummary): string {
@@ -333,8 +389,21 @@ export function initAsk({
       lastId = x.id;
       menu = null;
       dropRec();
-      if (!picker.model) picker.start(store.data.settings.default_model);
     }
+    if (x) syncPicker(x);
+  }
+  // はじめは、作業と同じモデル（同じエンジンでないと、作業の会話から枝分かれできない）。前のチャットに戻ったら、そこで使っていたもの
+  function syncPicker(x: ItemSummary): void {
+    const chat = ask(x)?.chat_id;
+    if (chat === undefined || pickedFor === `${x.id}:${chat}`) return;
+    pickedFor = `${x.id}:${chat}`;
+    const last = turns(x).at(-1),
+      { default_model } = store.data.settings;
+    // いま聞いたばかりの、新しいチャット。選んだままにする
+    if (last && last.engine === picker.engine && last.model === picker.model) return;
+    const work = store.detail(x.id)?.run?.choice;
+    if (last) picker.start({ ...(work ?? default_model), engine: last.engine, model: last.model });
+    else picker.start(work && store.engine(work.engine)?.enabled ? work : default_model);
   }
 
   // quiet：できごとで描き直すとき。入力欄と、流れている途中の文は触らない
@@ -352,7 +421,7 @@ export function initAsk({
     const atEnd = !box0 || box0.scrollHeight - box0.scrollTop - box0.clientHeight < 60;
     const top = box0?.scrollTop ?? 0;
     const html = `
-      <div class="ask-h">${headExtra()}<b>Ask</b><span class="grow"></span><button type="button" class="chrome-btn" data-ak-new aria-label="New conversation">${IC.edit}</button><button type="button" class="chrome-btn" data-closeask aria-label="Close">${IC.close}</button></div>
+      ${headHtml(x)}
       <div class="ak-msgs">${log.length ? log.map((t, i) => turnHtml(t, i === log.length - 1)).join("") : emptyHtml(x)}</div>
       ${composerHtml(x)}`;
     if (quiet)
@@ -522,7 +591,7 @@ export function initAsk({
     const refs = refsOf(x);
     if ((r.kind === "pin" || r.kind === "artifact") && refs.some((k) => k.kind === r.kind && k.id === r.id))
       return;
-    setDraft(key(x), { refs: [...refs, r] });
+    setRefs(x, [...refs, r]);
   }
   async function addFiles(files: Iterable<File> | null | undefined): Promise<void> {
     const x = item();
@@ -582,6 +651,35 @@ export function initAsk({
     }
   }
 
+  // ---------- チャットを替える ----------
+  // chat：戻るチャット。null なら新しいチャット。前のものは履歴に残り、答えの途中なら、裏で書き続ける
+  // 書きかけの文は、どのチャットの問いにもできるので、欄に残す
+  function turnTo(x: ItemSummary, chat: string | null): void {
+    menu = null;
+    if (isBusy(key(x)) || (chat !== null && chat === ask(x)?.chat_id)) return render();
+    render();
+    const stay = here(look);
+    void once(key(x), () =>
+      chat === null
+        ? store.call("reset_ask", { item_id: x.id })
+        : store.call("open_ask_chat", { item_id: x.id, chat_id: chat })
+    ).then(async (out) => {
+      if (!out) return;
+      await typed();
+      // 欄に残した文も、例の問いも、次に送ったら別のチャットの問い
+      tries.forget(key(x));
+      tries.forget(`${key(x)}:chip`);
+      // 裏はもう替えた。取り直せなくても、できごとで描き直される
+      await store.load(x.id).catch(() => {});
+      whenTyped(() => {
+        if (!openFor(x.id)) return;
+        render(!stay());
+        toEnd();
+        if (stay()) focus();
+      });
+    }, failed(x.title));
+  }
+
   // ---------- 操作 ----------
   el.addEventListener("click", (e) => {
     const t = targetOf(e);
@@ -594,29 +692,18 @@ export function initAsk({
       return onClose();
     }
     if (!t || !x) return;
-    if (t.closest("[data-ak-new]")) {
-      if (isBusy(key(x))) return;
-      const stay = here(look),
-        held = hold(boxOf(x));
-      return void once(key(x), () => store.call("reset_ask", { item_id: x.id }))
-        .then(async (out) => {
-          if (!out) return;
-          await typed();
-          // 消すのは、押したときに書いてあった分だけ
-          held.clear();
-          // 欄に残した文も、例の問いも、次に送ったら新しい会話の問い
-          tries.forget(key(x));
-          tries.forget(`${key(x)}:chip`);
-          // 裏はもう消した。取り直せなくても、できごとで描き直される
-          await store.load(x.id).catch(() => {});
-          whenTyped(() => {
-            if (!openFor(x.id)) return;
-            render(!stay());
-            if (stay()) focus();
-          });
-        })
-        .catch(failed(x.title))
-        .finally(held.end);
+    if (t.closest("[data-ak-new]")) return turnTo(x, null);
+    if (t.closest("[data-ak-past]")) {
+      menu = menu === "past" ? null : "past";
+      return render();
+    }
+    const pc = t.closest<HTMLElement>("[data-ak-chat]");
+    if (pc) return turnTo(x, pc.dataset.akChat ?? null);
+    if (t.closest("[data-ak-give]")) {
+      const { chats = [], chat_id } = ask(x) ?? {},
+        chat = chats.find((c) => c.id === chat_id);
+      menu = null;
+      return chat && attach()?.({ kind: "chat", id: chat.id, label: chat.title });
     }
     const ch = t.closest<HTMLElement>("[data-ak-chip]");
     // 訳した文字ではなく、もとの問いを送る
@@ -654,7 +741,7 @@ export function initAsk({
     if (ur) {
       const refs = refsOf(x),
         [r] = refs.splice(Number(ur.dataset.akUnref), 1);
-      setDraft(key(x), { refs });
+      setRefs(x, refs);
       if (r) onUnref(r);
       return render();
     }
@@ -677,7 +764,7 @@ export function initAsk({
     }
     const us = t.closest<HTMLElement>("[data-ak-use]");
     if (us) return useAsReply(us.dataset.akUse ?? "");
-    if (menu && !t.closest(".ak-tray, .ak-pop")) {
+    if (menu && !t.closest(".ak-tray, .ak-pop, .ak-menu")) {
       menu = null;
       render();
     }

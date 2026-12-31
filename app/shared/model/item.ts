@@ -45,7 +45,8 @@ export type ItemSummary = z.infer<typeof ItemSummary>;
 
 // 送ったあとに見せる形（中身は持たない）
 export const AttachmentView = z.object({
-  kind: z.enum(["pin", "artifact", "image", "file"]),
+  // chat は相談のチャット1つ。name は最初の質問、src はチャットのID
+  kind: z.enum(["pin", "artifact", "image", "file", "chat"]),
   name: z.string(),
   src: z.string().nullable()
 });
@@ -203,6 +204,8 @@ export const Decision = z.object({
 
 export const Pin = z.object({
   id: z.string(),
+  // どの相談のチャットで立てたか。null は、まだ何も聞いていない新しいチャット
+  chat_id: z.string().nullable(),
   artifact_id: z.string(),
   n: z.number().int(),
   page: z.number().int(),
@@ -219,6 +222,8 @@ export type Pin = z.infer<typeof Pin>;
 export const Attachment = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("pin"), pin_id: z.string() }),
   z.object({ kind: z.literal("artifact"), artifact_id: z.string() }),
+  // 相談のチャットをまるごと。エージェントへの返信にだけ付けられる
+  z.object({ kind: z.literal("chat"), chat_id: z.string() }),
   z.object({ kind: z.literal("image"), name: z.string(), mime: z.string(), data: z.string() }),
   z.object({ kind: z.literal("file"), name: z.string(), mime: z.string(), data: z.string() })
 ]);
@@ -226,6 +231,7 @@ export type Attachment = z.infer<typeof Attachment>;
 
 export const AskTurn = z.object({
   id: z.string(),
+  chat_id: z.string(),
   seq: z.number().int(),
   question: z.string(),
   attachments: z.array(AttachmentView),
@@ -233,12 +239,25 @@ export const AskTurn = z.object({
   // demo_html はデモの答えだけ。本物のエンジンの答えは markdown で、画面が安全な形に直して出す
   format: z.enum(["markdown", "demo_html"]),
   failure: z.string().nullish(),
+  // この問いのあいだに、エンジンが会話を要約したか
+  compaction: z.enum(["running", "done", "failed"]).nullish(),
   state: C.AskState,
   engine: C.Engine,
   model: z.string(),
   at: Time
 });
 export type AskTurn = z.infer<typeof AskTurn>;
+
+// 相談のチャット1つ。案件ごとにいくつでも残り、選ぶと戻れる
+export const AskChat = z.object({
+  id: z.string(),
+  // 最初の質問。文がなければ、付けたものの名前
+  title: z.string(),
+  engine: C.Engine,
+  // 最後に聞いた時刻
+  at: Time
+});
+export type AskChat = z.infer<typeof AskChat>;
 
 // いま何をしているか。text は、対象（ファイルの名前、コマンド、探している言葉）。note なら、エンジンが書いた一文。compacting なら null
 export const Doing = z.object({
@@ -301,7 +320,12 @@ export const ItemDetail = z.object({
     // 相談役が読むものと、すぐ聞ける質問
     reads: z.string(),
     suggestions: z.array(z.string()),
-    turns: z.array(AskTurn)
+    // いま開いているチャット。null なら、まだ何も聞いていない新しいチャット
+    chat_id: z.string().nullable(),
+    // 開いているチャットのやり取り
+    turns: z.array(AskTurn),
+    // この案件のチャット（開いているものも。新しい順）
+    chats: z.array(AskChat)
   })
 });
 export type ItemDetail = z.infer<typeof ItemDetail>;
