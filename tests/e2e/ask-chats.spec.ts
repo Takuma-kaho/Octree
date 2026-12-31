@@ -122,6 +122,76 @@ test("チャットをまるごと返信に付けて、エージェントに送�
   expect(problems).toEqual([]);
 });
 
+test("ピンは立てたチャットのもの。ほかのチャットに替えても、返信とそのチャットの欄から外れない", async ({
+  app,
+  page,
+  problems
+}) => {
+  await enterInbox(page);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1500, 900));
+  await row(page, FORM).click();
+  await page.locator("#item .itm-doc [data-pane='0']").click();
+  await page.locator('.pane-foot [data-comment="1"]').click();
+  await page.locator(".pane-canvas").click({ position: { x: 120, y: 160 } });
+  const pins = page.locator(".pane-pin"),
+    asked = page.locator(".itm-ask .ak-comp .ak-ref"),
+    replied = page.locator(".itm-replywrap .ak-ref");
+  await expect(pins).toHaveCount(1);
+  await expect(asked).toHaveCount(1);
+  // 返信にも同じピンを付けてから、相談を別のチャットにする
+  await ask(page, Q1);
+  await page.locator(".pane-canvas").click({ position: { x: 160, y: 260 } });
+  await expect(pins).toHaveCount(2);
+  await expect(asked).toHaveCount(1);
+  await page.locator(".pane-foot [data-comment='0']").click();
+  await page.locator("[data-reply]:visible").first().click();
+  await page.locator(".itm-replywrap [data-ak-attach]").click();
+  await page.locator(".itm-replywrap .ak-tray [data-ak-addref]").first().click();
+  await expect(replied).toHaveCount(1);
+  await page.locator("[data-ak-new]").click();
+  await expect(pins).toHaveCount(0);
+  await expect(asked).toHaveCount(0);
+  await expect(replied).toHaveCount(1);
+  await ask(page, Q2);
+  await page.locator("[data-ak-past]").click();
+  await shot(page, "pins");
+  await page.locator(".ak-past .ak-mi").nth(1).click();
+  await expect(pins).toHaveCount(2);
+  await expect(asked).toHaveCount(1);
+  expect(problems).toEqual([]);
+});
+
+test("狭い窓でタブになっても、履歴はパネルの中に出る。開いたまま付けても、次に開いたときは閉じている", async ({
+  app,
+  page
+}) => {
+  await enterInbox(page);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1000, 700));
+  await row(page, FORM).click();
+  await page.keyboard.press("a");
+  await ask(page, Q1);
+  await page.locator("[data-ak-new]").click();
+  await ask(page, Q2);
+  await page.locator("[data-closeask]").click();
+  await page.locator("#item .itm-doc [data-pane='0']").dispatchEvent("click");
+  await page.keyboard.press("a");
+  const tab = page.locator("[data-tab='ask']:visible");
+  if (await tab.count()) await tab.click();
+  await page.locator("[data-ak-past]").click();
+  await shot(page, "narrow");
+  const [menu, panel] = await Promise.all([
+    page.locator(".ak-past .ak-menu").boundingBox(),
+    page.locator(".itm-ask").boundingBox()
+  ]);
+  expect(menu!.x).toBeGreaterThanOrEqual(panel!.x);
+  expect(menu!.x + menu!.width).toBeLessThanOrEqual(panel!.x + panel!.width);
+  await page.locator("[data-ak-give]").click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("a");
+  await expect(field(page)).toBeVisible();
+  await expect(page.locator(".ak-past .ak-menu")).toHaveCount(0);
+});
+
 test("会話の要約は、最中は考え中のところに、あとは問いと答えのあいだに1行", async ({ page, dataDir }) => {
   await enterInbox(page);
   await row(page, FORM).click();

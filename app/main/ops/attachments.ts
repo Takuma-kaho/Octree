@@ -42,8 +42,10 @@ export function storedAttachments(db: Db, attachments: AttachmentView[]) {
       };
       remaining -= JSON.stringify(exchange).length + 1;
       // いちばん新しい1往復だけは、長くても頭から入るだけ渡す
-      if (remaining < 0 && !exchanges.length) exchange.answer = String(turn.answer).slice(0, 24000);
-      else if (remaining < 0) {
+      if (remaining < 0 && !exchanges.length) {
+        exchange.question = String(turn.question).slice(0, 7000);
+        exchange.answer = String(turn.answer).slice(0, 24000);
+      } else if (remaining < 0) {
         omitted = true;
         break;
       }

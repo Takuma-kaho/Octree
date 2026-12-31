@@ -158,14 +158,28 @@ export function initAsk({
 
   const ask = (x: ItemSummary): ItemDetail["ask"] | undefined => store.detail(x.id)?.ask;
   const turns = (x: ItemSummary): AskTurn[] => ask(x)?.turns ?? [];
-  const refsOf = (x: ItemSummary): Ref[] => freshRefs(draftOf(key(x)).refs);
+  // ほかのチャットで立てて、まだ送っていないピン。そのチャットに戻るまで、見せずに取っておく
+  const isAway = (x: ItemSummary, r: Ref): boolean => {
+    const d = store.detail(x.id);
+    return r.kind === "pin" && !!d?.pins.some((p) => p.id === r.id && p.chat_id !== d.ask.chat_id);
+  };
+  const refsOf = (x: ItemSummary): Ref[] => freshRefs(draftOf(key(x)).refs).filter((r) => !isAway(x, r));
+  const setRefs = (x: ItemSummary, refs: Ref[]): void =>
+    setDraft(key(x), { refs: [...draftOf(key(x)).refs.filter((r) => isAway(x, r)), ...refs] });
   const textOf = (x: ItemSummary): string => draftOf(key(x)).text;
   const openFor = (id: string): boolean => item()?.id === id && isShown();
   // 見えている欄は、描いたときの案件のもの。次の案件を待っているあいだに書いた文も、そちらに残す
   let drawnFor: ItemSummary | null = null;
   const field = (): HTMLTextAreaElement | null => el.querySelector<HTMLTextAreaElement>("[data-askin]");
-  const boxOf = (x: ItemSummary): Box =>
-    draftBox(key(x), ({ text }) => panels.forEach((p) => p.fill(x.id, text)));
+  const boxOf = (x: ItemSummary): Box => {
+    const box = draftBox(key(x), ({ text }) => panels.forEach((p) => p.fill(x.id, text)));
+    const kept = draftOf(key(x)).refs.filter((r) => isAway(x, r));
+    return {
+      ...box,
+      read: () => ({ ...box.read(), refs: box.read().refs.filter((r) => !kept.includes(r)) }),
+      write: (rest) => box.write({ ...rest, refs: [...kept, ...rest.refs] })
+    };
+  };
   const redraw = (id: string): void => panels.forEach((p) => p.redraw(id));
   panels.add({
     fill: (id, text) => drawnFor?.id === id && fillField(field(), text),
@@ -577,7 +591,7 @@ export function initAsk({
     const refs = refsOf(x);
     if ((r.kind === "pin" || r.kind === "artifact") && refs.some((k) => k.kind === r.kind && k.id === r.id))
       return;
-    setDraft(key(x), { refs: [...refs, r] });
+    setRefs(x, [...refs, r]);
   }
   async function addFiles(files: Iterable<File> | null | undefined): Promise<void> {
     const x = item();
@@ -688,6 +702,7 @@ export function initAsk({
     if (t.closest("[data-ak-give]")) {
       const { chats = [], chat_id } = ask(x) ?? {},
         chat = chats.find((c) => c.id === chat_id);
+      menu = null;
       return chat && attach()?.({ kind: "chat", id: chat.id, label: chat.title });
     }
     const ch = t.closest<HTMLElement>("[data-ak-chip]");
@@ -726,7 +741,7 @@ export function initAsk({
     if (ur) {
       const refs = refsOf(x),
         [r] = refs.splice(Number(ur.dataset.akUnref), 1);
-      setDraft(key(x), { refs });
+      setRefs(x, refs);
       if (r) onUnref(r);
       return render();
     }

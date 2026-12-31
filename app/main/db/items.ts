@@ -260,12 +260,8 @@ export function detail(db: Db, row: Row) {
         "SELECT i.id item_id,i.source,i.sender_name sender,i.title,i.arrived_at at FROM items i WHERE i.id=? AND i.deleted_at IS NULL AND i.origin='connector'",
         row.parent_item_id ?? null
       ) ?? null,
-    pins: all(
-      db,
-      "SELECT * FROM pins WHERE item_id=? AND chat_id IS ? ORDER BY n",
-      key,
-      row.ask_chat_id ?? null
-    ).map(pinFromRow),
+    // 返信に付けたピンは、ほかのチャットを開いていても外れない。だから、全部のチャットの分を渡す
+    pins: all(db, "SELECT * FROM pins WHERE item_id=? ORDER BY n", key).map(pinFromRow),
     ask: {
       reads: row.ask_reads ?? "",
       suggestions: json(row.ask_suggestions) ?? [],

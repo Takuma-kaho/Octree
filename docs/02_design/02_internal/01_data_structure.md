@@ -172,7 +172,7 @@
 |---|---|
 | `artifacts` | `id`、`item_id`、`message_id`、`trust`（出どころの印）、`kind`（成果物の種類）、`name`、`data`（json：小さな中身）、`file_path`（files/ からの場所）、`pages`（json：ページの名前） |
 | `pins` | `id`、`artifact_id`、`item_id`、`chat_id`（最初の質問までは空）、`n`（表示の番号）、`page`、`path`（部品の場所）、`fx`・`fy`（部品の中の位置 0〜1）、`x`・`y`（部品がないときの位置 %）、`sent`（bool）、`created_at` |
-| `ask_chats` | `id`、`item_id`、`engine`、`session_id`（エンジンの中の会話）、`told_seq`（伝えた最後の `messages.seq`。はじめは0）、`created_at` |
+| `ask_chats` | `id`、`item_id`、`engine`、`session_id`（エンジンの中の会話）、`told`（json：もう伝えた1通と成果物の id と、中身の目印。はじめは null）、`created_at` |
 | `ask_turns` | `id`、`item_id`、`chat_id`、`seq`（案件の中の順番）、`question`、`refs`（json：ピン、画像、ファイル、成果物）、`answer`、`state`（`answering`・`done`・`stopped`）、`engine`、`model`、`effort`、`speed`、`format`、`session_id`、`failure`、`compaction`（要約の状態）、`at` |
 
 1つの案件にいくつでもチャットを持てる。質問とピンの `chat_id` は同じ案件の `ask_chats.id` を指す。26版では旧版の相談を案件と `deleted_at` ごとに分け、消した印のない相談を開く。残っているピンもそこに入れる。

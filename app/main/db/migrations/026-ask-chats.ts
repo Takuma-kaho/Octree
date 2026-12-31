@@ -1,9 +1,9 @@
 // 相談をチャットに分ける。「新しい相談」で隠していた前のやり取りも、消さずに残してあったので、チャットとして戻す。
-// told_seq は、本文のやり取りをどこまで伝えたか（messages.seq）。0 なら、まだ何も伝えていない
+// told は、その会話にもう伝えた1通と成果物（id → 中身の目印）。null なら、まだ何も伝わっていない
 export const askChats = `
 CREATE TABLE ask_chats(
   id TEXT PRIMARY KEY, item_id TEXT NOT NULL REFERENCES items,
-  engine TEXT, session_id TEXT, told_seq INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+  engine TEXT, session_id TEXT, told TEXT CHECK(told IS NULL OR json_valid(told)), created_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX item_ask_chats ON ask_chats(item_id);
 ALTER TABLE items ADD COLUMN ask_chat_id TEXT REFERENCES ask_chats;

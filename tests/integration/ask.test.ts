@@ -107,7 +107,14 @@ it("送信済みのピンの番号は固定し、未送信だけを詰める", (
   expect(call("get_item", key).ask.turns[0]?.answer).toContain("Pin 1 の場所");
   call("reset_ask", key);
   const { chats } = call("get_item", key).ask;
-  expect(call("get_item", key)).toMatchObject({ pins: [], ask: { chat_id: null, turns: [] } });
+  // 前のチャットのピンは、そのチャットのものとして残る。番号は、新しいチャットで1から
+  const fresh = call("get_item", key);
+  expect(fresh.ask).toMatchObject({ chat_id: null, turns: [] });
+  expect(fresh.pins.map((p) => p.chat_id)).toEqual([chats[0]!.id, chats[0]!.id]);
+  const shown = () => {
+    const { pins, ask } = call("get_item", key);
+    return pins.filter((p) => p.chat_id === ask.chat_id);
+  };
   const draft = call("add_pin", pin).pins;
   expect(draft).toMatchObject([{ n: 1, sent: false }]);
   expect(invoke("ask", { ...ask, attachments: [{ kind: "pin", pin_id: first.id }] })).toMatchObject(missing);
@@ -118,14 +125,15 @@ it("送信済みのピンの番号は固定し、未送信だけを詰める", (
   expect(invoke("open_ask_chat", { item_id: "itm_D01", chat_id })).toMatchObject(missing);
   call("open_ask_chat", { ...key, chat_id });
   expect(invoke("remove_pin", { pin_id: left[0]!.id })).toMatchObject(missing);
-  expect(call("get_item", key).pins).toMatchObject([
+  expect(shown()).toMatchObject([
     { id: first.id, n: 1, sent: true },
     { n: 2, sent: false }
   ]);
   call("reset_ask", key);
-  expect(call("get_item", key).pins).toEqual(left);
+  expect(shown()).toEqual(left);
   call("reset_ask", key);
-  expect(call("get_item", key)).toMatchObject({ pins: [], ask: { chats, chat_id: null } });
+  expect(shown()).toEqual([]);
+  expect(call("get_item", key).ask).toMatchObject({ chats, chat_id: null });
 });
 it("画像案を選択・追加する", () => {
   const { call, invoke } = fixture();

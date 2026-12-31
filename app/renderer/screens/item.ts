@@ -317,7 +317,9 @@ export function initItem({
   // - 番号は裏が付ける。送る前のピンは、消したら詰める。送ったピンは会話の「Pin 3」とずれないように、そのまま残す
   const pinsOf = (a: Artifact): Pin[] => {
     const x = item();
-    return x ? detail(x).pins.filter((p) => p.artifact_id === a.id) : [];
+    if (!x) return [];
+    const { pins, ask } = detail(x);
+    return pins.filter((p) => p.artifact_id === a.id && p.chat_id === ask.chat_id);
   };
   const pinPage = (a: Artifact): number => (isKind(a, "prototype") ? page : 0);
   const pinLabel = (a: Artifact, pg: number): string =>
@@ -1335,6 +1337,7 @@ export function initItem({
   }
   function closeAsk(): void {
     askPanel.stopRec(false, false);
+    askPanel.closeMenu();
     askOpen = false;
     // 隠れた欄にカーソルが残っていると、すぐ次に押したキーがそこへ入る
     if (askEl.contains(document.activeElement)) blurActive();

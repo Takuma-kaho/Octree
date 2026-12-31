@@ -204,6 +204,8 @@ export const Decision = z.object({
 
 export const Pin = z.object({
   id: z.string(),
+  // どの相談のチャットで立てたか。null は、まだ何も聞いていない新しいチャット
+  chat_id: z.string().nullable(),
   artifact_id: z.string(),
   n: z.number().int(),
   page: z.number().int(),

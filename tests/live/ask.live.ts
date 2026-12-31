@@ -51,8 +51,7 @@ it.concurrent.each((process.env["OCTREE_LIVE"] ?? "").split(",").filter(Boolean)
     };
     const scratch = () =>
       String(one(app.db, "SELECT scratch_path p FROM runs WHERE item_id=?", item_id)?.p ?? "/");
-    const session = (chat: string) =>
-      one(app.db, "SELECT session_id,told_seq FROM ask_chats WHERE id=?", chat);
+    const session = (chat: string) => one(app.db, "SELECT session_id FROM ask_chats WHERE id=?", chat);
     try {
       await app.checkEngines();
       const info = call("get_overview", {}).engines.find((e) => e.engine === engine)!;

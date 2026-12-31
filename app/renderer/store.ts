@@ -128,10 +128,13 @@ export function createStore(port: Port): Store {
     emit({ type: "settings", before });
   }
   function edit(id: string, change: (d: ItemDetail) => ItemDetail): void {
+    const d = details.get(id),
+      next = d && change(d);
+    // 開いていないチャットの続きなど、ここに出ているものが変わらないとき
+    if (d && next === d) return;
     touched.add(id);
-    const d = details.get(id);
-    if (!d) return;
-    details.set(id, change(d));
+    if (!next) return;
+    details.set(id, next);
     emit({ type: "detail", id });
   }
 

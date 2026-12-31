@@ -156,12 +156,12 @@ it("旧版で隠した相談を別々に戻し、続きとピンは開いてい�
       expect(ask.chats.map((c) => c.title)).toEqual(["現在", "次", "最初"]);
       expect(ask.chat_id).toBe(ask.chats[0]!.id);
       expect(ask.turns).toMatchObject([{ id: "q4", answer: "四" }]);
-      expect(pins.map((p) => [p.id, p.sent])).toEqual([
-        ["sent", true],
-        ["draft", false]
+      expect(pins.map((p) => [p.id, p.sent, p.chat_id])).toEqual([
+        ["sent", true, ask.chat_id],
+        ["draft", false, ask.chat_id]
       ]);
       const history = (i: number) => detail(db, { ...row, ask_chat_id: ask.chats[i]!.id });
-      expect(history(2)).toMatchObject({ pins: [], ask: { turns: [{ answer: "一" }, { answer: "二" }] } });
+      expect(history(2)).toMatchObject({ ask: { turns: [{ answer: "一" }, { answer: "二" }] } });
       expect(history(1).ask.turns).toMatchObject([{ answer: "途中", state: "stopped" }]);
       expect(detail(db, itemRow(db, "b")!).ask).toMatchObject({
         chat_id: null,
