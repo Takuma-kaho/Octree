@@ -79,6 +79,11 @@
 .pst-latest .vr { flex: none; width: 1px; height: 18px; margin: 0 3px; background: var(--hair); }
 .pst-latest .itm-ib { color: var(--fg); }
 .is-away .pst-latest { max-width: 48px; opacity: 1; visibility: visible; }
+/* 乗せると左に伸びるボタン（相談・完了・非表示）がある。↓ が動くと、押すつもりのないボタンを押してしまう */
+.itm-stack-acts { position: relative; }
+.itm-stack-acts .pst-latest { position: absolute; right: 0; }
+.itm-stack-acts .pst-latest .vr { display: none; }
+.is-away .itm-pill .itm-more { max-width: 220px; opacity: 1; }
 .itm-pill.is-settled .pst-latest { margin: 0 -10px 0 -4px; }
 .itm-pill.is-settled .pst-latest svg { stroke: currentColor; }
 /* 返信できないスレッドには帯がないので、戻るボタンだけを丸く出す */

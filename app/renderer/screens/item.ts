@@ -2073,7 +2073,8 @@ export function initItem({
     if (!click && askOpen && document.activeElement?.closest?.(".itm-ask"))
       return askPanel.startRec({ hold: true });
     if (!waits(x)) return;
-    if (askPanel.isRecording()) askPanel.stopRec(false);
+    // カーソルを相談の欄に戻さない。戻すと、R や Esc が話しているバーに届かない
+    if (askPanel.isRecording()) askPanel.stopRec(false, false);
     mode = "voice";
     const { id } = x;
     const talk = startTalk({
