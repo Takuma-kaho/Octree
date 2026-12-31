@@ -85,10 +85,13 @@ export type Detail = {
   messages: {
     author_kind: string;
     body: string | null;
-    attachments: { name: string }[];
+    attachments: { kind: string; name: string }[];
     comments: { side: string; line: number; body: string }[];
   }[];
-  ask: { turns: { question: string; answer: string; state: string; attachments: { name: string }[] }[] };
+  ask: {
+    turns: { question: string; answer: string; state: string; attachments: { name: string }[] }[];
+    chats: { id: string; title: string }[];
+  };
   automation_id: string | null;
   run: { folder_path: string | null; separate_copy: boolean; choice: { model: string } } | null;
 };

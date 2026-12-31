@@ -55,7 +55,9 @@ export const bubbleHtml = (time: string, inner: string, cls = "", key = ""): str
 // エンジンが、長くなった会話を要約した記録。頼んだ文と答えのあいだに、エンジンが替わったときと同じ1行で出す
 export const isCompacted = (m: Message): boolean => m.work?.kind === "compacted";
 export const compactedHtml = (m: Message): string =>
-  `<div class="pst-sep is-compacted"><span class="tk">${m.engine ? sourceMark(m.engine) : ""}<span>${m.failed ? "Couldn’t compact" : "Compacted"}</span></span></div>`;
+  compactedLine(m.failed, m.engine ? sourceMark(m.engine) : "");
+export const compactedLine = (failed: boolean, mark = ""): string =>
+  `<div class="pst-sep is-compacted"><span class="tk">${mark}<span>${failed ? "Couldn’t compact" : "Compacted"}</span></span></div>`;
 
 // 日が変わったところと、エンジンが替わったところに、1行はさむ
 export function exchangesHtml(list: Exchange[], open: boolean): string {

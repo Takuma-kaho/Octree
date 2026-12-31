@@ -333,8 +333,9 @@ export function initItem({
   const freshRefs = (refs: Ref[]): Ref[] => {
     const x = item();
     if (!x) return refs;
-    const { pins, artifacts } = detail(x);
+    const { pins, artifacts, ask } = detail(x);
     return refs.flatMap((r): Ref[] => {
+      if (r.kind === "chat") return ask.chats.some((c) => c.id === r.id) ? [r] : [];
       if (r.kind === "pin") {
         const p = pins.find((q) => q.id === r.id);
         return p ? [{ ...r, n: p.n }] : [];
@@ -455,6 +456,18 @@ export function initItem({
     isShown: () => isOpen() && askOpen && !(tabbed && paneTab !== "ask"),
     onClose: () => closeAsk(),
     onPromote: (text, toDraft) => promote(text, toDraft),
+    attach: () => {
+      const x = item();
+      if (!x || !waits(x) || !isAgent(x)) return null;
+      return (chat) => {
+        const k = replyKey(x);
+        setDraft(k, { refs: [...draftOf(k).refs.filter((r) => !("id" in r) || r.id !== chat.id), chat] });
+        closeAsk();
+        purpose = null;
+        mode = "reply";
+        renderDock();
+      };
+    },
     onFlashPin: flashPin,
     // 送る前のチップを消したら、そのピンも消す
     onUnref: (r) => {

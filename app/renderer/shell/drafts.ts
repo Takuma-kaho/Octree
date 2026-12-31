@@ -19,7 +19,7 @@ const isRef = (v: unknown): v is Ref =>
   typeof v === "object" &&
   v !== null &&
   "kind" in v &&
-  (((v.kind === "pin" || v.kind === "artifact") && "id" in v) ||
+  (((v.kind === "pin" || v.kind === "artifact" || v.kind === "chat") && "id" in v) ||
     (v.kind === "comment" && "path" in v && "body" in v) ||
     ((v.kind === "image" || v.kind === "file") && "data" in v));
 try {
