@@ -138,6 +138,29 @@ it.each(["別のエンジン", "分岐なし", "分岐失敗"])(
     expect(data(1)).not.toMatch(/"messages"|"history"/);
   }
 );
+it("別のエンジンに渡す長い案件は省略を知らせ、次の問いに省いた分を送り直さない", async () => {
+  const { b, ask, done, data, item_id } = chat();
+  const seq = Number(one(b.db, "SELECT max(seq) n FROM messages WHERE item_id=?", item_id)?.n);
+  for (let i = 1; i <= 10; i++)
+    run(
+      b.db,
+      `INSERT INTO messages(id,item_id,seq,author_kind,failed,kind,body,trust,at)
+       VALUES(?,?,?,'person',0,'message',?,'external_untrusted',?)`,
+      "long_" + i,
+      item_id,
+      seq + i,
+      "日本語".repeat(1000),
+      i
+    );
+  await done(ask("ここまでの経緯は？", "codex"));
+  const [note, record] = data(0).split("\nReference data (JSON):\n");
+  expect(note).toContain("omitted to save usage");
+  expect(Buffer.byteLength(record!)).toBeLessThanOrEqual(64_000);
+  expect(record).toContain('"long_10"');
+  expect(record).not.toContain('"long_1"');
+  await done(ask("次は？", "codex"));
+  expect(data(1)).not.toMatch(/"messages"|long_|omitted to save usage/);
+});
 it("枝分かれのあとに書き変わった報告と成果物、まだ作業に渡していない返信も伝える", async () => {
   const { b, ask, done, data } = chat();
   const seq = Number(one(b.db, "SELECT max(seq) n FROM messages WHERE item_id='itm_P01'")?.n);
