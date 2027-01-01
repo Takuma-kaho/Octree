@@ -23,6 +23,7 @@ import { FIELD, initFront, onKeys } from "./shell/front";
 import { initPress } from "./shell/press";
 import { initTip } from "./shell/tip";
 import { initToast } from "./shell/toast";
+import { tellRule } from "./shell/learned";
 import { initChatLoader } from "./shell/chat-loader";
 import { newTurn } from "./shell/turn";
 import { closeWhy } from "./shell/why";
@@ -73,6 +74,7 @@ for (;;) {
   }
 }
 applyLook();
+api.on("rule.learned", (event) => tellRule(event));
 // 非表示のものは、はじめの一覧に入っていない。戻したときのために残す。分からなければ、何も捨てない
 store.call("list_hidden", {}).then(
   ({ items }) => {

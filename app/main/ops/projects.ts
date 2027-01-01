@@ -245,14 +245,21 @@ export const ruleOps: Operations<"save_rule" | "delete_rule"> = {
     const text = input.text.trim(),
       key = input.id ?? id("lrn");
     if (!text) fail("invalid_request", "Write a rule.");
-    const kind = /出さない|隠す|要らない|非表示/.test(text)
-      ? "hide"
-      : /Urgent|High|Medium|Low|優先|上げ|下げ|「(?:緊急|高|中|低)」で届く/.test(text)
-        ? "priority"
-        : "recommendation";
-    const state = input.enabled ? "active" : "paused";
     const old = input.id === null ? null : required(rules(db).find((r) => r.id === key));
-    const values = { text, kind, state, condition: { text }, effect: { kind } };
+    const kind =
+      old?.source === "priority_change"
+        ? "priority"
+        : /出さない|隠す|要らない|非表示/.test(text)
+          ? "hide"
+          : /Urgent|High|Medium|Low|優先|上げ|下げ|「(?:緊急|高|中|低)」/.test(text)
+            ? "priority"
+            : "recommendation";
+    const state = input.enabled ? "active" : "paused";
+    // 書き直しても、すでに学んだ案件をもう一度使わない。
+    const used =
+      old?.source === "priority_change" &&
+      one(db, "SELECT json_extract(condition,'$.items') items FROM rules WHERE id=?", key)?.items;
+    const values = { text, kind, state, ...(used ? {} : { condition: { text } }), effect: { kind } };
     if (old) update(db, "rules", key, old.text === text ? { state } : values);
     else
       insert(db, "rules", {

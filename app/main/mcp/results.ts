@@ -1,4 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { weakest } from "../policy";
 import { Trust, type ErrorCode } from "@shared/codes";
 import { ItemSummary, type ItemDetail } from "@shared/model/item";
 import { OPS, type OpName } from "@shared/ops";
@@ -174,9 +175,12 @@ export function present(
       rules: rows.map(({ id, kind, text, enabled }) => {
         const row = one(db, "SELECT origin_item_id,trust FROM rules WHERE id=?", id);
         // もとの案件を片付けたあとは、そのとき残した出どころ
-        const trust = row?.origin_item_id
-          ? source(String(row.origin_item_id))
-          : seen(Trust.nullable().parse(row?.trust ?? null) ?? "user");
+        const trust = seen(
+          weakest(
+            Trust.nullable().parse(row?.trust ?? null) ?? "user",
+            row?.origin_item_id ? itemTrust(db, String(row.origin_item_id)) : "user"
+          )
+        );
         return { id, kind, enabled, ...separate(trust, { text }) };
       }),
       next_cursor

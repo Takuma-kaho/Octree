@@ -334,9 +334,9 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
   },
   {
     id: "hover-icons-in-columns",
-    summary: "優先度のメニューは旗の下に出るので、旗と一緒にずれる",
-    prototypeBehavior: "旗が時刻の左に詰めて並ぶ",
-    intendedAppBehavior: "旗は優先度の棒の位置。メニューの影は後ろの行にもかかる",
+    summary: "優先度のメニューは旗の下に出るので、旗と一緒にずれる。学習の説明は出さない",
+    prototypeBehavior: "旗が時刻の左に詰めて並ぶ。メニューの下に「変えたことから覚えます」と出す",
+    intendedAppBehavior: "旗は優先度の棒の位置。メニューの影は後ろの行にもかかる。選ぶものだけを出す",
     affectedScenes: ["inbox-priority-menu"],
     allowedSelectors: [".pri-menu", ".ibx-list"]
   },
@@ -519,12 +519,6 @@ export const COPY_CHANGES: readonly [enWas: string, en: string, jaWas: string, j
     "確認が必要な接続があります"
   ],
   ["From your connections", "From your connections", "つながっているアプリから", "連携しているアプリから"],
-  [
-    "Learns from what you change",
-    "Change the same sender twice, and that becomes automatic",
-    "変えたことから覚えます",
-    "同じ相手を2回変えると、次から自動でその優先度になります"
-  ],
   ["Optional", "Add a reason to hide similar ones too", "任意", "書くと、次から似たものも隠します"],
   [
     "Threads running at the same time won’t step on each other",
@@ -606,7 +600,7 @@ export const COPY_CHANGES: readonly [enWas: string, en: string, jaWas: string, j
     "New rules are added from what you hide, how you change priority, and what you decide.",
     "New rules are added from what you hide, how you change priority, and what you decide.",
     "非表示にしたもの・優先度の変え方・決めたことから、決まりが増えます。",
-    "隠した理由を書く、同じ相手の優先度を2回変える、同じ確認に5回同じ答えを出す。どれかで、ルールが1つ増えます。"
+    "隠した理由を書く、似たものの優先度を2回変える、同じ確認に5回同じ答えを出す。どれかで、ルールが1つ増えます。"
   ],
   [
     "Paused. The rules below still apply.",

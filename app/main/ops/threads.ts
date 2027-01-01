@@ -170,6 +170,8 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
     update(db, "items", key, { automation_id: automation.id });
   }
   services(db).engine.start({ runId, choice, message, now, context: ctx });
+  if (live && caller.actor === "user" && !job && !input.priority)
+    services(db).priorities?.thread(key, title, text);
   return { item: changed(ctx, key, true), automation };
 }
 export function resume(ctx: Context, key: string, runId: string, byTimer = false) {

@@ -2,11 +2,9 @@
 import type { Priority } from "@shared/codes";
 import type { ItemSummary } from "@shared/model/item";
 import type { Settings } from "@shared/model/settings";
-import { itemSource } from "./item-source";
 import { once, store } from "../store";
 import { esc } from "./dom";
 import { projMark } from "./project-mark";
-import { prefs } from "./prefs";
 import { undoFailed } from "./failure";
 import { toast } from "./toast";
 
@@ -33,9 +31,7 @@ export const priItems: PriItem[] = [
 
 // 同じ相手を2回変えて、ルールができたときの一文
 export const learnedLine = (x: ItemSummary, to: Priority): string =>
-  x.sender
-    ? `From now on, ${x.sender} arrives as ${PRI_NAME[to]}`
-    : `From now on, items from ${itemSource(x).name} arrive as ${PRI_NAME[to]}`;
+  `From now on, ${x.sender ?? x.title} arrives as ${PRI_NAME[to]}`;
 
 // それを知らせる。取り消すと、ルールも消える。back：戻したあとにすること
 export function tellLearned(
@@ -67,7 +63,6 @@ export const priMenu = (
 ): string => `<div class="ak-menu pri-menu ${cls}" role="menu" aria-label="Priority">
     <h5>Priority</h5>
     ${PRI_ORDER.map((k) => `<button type="button" class="ak-mi" role="menuitemradio" aria-checked="${cur === k}" data-setpri="${k}">${priBars(k)}<span class="tx">${PRI_NAME[k]}</span>${cur === k ? '<span class="chk">✓</span>' : ""}</button>`).join("")}
-    ${prefs().learn ? '<div class="hr"></div><div class="pri-note">Change the same sender twice, and that becomes automatic</div>' : ""}
   </div>`;
 
 // hold：いま移せない理由（shell/move.ts）。メニューのいちばん下に出す

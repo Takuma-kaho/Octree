@@ -291,9 +291,7 @@ test("同じ相手の優先度を2回変えると、次からどうなるかを�
   await call(page, "set_priority", { item_id, priority: "medium" });
   await row(page, item_id).click();
   await page.locator("[data-primenu]").click();
-  await expect(page.locator(".pri-note")).toHaveText(
-    "同じ相手を2回変えると、次から自動でその優先度になります"
-  );
+  await expect(page.locator(".pri-note")).toHaveCount(0);
   await page.locator('#item [data-setpri="low"]').click();
   await expect(page.locator(".itm-toast b")).toHaveText("佐藤 美咲さんは、次から「低」で届きます");
   expect(await rules()).toBe(before + 1);
@@ -303,19 +301,58 @@ test("同じ相手の優先度を2回変えると、次からどうなるかを�
   expect(await rules()).toBe(before);
 });
 
-test("スレッドで優先度を2回変えたときも、知らせが出て、Z で取り消せる", async ({ page }) => {
+test("中身からルールを覚えた知らせは、ほかの知らせのあとに出る。Z で、ルールだけが消える", async ({
+  app,
+  page
+}) => {
   await enterInbox(page);
-  const item_id = "itm_P01";
-  await call(page, "set_priority", { item_id, priority: "urgent" });
-  await call(page, "set_priority", { item_id, priority: "medium" });
-  await page.locator('.ibx-tab[data-tab="progress"]').click();
+  const item_id = "itm_D04";
+  const make = async (): Promise<string> =>
+    (
+      await call<{ rule: { id: string } }>(page, "save_rule", {
+        id: null,
+        text: "「本番の不具合」は「高」",
+        enabled: true
+      })
+    ).rule.id;
+  let rule_id = await make();
+  const has = async (): Promise<boolean> =>
+    (await call<{ rules: { id: string }[] }>(page, "list_rules", {})).rules.some((r) => r.id === rule_id);
+  const learned = (): Promise<void> =>
+    app.evaluate(
+      ({ BrowserWindow }, rule_id) =>
+        BrowserWindow.getAllWindows()[0]!.webContents.send("octree:event", {
+          type: "rule.learned",
+          rule_id,
+          topic: "本番の不具合",
+          priority: "high"
+        }),
+      rule_id
+    );
+  expect(await has()).toBe(true);
   await row(page, item_id).click();
-  await page.locator('[data-ntmenu="pri"]').click();
-  await page.locator('[data-ntset="pri|urgent"]').click();
-  await expect(page.locator(".itm-toast b")).toContainText("次から「緊急」で届きます");
+  await page.locator("[data-primenu]").click();
+  await page.locator('#item [data-setpri="low"]').click();
+  const toast = page.locator(".itm-toast");
+  await expect(toast).toContainText("優先度：低");
+  await learned();
+  await page.waitForTimeout(600);
+  await expect(toast).toContainText("優先度：低");
+  await expect(toast.locator("b")).toHaveText("「本番の不具合」は、次から「高」になります", {
+    timeout: 8000
+  });
+  await expect(toast).toContainText("ルールを覚えました");
   await page.keyboard.press("z");
-  await expect(page.locator(".itm-toast")).toHaveCount(0);
-  await expect(page.locator('[data-ntmenu="pri"]')).toHaveText("中");
+  await expect(toast).toHaveCount(0);
+  expect(await has()).toBe(false);
+  await expect(page.locator("[data-primenu]")).toHaveText("低");
+  // 消したルールと、待つあいだに止めたルールのことは、知らせない
+  await learned();
+  rule_id = await make();
+  await call(page, "save_rule", { id: rule_id, text: "「本番の不具合」は「高」", enabled: false });
+  await learned();
+  await page.waitForTimeout(600);
+  await expect(toast).toHaveCount(0);
 });
 
 test("理由を書いて隠したあとに取り消すと、覚えた決まりも消える", async ({ page }) => {

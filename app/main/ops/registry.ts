@@ -26,7 +26,8 @@ import { deliver } from "../demo/driver";
 import { createHub } from "../connectors/hub";
 import { createServers } from "../mcp-servers";
 import { createTidy } from "./tidy";
-import { createSorter } from "../engines/sorter";
+import { createPriorities } from "./learning";
+import { createSmallModel, createSorter } from "../engines/sorter";
 import type { Updates } from "../platform/updates";
 
 export const handlers: Readonly<Record<string, Operations<OpName>[OpName]>> = {
@@ -98,6 +99,8 @@ export function register(
   storage.recover();
   const clock = options.clock ?? Date.now;
   const live = options.live && createRuntime(core.db, options.live, clock, options.emit);
+  const reader = options.live && createSmallModel(core.db, options.live.host, clock);
+  const priorities = reader && createPriorities(core.db, reader, clock, options.emit);
   const outside = options.live?.outside;
   const hub =
     options.live && outside
@@ -105,7 +108,7 @@ export function register(
           db: core.db,
           outside,
           clock,
-          sorter: createSorter(core.db, options.live.host, clock),
+          sorter: createSorter(core.db, options.live.host, clock, reader),
           ...(options.emit ? { emit: options.emit } : {})
         })
       : null;
@@ -114,6 +117,7 @@ export function register(
     : null;
   install(core.db, {
     hub,
+    priorities,
     servers,
     live: !!live || options.mode === "live",
     storage,
@@ -182,6 +186,7 @@ export function register(
     if (live) {
       startArrivals(now);
       live.tick();
+      priorities?.tick();
       hub?.tick();
       tidy();
     } else deliver(core.db, now, options.emit);
@@ -228,7 +233,7 @@ export function register(
       if (live)
         return core
           .drain()
-          .then(() => Promise.allSettled([hub?.close(), servers?.close()]))
+          .then(() => Promise.allSettled([hub?.close() ?? reader?.close(), servers?.close()]))
           .then(() => live.close())
           .finally(finish);
       finish();

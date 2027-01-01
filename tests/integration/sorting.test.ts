@@ -3,7 +3,7 @@ import { it, expect, onTestFinished } from "vitest";
 import { incoming } from "../../app/main/connectors/testing/fake";
 import type { Sorted } from "../../app/main/connectors/types";
 import { createBackend } from "../../app/main/ops/entry";
-import { applySorted, matchRules } from "../../app/main/ops/sorting";
+import { applySorted, matchRules, readsWithAi } from "../../app/main/ops/sorting";
 import { getItem, type Context } from "../../app/main/ops/context";
 import { all, id, insert, one, run, transaction, update } from "../../app/main/db";
 import { setPolicy } from "../../app/main/db/policies";
@@ -199,4 +199,22 @@ it("Slackは本人とのDMだけに自動返信し、チャンネルには下書
   run(db, "UPDATE conversations SET reply=?,external_id='D123:dm'", JSON.stringify(reply));
   apply();
   expect(send()?.state).toBe("waiting");
+});
+
+it("中身の決まりは仕分けで選んだメールにだけ当て、編集後は回答の高さを使う。CIの失敗は読まない", () => {
+  const { db, x, apply, b } = fixture();
+  run(db, "UPDATE rules SET state='paused'");
+  update(db, "rules", "lrn_03", {
+    state: "active",
+    condition: { topic: "本番の不具合", items: ["a", "b"] },
+    text: "「本番の不具合」は「高」"
+  });
+  expect(readsWithAi(db, { ...x, kind: "ci" }, "con_01", "gmail")).toBe(false);
+  expect(matchRules(db, x).priority).toBeNull();
+  const result = { ...sorted, priority: "low" as const, rule_ids: ["lrn_03"], routine: false };
+  expect(apply(result)).toMatchObject({ priority: "high", priority_source: "learned" });
+  expect(
+    b.call("save_rule", { id: "lrn_03", text: "「本番の不具合」は「低」", enabled: true })
+  ).toMatchObject({ value: { rule: { kind: "priority" } } });
+  expect(matchRules(db, x, undefined, undefined, result).priority).toBe("low");
 });

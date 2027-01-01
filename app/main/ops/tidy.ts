@@ -66,7 +66,15 @@ function remove(db: Db, item: string) {
     transaction(db, () => {
       // 決まりは残る。どこから来た文かを、もとの案件の代わりに覚えておく
       const trust = itemTrust(db, item);
-      run(db, "UPDATE rules SET origin_item_id=NULL,trust=? WHERE origin_item_id=?", trust, item);
+      run(
+        db,
+        `UPDATE rules SET origin_item_id=NULL,trust=CASE
+          WHEN trust='external_untrusted' OR ?='external_untrusted' THEN 'external_untrusted'
+          WHEN trust='local_workspace' THEN trust ELSE ? END WHERE origin_item_id=?`,
+        trust,
+        trust,
+        item
+      );
       for (const sql of steps) run(db, sql, item);
       if (storage.uses(item)) throw shared;
       storage.removeOwner(item);

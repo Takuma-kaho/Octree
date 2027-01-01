@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import { all, insert, run } from "../../app/main/db";
+import { prioritySenders } from "../../app/main/db/migrations/027-priority-senders";
 import { fixture } from "../integration/fixture";
 
 it("同じ人を同じ高さに2回変えると学習し、取り消すと回数も戻る", () => {
@@ -69,4 +71,47 @@ it.each([
         ? "「トップの写真を差し替えたい」を非表示にしたときの理由"
         : "Your reason for hiding “トップの写真を差し替えたい”"
   });
+});
+
+it("27版で送り主のないアプリ名の決まりと回数だけを外す", () => {
+  const { db } = fixture();
+  run(db, "UPDATE items SET sender_name='Codex' WHERE id='itm_D04'");
+  for (const [id, name, origin] of [
+    ["old", "Antigravity", "itm_D01"],
+    ["app", "Gmail", "itm_D01"],
+    ["gone", "Grok", null],
+    ["notice", "GitHub", null],
+    ["real", "Codex", "itm_D04"],
+    ["same", "Codex", "itm_D01"],
+    ["edited", "OpenCode", null],
+    ["written", "X", null]
+  ] as const) {
+    insert(db, "rules", {
+      id,
+      kind: "priority",
+      source: id === "written" ? "written" : "priority_change",
+      state: "active",
+      text: name,
+      origin: name,
+      origin_item_id: origin,
+      condition: id === "edited" ? { text: name } : { sender: name },
+      effect: { priority: "high" },
+      created_at: 1,
+      hits: 0
+    });
+    run(db, "INSERT OR IGNORE INTO learning_counts VALUES(?,2)", JSON.stringify(["priority", name, "high"]));
+  }
+  db.exec(prioritySenders);
+  expect(all(db, "SELECT id FROM rules WHERE state='deleted' ORDER BY id").map((r) => r.id)).toEqual([
+    "app",
+    "gone",
+    "old",
+    "same"
+  ]);
+  expect(
+    all(
+      db,
+      "SELECT json_extract(key,'$[1]') name FROM learning_counts WHERE json_extract(key,'$[0]')='priority' ORDER BY name"
+    ).map((r) => r.name)
+  ).toEqual(["Codex", "GitHub", "OpenCode", "X"]);
 });

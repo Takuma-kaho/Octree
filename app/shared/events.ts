@@ -1,3 +1,4 @@
+import type { Priority } from "./codes";
 import type { AskTurn, Doing, ItemSummary, Message } from "./model/item";
 import type { Settings } from "./model/settings";
 import type { Overview, WaitingSend } from "./model/world";
@@ -42,6 +43,8 @@ export type OctreeEvent =
   | { type: "send.ended"; outbound_id: string; item_id: string; result: "sent" | "returned" | "failed" }
   | { type: "settings.changed"; settings: Settings }
   | { type: "world.changed"; lists: Partial<WorldLists> }
+  // 優先度の直しから、中身の決まりを1つ覚えた。topic はどんな作業か（短い名詞。表示の言葉）。取り消しは delete_rule
+  | { type: "rule.learned"; rule_id: string; topic: string; priority: Priority }
   // 窓がフルスクリーンになった・戻った（窓のボタンの場所を空けるか）。画面を読み終えたときにも、いまの形を知らせる
   | { type: "window.changed"; fullscreen: boolean }
   // すべて消した。はじめから開き直す
