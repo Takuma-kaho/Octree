@@ -1,7 +1,7 @@
 // 相談（右パネル）と新しいスレッドで共通の部品と動き。見た目は styles/agent-ui.css
 // - エンジンとモデル、許可の決まり
 // - モデルのポップアップ（すりガラス）：左にプロバイダー、まん中にモデル、右に考える深さ、下に速さと許可
-// - 考え中：ドットのくるくると、一言（シマー）
+// - 考え中：点が散って戻る球と、一言（シマー）
 // - 文が少しずつ流れて出る（日本語は2文字ずつ、英数字は単語ごと）
 // - 入力欄のマイク・送るボタン
 // 画面ごとに別の動きは作らず、ここの部品を使う
@@ -14,6 +14,7 @@ import type { EngineInfo } from "@shared/model/world";
 import { ENGINE_KEYS, SOURCES } from "../data/labels";
 import { store } from "../store";
 import { logo } from "./brand";
+import { chatLoader } from "./chat-loader";
 import { prefs, savePrefs } from "./prefs";
 import { esc, hits, near, oneOf, STREAM_UNIT, targetOf } from "./dom";
 
@@ -416,7 +417,7 @@ export function matrix(variant: "orbit" | "twinkle" = "orbit", cycle = 1200): st
 // ---------- 考え中：ドットと、一言 ----------
 // 何をしているか分からないあいだは「Thinking」だけ。していないことを、しているように見せない
 export function thinkHtml(text = "Thinking"): string {
-  return `<div class="ak-think">${matrix("orbit")}<span class="t-think"><span class="t-think-sizer" aria-hidden="true">${esc(text)}</span><span class="t-think-text" data-text="${esc(text)}">${esc(text)}</span></span></div>`;
+  return `<div class="ak-think">${chatLoader}<span class="t-think"><span class="t-think-sizer" aria-hidden="true">${esc(text)}</span><span class="t-think-text" data-text="${esc(text)}">${esc(text)}</span></span></div>`;
 }
 // 一言を入れ替える（上へ消えて、下から出る）。box は .t-think
 export function swapThinkText(box: Element, text: string): void {

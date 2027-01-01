@@ -24,8 +24,10 @@
 .ak-pav { display: inline-grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--card); box-shadow: inset 0 0 0 1px var(--hair); }
 .ak-pav .logo { width: 12px; height: 12px; }
 
-/* 考え中：ドットのくるくると、一言（シマー） */
+/* チャットの考え中は点が散って戻る球。設定や画像生成では従来のドットを使う */
 .ak-think { display: flex; align-items: center; gap: 9px; height: 22px; }
+.ak-think:has(> canvas[is="chat-burst"]) { height: 24px; }
+.ak-think > canvas[is="chat-burst"] { flex: none; width: 24px; height: 24px; }
 .t-matrix { display: grid; grid-template-columns: repeat(4, 2px); grid-auto-rows: 2px; gap: 2px; }
 .t-matrix i { display: block; background: var(--matrix-base); animation: t-matrix-pulse var(--matrix-cycle) ease-in-out infinite; animation-delay: calc(var(--d, 0) * 1ms); }
 @keyframes t-matrix-pulse { 0%, 45%, 100% { background-color: var(--matrix-base); } 15% { background-color: var(--matrix-active); } }

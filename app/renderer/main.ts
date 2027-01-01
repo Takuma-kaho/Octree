@@ -23,6 +23,7 @@ import { FIELD, initFront, onKeys } from "./shell/front";
 import { initPress } from "./shell/press";
 import { initTip } from "./shell/tip";
 import { initToast } from "./shell/toast";
+import { initChatLoader } from "./shell/chat-loader";
 import { newTurn } from "./shell/turn";
 import { closeWhy } from "./shell/why";
 import { initProjectAdd } from "./shell/project-add";
@@ -97,6 +98,7 @@ initPress();
 initFront();
 initToast();
 initTip();
+const updateChatLoader = initChatLoader();
 
 // 画面の言語：英語で組み立てた画面を、その場で設定の言語に訳す（shell/i18n.ts）
 startI18n(prefs().language, document.body);
@@ -417,6 +419,7 @@ function onSettings(before: Settings): void {
   const now = prefs();
   const changed = (...keys: (keyof Settings)[]): boolean => keys.some((k) => before[k] !== now[k]);
   if (changed("text_size", "reduce_motion", "theme")) applyLook();
+  if (changed("reduce_motion", "theme")) updateChatLoader();
   if (changed("language")) {
     setLang(now.language);
     tour.refresh();
