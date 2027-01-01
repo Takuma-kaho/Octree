@@ -11,6 +11,7 @@ import { imageType, readAttachment } from "../files/storage";
 import { required, type Context } from "../ops/context";
 import { notifyTurn } from "../ops/messages";
 import { services } from "../ops/services";
+import { askRecord } from "./ask-record";
 import type { EngineHost, EngineEvent, PromptPart, Workspaces } from "./types";
 
 const instructions = [
@@ -239,11 +240,7 @@ export function consultations(
         const fresh = !told;
         const isNew = (id: string) => marks[id] !== told?.[id];
         const messages = d.messages.filter((m) => isNew(m.id));
-        const history = fresh
-          ? d.ask.turns
-              .filter((t) => t.seq < turn.seq)
-              .map(({ question, answer, attachments }) => ({ question, answer, attachments }))
-          : undefined;
+        const history = fresh ? d.ask.turns.filter((t) => t.seq < turn.seq) : undefined;
         const trust = new Map(
           all(db, "SELECT id,trust FROM artifacts WHERE item_id=?", item).map((r) => [r.id, r.trust])
         );
@@ -273,6 +270,7 @@ export function consultations(
           history,
           partial_answer: turn.answer
         };
+        const record = askRecord(context, attached);
         const boundary = [
           "Note from the app, accurate right now, and so is status below:",
           opened.forked
@@ -287,9 +285,13 @@ export function consultations(
                 (opened.forked && main?.state === "working")
               ? "The main thread is still working right now. A command that appears interrupted here was not interrupted: it is still running there."
               : ""
-        ].join(" ");
+        ];
+        if (record.trimmed)
+          boundary.push(
+            "Older or long parts of the record below were omitted to save usage. If something is not in it, say that it may be in the omitted part, never that it was not mentioned."
+          );
         const parts: PromptPart[] = [
-          { type: "text", text: boundary + "\nReference data (JSON):\n" + JSON.stringify(context) }
+          { type: "text", text: boundary.join(" ") + "\nReference data (JSON):\n" + record.text }
         ];
         const files = new Map<string, "image" | "file">();
         for (const ref of turn.attachments) {
