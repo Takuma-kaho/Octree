@@ -54,7 +54,9 @@ export function matchRules(
 ) {
   const ids = new Set(sorted?.rule_ids);
   const rows = rulesFor(db, incoming, connector, service).filter(
-    (r) => r.sure || (r.source !== "priority_change" && ids.has(String(r.id)))
+    (r) =>
+      r.sure ||
+      ((r.source !== "priority_change" || (r.kind === "priority" && !r.sender)) && ids.has(String(r.id)))
   );
   const direct = Priority.safeParse(rows.find((r) => r.kind === "priority" && r.priority)?.priority).data;
   const written = rows.some((r) => r.source === "written" && r.kind === "recommendation");

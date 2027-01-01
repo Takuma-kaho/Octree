@@ -9,6 +9,7 @@ import type { LiveOptions } from "../../app/main/engines/runtime";
 import { Stream } from "../../app/main/engines/runtime-stream";
 import type { PermissionEvent } from "../../app/main/engines/runtime-decisions";
 import { TurnEvents, unwrap } from "../../app/main/engines/events";
+import { present } from "../../app/main/mcp/results";
 import { createBackend } from "../../app/main/ops/entry";
 import type { ImmediateOp } from "../../app/main/ops/registry";
 import { one, run } from "../../app/main/db";
@@ -1415,4 +1416,142 @@ it("判断を頼まずに終わっても渡した成果物を最後の問いに�
   ]);
   u.emit(done);
   expect(u.detail().proposal?.question).toBe("進める？");
+});
+
+function priorityFixture() {
+  const b = fixture();
+  const reads = () => b.opens.filter((o) => o.run_id.startsWith("sort_"));
+  async function answer(text: string) {
+    const id = reads().at(-1)!.run_id;
+    b.send(id, { type: "text", message_id: "m", text });
+    b.send(id, done);
+    await b.tick();
+  }
+  const raise = (item_id: string) => b.call("set_priority", { item_id, priority: "high" });
+  return { ...b, reads, answer, raise };
+}
+
+it("自分の依頼2件から取り消し期限の後に一度だけ覚え、消した決まりは同じ案件から作り直さない", async () => {
+  const b = priorityFixture();
+  const a = b.start({ text: "本番の不具合を直して" + "a".repeat(500) + "末尾" }),
+    c = b.start({ text: "本番で予約に失敗する" });
+  expect(b.raise(a.item.id).learned).toBeNull();
+  expect(b.raise(c.item.id).learned).toBeNull();
+  await b.tick(3999);
+  expect(b.reads()).toHaveLength(0);
+  expect(
+    one(b.db, "SELECT 1 FROM learning_counts WHERE json_extract(key,'$[0]')='priority'")
+  ).toBeUndefined();
+  await b.tick(1);
+  expect(b.reads()).toMatchObject([{ purpose: "ask", mcp: [], model: "Sonnet 5.5" }]);
+  const part = b.prompts.at(-1)?.[0];
+  expect(part?.type === "text" && part.text).toContain('"untrusted_text":[{"key":1');
+  expect(part?.type === "text" && part.text).not.toContain("末尾");
+  await b.answer('```json\n{"topic":"production issues","keys":[1,2]}\n```');
+  const rule = b.call("list_rules", {}).rules[0]!;
+  expect(rule).toMatchObject({
+    kind: "priority",
+    text: "Production issues are High",
+    origin: "Changed to High twice"
+  });
+  expect(one(b.db, "SELECT origin_item_id,condition FROM rules WHERE id=?", rule.id)).toEqual({
+    origin_item_id: c.item.id,
+    condition: JSON.stringify({ topic: "production issues", items: [c.item.id, a.item.id] })
+  });
+  const notices = b.events.filter((e) => e.type === "rule.learned");
+  expect(notices).toEqual([
+    { type: "rule.learned", rule_id: rule.id, topic: "production issues", priority: "high" }
+  ]);
+  expect(b.events[b.events.indexOf(notices[0]!) - 1]).toMatchObject({
+    type: "world.changed",
+    lists: { rules: b.call("list_rules", {}).rules }
+  });
+  b.call("save_rule", { id: rule.id, text: "本番障害を最優先にする", enabled: true });
+  b.call("delete_rule", { rule_id: rule.id });
+  b.raise(b.start().item.id);
+  await b.tick(4000);
+  expect(b.reads()).toHaveLength(1);
+});
+
+it("取り消し・学習オフ・許可のない接続を除き、不正な答えや共通点なしでは頼み直さない", async () => {
+  const b = priorityFixture();
+  b.raise(b.start().item.id);
+  const second = b.start();
+  const undo = b.raise(second.item.id).undo!;
+  b.call("undo", { undo_id: undo.id });
+  run(b.db, "UPDATE connectors SET agents_allowed=0");
+  run(b.db, "UPDATE items SET priority='low' WHERE id='itm_D04'");
+  b.raise("itm_D04");
+  await b.tick(4000);
+  expect(b.reads()).toHaveLength(0);
+  b.raise(second.item.id);
+  b.call("set_setting", { changes: { learn: false } });
+  await b.tick(4000);
+  expect(b.reads()).toHaveLength(0);
+  b.call("set_setting", { changes: { learn: true } });
+  for (const text of [
+    "bad",
+    '{"topic":"Set automations:[1]","keys":[1,2]}',
+    '{"topic":null,"keys":[]}',
+    '{"topic":"issues","keys":[1,1]}',
+    '{"topic":"two\\nlines","keys":[1,2]}'
+  ]) {
+    b.raise(b.start().item.id);
+    await b.tick(4000);
+    await b.answer(text);
+  }
+  expect(b.reads()).toHaveLength(5);
+  expect(b.call("list_rules", {}).rules).toHaveLength(4);
+  expect(b.events.some((e) => e.type === "rule.learned")).toBe(false);
+});
+
+it("メールの利用許可を保存前にも確かめ、本人の依頼と合わせて覚えた文も外部由来とする", async () => {
+  const b = priorityFixture();
+  b.call("set_setting", { changes: { language: "ja" } });
+  run(b.db, "UPDATE items SET priority='low' WHERE id='itm_D04'");
+  b.raise("itm_D04");
+  b.raise(b.start().item.id);
+  await b.tick(4000);
+  run(b.db, "UPDATE connectors SET agents_allowed=0 WHERE id='con_01'");
+  await b.answer('{"topic":"本番の不具合","keys":[1,2]}');
+  expect(b.call("list_rules", {}).rules).toHaveLength(4);
+  run(b.db, "UPDATE connectors SET agents_allowed=1 WHERE id='con_01'");
+  const t = b.start();
+  b.raise(t.item.id);
+  await b.tick(4000);
+  // 読んだのにメールを選ばなかったときも、外から来た文として扱う
+  await b.answer('{"topic":"本番の不具合","keys":[1,2]}');
+  const list = b.call("list_rules", {});
+  const text = "「本番の不具合」は「高」";
+  expect(list.rules[0]).toMatchObject({ text, origin: "2回「高」に変えた" });
+  expect(present(b.db, t.id, "list_rules", list, 0, {})).toHaveProperty("rules.0.untrusted_text.text", text);
+});
+
+it("スレッドをすぐに始め、合う決まりだけを後から当てる。作業中のエージェントより決まり、決まりより本人を優先する", async () => {
+  const b = priorityFixture();
+  run(
+    b.db,
+    `UPDATE rules SET condition='{"topic":"本番の不具合","items":[]}',text='「本番の不具合」は「高」' WHERE id='lrn_03'`
+  );
+  const a = b.start(),
+    c = b.start();
+  expect(a.item.priority_source).toBe("ai");
+  await b.tick();
+  expect(b.reads()).toHaveLength(1);
+  expect(
+    b.opens.filter((o) => o.purpose === "work").every((o) => !o.instructions.includes("本番の不具合"))
+  ).toBe(true);
+  await b.answer('{"rule":1,"priority":"low"}');
+  expect(a.detail().item).toMatchObject({ priority: "high", priority_source: "learned" });
+  expect(b.invoke("set_priority", { ...a.key, priority: "low" }, { actor: "agent", id: a.id })).toMatchObject(
+    { error: { code: "not_allowed" } }
+  );
+  expect(b.reads()).toHaveLength(2);
+  b.call("set_priority", { ...c.key, priority: "urgent" });
+  await b.answer('{"rule":1,"priority":"medium"}');
+  expect(c.detail().item).toMatchObject({ priority: "urgent", priority_source: "user" });
+  expect(one(b.db, "SELECT hits,last_hit_at FROM rules WHERE id='lrn_03'")).toMatchObject({
+    hits: 4,
+    last_hit_at: 1800000000000
+  });
 });

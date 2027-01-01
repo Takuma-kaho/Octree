@@ -172,3 +172,31 @@ it("いつものモデルが Antigravity なら、選んでいるモデルで仕
   expect((await sorter.sort([request])).size).toBe(0);
   expect(open).toHaveBeenCalledTimes(1);
 });
+
+it("中身から覚えた文は、本人の決まりとは別の場所で渡し、番号で選べる。送り主だけの決まりは読ませない", async () => {
+  const { sorter, prompt, db } = fixture(JSON.stringify([{ ...row, rule_ids: [1] }]), "[]");
+  run(
+    db,
+    `UPDATE rules SET created_at=9e12,text='「返金の対応」は「高」',condition='{"topic":"返金の対応","items":[]}' WHERE id='lrn_03'`
+  );
+  const rows = await sorter.sort([request]);
+  const part = prompt.mock.calls[0]![1][0]!;
+  const sent = JSON.parse(part.type === "text" ? part.text : "") as Record<
+    string,
+    { number: number; text: string }[]
+  >;
+  expect(sent["untrusted_priority_rules"]).toEqual([{ number: 1, text: "「返金の対応」は「高」" }]);
+  expect(JSON.stringify(sent["rules"])).not.toContain("返金");
+  expect(rows.get("local")?.rule_ids).toEqual(["lrn_03"]);
+  run(db, `UPDATE rules SET condition='{"sender":"佐藤 美咲"}' WHERE id='lrn_03'`);
+  await sorter.sort([request]);
+  expect(JSON.stringify(prompt.mock.calls.at(-1))).not.toContain("返金");
+});
+it("閉じたら、残りの組の資料も作らない", async () => {
+  const { sorter, open, prompt } = fixture();
+  const all = sorter.sort(Array.from({ length: 25 }, (_, i) => ({ ...request, key: "k" + i })));
+  await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+  await sorter.close();
+  expect((await all).size).toBe(0);
+  expect(open).toHaveBeenCalledTimes(1);
+});

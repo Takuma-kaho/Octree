@@ -15,6 +15,7 @@ export type Operations<N extends OpName> = {
 };
 export interface Services {
   engine: EnginePort;
+  priorities: ReturnType<typeof import("./learning").createPriorities> | undefined;
   storage: Storage;
   endpoint?: string;
   live: boolean;

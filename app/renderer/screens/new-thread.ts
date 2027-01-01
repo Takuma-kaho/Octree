@@ -1324,7 +1324,7 @@ ${esc(e.out)}</pre></details>`;
     const x = T().item,
       { id: item_id, title } = x;
     const done =
-      key === "pri" && pri
+      key === "pri" && pri && x.priority !== pri
         ? store
             .call("set_priority", { item_id, priority: pri })
             .then((out) => out.learned && tellLearned(x, pri, out.undo?.id))

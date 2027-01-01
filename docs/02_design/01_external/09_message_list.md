@@ -64,7 +64,8 @@
 | I05 | Transcribing reply | 返事を文字にしています | あり |
 | I06 | 選択肢ごとの結果（例：Merged、Allowed once. Claude Code resumed、Going with A） | （訳の表のとおり） | あり |
 | I07 | Priority: {x} | 優先度：{x} | あり（Inbox から変えたとき） |
-| I07b | From now on, {x} arrives as {y} / From now on, items from {x} arrive as {y}（下の行は I07） | {x}さんは、次から「{y}」で届きます／{x} からのものは、次から「{y}」で届きます | あり（同じ相手を2回変えて、ルールができたとき。取り消すとルールも消える） |
+| I07b | From now on, {x} arrives as {y}（下の行は I07） | {x}さんは、次から「{y}」で届きます | あり（同じ相手を2回変えて、ルールができたとき。取り消すとルールも消える） |
+| I07c | From now on, {x} are {y}（下の行は Rule learned） | 「{x}」は、次から「{y}」になります（下の行は「ルールを覚えました」） | あり（変えたものの中身から、ルールができたとき。消えるのはルールだけで、変えた優先度は残る） |
 | I08 | Moved to {x} | {x} に移しました | なし |
 | I09 | Opened in {x} | {x} で開きました | なし |
 | I10 | Archived {x} | {x} をアーカイブしました | あり（ボタンは「Put back」＝元に戻す） |

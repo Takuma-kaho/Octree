@@ -42,7 +42,7 @@ function recipient({ item, draft }: ItemDetail) {
 
 export function priority(ctx: Context, { item_id, priority }: OpParsed<"set_priority">) {
   const item = getItem(ctx.db, item_id);
-  if (services(ctx.db).live && item.priority_source === "user" && ctx.caller.actor !== "user")
+  if (services(ctx.db).live && item.priority_source !== "ai" && ctx.caller.actor !== "user")
     fail("not_allowed");
   const previous: Change = {
     item: {
@@ -55,11 +55,9 @@ export function priority(ctx: Context, { item_id, priority }: OpParsed<"set_prio
     priority,
     priority_source: ctx.caller.actor === "user" ? "user" : "ai"
   });
-  return {
-    item: changed(ctx, item_id),
-    learned,
-    undo: saveUndo(ctx, item_id, id("undo"), ctx.now + 4000, previous)
-  };
+  const undo = saveUndo(ctx, item_id, id("undo"), ctx.now + 4000, previous);
+  if (undo && !learned && !previous.skipLearning) services(ctx.db).priorities?.schedule(undo, priority);
+  return { item: changed(ctx, item_id), learned, undo };
 }
 
 type DecisionOp = "decide" | "answer_request" | "reply" | "reply_by_voice" | "mark_done" | "hide";

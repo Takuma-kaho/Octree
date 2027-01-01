@@ -11,7 +11,7 @@ function clientApp(value: unknown) {
   return app?.kind ? app : null;
 }
 // 失敗した CI の会話。外の番号が「リポジトリ@知らせの題」（ほかの知らせは、@ のあとが番号だけ）
-const isCi = (r: Row) => r.source === "github" && /^[^@]+@.*\D/.test(String(r.external_id));
+export const isCi = (r: Row) => r.source === "github" && /^[^@]+@.*\D/.test(String(r.external_id));
 function batch(r: Row) {
   if (r.state === "done") return r.untouched && isCi(r) ? { kind: "closed", option_id: null } : null;
   if (r.state !== "needs_decision" || r.asking) return null;
