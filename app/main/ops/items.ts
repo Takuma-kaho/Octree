@@ -42,6 +42,8 @@ export const handlers: Operations<Supported> = {
   list_editors: ({ editors }) => ({ editors: required(editors) }),
   // アプリが開くのを待つのは入口（entry.ts）
   open_folder: () => ({}),
+  find_files: () => ({ files: [] }),
+  read_file: () => fail("not_found"),
   open_notification_settings({ db }) {
     services(db).dialogs.openNotificationSettings?.();
     return {};
