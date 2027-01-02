@@ -36,8 +36,11 @@ export const WorkKind = z.enum([
   "used_browser",
   "moved",
   "compacted",
+  "agents",
   "note"
 ]);
+// 手分けで動いている助手（サブエージェント）の様子。stopped は、作業ごと止まったとき
+export const AgentState = z.enum(["working", "done", "failed", "stopped"]);
 // いま何をしているか
 export const DoingKind = z.enum([
   "reading",
@@ -166,6 +169,7 @@ export type WorkState = z.infer<typeof WorkState>;
 export type AuthorKind = z.infer<typeof AuthorKind>;
 export type MessageKind = z.infer<typeof MessageKind>;
 export type WorkKind = z.infer<typeof WorkKind>;
+export type AgentState = z.infer<typeof AgentState>;
 export type DoingKind = z.infer<typeof DoingKind>;
 export type DiffSide = z.infer<typeof DiffSide>;
 export type Outcome = z.infer<typeof Outcome>;

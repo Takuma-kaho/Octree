@@ -76,6 +76,29 @@ export const DiffComment = z.object({
 });
 export type DiffComment = z.infer<typeof DiffComment>;
 
+// いま何をしているか。text は、対象（ファイルの名前、コマンド、探している言葉）。note なら、エンジンが書いた一文。compacting なら null
+export const Doing = z.object({
+  kind: C.DoingKind,
+  text: z.string().nullable(),
+  browser_id: z.string().optional()
+});
+export type Doing = z.infer<typeof Doing>;
+
+// 手分けで動いた助手（サブエージェント）1つ。エンジンが知らせてきたものだけ
+export const AgentWork = z.object({
+  id: z.string(),
+  // エンジンが付けた名前（「Count lines」など）
+  name: z.string(),
+  state: C.AgentState,
+  // いましていること。分からないとき、終わったあとは null
+  doing: Doing.nullable(),
+  // 終わりに返した文
+  result: z.string().nullable(),
+  started_at: Time,
+  ended_at: Time.nullable()
+});
+export type AgentWork = z.infer<typeof AgentWork>;
+
 // 1通。連絡、エンジンの報告、作業の記録、実行したコマンド、結果の一行
 export const Message = z.object({
   id: z.string(),
@@ -102,7 +125,13 @@ export const Message = z.object({
     .object({ line: z.string(), summary: z.string(), output: z.string(), exit_code: z.number().nullable() })
     .nullable(),
   work: z
-    .object({ kind: C.WorkKind, count: z.number().int().nullable(), steps: z.array(z.string()).optional() })
+    .object({
+      kind: C.WorkKind,
+      count: z.number().int().nullable(),
+      steps: z.array(z.string()).optional(),
+      // kind が agents のとき。頼んだ順
+      agents: z.array(AgentWork).optional()
+    })
     .nullable(),
   // ブラウザの最後の画面、または作っている画像（work は made_image）。src が null のあいだは、まだ描いている。できたら同じ id の1通が入れ替わる
   image: z.object({ name: z.string(), src: z.string().nullable() }).nullable(),
@@ -272,14 +301,6 @@ export const AskChat = z.object({
   at: Time
 });
 export type AskChat = z.infer<typeof AskChat>;
-
-// いま何をしているか。text は、対象（ファイルの名前、コマンド、探している言葉）。note なら、エンジンが書いた一文。compacting なら null
-export const Doing = z.object({
-  kind: C.DoingKind,
-  text: z.string().nullable(),
-  browser_id: z.string().optional()
-});
-export type Doing = z.infer<typeof Doing>;
 
 export const Run = z.object({
   id: z.string(),
