@@ -1,8 +1,9 @@
+import { isAbsolute } from "node:path";
 import { appCanRead } from "../db/access";
-import type { OpParsed, OpOutput } from "@shared/ops";
+import type { OpParsed } from "@shared/ops";
 import type { itemOps } from "@shared/ops/items";
 import { all, one, run, update, type Db } from "../db";
-import { saveDraft, artifact, detail, itemColumns, itemRow, summary } from "../db/items";
+import { saveDraft, artifact, detail, itemColumns, itemRow, runWithFolder, summary } from "../db/items";
 import { notices, overview, projects, rules } from "../db/world";
 import { policies, setPolicy } from "../db/policies";
 import { search } from "../db/search";
@@ -12,7 +13,7 @@ import { decide, priority, saveReplyDraft } from "./decisions";
 import { reviewWaiting } from "./outbox";
 import { move } from "./move";
 import { undo, unhide } from "./undo";
-import { services } from "./services";
+import { services, type Operations } from "./services";
 import { conversation } from "../db/conversations";
 
 type Supported =
@@ -22,7 +23,13 @@ type Supported =
   | "list_projects"
   | "set_setting"
   | "set_policy";
-type Handlers = { [N in Supported]: (ctx: Context, input: OpParsed<N>) => OpOutput<N> };
+
+export function openItemFolder(db: Db, item_id: string, editor: string) {
+  const row = required(runWithFolder(db, { item_id }));
+  const folder = typeof row.copy_path === "string" && isAbsolute(row.copy_path) ? row.copy_path : row.folder;
+  return services(db).dialogs.openFolder(editor, String(folder ?? ""), !row.project_id);
+}
+
 function project(db: Db, key: string) {
   return required(one(db, "SELECT id FROM projects WHERE id=?", key));
 }
@@ -31,7 +38,10 @@ function settings(ctx: Context, input: OpParsed<"set_setting">) {
   ctx.events.push({ type: "settings.changed", settings });
   return { settings };
 }
-export const handlers: Handlers = {
+export const handlers: Operations<Supported> = {
+  list_editors: ({ editors }) => ({ editors: required(editors) }),
+  // アプリが開くのを待つのは入口（entry.ts）
+  open_folder: () => ({}),
   open_notification_settings({ db }) {
     services(db).dialogs.openNotificationSettings?.();
     return {};

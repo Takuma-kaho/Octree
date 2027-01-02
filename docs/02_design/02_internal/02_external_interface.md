@@ -32,7 +32,7 @@
 | GitHub | REST API（知らせ、PR、Issue） | 手元の `gh auth login` のログイン（`gh auth token` で受け取る）。なければトークンを入れる | 2分ごと（知らせの最後の日時から） |
 | Notion | REST API（`Notion-Version: 2026-12-01`） | 自分のトークン（Personal access token）。配るときに OAuth も | 15分ごと。Octree を前に出したときはすぐ |
 | Linear | GraphQL API（通知、Issue、コメント） | 自分の API キー。配るときに OAuth（PKCE）へ | 5分ごと |
-| OS | Electron の Notification、Dock、ログイン項目 | — | — |
+| OS | Electron の Notification、Dock、ログイン項目、エディタで開く操作 | — | — |
 | 更新 | electron-updater（公開のリポジトリ `Takuma-kaho/Octree` の Releases）。鍵は要らない | — | 起動したときと、1日に1回 |
 
 ## 3. エンジン（ACP）
@@ -215,6 +215,7 @@ Antigravity と Grok の違いは、`engines/dialect.ts` の形にそろえて h
 | Dock の件数 | `app.setBadgeCount` | 判断待ちの数。設定でオフにできる |
 | ログインで開く | `app.setLoginItemSettings` | 設定のとおり |
 | 鍵の保管 | Electron の safeStorage | `secrets/<コネクターのID>.bin` に暗号化して置く（ファイル仕様書 FL7） |
+| 作業フォルダを開く | Electron の `nativeImage`、`/usr/bin/open` | `/Applications`、その中の `Utilities`、`~/Applications` で見つけたエディタをアイコンつきで並べ、最後に Finder を出す。選んだアプリとフォルダは別々の引数で渡し、5秒で打ち切る |
 | 終了 | `will-quit` | 確認を出さず、作業を停止中にして保存する。最大8秒待つ |
 
 - 知らせは全件、緊急と高のみ、なしから選ぶ。音は設定に従う。知らせない時間はエンジンからの確認だけが対象

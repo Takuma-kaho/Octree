@@ -141,6 +141,18 @@ export function saveDraft(db: Db, item: ItemSummary, body: string, at: number, c
 export function artifact(r: Row) {
   return Artifact.parse({ ...r, content: json(r.data) });
 }
+// エンジンと「Open in」で、同じ作業場所を使う。フォルダの指定がなければプロジェクトの先頭。
+export function runWithFolder(db: Db, target: { run_id: string } | { item_id: string }) {
+  const byRun = "run_id" in target;
+  return one(
+    db,
+    `SELECT r.*,i.project_id,CASE WHEN i.project_id IS NULL THEN r.scratch_path ELSE coalesce(f.path,
+      (SELECT path FROM project_folders WHERE project_id=i.project_id ORDER BY seq LIMIT 1)) END folder
+      FROM runs r JOIN items i ON i.id=r.item_id LEFT JOIN project_folders f ON f.id=r.folder_id
+      WHERE i.deleted_at IS NULL AND ${byRun ? "r.id=?" : "r.item_id=? ORDER BY r.rowid DESC LIMIT 1"}`,
+    byRun ? target.run_id : target.item_id
+  );
+}
 export function currentRun(db: Db, key: string) {
   const r = one(
     db,
