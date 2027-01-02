@@ -140,7 +140,7 @@ export function permission(ctx: Context, s: Stream, e: PermissionEvent) {
   });
   focus(ctx, s.item, message);
   if (command) s.save(ctx, { kind: "command", line: command }, message);
-  s.asked(e.tool?.id);
+  s.asked(ctx, e.tool?.id);
   setDoing(ctx, s.run, s.item, null);
   update(db, "runs", s.run, { state: "waiting_user", doing: null });
   update(db, "items", s.item, {

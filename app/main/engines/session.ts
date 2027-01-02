@@ -28,10 +28,14 @@ function server(entry: McpEntry): McpServer {
   if (!command) throw Error("invalid_request");
   return { command, args, name: entry.name, env: [] };
 }
-export function initialize(agent: ClientContext) {
+export function initialize(agent: ClientContext, start?: SessionStart) {
+  const work = start?.purpose === "work";
   return agent.request("initialize", {
     protocolVersion: 1,
     clientCapabilities: {
+      // 手分けした先の様子を知らせてもらう。Claude Code に subagents を名乗ると、残っていても先に終わるので、文だけを頼む
+      ...(work && start.engine === "codex" ? { subagents: {} } : {}),
+      ...(work && start.engine === "claude_code" ? { _meta: { "subagent-transcript": true } } : {}),
       session: { notices: {}, compaction: {} },
       fs: { readTextFile: false, writeTextFile: false },
       terminal: false
@@ -128,7 +132,7 @@ export async function prepare(
   connected = chromeConnected,
   host: HostOptions = {}
 ) {
-  const init = await initialize(agent);
+  const init = await initialize(agent, start);
   const capabilities = init.agentCapabilities?.sessionCapabilities;
   const params: NewSessionRequest = { cwd: start.cwd, mcpServers: start.mcp.map(server) };
   if (start.purpose === "ask" && start.engine === "claude_code")

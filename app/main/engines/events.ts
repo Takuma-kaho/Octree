@@ -170,14 +170,14 @@ export class TurnEvents {
     const { diffs } = toolSnapshot(call);
     if (diffs.length) this.whole.set(call.toolCallId, diffs);
   }
-  update(u: SessionUpdate): EngineEvent | null {
+  update(u: SessionUpdate, nested = false): EngineEvent | null {
     if (u.sessionUpdate === "agent_message_chunk" && u.content.type === "text") {
       this.message = u.messageId ?? this.message ?? randomUUID();
       return { type: "text", message_id: this.message, text: u.content.text };
     }
     if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") {
       if (u.toolCallId.startsWith("mcp_startup.")) return null;
-      this.message = null;
+      if (!nested) this.message = null;
       const tool = this.snapshot(u);
       // 画像は通知だけに載せ、次の更新や確認のために抱え込まない。
       this.tools.set(tool.id, tool.screenshot ? { ...tool, screenshot: undefined } : tool);

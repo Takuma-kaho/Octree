@@ -2,7 +2,16 @@
 // - host（部品のプロセスと ACP）は、データベースを知らない。runtime（データベースと案件）は、ACP を知らない
 // - エンジンごとの違いは、host の中に閉じ込める
 import type { ArtifactContent } from "@shared/model/artifact";
-import type { Effort, Engine, ErrorCode, Permission, RequestAnswer, RequestKind, Speed } from "@shared/codes";
+import type {
+  AgentState,
+  Effort,
+  Engine,
+  ErrorCode,
+  Permission,
+  RequestAnswer,
+  RequestKind,
+  Speed
+} from "@shared/codes";
 
 export interface McpEntry {
   name: string;
@@ -58,6 +67,17 @@ export type EngineEvent =
   | { type: "text"; message_id: string; text: string }
   // 同じ id で、変わるたびに全体を送る
   | { type: "tool"; tool: ToolCall }
+  // 同じ助手の名前、いまの作業、結果は別々に届く
+  | {
+      type: "agent";
+      id: string;
+      name?: string;
+      state?: AgentState;
+      tool?: ToolCall;
+      result?: string;
+      text?: string;
+      message_id?: string;
+    }
   | { type: "plan"; steps: { text: string; done: boolean }[] }
   // エンジンが、長くなった会話を自分で要約した。いつするかも、中身も、エンジンが決める
   | { type: "compaction"; id: string; status: "running" | "completed" | "failed" | "cancelled" }

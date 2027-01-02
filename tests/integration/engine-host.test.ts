@@ -362,3 +362,90 @@ it("Antigravity は許可を会話のモードで渡し、何も返さずに終�
   await until("ended", 4);
   expect(events.at(-2)).toMatchObject({ text: "deny" });
 });
+it("Claude Code は後から届く名前と報告を取り、裏での起動を完了にしない", async () => {
+  await host.open({ ...start, engine: "claude_code" });
+  await prompt("agents");
+  await until("ended");
+  expect(events).toMatchObject([
+    { type: "agent", id: "a", state: "working" },
+    { type: "agent", id: "b", state: "working" },
+    { type: "agent", id: "c", state: "working" },
+    { id: "a", name: "Count lines" },
+    { id: "b", tool: { kind: "read", status: "running" } },
+    { id: "b", tool: { kind: "read", status: "completed" } },
+    { type: "agent", id: "b", text: "Three lines" },
+    { id: "a", state: "done", result: "Two lines" },
+    { id: "c", state: "done", result: "Done" },
+    { id: "c", name: "Late name" },
+    { type: "ended", reason: "done" }
+  ]);
+  // 終わったものを、もう一度動かさない
+  expect(events.filter((e) => e.type === "agent" && e.id === "c" && e.state)).toHaveLength(2);
+});
+it("Codex は親が終わっても再び動く子を待ち、孫は許可だけ、知らない会話は取り下げる", async () => {
+  await host.open(start);
+  await prompt("children");
+  await until("permission");
+  expect(events.at(-1)).toMatchObject({ kind: "file_change", detail: "child" });
+  expect(events.filter((e) => e.type === "text")).toMatchObject([{ text: "withdrawn" }]);
+  expect(events.some((e) => e.type === "ended" || e.type === "tool")).toBe(false);
+  expect(
+    events.filter((e) => e.type === "agent" && e.state).map((e) => e.type === "agent" && [e.id, e.state])
+  ).toEqual([
+    ["child", "working"],
+    ["second", "working"],
+    ["child", "done"],
+    ["child", "working"],
+    ["second", "failed"]
+  ]);
+  const children = events.filter((e) => e.type === "agent");
+  expect(children.filter((e) => e.tool)).toMatchObject([{ id: "child", tool: { paths: ["child"] } }]);
+  expect(children.map((e) => e.text).join("")).toBe("child[redacted]");
+  const p = events.find((e) => e.type === "permission")!;
+  await host.answer("run", p.permission_id, "allow_once");
+  await until("permission", 2);
+  expect(events.at(-1)).toMatchObject({ kind: "file_change", detail: "grandchild" });
+  await answer();
+  await until("ended");
+  expect(events.slice(-2)).toMatchObject([
+    { id: "child", state: "done" },
+    { type: "ended", reason: "done" }
+  ]);
+  await host.close("run");
+  await host.open({ ...start, purpose: "ask" });
+  await prompt("subagents");
+  await until("ended", 2);
+  expect(events.at(-2)).toMatchObject({ text: "false" });
+});
+it("Codex の子は動いているあいだだけ待つ。次の頼みでも名前を覚えていて、文の途中の名前で鍵を漏らさない", async () => {
+  await host.open(start);
+  await prompt("child:1");
+  await until("ended");
+  const agents = () => events.flatMap((e) => (e.type === "agent" ? [[e.name, e.state]] : []));
+  expect(agents().filter(([, state]) => state)).toEqual([
+    ["Read", "working"],
+    ["Read more", "done"]
+  ]);
+  expect(events.map((e) => (e.type === "agent" ? (e.text ?? "") : "")).join("")).toBe("val=[redacted]!");
+  // 終わったあとに届いた付け足しを、動いていると取り違えない
+  events.length = 0;
+  await prompt("child:2");
+  await until("ended");
+  expect(events).toHaveLength(1);
+  await prompt("child:3");
+  await until("ended", 2);
+  expect(agents()).toEqual([
+    ["Read more", "working"],
+    ["Read more", "stopped"]
+  ]);
+});
+it("Codex の子を待っている途中も、止めたら確認を取り下げてすぐ終わる", async () => {
+  await host.open(start);
+  await prompt("children");
+  await until("permission");
+  await host.cancel("run");
+  expect(events.slice(-2)).toMatchObject([
+    { type: "permission_withdrawn" },
+    { type: "ended", reason: "cancelled" }
+  ]);
+});

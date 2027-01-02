@@ -63,6 +63,7 @@ export const SHELL: readonly StringRow[] = [
   ["now", "今", "刚刚", "剛剛", "방금", "ahora", "agora", "maintenant", "jetzt"],
   ["just now", "たった今", "刚刚", "剛剛", "방금", "justo ahora", "agora mesmo", "à l’instant", "gerade eben"],
   ["yesterday", "昨日", "昨天", "昨天", "어제", "ayer", "ontem", "hier", "gestern"],
+  ["{n}s", "{n}秒", "{n}秒", "{n}秒", "{n}초", "{n} s", "{n} s", "{n} s", "{n} Sek."],
   ["{n}m", "{n}分", "{n}分钟", "{n}分鐘", "{n}분", "{n} min", "{n} min", "{n} min", "{n} Min."],
   ["{n}h", "{n}時間", "{n}小时", "{n}小時", "{n}시간", "{n} h", "{n} h", "{n} h", "{n} Std."],
   ["{n}d", "{n}日", "{n}天", "{n}天", "{n}일", "{n} d", "{n} d", "{n} j", "{n} T."],

@@ -587,3 +587,60 @@ test("答えに出てきたファイルを横で読み、判断待ちになっ�
   await expect(page.locator(".itm-mm [data-openin]")).toHaveText("VS Code で開く");
   expect(problems).toEqual([]);
 });
+
+test("手分けは動いているあいだ1行で出て、押すと内訳が開く。終わると記録に残り、結果を読める", async ({
+  app,
+  page,
+  dataDir,
+  problems
+}) => {
+  const id = "itm_P02";
+  await enterInbox(page);
+  // 見本の「いまの一言」が割り込まないように
+  edit(
+    dataDir,
+    `UPDATE demo_messages SET due_at=9999999999999 WHERE run_id IN (SELECT id FROM runs WHERE item_id='${id}');`
+  );
+  const agents = async (sql: string): Promise<void> => {
+    edit(dataDir, `UPDATE messages SET work=json_set(work,${sql}) WHERE id='msg_P02_agents'`);
+    await app.evaluate(
+      ({ BrowserWindow }, event) => BrowserWindow.getAllWindows()[0]!.webContents.send("octree:event", event),
+      { type: "item.detail_changed", item_id: id }
+    );
+  };
+  await page.locator('.ibx-tab[data-tab="progress"]').click();
+  await row(page, id).click();
+  const view = page.locator("#newThreadView"),
+    line = view.locator(".nt-ag > summary"),
+    rows = view.locator(".nt-agl > div");
+  await expect(line.locator(".t-think-text")).toHaveText("エージェント 2つが作業中");
+  // 「いま何をしているか」とは並べない。まだ記録にも入れない
+  await expect(view.locator(".nt-think")).toHaveCount(0);
+  await expect(view.locator(".nt-steps .ln")).not.toContainText("エージェント");
+  await expect(rows.first()).toBeHidden();
+  await line.click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("横向きの配置");
+  await expect(rows.first().locator(".do")).toHaveText("ListView.swift を直しています");
+  await shot(page, "agents");
+
+  // 1つ終わっても、開いたまま
+  const end = (i: number, state = "done"): string =>
+    `'$.agents[${i}].state','${state}','$.agents[${i}].doing',NULL,'$.agents[${i}].result','**直しました。**','$.agents[${i}].ended_at',json_extract(work,'$.agents[${i}].started_at')+40000`;
+  await agents(end(0));
+  await expect(line.locator(".t-think-text")).toHaveText("エージェント 1つが作業中");
+  await expect(rows.first().locator(".do")).toHaveText("完了");
+  await expect(rows.first().locator(".t")).toHaveText("40秒");
+
+  // 全部終わると、いつもの行に戻り、記録から結果を読める
+  await agents(end(1, "failed"));
+  await expect(line).toHaveCount(0);
+  await expect(view.locator(".nt-think")).toBeVisible();
+  const steps = view.locator(".nt-steps").filter({ hasText: "エージェント 2つ" });
+  await steps.locator(":scope > summary").click();
+  await steps.locator(".is-ag summary").first().click();
+  await expect(steps.locator(".nt-agr b").first()).toHaveText("直しました。");
+  await expect(steps.locator(".is-ag").last().locator(".res")).toHaveText("失敗");
+  await shot(page, "record");
+  expect(problems).toEqual([]);
+});

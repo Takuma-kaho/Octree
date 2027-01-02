@@ -30,7 +30,7 @@ type Packet = {
   method: string;
   params: {
     _meta?: object;
-    clientCapabilities?: { session?: { notices?: object; compaction?: object } };
+    clientCapabilities?: { subagents?: object; session?: { notices?: object; compaction?: object } };
     systemPrompt?: { content: { text: string }[] };
     mcpServers?: { headers?: { value: string }[] }[];
     sessionId: string;
@@ -44,8 +44,8 @@ const send = (data: object) => process.stdout.write(JSON.stringify({ jsonrpc: "2
 const reply = (id: number, result: object) => send({ id, result });
 let sessionId = "session";
 const fork = !existsSync("no-fork");
-function update(update: object) {
-  send({ method: "session/update", params: { sessionId, update } });
+function update(update: object, from = sessionId) {
+  send({ method: "session/update", params: { sessionId: from, update } });
 }
 function text(text: string) {
   update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
@@ -65,17 +65,18 @@ const configOptions = Object.entries({
 const selected: Record<string, string> = {};
 let meta: object = {};
 let notices = false;
+let subagents = false;
 let compaction = false;
 let key = "";
 let active = 0;
 let action = "";
 let sequence = 0;
-function ask(toolCall: ToolCallUpdate) {
+function ask(toolCall: ToolCallUpdate, from = sessionId) {
   send({
     id: ++sequence,
     method: "session/request_permission",
     params: {
-      sessionId,
+      sessionId: from,
       toolCall,
       options: [
         { kind: "allow_once", optionId: "once", name: "Yes" },
@@ -96,6 +97,17 @@ for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params, result } = JSON.parse(line) as Packet;
   if (result) {
     text(result.outcome.optionId ?? "withdrawn");
+    if (action === "children") {
+      if (id === 1) ask({ toolCallId: "edit" }, "child");
+      else if (id === 2) ask({ toolCallId: "edit" }, "grandchild");
+      else
+        update({
+          sessionUpdate: "subagent_update",
+          sessionId: "child",
+          state: { state: "idle", stopReason: "end_turn" }
+        });
+      continue;
+    }
     end();
     continue;
   }
@@ -105,6 +117,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       break;
     case "initialize":
       notices = !!params.clientCapabilities?.session?.notices;
+      subagents = !!params.clientCapabilities?.subagents;
       compaction = !!params.clientCapabilities?.session?.compaction;
       reply(id, {
         protocolVersion: 1,
@@ -181,6 +194,124 @@ for await (const line of createInterface({ input: process.stdin })) {
             _meta: { "_claude/rateLimit": { status: "rejected", resetsAt: 1893456000 } }
           });
         send({ id, error: { code: -32003, message: "limit" } });
+        break;
+      }
+      if (action === "children" && subagents) {
+        const child = (state: string) =>
+          update({ sessionUpdate: "subagent_update", sessionId: "child", state: { state } });
+        update({ sessionUpdate: "subagent_update", sessionId: "child", title: "Read" });
+        child("running");
+        update({ sessionUpdate: "subagent_update", sessionId: "second", state: { state: "running" } });
+        child("idle");
+        child("running");
+        update({
+          sessionUpdate: "tool_call",
+          toolCallId: "w",
+          title: "Wait for agent activity",
+          rawInput: { receiverThreadIds: [] }
+        });
+        update({ sessionUpdate: "tool_call_update", toolCallId: "w", status: "completed" });
+        end();
+        update({
+          sessionUpdate: "subagent_update",
+          sessionId: "second",
+          state: { state: "idle", stopReason: "error" }
+        });
+        update({ sessionUpdate: "subagent_update", sessionId: "grandchild", title: "hidden" }, "child");
+        for (const from of ["unknown", "grandchild", "child"]) {
+          update(
+            {
+              sessionUpdate: "tool_call",
+              toolCallId: "edit",
+              title: from,
+              kind: "edit",
+              locations: [{ path: from }]
+            },
+            from
+          );
+          for (const text of [from, key.slice(0, -4), key.slice(-4)])
+            update(
+              { sessionUpdate: "agent_message_chunk", messageId: "m", content: { type: "text", text } },
+              from
+            );
+        }
+        ask({ toolCallId: "edit" }, "unknown");
+        break;
+      }
+      // 子の知らせのうしろに続くもの：終わったあとの付け足し、次の頼みで名乗らずに動く、様子が分からなくなる
+      if (action.startsWith("child:") && subagents) {
+        const child = (fields: object) =>
+          update({ sessionUpdate: "subagent_update", sessionId: "late", ...fields });
+        const say = (text: string) =>
+          update(
+            { sessionUpdate: "agent_message_chunk", messageId: "m", content: { type: "text", text } },
+            "late"
+          );
+        if (action === "child:1") {
+          child({ title: "Read" });
+          child({ state: { state: "running" } });
+          say("val=" + key.slice(0, -4));
+          child({ title: "Read more", state: { state: "requires_action" } });
+          say(key.slice(-4) + "!");
+          end();
+          child({ state: { state: "idle", stopReason: "end_turn" } });
+        }
+        child({ capabilities: { cancel: null } });
+        if (action === "child:3") {
+          child({ state: { state: "running" } });
+          child({ state: { state: "unknown" } });
+        }
+        if (action !== "child:1") end();
+        break;
+      }
+      if (action === "agents" && !subagents) {
+        const agent = (toolCallId: string, changes: object = {}, toolResponse?: object) =>
+          update({
+            sessionUpdate: "tool_call_update",
+            toolCallId,
+            _meta: { claudeCode: { toolName: "Agent", toolResponse } },
+            ...changes
+          });
+        for (const id of ["a", "b", "c"])
+          agent(id, { sessionUpdate: "tool_call", title: "Task", status: "pending", rawInput: {} });
+        agent("a", { rawInput: { description: "Count lines" } });
+        agent("b", {}, { isAsync: true });
+        agent("b", { status: "completed", rawOutput: "internal metadata" });
+        update({
+          sessionUpdate: "tool_call",
+          toolCallId: "read",
+          title: "Read",
+          kind: "read",
+          _meta: { claudeCode: { parentToolUseId: "b" } }
+        });
+        update({ sessionUpdate: "tool_call_update", toolCallId: "read", status: "completed" });
+        // 手分けした先の文。知らない先のものは、親の答えにも混ぜない
+        for (const parentToolUseId of ["b", "unknown"])
+          update({
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "Three lines" },
+            _meta: { claudeCode: { parentToolUseId } }
+          });
+        agent("a", {}, { content: [{ type: "text", text: "Two lines" }] });
+        agent("a", { status: "completed", rawOutput: "unwanted" });
+        agent("c", {
+          status: "completed",
+          rawOutput: [
+            {
+              type: "text",
+              text: "<tools-used-before-summary>Read</tools-used-before-summary>\n[Subagent hand-back] The report follows:\n  Done\nagentId: 123\n<usage>10</usage>"
+            }
+          ]
+        });
+        // 終わったあとに届く名前と、2度目の終わり
+        agent("c", { rawInput: { description: "Late name" } });
+        agent("c", { status: "completed" });
+        end();
+        break;
+      }
+      if (action === "subagents") {
+        text(String(subagents));
+        end();
         break;
       }
       if (action === "notice") {
