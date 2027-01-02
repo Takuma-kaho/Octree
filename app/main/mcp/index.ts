@@ -249,7 +249,7 @@ export async function openGateway({
     if (!body || typeof body !== "object" || Array.isArray(body) || JSON.stringify(body).includes(token))
       return res.writeHead(400).end();
     // 呼び出しごとに独立させ、別の作業とのセッションの共有を避ける。
-    const server = new Server({ name: "octree", version: "0.1.0" }, { capabilities: { tools: {} } });
+    const server = new Server({ name: "octree", version: "0.2.0" }, { capabilities: { tools: {} } });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true

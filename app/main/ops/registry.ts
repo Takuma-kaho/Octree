@@ -142,7 +142,7 @@ export function register(
       ...options.dialogs
     },
     updates: options.updates ?? null,
-    version: options.version ?? "0.1.0"
+    version: options.version ?? "0.2.0"
   });
   live?.recover();
   hub?.tick();

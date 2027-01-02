@@ -67,7 +67,7 @@ const ALLOWED_ENGLISH_TERMS = new Set([
   "Git URL",
   "npm",
   "sharp",
-  "Version 0.1.0",
+  "Version 0.2.0",
   "Auto",
   "Default",
   "Medium",

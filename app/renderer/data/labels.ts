@@ -249,15 +249,18 @@ export const DOING: Record<Exclude<DoingKind, "note" | "compacting">, string> = 
 // OpenCode は、サインインをターミナルの中でする
 export const OPENCODE_LOGIN = "opencode auth login";
 export const NEWS: { version: string; date: string; items: [title: string, text: string][] } = {
-  version: "0.1.0",
-  date: "December 2026",
+  version: "0.2.0",
+  date: "January 2027",
   items: [
-    ["Sort and view", "Sort To decide by priority or time, and group it by project or source."],
-    ["Keyboard shortcuts", "Press ? anywhere to see them. E and X now work right in Inbox."],
-    ["Projects", "Icons, a folder for agents to work in, and a right-click menu."],
-    ["9 languages", "Japanese, English, Chinese, Korean, Spanish, Portuguese, French, and German."],
-    ["Providers", "See how much of your plan is used, and choose what it asks you before doing."],
-    ["Rules", "A reason you give when hiding something becomes a rule."]
+    [
+      "From change to merge",
+      "See what changed beside a thread, open a pull request, and merge it when checks pass."
+    ],
+    ["Read files in place", "Click a file name to read it beside the thread, or open it in your editor."],
+    ["Agents at work", "See what Claude Code and Codex subagents are doing."],
+    ["Better side chats", "Ask starts from the main conversation and keeps your past chats."],
+    ["A quieter inbox", "Failed checks close once they pass or the pull request is merged."],
+    ["Smarter priority", "Octree learns from what an item is about, not only who sent it."]
   ]
 };
 export const LICENSES: { name: string; license: string; note: string; url: string }[] = [
