@@ -40,7 +40,7 @@ export function initialize(agent: ClientContext, start?: SessionStart) {
       fs: { readTextFile: false, writeTextFile: false },
       terminal: false
     },
-    clientInfo: { name: "octree", version: "0.1.0" }
+    clientInfo: { name: "octree", version: "0.2.0" }
   });
 }
 export function values(config?: SessionConfigOption) {

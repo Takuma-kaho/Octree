@@ -39,7 +39,7 @@ export async function probe(address: string, token: string | undefined, signal: 
       params: {
         protocolVersion: LATEST_PROTOCOL_VERSION,
         capabilities: {},
-        clientInfo: { name: "Octree", version: "0.1.0" }
+        clientInfo: { name: "Octree", version: "0.2.0" }
       }
     })
   });

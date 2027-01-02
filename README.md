@@ -22,6 +22,7 @@ Octree is a free Mac app that puts your messages and your agents' work in one in
 
 - **One inbox.** Agent questions, mail, mentions, and issues, sorted by priority.
 - **Decide with one key.** Pick an option, edit a draft, or say your reply out loud.
+- **From change to merge.** Read the diff, open a pull request, and merge it when checks pass.
 - **It learns.** Say why you hid something, and similar items stay out of the way.
 - **Your agents, your plans.** Octree runs the agents you are already signed in to.
 - **Private.** No account and no Octree servers. Your data is stored on your Mac.

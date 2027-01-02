@@ -36,7 +36,8 @@ export type KnownDifferenceId =
   | "only-says-thinking"
   | "ask-floating-actions"
   | "see-through-notices"
-  | "change-within-reach";
+  | "change-within-reach"
+  | "news-of-this-version";
 
 export type KnownDifference = {
   id: KnownDifferenceId;
@@ -201,6 +202,15 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     affectedScenes: ["settings-dialog-licenses"],
     // 箱が伸びて、箱の影も動く
     allowedSelectors: [".st-dlg-scrim"]
+  },
+  {
+    id: "news-of-this-version",
+    summary: "What’s new と版の番号は、配る版に合わせる",
+    prototypeBehavior: "0.1.0 の中身のまま",
+    intendedAppBehavior: "配る版で変わったことを出す",
+    affectedScenes: ["settings-page-about", "settings-dialog-news", "settings-dialog-licenses"],
+    // 小窓の後ろに、版の番号の行が見えている
+    allowedSelectors: [".st-dlg-scrim", ".st-ds"]
   },
   {
     id: "practice-summary-matches-choice",

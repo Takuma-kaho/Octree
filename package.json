@@ -1,6 +1,6 @@
 {
   "name": "octree",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "A decision interface for working with AI agents",
   "license": "MIT",
