@@ -182,6 +182,7 @@
 `id`、`item_id`、`agent_id`、`started_by`（`user`・`automation`・`run`・`client_app`）、`parent_id`（始めた作業かアプリのID）、`model`、`effort`、`speed`、`permission`（始めた作業やアプリの上限より強くできない）、`trust`（読んだものの中で、いちばん信用の低い印）、`folder_id`、`copy_path`（別のコピーの場所。片づけ後は `rebuild/` で始まる印。作成元と枝はGitのコピー管理領域の `octree-source` に保存）、`scratch_path`（プロジェクトなしの作業場所）、`session_id`（エンジンの中の会話のID）、`state`（`queued`・`working`・`waiting_user`・`stopped`・`succeeded`・`failed`・`cancelled`）、`started_at`、`stopped_at`、`ended_at`
 
 - `resume_at` は停止中の再開予約時刻。案件の一覧と変更通知にも載せる。`timer_resumed_at` は予約から再開した時刻。10分以内にまた止まったら、予約をくり返さない。
+- `base` は、作業が触る前と最後に読んだときのフォルダを対にした Git の tree のID（初回の開始時は作業前だけ）。Git で記録できなければ空。作業場所が変わったことは `run_events` の `folder` に残す場所のハッシュで見分ける。
 - `doing` は現在の作業（JSON の kind と text）。並行する作業のうち、対象が分かるものを優先し、最後に開始・更新したものを示す。エンジンから文が届いたらその文を示す。作業中以外は null を返す。
 - 作業ごとの受け付け口の鍵は、メモリの中だけに持ち、ここには書かない
 
@@ -243,6 +244,7 @@
 
 - 版は SQLite の `user_version`。既存ファイルは更新前に `VACUUM INTO` で WAL の内容を含めて同じフォルダにコピーし、更新全体を1回のトランザクションで行う。コピーが完成してから、このデータベースの古い更新前コピーを消し、最新の1つだけを残す。
 - `items.source` は一覧の印、`current_from_seq` は経緯をたたむ境目（1始まり）、`opened_order` は「最近」の順（頼む・返信・決める・完了・止める／続ける・相談をした順。開いただけでは変えない）。画面の選択位置は画面で持つ。下書きは `messages` の `draft` に置き、`send_label` と編集前の `original_body` を持つ。外部に送る選択肢のアカウントは `options.connector_id`。
+- 28版で `runs.base` を追加。コードの変更（`code_change`）は、ファイルごとの `hunk` を `hunks` の配列に移し、離れた変更箇所をすべて持てるようにする。行で比べられないファイルは空配列。表示を省いた行数（`more`）はファイルごとに持つ。
 - `runs.waiting_for` は待つ理由。`ask_turns.engine`・`format` は回答の表示用。`rules.origin` は元の文。`automations.engine` は使うエンジン。`agents` に enabled、account、models、efforts、usage、install_command を持つ。`mcp_servers.found_in` は未追加なら検出元の配列。
 - `undo_changes` は取り消しのID、item_id、op_id、期限 until、元の値 previous（JSON）、undone_at。判断には判断IDを使う。30秒待ちの取り消しは `undo_id` に outbound_id も指定できる。人が決めた外部送信は10秒、任せた送信は待ち時間だけ取り消せる。
 - 優先度の決まりの `condition` は、送り主なら `{sender}`、仕事の中身なら `{topic, items: [案件ID…]}`。使った案件のIDは編集・削除後も残す。`effect.priority` は書き直すまでの高さ。`trust` は、選ばれなかったものも含めて、読ませた案件のうち最も低い信頼度。27版では送り主の代わりにアプリ名で覚えた決まりと、その回数を外す（同じ名前の人のものは残す）。

@@ -1,30 +1,24 @@
-import { homedir } from "node:os";
-import { relative } from "node:path";
+import { display } from "../files/display";
 import type { ArtifactContent } from "@shared/model/artifact";
 import type { Doing, Message, ModelChoice } from "@shared/model/item";
-import { id, insert, one, update, type Db } from "../db";
+import { id, insert, one, run, update, type Db } from "../db";
 import { artifact, messageFromRow } from "../db/items";
 import { reindex } from "../db/search";
 import { setDoing } from "../demo/engine";
+import { changeKey, setChange, type CodeChange as Change } from "../ops/code-change";
 import { writeMessage } from "../ops/messages";
 import { required, type Context } from "../ops/context";
 import { encodedLimit, screenshotLimit } from "./events";
 import { imageType } from "../files/storage";
 import { services } from "../ops/services";
-import type { BrowserAction, EngineEvent, ToolCall } from "./types";
+import type { BrowserAction, EngineEvent, FolderChanges, ToolCall } from "./types";
 
-type Change = Extract<ArtifactContent, { kind: "code_change" }>;
 type FileChange = Change["files"][number];
-type Line = NonNullable<FileChange["hunk"]>["lines"][number];
+type Line = FileChange["hunks"][number]["lines"][number];
 type Fields = Pick<Message, "kind" | "body"> &
   Partial<Pick<Message, "image" | "work" | "command" | "headline" | "failed" | "label">>;
 
-export function display(cwd: string, value: string) {
-  return value
-    .replaceAll(cwd + "/", "")
-    .replaceAll(cwd, ".")
-    .replaceAll(homedir() + "/", (relative(cwd, homedir()) || ".") + "/");
-}
+export { display };
 function lines(text: string | null) {
   return text ? text.replace(/\r?\n$/, "").split(/\r?\n/) : [];
 }
@@ -40,18 +34,20 @@ function fileChange(path: string, before: string[], after: string[]): FileChange
     path,
     added: after.length - start - tail,
     removed: before.length - start - tail,
-    hunk: {
-      old_start: 1,
-      new_start: 1,
-      context: "",
-      more: 0,
-      lines: [
-        ...part(before.slice(0, start), " "),
-        ...part(before.slice(start, before.length - tail), "-"),
-        ...part(after.slice(start, after.length - tail), "+"),
-        ...part(after.slice(after.length - tail), " ")
-      ]
-    }
+    more: 0,
+    hunks: [
+      {
+        old_start: 1,
+        new_start: 1,
+        context: "",
+        lines: [
+          ...part(before.slice(0, start), " "),
+          ...part(before.slice(start, before.length - tail), "-"),
+          ...part(after.slice(start, after.length - tail), "+"),
+          ...part(after.slice(after.length - tail), " ")
+        ]
+      }
+    ]
   };
 }
 function browserWords({ action, host }: BrowserAction) {
@@ -82,6 +78,7 @@ export class Stream {
   private tools = new Map<string, string>();
   private dirty = new Map<string, Fields>();
   private changes?: Change;
+  touched = false;
   private plan?: ArtifactContent;
   // 判断を頼んだあとの締めの一言。問いの下に並べず、作業の記録に入れる
   private trailing = new Set<string>();
@@ -126,7 +123,7 @@ export class Stream {
   }
   save(ctx: Context, data: ArtifactContent, message_id: string | null = null) {
     const { db } = ctx;
-    const key = ["code_change", "report"].includes(data.kind) ? this.run + "_" + data.kind : id("art");
+    const key = data.kind === "report" ? this.run + "_report" : id("art");
     const values = { data, trust: this.trust(db) };
     if (one(db, "SELECT 1 FROM artifacts WHERE id=?", key)) update(db, "artifacts", key, values);
     else
@@ -139,6 +136,34 @@ export class Stream {
         ...values
       });
     ctx.events.push({ type: "item.detail_changed", item_id: this.item });
+  }
+  folderChange(ctx: Context, result: FolderChanges, live: boolean, fresh: boolean) {
+    this.touched = result.touched;
+    update(ctx.db, "runs", this.run, { base: result.base });
+    // ここから数えはじめた回で何も変えていなければ、前からある差分（前の版のものなど）をそのまま残す
+    if (fresh && !result.touched) return;
+    this.changes = result.change;
+    if (live) this.saveChange(ctx);
+  }
+  resetChange(ctx: Context) {
+    this.changes = { kind: "code_change", files: [], added: 0, removed: 0, pull_request: null };
+    this.saveChange(ctx);
+  }
+  private saveChange(ctx: Context) {
+    const { db } = ctx;
+    const change = this.changes!;
+    this.changes = undefined;
+    setChange(ctx, { item: this.item, run: this.run, trust: this.trust(db) }, change);
+  }
+  attachChange(db: Db, message: string) {
+    // 途中で止まった回など、まだどの1通にも付いていない差分も、ここで出す
+    run(
+      db,
+      "UPDATE artifacts SET message_id=? WHERE id=? AND (? OR message_id IS NULL)",
+      message,
+      changeKey(this.run),
+      Number(this.touched)
+    );
   }
   private browse(t: ToolCall, action: BrowserAction) {
     let group = this.browsers.get(t.id);
@@ -284,8 +309,9 @@ export class Stream {
       this.dirty.set(key, { kind: "work_log", body: show(t.title), work: { kind: "note", count: null } });
     }
     for (const diff of t.diffs) {
+      if (diff.old_text !== diff.new_text) this.touched = true;
       if (!this.changes) {
-        const saved = one(db, "SELECT * FROM artifacts WHERE id=?", this.run + "_code_change");
+        const saved = one(db, "SELECT * FROM artifacts WHERE id=?", changeKey(this.run));
         const prior = saved && artifact(saved).content;
         this.changes =
           prior?.kind === "code_change"
@@ -296,7 +322,8 @@ export class Stream {
         path = show(diff.path);
       const prior = change.files.find((f) => f.path === path);
       const before =
-        prior?.hunk?.lines.filter((l) => l.sign !== "+").map((l) => l.text) ?? lines(diff.old_text).map(show);
+        prior?.hunks[0]?.lines.filter((l) => l.sign !== "+").map((l) => l.text) ??
+        lines(diff.old_text).map(show);
       const file = fileChange(path, before, lines(diff.new_text).map(show));
       change.files = change.files.filter((f) => f.path !== path);
       if (file.added || file.removed) change.files.push(file);
@@ -323,11 +350,10 @@ export class Stream {
       this.write(ctx, this.trailing.has(key) ? { ...fields, kind: "work_log" } : fields, key);
     }
     this.shots.clear();
-    if (this.changes) this.save(ctx, this.changes);
+    if (this.changes) this.saveChange(ctx);
     if (this.plan) this.save(ctx, this.plan);
-    if (this.dirty.size || this.changes || this.plan) reindex(ctx.db, this.item);
+    if (this.dirty.size || this.plan) reindex(ctx.db, this.item);
     this.dirty.clear();
-    this.changes = undefined;
     this.plan = undefined;
     if (finished) {
       this.running.clear();

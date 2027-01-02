@@ -55,13 +55,8 @@ const diff: Context["artifacts"][number] = {
         path: "a.ts",
         added: 1,
         removed: 0,
-        hunk: {
-          old_start: 1,
-          new_start: 1,
-          context: "",
-          lines: [{ sign: "+", text: "new line" }],
-          more: 0
-        }
+        hunks: [{ old_start: 1, new_start: 1, context: "", lines: [{ sign: "+", text: "new line" }] }],
+        more: 0
       }
     ]
   }
@@ -285,7 +280,7 @@ it("長いスレッドでも、下書きと、新しい1通で渡された成果
 it("中身の行がない差分だけなら、省いたとは言わない", () => {
   const empty = {
     ...diff,
-    content: { ...diff.content, files: [{ path: "a.png", added: 0, removed: 0, hunk: null }] }
+    content: { ...diff.content, files: [{ path: "a.png", added: 0, removed: 0, hunks: [], more: 0 }] }
   };
   expect(read({ artifacts: [empty] })).toMatchObject({
     trimmed: false,

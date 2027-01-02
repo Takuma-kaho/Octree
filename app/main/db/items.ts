@@ -218,16 +218,29 @@ export function detail(db: Db, row: Row) {
       key
     )?.data
   ) as { steps: { name: string; estimate: string }[] } | null;
+  const artifacts = all(
+    db,
+    `SELECT * FROM artifacts WHERE item_id=? AND id NOT IN (${plans}) ORDER BY rowid`,
+    key,
+    key
+  ).map(artifact);
+  // 同じ1通では、絵や試作品を先に、それ以外は作業の差分から見せる。
+  for (const diff of artifacts.filter((a) => a.message_id && a.id.endsWith("_code_change"))) {
+    const same = artifacts.filter((a) => a.message_id === diff.message_id);
+    if (same.length < 2 || same.some((a) => a.content.kind === "test_result" || a.content.kind === "error"))
+      continue;
+    const rank = (a: Artifact) =>
+      ["image", "prototype", "comparison"].includes(a.content.kind) ? 0 : a === diff ? 1 : 2;
+    same.sort((a, b) => rank(a) - rank(b));
+    let index = 0;
+    for (const [i, a] of artifacts.entries())
+      if (a.message_id === diff.message_id) artifacts[i] = same[index++]!;
+  }
   return ItemDetail.parse({
     item,
     messages: messages(db, key),
     current_from_seq: row.current_from_seq,
-    artifacts: all(
-      db,
-      `SELECT * FROM artifacts WHERE item_id=? AND id NOT IN (${plans}) ORDER BY rowid`,
-      key,
-      key
-    ).map(artifact),
+    artifacts,
     todo: plan?.steps.map((s) => ({ text: s.name, done: s.estimate !== "" })) ?? [],
     picks: all(
       db,

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Workspaces } from "../engines/types";
 import { Failure, fail } from "../ops/context";
+import { snapshot, changes, changedPaths } from "./changes";
 import { command } from "./command";
 
 export function expand(path: string) {
@@ -21,6 +22,9 @@ export function createWorkspaces(dataDir: string): Workspaces {
   const copies = resolve(dataDir, "copies");
   return {
     resolve: directory,
+    snapshot,
+    changes,
+    changedPaths,
     async createCopy(folder, key) {
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(key)) fail("invalid_request", "Choose a valid copy ID.");
       const source = await directory(folder);

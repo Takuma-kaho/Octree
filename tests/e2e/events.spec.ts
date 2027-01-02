@@ -98,7 +98,8 @@ test("日本語の変換中に設定が変わっても、欄は閉じず、文�
   await ime.send("Input.insertText", { text: "日本語" });
   await expect(reply).toHaveValue("前日本語後");
   // 確定したら、待っていた描き直しが入る
-  await expect(page.locator(".itm-doc .itm-th .t").first()).toContainText(/\d:\d\d/);
+  // 朝早くに流すと、数時間前のものは前の日付になる
+  await expect(page.locator(".itm-doc .itm-th .t").first()).toContainText(/\d:\d\d|\d月\d+日/);
   await expect(reply).toHaveValue("前日本語後");
   await expect(reply).toBeFocused();
   expect(await reply.evaluate((t: HTMLTextAreaElement) => t.selectionStart)).toBe(4);

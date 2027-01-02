@@ -70,7 +70,7 @@ function lightMessage(m: Message): Message {
 // 差分は、ファイル名と行数だけ
 function lightArtifact(a: Context["artifacts"][number]): object {
   const { content } = a;
-  if (content.kind !== "code_change" || content.files.every((f) => !f.hunk)) return a;
+  if (content.kind !== "code_change" || content.files.every((f) => !f.hunks.length)) return a;
   const files = content.files.map(({ path, added, removed }) => ({ path, added, removed }));
   return { ...a, content: { ...content, files } };
 }

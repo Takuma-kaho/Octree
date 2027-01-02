@@ -1,6 +1,7 @@
 // エンジンとのつなぎの約束（段階2の実装計画 3章）
 // - host（部品のプロセスと ACP）は、データベースを知らない。runtime（データベースと案件）は、ACP を知らない
 // - エンジンごとの違いは、host の中に閉じ込める
+import type { ArtifactContent } from "@shared/model/artifact";
 import type { Effort, Engine, ErrorCode, Permission, RequestAnswer, RequestKind, Speed } from "@shared/codes";
 
 export interface McpEntry {
@@ -136,4 +137,17 @@ export interface Workspaces {
   copyMissing?(path: string): Promise<boolean>;
   // 残っている変更や、取り込んでいないコミットがあれば消さない
   removeCopy(path: string, unused?: () => boolean): Promise<boolean>;
+  // いまのフォルダの姿（Git の tree）。本人のコミットにもステージにも触らない。
+  // Git で管理していない、まだコミットがない、読めないときは null
+  snapshot?(cwd: string): Promise<string | null>;
+  // この作業が変えたものだけの差。base は作業が触る前の姿、start はこの回のはじめの姿。
+  // 返す base は、次の回に渡す姿（前の回とのあいだに本人が変えたものは、入れない）。touched は、この回で変わったか
+  changes?(cwd: string, base: string, start: string): Promise<FolderChanges | null>;
+  // base から変わったファイル。コミットに入れるもの
+  changedPaths?(cwd: string, base: string): Promise<string[]>;
+}
+export interface FolderChanges {
+  base: string;
+  change: Extract<ArtifactContent, { kind: "code_change" }>;
+  touched: boolean;
 }

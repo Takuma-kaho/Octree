@@ -12,12 +12,12 @@ export function lineAt(key: string): Line {
   return { artifact_id, side: side === "old" ? "old" : "new", line: Number(line), path };
 }
 // 出している行に、前と新しいファイルの番号を付ける（なければ null）
-export function numbered({
-  hunk: h
-}: DiffFile): { sign: string; text: string; was: number | null; now: number | null }[] {
-  let o = h?.old_start ?? 0,
-    n = h?.new_start ?? 0;
-  return (h?.lines ?? []).map((l) => ({
+export function numbered(
+  h: DiffFile["hunks"][number]
+): { sign: string; text: string; was: number | null; now: number | null }[] {
+  let o = h.old_start,
+    n = h.new_start;
+  return h.lines.map((l) => ({
     ...l,
     was: l.sign === "+" ? null : o++,
     now: l.sign === "-" ? null : n++
@@ -28,5 +28,7 @@ export const hasLine = (files: DiffFile[], { path, side, line }: Line): boolean 
   files.some(
     (f) =>
       f.path === path &&
-      numbered(f).some((l) => (side === "old" ? l.now === null && l.was === line : l.now === line))
+      f.hunks.some((h) =>
+        numbered(h).some((l) => (side === "old" ? l.now === null && l.was === line : l.now === line))
+      )
   );

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import type { OpInput, OpOutput } from "@shared/ops";
 import type { OctreeEvent } from "@shared/events";
 import type { EngineEvent, SessionStart, PromptPart, ToolCall } from "../../app/main/engines/types";
@@ -660,7 +660,7 @@ it("コピーが作れないときは元の場所で、添付と差分コメン�
   expect(changes[0]?.content).toMatchObject({
     added: 1,
     removed: 1,
-    files: [{ hunk: { lines: [{ text: "a" }, { text: "c" }] } }]
+    files: [{ hunks: [{ lines: [{ text: "a" }, { text: "c" }] }] }]
   });
   const comments = [
     { artifact_id: changes[0]!.id, path: "foo", side: "new" as const, line: 1, body: "Change it" }
@@ -1414,8 +1414,19 @@ it("判断を頼まずに終わっても渡した成果物を最後の問いに�
   expect(d.artifacts.filter((a) => a.message_id !== null).map((a) => a.content)).toMatchObject([
     { rows: [["新しい"]] }
   ]);
+  u.emit({
+    type: "tool",
+    tool: { ...tool, kind: "edit", diffs: [{ path: "a", old_text: null, new_text: "b" }] }
+  });
   u.emit(done);
   expect(u.detail().proposal?.question).toBe("進める？");
+  const questionId = u.detail().messages.find((m) => m.kind === "proposal")!.id;
+  expect(
+    u
+      .detail()
+      .artifacts.filter((a) => a.message_id === questionId)
+      .map((a) => a.content.kind)
+  ).toEqual(["code_change", "table"]);
 });
 
 function priorityFixture() {
@@ -1554,4 +1565,315 @@ it("スレッドをすぐに始め、合う決まりだけを後から当てる�
     hits: 4,
     last_hit_at: 1800000000000
   });
+});
+
+function folderResult(text = "generated") {
+  return {
+    base: "next",
+    touched: true,
+    change: {
+      kind: "code_change" as const,
+      added: 1,
+      removed: 0,
+      pull_request: null,
+      files: [
+        {
+          path: "result",
+          added: 1,
+          removed: 0,
+          more: 0,
+          hunks: [{ context: "", old_start: 0, new_start: 1, lines: [{ sign: "+" as const, text }] }]
+        }
+      ]
+    }
+  };
+}
+it("コマンドの差分は最後の読み取りを待って問いに載せ、変えていない回には移さない", async () => {
+  const b = fixture(),
+    t = b.start();
+  const read = Promise.withResolvers<ReturnType<typeof folderResult>>();
+  const calls: string[][] = [];
+  b.live.workspaces.snapshot = () => Promise.resolve("start");
+  b.live.workspaces.changes = (...args) => {
+    calls.push(args);
+    return read.promise;
+  };
+  await b.tick();
+  expect(one(b.db, "SELECT base FROM runs WHERE id=?", t.id)?.base).toBe("start");
+  t.emit({
+    type: "tool",
+    tool: { ...tool, kind: "execute", command: { line: "generate", output: "", exit_code: 0 } }
+  });
+  t.emit({ type: "text", message_id: "end", text: "Done." });
+  t.emit(done);
+  t.emit(done);
+  expect(calls).toEqual([["/copy", "start", "start"]]);
+  expect(t.detail().proposal).toBeNull();
+  read.resolve(folderResult());
+  await b.tick();
+  const first = t.detail(),
+    message = first.messages.at(-1)!;
+  expect(message.kind).toBe("question");
+  expect(first.artifacts).toMatchObject([
+    { id: t.id + "_code_change", message_id: message.id, content: folderResult().change }
+  ]);
+  const pull = { repo: "owner/repo", number: 7, head: "branch", base: "main" };
+  run(
+    b.db,
+    "UPDATE artifacts SET data=json_set(data,'$.pull_request',json(?)) WHERE id=?",
+    JSON.stringify(pull),
+    first.artifacts[0]!.id
+  );
+  b.live.workspaces.changes = (...args) => {
+    calls.push(args);
+    return Promise.resolve({ ...folderResult(), touched: false });
+  };
+  b.call("reply_thread", { ...t.key, body: "again", attachments: [], choice });
+  await b.tick();
+  t.emit(done);
+  await b.tick();
+  expect(calls.at(-1)).toEqual(["/copy", "next", "start"]);
+  expect(t.detail().messages.at(-1)?.id).not.toBe(message.id);
+  expect(t.detail().artifacts[0]?.message_id).toBe(message.id);
+  b.call("reply_thread", { ...t.key, body: "change", attachments: [], choice });
+  b.live.workspaces.changes = () => Promise.resolve(folderResult("updated"));
+  await b.tick();
+  t.emit(done);
+  await b.tick();
+  expect(t.detail().artifacts[0]).toMatchObject({
+    message_id: t.detail().messages.at(-1)?.id,
+    content: { pull_request: pull }
+  });
+});
+
+it("読み取り中に止めても古い結果は次の回に入らず、次の依頼を一度だけ渡す", async () => {
+  const b = fixture(),
+    t = b.start(),
+    read = Promise.withResolvers<ReturnType<typeof folderResult>>();
+  b.live.workspaces.snapshot = () => Promise.resolve("start");
+  b.live.workspaces.changes = () => read.promise;
+  await b.tick();
+  t.emit({ type: "text", message_id: "old", text: "Old" });
+  t.emit(done);
+  b.call("reply_thread", { ...t.key, body: "again", attachments: [], choice });
+  b.call("stop_run", t.key);
+  await b.tick();
+  expect(t.detail().run?.state).toBe("stopped");
+  expect(t.detail().messages.some((m) => m.body === "Old")).toBe(true);
+  b.call("resume_run", t.key);
+  await b.tick();
+  read.resolve(folderResult());
+  await b.tick();
+  expect(t.detail().artifacts).toHaveLength(0);
+  expect(t.detail().run?.state).toBe("working");
+  expect(b.prompts.slice(1)).toEqual([[{ type: "text", text: "again" }]]);
+  b.live.workspaces.changes = () => Promise.reject(Error());
+  t.emit(done);
+  await b.tick();
+  expect(t.detail().run?.state).toBe("succeeded");
+});
+
+it.each(["live", "when_done"] as const)(
+  "差分の読み取りを重ねず2秒おきにまとめ、%s の設定で報告に載せる",
+  async (show_work) => {
+    const b = fixture(),
+      t = b.start({ mode: "act_and_notify" });
+    changeSettings(b.db, { show_work }, 0);
+    let reads = 0;
+    const first = Promise.withResolvers<ReturnType<typeof folderResult>>();
+    b.live.workspaces.snapshot = () => Promise.resolve("start");
+    b.live.workspaces.changes = async () => (++reads === 1 ? first.promise : folderResult("last"));
+    await b.tick();
+    const edit = () =>
+      t.emit({
+        type: "tool",
+        tool: { ...tool, kind: "edit", diffs: [{ path: "wrong", old_text: null, new_text: "wrong" }] }
+      });
+    edit();
+    await b.tick(250);
+    edit();
+    await b.tick(2100);
+    expect(reads).toBe(1);
+    expect(t.detail().artifacts).toHaveLength(0);
+    first.resolve(folderResult());
+    await b.tick();
+    if (show_work === "live") {
+      expect(t.detail().artifacts[0]?.content).toEqual(folderResult().change);
+      expect(b.events).toContainEqual({ type: "item.detail_changed", item_id: t.item.id });
+    } else expect(t.detail().artifacts).toHaveLength(0);
+    await b.tick();
+    expect(reads).toBe(2);
+    edit();
+    await b.tick(1999);
+    expect(reads).toBe(2);
+    t.emit({ type: "text", message_id: "summary", text: "Ready" });
+    t.emit(done);
+    await b.tick();
+    expect(reads).toBe(3);
+    const d = t.detail();
+    expect(d.artifacts).toMatchObject([
+      { message_id: d.messages.at(-1)?.id, content: folderResult("last").change }
+    ]);
+  }
+);
+
+it("Gitのない場所では編集記録を使い、元に戻しても送ったコメントとピンから辿れる", async () => {
+  const b = fixture(),
+    t = b.start();
+  b.live.workspaces.snapshot = () => Promise.resolve(null);
+  b.live.workspaces.changes = () => Promise.resolve(folderResult());
+  await b.tick();
+  const edit = (old_text: string, new_text: string) =>
+    t.emit({ type: "tool", tool: { ...tool, kind: "edit", diffs: [{ path: "file", old_text, new_text }] } });
+  edit("a", "b");
+  t.emit(permission);
+  expect(t.detail().artifacts[0]?.message_id).toBeNull();
+  t.emit({ type: "permission_withdrawn", permission_id: permission.permission_id });
+  t.emit(done);
+  const first = t.detail().artifacts[0]!,
+    artifact_id = first.id;
+  expect(first.message_id).toBe(t.detail().messages.at(-1)?.id);
+  b.call("add_pin", { artifact_id, page: 0, path: "file", fx: 0, fy: 0, x: 0, y: 0 });
+  b.call("reply", {
+    ...t.key,
+    body: "",
+    comments: [{ artifact_id, path: "file", side: "new", line: 1, body: "revert" }],
+    attachments: [],
+    choice
+  });
+  await b.tick(4000);
+  edit("b", "a");
+  t.emit(done);
+  const d = t.detail(),
+    ref = d.messages.flatMap((m) => m.comments)[0]!.artifact_id;
+  expect(d.artifacts.some((a) => a.id === artifact_id)).toBe(false);
+  expect(d.artifacts.find((a) => a.id === ref)?.content).toEqual(first.content);
+  expect(d.pins[0]?.artifact_id).toBe(ref);
+});
+
+it("最後の読み取りが5秒を過ぎても問いを一度だけ出し、遅れた結果は受け取らない", async () => {
+  const b = fixture(),
+    t = b.start(),
+    read = Promise.withResolvers<ReturnType<typeof folderResult>>();
+  b.live.workspaces.snapshot = () => Promise.resolve("start");
+  b.live.workspaces.changes = () => read.promise;
+  await b.tick();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    t.emit(done);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(t.detail().proposal).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.detail().proposal).not.toBeNull();
+    read.resolve(folderResult());
+    await b.tick();
+    expect(t.detail().artifacts).toHaveLength(0);
+    expect(t.detail().messages.filter((m) => m.kind === "question")).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(["close", "crash"])(
+  "差分の待ち時間に終了しても記録を残し、開き直して一度だけ続ける（%s）",
+  async (how) => {
+    const path = place(),
+      b = fixture(path),
+      t = b.start();
+    const read = Promise.withResolvers<ReturnType<typeof folderResult>>();
+    b.live.workspaces.snapshot = () => Promise.resolve("start");
+    b.live.workspaces.changes = () => read.promise;
+    changeSettings(b.db, { show_work: "when_done" }, 0);
+    await b.tick();
+    t.emit({ type: "text", message_id: "end", text: "Ready" });
+    t.emit(done);
+    if (how === "close") await b.close();
+    else b.db.close();
+    const next = fixture(path);
+    read.resolve(folderResult());
+    await next.tick();
+    await next.tick();
+    expect(next.prompts).toHaveLength(1);
+    const d = next.call("get_item", t.key);
+    expect(d.messages.filter((m) => m.body === "Ready")).toHaveLength(1);
+    expect(d.artifacts).toHaveLength(0);
+    expect(d.run?.state).toBe("working");
+  }
+);
+
+it("返信に付けた差分は、そのあと差分が変わっても消えても、送ったときの内容で渡る", async () => {
+  const b = fixture(),
+    t = b.start();
+  b.live.workspaces.snapshot = () => Promise.resolve("start");
+  b.live.workspaces.changes = () => Promise.resolve(folderResult());
+  await b.tick();
+  t.emit(done);
+  await b.tick();
+  const first = t.detail().artifacts[0]!;
+  b.call("reply", {
+    ...t.key,
+    body: "これを見て",
+    comments: [],
+    attachments: [{ kind: "artifact", artifact_id: first.id }],
+    choice
+  });
+  await b.tick(4000);
+  expect(JSON.stringify(b.prompts[1])).toContain("generated");
+  b.live.workspaces.changes = () =>
+    Promise.resolve({ ...folderResult(), change: { ...folderResult().change, files: [], added: 0 } });
+  t.emit(done);
+  await b.tick();
+  const d = t.detail(),
+    src = d.messages.flatMap((m) => m.attachments)[0]!.src;
+  expect(src).not.toBe(first.id);
+  expect(d.artifacts).toMatchObject([{ id: src, content: first.content }]);
+});
+
+it("止まった回の差分は、次の回が何も変えなくても問いに載せる。読めない回に、エンジンの差分を混ぜない", async () => {
+  const b = fixture(),
+    t = b.start();
+  b.live.workspaces.snapshot = () => Promise.resolve("start");
+  b.live.workspaces.changes = () => Promise.resolve(folderResult());
+  await b.tick();
+  t.emit({
+    type: "tool",
+    tool: { ...tool, kind: "execute", command: { line: "generate", output: "", exit_code: 0 } }
+  });
+  await b.tick(2000);
+  await b.tick();
+  expect(t.detail().artifacts).toMatchObject([{ message_id: null }]);
+  b.call("stop_run", t.key);
+  b.call("resume_run", t.key);
+  b.live.workspaces.snapshot = () => Promise.resolve(null);
+  await b.tick();
+  await b.tick();
+  expect(b.prompts).toHaveLength(2);
+  t.emit({
+    type: "tool",
+    tool: { ...tool, kind: "edit", diffs: [{ path: "other", old_text: "a", new_text: "b" }] }
+  });
+  t.emit(done);
+  await b.tick();
+  expect(t.detail().artifacts).toMatchObject([
+    { message_id: t.detail().messages.at(-1)?.id, content: folderResult().change }
+  ]);
+});
+
+it("終わった作業の許可は、最後の読み取りを待つあいだも答えさせない", async () => {
+  const b = fixture(),
+    t = b.start(),
+    read = Promise.withResolvers<ReturnType<typeof folderResult>>();
+  b.live.workspaces.snapshot = () => Promise.resolve("start");
+  b.live.workspaces.changes = () => read.promise;
+  await b.tick();
+  t.emit(permission);
+  expect(t.detail().request).not.toBeNull();
+  t.emit(done);
+  expect(t.detail().request).toBeNull();
+  // 終わりのあとに遅れて届いた確認も、出さない
+  t.emit({ ...permission, permission_id: "late" });
+  expect(t.detail()).toMatchObject({ request: null, item: { state: "in_progress" } });
+  read.resolve(folderResult());
+  await b.tick();
+  expect(t.detail().proposal?.options.map((o) => o.label)).toEqual(["Looks good", "Write it myself"]);
 });
