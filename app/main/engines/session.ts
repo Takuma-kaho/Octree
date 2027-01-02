@@ -28,10 +28,11 @@ function server(entry: McpEntry): McpServer {
   if (!command) throw Error("invalid_request");
   return { command, args, name: entry.name, env: [] };
 }
-export function initialize(agent: ClientContext) {
+export function initialize(agent: ClientContext, start?: SessionStart) {
   return agent.request("initialize", {
     protocolVersion: 1,
     clientCapabilities: {
+      ...(start?.engine === "codex" && start.purpose === "work" ? { subagents: {} } : {}),
       session: { notices: {}, compaction: {} },
       fs: { readTextFile: false, writeTextFile: false },
       terminal: false
@@ -128,7 +129,7 @@ export async function prepare(
   connected = chromeConnected,
   host: HostOptions = {}
 ) {
-  const init = await initialize(agent);
+  const init = await initialize(agent, start);
   const capabilities = init.agentCapabilities?.sessionCapabilities;
   const params: NewSessionRequest = { cwd: start.cwd, mcpServers: start.mcp.map(server) };
   if (start.purpose === "ask" && start.engine === "claude_code")

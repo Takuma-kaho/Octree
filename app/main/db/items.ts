@@ -89,6 +89,25 @@ export function messageFromRow(m: Row) {
     attachments: json(m.attachments)
   });
 }
+// 落ちたときは、まだ動いていた助手の終わりも届かない。
+export function stopAgents(db: Db, runId: string, now: number) {
+  for (const row of all(
+    db,
+    `SELECT * FROM messages WHERE item_id=(SELECT item_id FROM runs WHERE id=?)
+      AND kind='work_log' AND json_extract(work,'$.kind')='agents'`,
+    runId
+  )) {
+    const { id, work } = messageFromRow(row);
+    const active = work?.agents?.filter((a) => a.state === "working");
+    if (!active?.length) continue;
+    for (const a of active) {
+      a.state = "stopped";
+      a.doing = null;
+      a.ended_at = now;
+    }
+    update(db, "messages", id, { work });
+  }
+}
 type Extras = "id" | "attachments" | "comments" | "image" | "quote";
 type NewMessage = Omit<Message, "seq" | Extras> & Partial<Pick<Message, Extras>>;
 export function appendMessage(db: Db, itemId: string, message: NewMessage): Message {

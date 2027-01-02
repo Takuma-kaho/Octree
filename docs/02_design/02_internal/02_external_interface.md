@@ -93,6 +93,11 @@ Antigravity と Grok の違いは、`engines/dialect.ts` の形にそろえて h
 5. `session/update` を受けて、1通・作業の記録・成果物に直し、画面にできごとを流す
 6. `session/request_permission` を受けたら、確認を作り、案件を判断待ちにする（処理ロジック詳細設計）
 
+エンジンが手分けしたときは、直接頼んだ助手だけを作業の記録にまとめる。本プロダクトからは頼まない。助手のファイル変更も同じ回の差分に入れる。
+
+- Codex の作業だけ、`initialize` で `clientCapabilities.subagents: {}` を伝える。相談と状態の確認では伝えない。`subagent_update` で知らされた子の会話から作業を受け取り、親が答え終わっても子がすべて `idle` になるまで待つ。停止・失敗・切断では待たない。子やその先の会話からの許可の確認も親と同じように扱い、知らない会話からの確認は取り下げる
+- Claude Code には伝えない。伝えると、裏で作業が続いていても親が答え終わり、その後の終わりが分からないため。`Agent` と `parentToolUseId` で見分ける。`isAsync` の完了は起動を指すので、親の作業が終わるまで作業中とする
+
 #### 3-2-1. 許可の渡し方
 
 | 許可 | Claude Code | Codex | OpenCode（自動で許すもの） | Antigravity | Grok |

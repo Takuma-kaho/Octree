@@ -6,13 +6,25 @@ import type { EngineEvent, EngineHost, EngineProbe, PromptPart, SessionStart } f
 import { launch, locate, versionOf, type HostOptions, type Installation } from "./process";
 import { inspect, prepare } from "./session";
 import { Permissions, withdrawn } from "./permissions";
-import { fields, TurnEvents } from "./events";
+import { fields } from "./events";
+import { AgentEvents } from "./agents";
 import { DIALECTS } from "./dialect";
 import { openCodeEnv, openCodeTool } from "./opencode";
 import { codexEnv } from "./own-connectors";
 
 // 鍵が道具の出力などに戻ったときだけ伏せ、確認の ID や状態は保つ
-const visibleFields = new Set(["text", "title", "detail", "line", "output", "path", "old_text", "new_text"]);
+const visibleFields = new Set([
+  "text",
+  "name",
+  "result",
+  "title",
+  "detail",
+  "line",
+  "output",
+  "path",
+  "old_text",
+  "new_text"
+]);
 function block(part: PromptPart) {
   if (part.type === "file") return { type: "text" as const, text: part.path };
   if (part.type === "image") return { type: "image" as const, mimeType: part.mime, data: part.data };
@@ -52,14 +64,22 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
       for (const listener of listeners) listener(id, event);
     }
     // 鍵が複数の断片にまたがるとき、先頭だけを先に記録しない。
-    let tail: Extract<EngineEvent, { type: "text" }> | undefined;
+    const tails = new Map<string, Extract<EngineEvent, { type: "text" | "agent" }>>();
     function accept(event: EngineEvent) {
-      if (tail && (event.type !== "text" || event.message_id !== tail.message_id)) {
-        emit(tail);
-        tail = undefined;
+      if (!keys.length) return emit(event);
+      const channel = event.type === "agent" ? event.id : "";
+      if (event.type === "ended") {
+        for (const tail of tails.values()) emit(tail);
+        tails.clear();
       }
-      if (event.type !== "text" || !keys.length) return emit(event);
-      const text = redact((tail?.text ?? "") + event.text);
+      const tail = tails.get(channel);
+      const chunk = (event.type === "text" || event.type === "agent") && event.text !== undefined;
+      if (tail && (!chunk || event.message_id !== tail.message_id)) {
+        emit(tail);
+        tails.delete(channel);
+      }
+      if (!chunk) return emit(event);
+      const text = redact((tails.get(channel)?.text ?? "") + event.text);
       let keep = 0;
       for (const key of keys) {
         for (let n = Math.min(key.length - 1, text.length); n > keep; n--) {
@@ -69,7 +89,8 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
           }
         }
       }
-      tail = keep ? { ...event, text: text.slice(-keep) } : undefined;
+      if (keep) tails.set(channel, { ...event, text: text.slice(-keep) });
+      else tails.delete(channel);
       if (text.length > keep) emit({ ...event, text: text.slice(0, text.length - keep) });
     }
     const permissions = new Permissions(start, emit);
@@ -81,7 +102,8 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
     // この頼みに、文か道具が1つでも返ってきたか
     let answered = false;
     let reset: number | null = null;
-    let turn: TurnEvents | undefined;
+    let turn: AgentEvents | undefined;
+    let waiting = false;
     let cancelling: NodeJS.Timeout | undefined;
     let sessionId = "";
     let preamble = "";
@@ -90,8 +112,8 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
     let child: ReturnType<typeof launch> | undefined;
     const app = client()
       .onNotification("session/update", ({ params }) => {
-        if (params.sessionId !== sessionId || !turn) return;
-        if (params.update.sessionUpdate === "usage_update") {
+        if (!turn?.session(params.sessionId)) return;
+        if (params.sessionId === sessionId && params.update.sessionUpdate === "usage_update") {
           const meta = params.update._meta;
           const rate = fields(meta?.["_claude/rateLimit"] ?? meta?.rateLimit);
           if (typeof rate.resetsAt === "number" && rate.status !== "allowed") reset = rate.resetsAt * 1000;
@@ -103,11 +125,13 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
         const event =
           read &&
           turn.update(
+            params.sessionId,
             open_code && (read.sessionUpdate === "tool_call" || read.sessionUpdate === "tool_call_update")
               ? openCodeTool(read, servers)
               : read
           );
         if (event) accept(event);
+        if (waiting && !turn.running) finish("done");
       })
       // Claude Code は、ユーザーが入れたプラグインの後片づけ（Stop のフック）が済むまで、終わりを知らせない。
       // 相談では待たずに、答え終えたところで終わりにする。少しだけ待つのは、会話の記録が書き終わるように
@@ -122,12 +146,13 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
         }, 500);
       })
       .onRequest("session/request_permission", ({ params, signal }) => {
-        if (params.sessionId !== sessionId || !turn || cancelling) return withdrawn;
+        const source = turn?.session(params.sessionId);
+        if (!source || cancelling) return withdrawn;
         if (reader) {
           const request = reader.permission(params);
           if (!request) return withdrawn;
           const { denied } = reader;
-          return Promise.resolve(permissions.request(request, signal, turn)).then((response) => {
+          return Promise.resolve(permissions.request(request, signal, source)).then((response) => {
             const { outcome } = response;
             const chosen =
               outcome.outcome === "selected" &&
@@ -135,17 +160,23 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
             return denied && chosen === "reject_once" ? { ...response, _meta: denied } : response;
           });
         }
-        if (!open_code) return permissions.request(params, signal, turn);
-        turn.keep(params.toolCall);
+        if (!open_code) return permissions.request(params, signal, source);
+        source.keep(params.toolCall);
         return permissions.request(
           { ...params, toolCall: openCodeTool(params.toolCall, servers) },
           signal,
-          turn
+          source
         );
       });
     let connection: ReturnType<typeof app.connect> | undefined;
     function finish(reason: "done" | "cancelled" | "failed", error?: unknown) {
       if (!turn) return;
+      // 親が答え終わったあとも、子の作業や許可の確認が続くことがある。
+      if (reason === "done" && turn.running) {
+        waiting = true;
+        return;
+      }
+      waiting = false;
       turn = undefined;
       clearTimeout(cancelling);
       cancelling = undefined;
@@ -204,7 +235,7 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
       if (!connection || closed || !sessionId || turn) return Promise.reject(Error("busy"));
       reset = null;
       answered = false;
-      const current = (turn = new TurnEvents());
+      const current = (turn = new AgentEvents(start, sessionId));
       const prompt = parts.map(block);
       if (preamble) prompt.unshift({ type: "text", text: preamble });
       preamble = "";
@@ -266,7 +297,9 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
       if (!connection || !turn || cancelling) return Promise.resolve();
       cancelling = setTimeout(() => void close(), 5000);
       permissions.withdraw();
-      return connection.agent.notify("session/cancel", { sessionId }).catch(() => close());
+      const notified = connection.agent.notify("session/cancel", { sessionId }).catch(() => close());
+      if (waiting) finish("cancelled");
+      return notified;
     }
     return { open, close, prompt, cancel, permissions };
   }

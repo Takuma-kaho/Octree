@@ -1,0 +1,130 @@
+import type { SessionUpdate, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
+import { fields, TurnEvents } from "./events";
+import type { EngineEvent, SessionStart } from "./types";
+
+interface Child {
+  direct: boolean;
+  turn: TurnEvents;
+  running: boolean;
+  name?: string;
+}
+interface Task {
+  async: boolean;
+  name?: string;
+  result?: string;
+}
+function report(value: unknown) {
+  const text = Array.isArray(value)
+    ? (value as unknown[])
+        .map(fields)
+        .flatMap((p) => (p.type === "text" && typeof p.text === "string" ? [p.text] : []))
+        .join("\n")
+    : typeof value === "string"
+      ? value
+      : "";
+  const body = text
+    .replace(/^\s*<tools-used-before-summary>[\s\S]*?<\/tools-used-before-summary>\s*/, "")
+    .replace(/\n(?:agentId:|<usage>)[\s\S]*$/, "");
+  const message = body.startsWith("[Subagent hand-back]")
+    ? body.replace(/^[^\n]*\n/, "").replace(/^ {2}/gm, "")
+    : body;
+  return message.trim() || undefined;
+}
+
+// Codex は会話ごと、Claude Code は同じ会話の中の道具ごとに、手分けした先を知らせる。
+export class AgentEvents {
+  private children = new Map<string, Child>();
+  private tasks = new Map<string, Task>();
+  private parents = new Map<string, string>();
+  private quiet = new Set<string>();
+  private parent = new TurnEvents();
+  constructor(
+    private start: SessionStart,
+    private root: string
+  ) {}
+  session(id: string) {
+    return id === this.root ? this.parent : this.children.get(id)?.turn;
+  }
+  get running() {
+    return [...this.children.values()].some((c) => c.direct && c.running);
+  }
+  update(id: string, u: SessionUpdate): EngineEvent | null {
+    const turn = this.session(id);
+    if (!turn) return null;
+    if (this.start.purpose !== "work") return turn.update(u);
+    const direct = id === this.root;
+    const tool = u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update";
+    if (this.start.engine === "claude_code" && tool) return this.claude(u);
+    if (this.start.engine !== "codex") return turn.update(u);
+    if (u.sessionUpdate === "subagent_update") {
+      const key = u.sessionId;
+      const previous = this.children.get(key);
+      if (key === this.root || (previous && previous.direct !== direct)) return null;
+      const child: Child = previous ?? { direct, turn: new TurnEvents(), running: true };
+      this.children.set(key, child);
+      const idle = child.running && u.state?.state === "idle";
+      const start = !previous || (!child.running && u.state?.state === "running");
+      if (start || idle) child.running = !idle;
+      if (u.title !== undefined) child.name = u.title ?? "";
+      if (!direct || (!start && !idle && u.title === undefined)) return null;
+      if (!idle) return { type: "agent", id: key, name: child.name, state: start ? "working" : undefined };
+      const reason = fields(u.state).stopReason;
+      return {
+        type: "agent",
+        id: key,
+        name: child.name,
+        state: reason === "cancelled" ? "stopped" : reason && reason !== "end_turn" ? "failed" : "done"
+      };
+    }
+    if (tool) {
+      const key = JSON.stringify([id, u.toolCallId]);
+      if (
+        u.title === "Wait for agent activity" ||
+        u.title === "wait" ||
+        u.name === "wait" ||
+        Array.isArray(fields(u.rawInput).receiverThreadIds)
+      )
+        this.quiet.add(key);
+      if (this.quiet.has(key)) return null;
+    }
+    const event = turn.update(u);
+    if (direct) return event;
+    // 孫の道具は、許可の確認に使うためにだけ覚える。
+    if (!this.children.get(id)?.direct) return null;
+    if (event?.type === "tool") return { type: "agent", id, tool: event.tool };
+    if (event?.type === "text") return { type: "agent", id, text: event.text, message_id: event.message_id };
+    return null;
+  }
+  private claude(u: ToolCallUpdate & SessionUpdate): EngineEvent | null {
+    const meta = fields(u._meta?.claudeCode);
+    const id = u.toolCallId;
+    const agent = meta.toolName === "Agent" || u.name === "Agent" || this.tasks.has(id);
+    if (typeof meta.parentToolUseId === "string") this.parents.set(id, meta.parentToolUseId);
+    const parent = this.parents.get(id);
+    if (parent || !agent) {
+      const event = this.parent.update(u, !!parent);
+      if (!parent) return event;
+      return !agent && this.tasks.has(parent) && event?.type === "tool"
+        ? { type: "agent", id: parent, tool: event.tool }
+        : null;
+    }
+    const previous = this.tasks.get(id);
+    const task = previous ?? { async: false };
+    this.tasks.set(id, task);
+    const response = fields(meta.toolResponse);
+    const name = fields(u.rawInput).description ?? response.description;
+    if (response.isAsync === true) task.async = true;
+    // 結果は、完了の知らせより先に届く。裏で動くときの完了は、起動できたという意味。
+    if (!task.async) task.result ??= report(response.content) ?? report(u.rawOutput);
+    const ended = u.status === "failed" || (u.status === "completed" && !task.async);
+    if (previous && !ended && (typeof name !== "string" || task.name === name)) return null;
+    if (typeof name === "string") task.name = name;
+    return {
+      type: "agent",
+      id,
+      name: task.name,
+      state: ended ? (u.status === "failed" ? "failed" : "done") : "working",
+      result: ended ? task.result : undefined
+    };
+  }
+}

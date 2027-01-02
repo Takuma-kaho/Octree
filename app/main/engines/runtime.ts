@@ -23,7 +23,7 @@ import {
   type Db,
   type Row
 } from "../db";
-import { currentRun, runWithFolder } from "../db/items";
+import { currentRun, runWithFolder, stopAgents } from "../db/items";
 import { complete, enqueue } from "../db/effects";
 import { getSettings } from "../db/settings";
 import { publish } from "../events";
@@ -61,7 +61,7 @@ interface Turn {
   ending?: boolean;
   waiting?: { key: string; token: string };
   permissions: PermissionEvent[];
-  records: Extract<EngineEvent, { type: "text" | "tool" | "plan" | "compaction" }>[];
+  records: Extract<EngineEvent, { type: "text" | "tool" | "plan" | "compaction" | "agent" }>[];
   flushed: number;
 }
 const unavailable = "Check the engine and sign in, then reply to try again.";
@@ -143,13 +143,14 @@ export function createRuntime(
     stopping.set(key, done);
     return done;
   }
-  function flush(ctx: Context, t: Turn, end = false) {
+  function flush(ctx: Context, t: Turn, end?: "done" | "stopped") {
     if (t.records.length) {
       record(ctx, t.stream.run, "updates", t.records);
-      for (const event of t.records) t.stream.add(db, event);
+      for (const event of t.records) t.stream.add(db, event, ctx.now);
     }
     t.records = [];
-    if (end || getSettings(db).show_work !== "when_done") t.stream.flush(ctx, end);
+    if (end) t.stream.endAgents(ctx.now, end);
+    if (end || getSettings(db).show_work !== "when_done") t.stream.flush(ctx, !!end);
     t.flushed = ctx.now;
   }
   function nextPermission(ctx: Context, t: Turn) {
@@ -239,7 +240,7 @@ export function createRuntime(
     if (e.type === "ended" && !settled && (t.folder || (e.reason === "done" && adopts(t)))) {
       t.ending = true;
       write((ctx) => {
-        flush(ctx, t, true);
+        flush(ctx, t, e.reason === "done" ? "done" : "stopped");
         // もう答えを待っていない。最後の確かめのあいだに、答えさせない
         t.permissions = [];
         if (t.waiting) withdraw(ctx, s, t.waiting.key);
@@ -248,32 +249,48 @@ export function createRuntime(
       void settle(t, e);
       return;
     }
-    if (e.type === "tool" && t.tracked) {
-      if (
-        t.folder &&
-        e.tool.status !== "running" &&
-        (e.tool.kind === "edit" || e.tool.kind === "execute" || e.tool.command)
-      )
-        t.folder.dirty = true;
-      if (e.tool.diffs.length) e = { type: "tool", tool: { ...e.tool, diffs: [] } };
-    }
-    if (e.type === "text" || e.type === "plan" || e.type === "tool" || e.type === "compaction") {
+    if (
+      e.type === "text" ||
+      e.type === "plan" ||
+      e.type === "tool" ||
+      e.type === "compaction" ||
+      e.type === "agent"
+    ) {
+      if ((e.type === "tool" || e.type === "agent") && e.tool) {
+        const tool = { ...e.tool };
+        if (t.tracked) {
+          if (
+            t.folder &&
+            tool.status !== "running" &&
+            (tool.kind === "edit" || tool.kind === "execute" || tool.command)
+          )
+            t.folder.dirty = true;
+          tool.diffs = [];
+        }
+        if (tool.command)
+          tool.command = {
+            ...tool.command,
+            output: e.type === "agent" ? "" : tool.command.output.split("\n").slice(-2000).join("\n")
+          };
+        t.records.push({ ...e, tool });
+        return;
+      }
       const last = t.records.at(-1);
       if (e.type === "text" && last?.type === "text" && e.message_id === last.message_id) last.text += e.text;
-      else if (e.type === "tool" && e.tool.command) {
-        const command = e.tool.command;
-        t.records.push({
-          type: "tool",
-          tool: {
-            ...e.tool,
-            command: { ...command, output: command.output.split("\n").slice(-2000).join("\n") }
-          }
-        });
-      } else t.records.push({ ...e });
+      else if (
+        e.type === "agent" &&
+        last?.type === "agent" &&
+        e.id === last.id &&
+        e.message_id === last.message_id &&
+        e.text !== undefined &&
+        last.text !== undefined
+      )
+        last.text += e.text;
+      else t.records.push({ ...e });
       return;
     }
     write((ctx) => {
-      flush(ctx, t, e.type === "ended");
+      flush(ctx, t, e.type === "ended" ? (e.reason === "done" ? "done" : "stopped") : undefined);
       record(ctx, key, e.type, e);
       if (e.type === "permission") {
         if (
@@ -412,6 +429,8 @@ export function createRuntime(
       const current = turns.get(key);
       if (!valid()) return;
       if (p.cancel) {
+        // 許可に答えずに閉じたときは、取り消せる時間が過ぎてから止める。
+        if (current) write((ctx) => flush(ctx, current, "stopped"));
         await stop(key);
         if (valid() && row.state === "cancelled")
           run(
@@ -597,7 +616,7 @@ export function createRuntime(
           });
         }
         const t = turns.get(key);
-        if (t) flush(ctx, t, true);
+        if (t) flush(ctx, t, "stopped");
         if (t?.waiting) withdraw(ctx, t.stream, t.waiting.key);
         finish(
           ctx,
@@ -633,7 +652,10 @@ export function createRuntime(
         const key = String(row.id);
         stopSends(ctx, key, String(row.item_id));
         pause(ctx, key);
-        if (!quitting) record(ctx, key, "crashed", {});
+        if (!quitting) {
+          stopAgents(db, key, ctx.now);
+          record(ctx, key, "crashed", {});
+        }
         // 続けるたびに落ちるなら、くり返さずに止めておく
         const crashes = one(
           db,
@@ -647,11 +669,14 @@ export function createRuntime(
           update(db, "runs", key, { resume_at: ctx.now, waiting_for: REOPEN });
         }
       }
-      run(
+      // 確認を閉じてから実際に止めるまでに落ちると、作業はすでに cancelled になっている。
+      for (const row of all(
         db,
-        "UPDATE effect_outbox SET status='cancelled',completed_at=? WHERE kind='prompt_engine' AND status='pending' AND json_extract(payload,'$.cancel')=1",
+        `UPDATE effect_outbox SET status='cancelled',completed_at=? WHERE kind='prompt_engine'
+          AND status IN ('pending','running') AND json_extract(payload,'$.cancel')=1 RETURNING run_id`,
         ctx.now
-      );
+      ))
+        stopAgents(db, String(row.run_id), ctx.now);
       run(
         db,
         "UPDATE effect_outbox SET status='cancelled',completed_at=? WHERE kind IN ('prompt_engine','answer_request') AND status='running'",
@@ -705,7 +730,7 @@ export function createRuntime(
         caller: { actor: "system" },
         route: { result: "allow" }
       };
-      if (t) flush(ctx, t, true);
+      if (t) flush(ctx, t, "stopped");
       pause(ctx, key);
       afterTransaction(db, (ok) => {
         if (ok) void stop(key);
@@ -753,7 +778,7 @@ export function createRuntime(
       await cleanup.close();
       await asks.close();
       write((ctx) => {
-        for (const t of turns.values()) flush(ctx, t, true);
+        for (const t of turns.values()) flush(ctx, t, "stopped");
       });
       recover(true);
       const keys = new Set([...sessions.keys(), ...jobs.keys()]);

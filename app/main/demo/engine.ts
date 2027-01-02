@@ -1,5 +1,5 @@
 import { Doing, Message, type ModelChoice, type AskTurn } from "@shared/model/item";
-import { messageFromRow } from "../db/items";
+import { messageFromRow, stopAgents } from "../db/items";
 import { all, id, insert, one, json, run, update, type Db } from "../db";
 import { getSettings } from "../db/settings";
 import { reindex } from "../db/search";
@@ -147,6 +147,7 @@ export function demoEngine(db: Db, random = Math.random, started = Date.now()): 
       queue(request, [{ kind: "report", body: "わかりました。いまの作業に入れて進めます。" }], 900);
     },
     cancel(runId, now) {
+      stopAgents(db, runId, now);
       run(db, "UPDATE demo_messages SET due_at=due_at-? WHERE run_id=?", now, runId);
     },
     resume(runId, now) {

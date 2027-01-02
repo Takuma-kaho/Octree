@@ -957,6 +957,40 @@ export const messages = [
     body: "2列の幅の決め方を作っています。"
   },
   {
+    id: "msg_P02_agents",
+    item_id: "itm_P02",
+    seq: 5,
+    minutes: 2,
+    kind: "work_log",
+    author_kind: "agent",
+    engine: "codex",
+    body: "2 agents",
+    work: {
+      kind: "agents",
+      count: 2,
+      agents: [
+        {
+          id: "layout",
+          name: "横向きの配置",
+          state: "working",
+          doing: { kind: "changing", text: "ListView.swift" },
+          result: null,
+          started_at: 2,
+          ended_at: null
+        },
+        {
+          id: "rotation",
+          name: "回転時の表示",
+          state: "working",
+          doing: { kind: "running", text: "swift test" },
+          result: null,
+          started_at: 1,
+          ended_at: null
+        }
+      ]
+    }
+  },
+  {
     id: "msg_P03_1",
     item_id: "itm_P03",
     seq: 1,
@@ -1057,9 +1091,43 @@ export const messages = [
     work: { kind: "changed_files", count: 4 }
   },
   {
-    id: "msg_C02_4",
+    id: "msg_C02_agents",
     item_id: "itm_C02",
     seq: 4,
+    minutes: 1560,
+    kind: "work_log",
+    author_kind: "agent",
+    engine: "claude_code",
+    body: "2 agents",
+    work: {
+      kind: "agents",
+      count: 2,
+      agents: [
+        {
+          id: "colors",
+          name: "配色の確認",
+          state: "done",
+          doing: null,
+          result: "アプリと同じ青にそろえました。",
+          started_at: 1560,
+          ended_at: 1559
+        },
+        {
+          id: "sizes",
+          name: "サイズの確認",
+          state: "done",
+          doing: null,
+          result: "小さいアイコンでも輪郭が見えます。",
+          started_at: 1560,
+          ended_at: 1558
+        }
+      ]
+    }
+  },
+  {
+    id: "msg_C02_4",
+    item_id: "itm_C02",
+    seq: 5,
     minutes: 1560,
     kind: "command",
     author_kind: "agent",
@@ -1075,7 +1143,7 @@ export const messages = [
   {
     id: "msg_C02_5",
     item_id: "itm_C02",
-    seq: 5,
+    seq: 6,
     minutes: 1440,
     kind: "outcome",
     author_kind: "system",

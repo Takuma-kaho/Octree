@@ -93,7 +93,8 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 |---|---|---|---|
 | 書いた人の種類 | `person` / `agent` / `user` / `system` | （名前で出す）/ Claude Code など / You / （出さない） | 相手 / AI / あなた / 自動 |
 | 1通の種類 | `message` / `question` / `report` / `proposal` / `draft` / `work_log` / `command` / `outcome` | （中身で出す） | 連絡 / 確認 / 報告 / 提案 / 下書き / 作業の記録 / 実行したコマンド / 結果の一行 |
-| 作業の記録の種類 | `read_files` / `changed_files` / `updated_packages` / `made_image` / `used_browser` / `moved` / `compacted` / `note` | Read {n} files / Changed {n} files / Updated {n} packages / （画像で出す） / Used the browser {n} times / Moved to {x} / Compacted（失敗は Couldn’t compact） / （文） | {n} ファイルを読みました / {n} ファイルを変えました / {n} 個の部品を更新しました / （画像で出す） / ブラウザで{n}回操作しました / {x} に移しました / 要約済み（失敗は 要約できませんでした） / （文） |
+| 作業の記録の種類 | `read_files` / `changed_files` / `updated_packages` / `made_image` / `used_browser` / `moved` / `compacted` / `agents` / `note` | Read {n} files / Changed {n} files / Updated {n} packages / （画像で出す） / Used the browser {n} times / Moved to {x} / Compacted（失敗は Couldn’t compact） / {n} agents / （文） | {n} ファイルを読みました / {n} ファイルを変えました / {n} 個の部品を更新しました / （画像で出す） / ブラウザで{n}回操作しました / {x} に移しました / 要約済み（失敗は 要約できませんでした） / 助手 {n} 件 / （文） |
+| 助手の状態 | `working` / `done` / `failed` / `stopped` | — | 作業中 / 完了 / 失敗 / 停止 |
 | いま何をしているか | `reading` / `changing` / `running` / `searching` / `drawing` / `compacting` / `note` | Reading {x} / Changing {x} / Running {x} / Searching for {x} / Drawing {x} / Compacting / （文） | {x} を読んでいます / {x} を直しています / {x} を実行しています / {x} を探しています / {x} を描いています / 要約中 / （文） |
 | 差分のどちら側か | `old` / `new` | （行の番号で出す） | 前のファイルの行 / いまのファイルの行 |
 | 結果の一行 | `replied` / `sent` / `merged` / `posted` / `marked_done` / `ran_in_background` | Replied / Sent to {x} / Merged / Posted / Marked done / Ran in background | 返信しました / {x} に送りました / マージしました / 投稿しました / 完了にしました / 裏で実行しました |

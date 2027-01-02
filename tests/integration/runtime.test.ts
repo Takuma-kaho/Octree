@@ -674,10 +674,12 @@ it("確認の非表示を解除しても、止めたプロセスの確認は戻�
   const b = fixture(),
     t = b.start();
   await b.tick();
+  t.emit({ type: "agent", id: "child", state: "working" });
   t.emit(permission);
   b.call("hide", { ...t.key, reason: null });
   await b.tick(4000);
   expect(b.cancelled).toContain(t.id);
+  expect(t.detail().messages.find((m) => m.work?.agents)?.work?.agents?.[0]?.state).toBe("stopped");
   b.call("unhide", t.key);
   expect(t.detail()).toMatchObject({
     request: null,
@@ -1866,4 +1868,111 @@ it("終わった作業の許可は、最後の読み取りを待つあいだも�
   read.resolve(folderResult());
   await b.tick();
   expect(t.detail().proposal?.options.map((o) => o.label)).toEqual(["Looks good", "Write it myself"]);
+});
+it("助手は同時に動く間だけまとめ、親の記録・答え・相談に混ぜず、差分は残す", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  const a = { type: "agent", id: "a" } as const;
+  const logs = () => t.detail().messages.filter((m) => m.work?.kind === "agents");
+  t.emit({ type: "tool", tool });
+  t.emit({ ...a, state: "working" });
+  t.emit({ ...a, tool: { ...tool, status: "running", paths: ["/copy/file"] } });
+  expect(logs()).toHaveLength(0);
+  await b.tick(250);
+  const first = logs()[0]!;
+  expect(first).toMatchObject({
+    kind: "work_log",
+    label: null,
+    body: "1 agent",
+    work: {
+      count: 1,
+      agents: [{ state: "working", doing: { kind: "reading", text: "file" }, ended_at: null }]
+    }
+  });
+  expect(t.detail().run?.doing).toBeNull();
+  t.emit({ ...a, name: "Check /copy/file" });
+  t.emit({ ...a, id: "b", state: "working", name: "Review" });
+  t.emit({
+    ...a,
+    tool: { ...tool, kind: "edit", diffs: [{ path: "/copy/file", old_text: "old", new_text: "new" }] }
+  });
+  t.emit({ ...a, message_id: "1", text: "progress" });
+  t.emit({ ...a, message_id: "2", text: "private result /copy/file " });
+  t.emit({ ...a, message_id: "2", text: "x".repeat(4200) });
+  t.emit({ ...a, state: "done" });
+  t.emit({ type: "tool", tool: { ...tool, id: "next", paths: ["/copy/c"] } });
+  await b.tick(250);
+  const log = logs()[0]!;
+  expect(log).toMatchObject({
+    id: first.id,
+    body: "2 agents",
+    work: {
+      count: 2,
+      agents: [
+        {
+          id: "a",
+          name: "Check file",
+          state: "done",
+          doing: null,
+          started_at: first.work!.agents![0]!.started_at,
+          ended_at: 1800000000500
+        },
+        { id: "b", state: "working" }
+      ]
+    }
+  });
+  const result = log.work?.agents?.[0]?.result;
+  expect(result).toHaveLength(4000);
+  expect(result).toMatch(/^private result file x/);
+  expect(t.detail().messages.map((m) => m.body)).toEqual([input.text, "Read 2 files", "2 agents"]);
+  expect(t.detail().artifacts[0]?.content).toMatchObject({ files: [{ path: "file", added: 1, removed: 1 }] });
+  t.emit({ ...a, id: "b", state: "failed" });
+  t.emit({ ...a, id: "c", state: "working" });
+  t.emit({ type: "text", message_id: "parent", text: "Parent answer." });
+  t.emit(done);
+  expect(logs().map((m) => m.work?.agents?.map((a) => a.state))).toEqual([["done", "failed"], ["done"]]);
+  expect(t.detail().item.ai_line).toBe("Parent answer.");
+  b.call("ask", { ...t.key, choice, question: "why", attachments: [], replace_turn_id: null });
+  await b.tick();
+  const prompt = JSON.stringify(b.prompts.at(-1));
+  expect(prompt).toContain("Parent answer.");
+  expect(prompt).not.toContain("private result");
+});
+it("助手のコマンドでも作業中の差分を読み直し、止めたら作業中の印を消す", async () => {
+  const b = fixture(),
+    t = b.start();
+  b.live.workspaces.snapshot = () => Promise.resolve("start");
+  b.live.workspaces.changes = () => Promise.resolve(folderResult());
+  await b.tick();
+  const agent = { type: "agent", id: "a" } as const;
+  t.emit({ ...agent, state: "working" });
+  t.emit({
+    ...agent,
+    tool: { ...tool, kind: "execute", command: { line: "generate", output: "", exit_code: 0 } }
+  });
+  await b.tick(250);
+  expect(t.detail().artifacts[0]?.content).toEqual(folderResult().change);
+  expect(t.detail().messages.some((m) => m.command)).toBe(false);
+  b.call("stop_run", t.key);
+  expect(t.detail().messages.at(-1)?.work?.agents).toMatchObject([
+    { state: "stopped", doing: null, ended_at: 1800000000250 }
+  ]);
+});
+it("落ちたとき、完了した助手の結果は残し、動いていた助手だけを止める", async () => {
+  const path = place(),
+    b = fixture(path),
+    t = b.start();
+  await b.tick();
+  t.emit({ type: "agent", id: "a", state: "working" });
+  t.emit({ type: "agent", id: "b", state: "working" });
+  t.emit({ type: "agent", id: "a", state: "done", result: "OK" });
+  t.emit({ type: "agent", id: "b", tool: { ...tool, status: "running" } });
+  await b.tick(250);
+  b.db.close();
+  const next = fixture(path);
+  expect(next.call("get_item", t.key).messages.at(-1)?.work?.agents).toMatchObject([
+    { state: "done", result: "OK" },
+    { state: "stopped", doing: null, ended_at: 1800000000000 }
+  ]);
 });

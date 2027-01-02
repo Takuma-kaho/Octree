@@ -104,6 +104,16 @@ export function seed(db: Db, now: number, language: Language, requested?: "live"
         insert(db, "messages", {
           failed: false,
           ...m,
+          work: m.work?.agents
+            ? {
+                ...m.work,
+                agents: m.work.agents.map((a) => ({
+                  ...a,
+                  started_at: ago(a.started_at),
+                  ended_at: a.ended_at === null ? null : ago(a.ended_at)
+                }))
+              }
+            : (m.work ?? null),
           model: m.engine ? (m.engine === "codex" ? "GPT-5.5" : "Opus 5.5") : null,
           trust: m.author_kind === "user" ? "user" : trust,
           at: ago(minutes)

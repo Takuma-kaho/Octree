@@ -1,6 +1,6 @@
 import { display } from "../files/display";
 import type { ArtifactContent } from "@shared/model/artifact";
-import type { Doing, Message, ModelChoice } from "@shared/model/item";
+import type { AgentWork, Doing, Message, ModelChoice } from "@shared/model/item";
 import { id, insert, one, run, update, type Db } from "../db";
 import { artifact, messageFromRow } from "../db/items";
 import { reindex } from "../db/search";
@@ -67,7 +67,19 @@ interface BrowserGroup {
   steps: Map<string, string>;
   latest: string;
 }
+interface Assistant {
+  work: AgentWork;
+  running: Map<string, Doing>;
+  message?: string;
+  text: string;
+}
+function latest(running: Map<string, Doing>) {
+  const tools = [...running.values()];
+  return tools.findLast((tool) => tool.text) ?? tools.at(-1) ?? null;
+}
 export class Stream {
+  private agents = new Map<string, Assistant>();
+  private agentGroup?: string;
   private browser?: BrowserGroup;
   private browsers = new Map<string, BrowserGroup>();
   private shots = new Map<string, { ext: string; bytes: Buffer }>();
@@ -203,8 +215,7 @@ export class Stream {
   }
   private currentTool(): Doing | null {
     if (this.compacting.size) return { kind: "compacting", text: null };
-    const tools = [...this.running.values()];
-    return tools.findLast((tool) => tool.text) ?? tools.at(-1) ?? null;
+    return latest(this.running);
   }
   // 会話の要約。最中は「いま」に出し、終わったら1通だけ残す（同じ番号で、終わりが2度届くことがある）。中止は残さない
   private compact(key: string, status: Extract<EngineEvent, { type: "compaction" }>["status"]) {
@@ -222,14 +233,114 @@ export class Stream {
       work: { kind: "compacted", count: null }
     });
   }
-  add(db: Db, event: Extract<EngineEvent, { type: "text" | "tool" | "plan" | "compaction" }>) {
+  private track(running: Map<string, Doing>, t: ToolCall) {
+    // 更新された作業は末尾に入れ直す。終わった作業は取り除くだけ。
+    running.delete(t.id);
+    if (t.browser) {
+      if (t.status === "running") running.set(t.id, { kind: "note", text: browserWords(t.browser)[0] });
+      return;
+    }
+    const kind = (
+      {
+        read: "reading",
+        edit: "changing",
+        execute: "running",
+        search: "searching",
+        fetch: "note",
+        other: "note"
+      } as const
+    )[t.kind];
+    // 中身が決まる前の仮の名前（Terminal など）は出さない
+    const unnamed = ["execute", "read", "edit"].includes(t.kind);
+    const target = t.command?.line ?? t.paths[0] ?? (unnamed ? null : t.title);
+    if (t.status === "running") running.set(t.id, { kind, text: target && display(this.cwd, target) });
+  }
+  private recordAgents() {
+    const agents = [...this.agents.values()].map((a) => ({ ...a.work }));
+    const count = agents.length;
+    this.dirty.set(this.agentGroup!, {
+      kind: "work_log",
+      label: null,
+      body: count === 1 ? "1 agent" : `${count} agents`,
+      work: { kind: "agents", count, agents }
+    });
+  }
+  private agent(db: Db, e: Extract<EngineEvent, { type: "agent" }>, now: number) {
+    const show = (text: string) => display(this.cwd, text);
+    let a = this.agents.get(e.id);
+    if (e.tool) this.diff(db, e.tool);
+    if (!a && !e.state) return;
+    if (!a || (a.work.state !== "working" && e.state === "working")) {
+      if (![...this.agents.values()].some((v) => v.work.state === "working")) {
+        this.agents.clear();
+        this.agentGroup = id("msg");
+      }
+      a = {
+        work: {
+          id: e.id,
+          name: a?.work.name ?? "",
+          state: "working",
+          started_at: now,
+          ended_at: null,
+          doing: null,
+          result: null
+        },
+        running: new Map(),
+        text: ""
+      };
+      this.agents.set(e.id, a);
+    }
+    const work = a.work;
+    if (e.name !== undefined) work.name = show(e.name);
+    if (work.state === "working") {
+      if (e.tool) {
+        this.track(a.running, e.tool);
+        work.doing = latest(a.running);
+        a.text = "";
+      }
+      if (e.text !== undefined) {
+        if (e.message_id !== a.message) a.text = "";
+        a.message = e.message_id;
+        a.text = (a.text + e.text).slice(0, 8000);
+        work.doing = { kind: "note", text: show(a.text).trim().split("\n").at(-1) ?? null };
+      }
+      if (e.state && e.state !== "working") {
+        work.state = e.state;
+        work.ended_at = now;
+        work.doing = null;
+        work.result =
+          show(e.result ?? a.text)
+            .trim()
+            .slice(0, 4000) || null;
+        a.running.clear();
+      }
+    }
+    this.recordAgents();
+  }
+  endAgents(now: number, state: "done" | "stopped") {
+    let changed = false;
+    for (const { work } of this.agents.values()) {
+      if (work.state !== "working") continue;
+      work.state = state;
+      work.doing = null;
+      work.ended_at = now;
+      changed = true;
+    }
+    if (changed) this.recordAgents();
+    this.agents.clear();
+  }
+  add(
+    db: Db,
+    event: Extract<EngineEvent, { type: "text" | "tool" | "plan" | "compaction" | "agent" }>,
+    now = Date.now()
+  ) {
+    if (event.type === "agent") return this.agent(db, event, now);
     if (event.type === "compaction") return this.compact(event.id, event.status);
     // 新しい文や道具が来たら、要約はもう終わっている（終わりの知らせが来ないことがある）
     if (event.type !== "tool" || !this.known(event.tool.id)) this.compacting.clear();
-    if (event.type === "tool") {
-      // 更新された作業は末尾に入れ直す。終わった作業は取り除くだけ。
+    if (event.type === "tool" && event.tool.browser) {
       this.running.delete(event.tool.id);
-      if (event.tool.browser) return this.browse(event.tool, event.tool.browser);
+      return this.browse(event.tool, event.tool.browser);
     }
     this.browser = undefined;
     const show = (s: string) => display(this.cwd, s);
@@ -257,20 +368,7 @@ export class Stream {
     }
     const { tool: t } = event;
     const paths = t.paths.map(show);
-    const kind = (
-      {
-        read: "reading",
-        edit: "changing",
-        execute: "running",
-        search: "searching",
-        fetch: "note",
-        other: "note"
-      } as const
-    )[t.kind];
-    // 中身が決まる前の仮の名前（Terminal など）は出さない
-    const unnamed = ["execute", "read", "edit"].includes(t.kind);
-    const target = t.command?.line ?? t.paths[0] ?? (unnamed ? null : t.title);
-    if (t.status === "running") this.running.set(t.id, { kind, text: target && show(target) });
+    this.track(this.running, t);
     this.doing = this.currentTool();
     const known = this.tools.get(t.id);
     if (t.command) {
@@ -311,6 +409,10 @@ export class Stream {
       this.tools.set(t.id, key);
       this.dirty.set(key, { kind: "work_log", body: show(t.title), work: { kind: "note", count: null } });
     }
+    this.diff(db, t);
+  }
+  private diff(db: Db, t: ToolCall) {
+    const show = (s: string) => display(this.cwd, s);
     for (const diff of t.diffs) {
       if (diff.old_text !== diff.new_text) this.touched = true;
       if (!this.changes) {
@@ -355,7 +457,8 @@ export class Stream {
     this.shots.clear();
     if (this.changes) this.saveChange(ctx);
     if (this.plan) this.save(ctx, this.plan);
-    if (this.dirty.size || this.plan) reindex(ctx.db, this.item);
+    if (this.plan || [...this.dirty.values()].some((m) => m.work?.kind !== "agents"))
+      reindex(ctx.db, this.item);
     this.dirty.clear();
     this.plan = undefined;
     if (finished) {

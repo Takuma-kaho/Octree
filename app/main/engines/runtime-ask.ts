@@ -239,7 +239,7 @@ export function consultations(
         // 会話は続いていても、まだ何も伝わっていなければ、はじめから渡す
         const fresh = !told;
         const isNew = (id: string) => marks[id] !== told?.[id];
-        const messages = d.messages.filter((m) => isNew(m.id));
+        const messages = d.messages.filter((m) => m.work?.kind !== "agents" && isNew(m.id));
         const history = fresh ? d.ask.turns.filter((t) => t.seq < turn.seq) : undefined;
         const trust = new Map(
           all(db, "SELECT id,trust FROM artifacts WHERE item_id=?", item).map((r) => [r.id, r.trust])
