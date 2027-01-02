@@ -499,10 +499,7 @@ export function initNewThread({
   const ask = initThreadAsk({
     root,
     item: () => (isOpen() && view === "thread" ? thread()?.item : undefined),
-    onToggle: () => {
-      if (ask.isOpen) diff.close();
-      if (isOpen()) quiet();
-    },
+    onToggle: () => isOpen() && quiet(),
     // 相談の答えを、作業への返信に使う。書きかけがあれば、その後ろに足す
     onPromote: (text) => {
       const now = box().text.trimEnd();
@@ -515,15 +512,23 @@ export function initNewThread({
     }
   });
 
-  // 横の差分。相談とは、どちらか1つだけを出す
   const diff = initThreadDiff({
     root,
     detail: () => (isOpen() && view === "thread" ? thread() : undefined),
-    onToggle: () => {
-      if (diff.isOpen) ask.close();
-      if (isOpen()) quiet();
-    }
+    onToggle: () => isOpen() && quiet()
   });
+  // 相談と差分は、どちらか1つだけを横に出す。先に出ていたほうを閉じてから開く（幅を取り合わないように）
+  function toggleAsk(): void {
+    menu = null;
+    if (ask.isOpen) return ask.close();
+    diff.close();
+    ask.open();
+  }
+  function openDiff(): void {
+    menu = null;
+    ask.close();
+    diff.open();
+  }
 
   function openDock(): void {
     keepTalk();
@@ -1707,8 +1712,8 @@ ${esc(e.out)}</pre></details>`;
     if (t.closest("[data-vsend]")) return talk?.stop();
     if (t.closest("[data-vcancel]")) return talk?.cancel();
     if (t.closest("[data-vedit]")) return talk?.edit();
-    if (t.closest("[data-ntask]")) return ask.isOpen ? ask.close() : ask.open();
-    if (t.closest("[data-ntchg]")) return diff.open();
+    if (t.closest("[data-ntask]")) return toggleAsk();
+    if (t.closest("[data-ntchg]")) return openDiff();
     if (t.closest("[data-ntdone], [data-done]")) return finish();
     if (t.closest("[data-ntdock]")) {
       dockOpen = true;
@@ -1825,6 +1830,11 @@ ${esc(e.out)}</pre></details>`;
       if (e.key !== "Escape") return;
     } else if (hits(e, "input, textarea, [contenteditable='true']")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // 差分だけを出しているあいだは、後ろのスレッドのキーは効かない
+    if (diff.isFull) {
+      if (e.key === "Escape") diff.back();
+      return;
+    }
     if (e.key === " " && view === "thread" && !rec && !isPerson(T().item)) {
       e.preventDefault();
       if (e.repeat) return;
@@ -1878,8 +1888,7 @@ ${esc(e.out)}</pre></details>`;
     }
     if (e.key === "a" && view === "thread" && !isPerson(T().item)) {
       e.preventDefault();
-      if (ask.isOpen) ask.close();
-      else ask.open();
+      toggleAsk();
     }
     if (e.key === "e" && root.querySelector("[data-ntdone]")) {
       e.preventDefault();

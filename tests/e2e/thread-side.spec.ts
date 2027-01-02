@@ -465,11 +465,26 @@ test("作業中でも、題の下の +n −n から差分を横に開ける。�
   await page.keyboard.press("a");
   await expect(page.locator(".nt-side [data-askin]")).toBeVisible();
   await expect(pane).toHaveCount(0);
+  // どちらに替えても、スレッドの上には重ならない
+  const beside = async (): Promise<void> => {
+    const [left, right] = await Promise.all([view.boundingBox(), page.locator(".nt-side").boundingBox()]);
+    expect(Math.round(left!.x + left!.width)).toBeLessThanOrEqual(Math.round(right!.x) + 1);
+  };
+  await beside();
+  // 開いていたメニューは、差分の裏に残さない
+  await view.locator('[data-ntmenu="pri"]').click();
+  await expect(view.locator(".ak-menu")).toBeVisible();
   await count.click();
+  await expect(view.locator(".ak-menu")).toHaveCount(0);
   await expect(page.locator(".nt-side [data-askin]")).toHaveCount(0);
+  await beside();
   // Esc は、全画面 → 差分 の順に閉じ、スレッドは残る
   await pane.locator("[data-togglefull]").click();
   await expect(page.locator(".nt-side.is-full")).toBeVisible();
+  // 覆われて見えないスレッドは、キーで動かない
+  for (const key of ["e", "s", "r"]) await page.keyboard.press(key);
+  expect((await get(page, ID)).item).toMatchObject({ state: "in_progress" });
+  await expect(page.locator("[data-ntin]")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.locator(".nt-side.is-full")).toHaveCount(0);
   await expect(pane).toBeVisible();

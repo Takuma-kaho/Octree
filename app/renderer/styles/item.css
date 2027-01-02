@@ -722,3 +722,5 @@ button.dif-more:hover { background: color-mix(in srgb, #4F7BE0 14%, transparent)
 .opn [data-openmenu] { padding: 0 5px; border-left: 0; border-radius: 0 7px 7px 0; }
 .opn .ak-menu { min-width: 168px; }
 .item.is-tabbed .opn .pane-chip { display: flex; }
+/* タブも並ぶ狭い幅では、印だけにする（閉じる × は、いつも見える） */
+@container (max-width: 560px) { .item.is-tabbed .opn [data-openin] span { display: none; } }

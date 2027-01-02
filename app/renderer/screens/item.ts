@@ -227,7 +227,7 @@ export function initItem({
   let paneTab: "art" | "ask" = "art"; // 狭いときだけ使う：art | ask
   let page = 0; // 試作品のページ
   let pageMenu = false;
-  const openIn = initOpenIn(() => renderPane(true));
+  const openIn = initOpenIn(() => void (item() && renderPane(true)));
   let zoomIdx: number | null = null; // 大きく見ている選択肢の絵
   const chosen: Record<string, number> = {}; // 案件ごとに、いま選んでいる選択肢（はじめはおすすめ＝0）
   // 案件ごとの、書いている途中のコメントの欄（行 → 文）。追加したら、返信の書きかけに移す
@@ -840,7 +840,7 @@ export function initItem({
     paneTab = "art";
     page = 0;
     pageMenu = false;
-    openIn.closeMenu();
+    openIn.reset();
     past.reset();
     closeZoom();
     paint(paneEl, "");
@@ -1291,17 +1291,25 @@ export function initItem({
     if (!paneArts[i]) return;
     if (paneIdx !== i) page = 0;
     pageMenu = false;
+    openIn.reset();
+    const shut = paneIdx === null;
     paneIdx = i;
     full = wantFull;
     commenting = false;
     paneTab = "art";
     layout();
+    // スレッドの画面で幅を変えていれば、それに合わせる
+    if (shut) {
+      docW = clamp(readDocWidth(), COLS.DOC.MIN, maxDoc());
+      applyCols();
+    }
     renderPane();
     renderDock();
     // 開いているカードの枠と、題の下の +n −n
     redrawDoc();
   }
   function closePane(): void {
+    openIn.reset();
     paneIdx = null;
     full = false;
     commenting = false;
@@ -2179,7 +2187,8 @@ export function initItem({
     render(true);
     // 書いていた続きから。1文字も、画面のキーにしない
     if (taken?.showing) {
-      const i = paneArts.findIndex((a) => isKind(a, "code_change"));
+      const change = codeChange(detail(must(item(), "item")));
+      const i = paneArts.findIndex((a) => a.id === change?.id);
       if (i >= 0) openPane(i);
     }
     if (at?.in === "ask") askPanel.focus();

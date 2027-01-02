@@ -15,6 +15,21 @@ const APP =
 
 let editors: Editor[] = [];
 let asked = false;
+// 一覧は案件とスレッドで1つ。どちらが聞いても、両方を描き直す
+const redraws = new Set<() => void>();
+// 入れたばかりのアプリも出るように、メニューを開くたびに聞き直す
+function ask(): void {
+  asked = true;
+  store.call("list_editors", {}).then(
+    (r) => {
+      if (JSON.stringify(r.editors) === JSON.stringify(editors)) return;
+      editors = r.editors;
+      for (const redraw of redraws) redraw();
+    },
+    // 一度も届いていないときだけ、次に描くときにもう一度聞く
+    () => (asked = editors.length > 0)
+  );
+}
 function saved(): string | null {
   try {
     return localStorage.getItem(KEY);
@@ -31,22 +46,13 @@ export interface OpenIn {
   // 扱ったら true
   click: (t: Element, d: ItemDetail) => boolean;
   closeMenu: () => boolean;
+  // 差分ごと閉じるとき。描き直さない
+  reset: () => void;
 }
 // redraw：アプリの一覧が届いたとき、メニューを開け閉めしたとき
 export function initOpenIn(redraw: () => void): OpenIn {
   let open = false;
-  // 入れたばかりのアプリも出るように、メニューを開くたびに聞き直す
-  function ask(): void {
-    asked = true;
-    store.call("list_editors", {}).then(
-      (r) => {
-        if (JSON.stringify(r.editors) === JSON.stringify(editors)) return;
-        editors = r.editors;
-        redraw();
-      },
-      () => (asked = false)
-    );
-  }
+  redraws.add(redraw);
   function closeMenu(): boolean {
     if (!open) return false;
     open = false;
@@ -68,7 +74,7 @@ export function initOpenIn(redraw: () => void): OpenIn {
       if (!now) return "";
       const row = (e: Editor): string =>
         `${e.id === "finder" && editors.length > 1 ? '<div class="hr"></div>' : ""}<button type="button" class="ak-mi" role="menuitem" data-openwith="${esc(e.id)}">${mark(e)}<span class="tx" translate="no">${esc(e.name)}</span>${e === now ? '<span class="chk">✓</span>' : ""}</button>`;
-      return `<span class="pane-pagewrap opn"><button type="button" class="pane-chip" data-openin="${esc(now.id)}">${mark(now)}<span>Open in ${esc(now.name)}</span></button><button type="button" class="pane-chip" data-openmenu aria-label="Choose an app" aria-haspopup="menu" aria-expanded="${open}">${CHEV}</button>${open ? `<div class="ak-menu is-right" role="menu">${editors.map(row).join("")}</div>` : ""}</span>`;
+      return `<span class="pane-pagewrap opn"><button type="button" class="pane-chip" data-openin="${esc(now.id)}" aria-label="Open in ${esc(now.name)}">${mark(now)}<span>Open in ${esc(now.name)}</span></button><button type="button" class="pane-chip" data-openmenu aria-label="Choose an app" aria-haspopup="menu" aria-expanded="${open}">${CHEV}</button>${open ? `<div class="ak-menu is-right" role="menu">${editors.map(row).join("")}</div>` : ""}</span>`;
     },
     click(t, d) {
       if (t.closest("[data-openmenu]")) {
@@ -92,6 +98,7 @@ export function initOpenIn(redraw: () => void): OpenIn {
       launch(id, d);
       return true;
     },
-    closeMenu
+    closeMenu,
+    reset: () => void (open = false)
   };
 }

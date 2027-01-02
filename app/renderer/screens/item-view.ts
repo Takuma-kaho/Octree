@@ -67,7 +67,7 @@ export const artName = (a: Artifact): string =>
 // いまのコードの変更と、題の下に出す増減。変更がなければ出さない。
 // 送ったコメントやピンの付いた前の版も残っているので、作業のもの（<作業のID>_code_change）を先に選ぶ
 export const codeChange = (d: ItemDetail): Of<"code_change"> | undefined => {
-  const all = d.artifacts.filter((a) => isKind(a, "code_change"));
+  const all = d.artifacts.filter((a) => isKind(a, "code_change")).filter((a) => a.content.files.length > 0);
   return (
     all.find((a) => a.id === `${d.run?.id}_code_change`) ??
     all.findLast((a) => a.id.endsWith("_code_change")) ??

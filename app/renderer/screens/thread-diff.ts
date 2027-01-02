@@ -30,6 +30,8 @@ export interface ThreadDiffOptions {
 }
 export interface ThreadDiff {
   readonly isOpen: boolean;
+  // スレッドを覆っているか
+  readonly isFull: boolean;
   open: () => void;
   close: () => void;
   // 内側から1つだけ閉じる（全画面 → 差分）
@@ -103,7 +105,7 @@ export function initThreadDiff({ root, detail, onToggle }: ThreadDiffOptions): T
   }
   function close(): void {
     if (side.hidden) return;
-    openIn.closeMenu();
+    openIn.reset();
     if (side.contains(document.activeElement)) blurActive();
     side.hidden = true;
     side.remove();
@@ -170,9 +172,12 @@ export function initThreadDiff({ root, detail, onToggle }: ThreadDiffOptions): T
     get isOpen() {
       return !side.hidden;
     },
+    get isFull() {
+      return !side.hidden && isFull();
+    },
     open,
     close,
-    back: () => (wantFull ? setFull(false) : close()),
+    back: () => (wantFull && !narrow() ? setFull(false) : close()),
     closeMenu: openIn.closeMenu,
     update: () => render(true)
   };
