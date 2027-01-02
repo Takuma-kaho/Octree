@@ -13,6 +13,8 @@ export type Prepared = ConnectorPrepared & {
   pull?: import("../connectors/github/publish").PreparedPull;
   mcp?: PreparedServer;
   latest?: string | null;
+  foundFiles?: OpOutput<"find_files">;
+  file?: OpOutput<"read_file">;
   editors?: OpOutput<"list_editors">["editors"];
 };
 export type Operations<N extends OpName> = {

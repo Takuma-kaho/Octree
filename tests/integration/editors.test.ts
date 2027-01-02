@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -8,9 +8,11 @@ import { editorDialogs } from "../../app/main/platform/editors";
 
 const { installed, execute, thumbnail } = vi.hoisted(() => ({
   installed: new Set<string>(),
-  execute: vi.fn((_file: string, _args: string[], _options: object, done: () => void) => done()),
-  thumbnail: vi.fn(() =>
-    Promise.resolve({ isEmpty: () => false, toDataURL: () => "data:image/png;base64,WA==" })
+  execute: vi.fn((_file: string, _args: string[], _options: object, done: (error?: Error) => void) => done()),
+  thumbnail: vi.fn((path: string) =>
+    path === "/Applications/Cursor.app"
+      ? Promise.reject(Error())
+      : Promise.resolve({ isEmpty: () => false, toDataURL: () => "data:image/png;base64,WA==" })
   )
 }));
 vi.mock("electron", () => ({ nativeImage: { createThumbnailFromPath: thumbnail } }));
@@ -18,16 +20,20 @@ vi.mock("node:child_process", async (load) => ({
   ...(await load<typeof import("node:child_process")>()),
   execFile: execute
 }));
-vi.mock("node:fs", async (load) => {
-  const fs = await load<typeof import("node:fs")>();
+vi.mock("node:fs/promises", async (load) => {
+  const fs = await load<typeof import("node:fs/promises")>();
   return {
     ...fs,
-    existsSync: (path: string) => (path.endsWith(".app") ? installed.has(path) : fs.existsSync(path))
+    access: (path: string) => {
+      if (!path.endsWith(".app")) return fs.access(path);
+      return installed.has(path) ? Promise.resolve() : Promise.reject(Error());
+    }
   };
 });
 afterEach(() => {
   installed.clear();
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
 });
 
 const input = { item_id: "itm_D01", editor: "vscode" };
@@ -61,10 +67,10 @@ it("3か所で見つけたものだけを順に並べ、絵が取れなくても
   installed.add(join(homedir(), "Applications/WebStorm.app"));
   installed.add("/Applications/Utilities/Zed.app");
   installed.add(code);
+  installed.add("/Applications/Antigravity IDE.app");
   for (const name of ["IntelliJ IDEA", "Sublime Text", "Xcode", "Windsurf", "Cursor"])
     installed.add("/Applications/" + name + ".app");
   installed.add("/Applications/Utilities/Cursor.app");
-  thumbnail.mockRejectedValueOnce(Error());
   const backend = createBackend({ dialogs: editorDialogs });
   try {
     const icon = "data:image/png;base64,WA==";
@@ -76,6 +82,7 @@ it("3か所で見つけたものだけを順に並べ、絵が取れなくても
           { id: "vscode", name: "VS Code", icon },
           { id: "windsurf", name: "Windsurf", icon },
           { id: "zed", name: "Zed", icon },
+          { id: "antigravity", name: "Antigravity IDE", icon },
           { id: "xcode", name: "Xcode", icon },
           { id: "sublime", name: "Sublime Text", icon },
           { id: "idea", name: "IntelliJ IDEA", icon },
@@ -86,6 +93,7 @@ it("3か所で見つけたものだけを順に並べ、絵が取れなくても
     });
     expect(thumbnail).toHaveBeenCalledWith("/Applications/Cursor.app", { width: 64, height: 64 });
     installed.clear();
+    installed.add("/Applications/Antigravity.app");
     expect(await backend.call("list_editors", {})).toEqual({
       ok: true,
       value: { editors: [{ id: "finder", name: "Finder", icon }] }
@@ -126,7 +134,7 @@ it("最新の作業の写し、指定フォルダ、先頭、プロジェクト�
       expect(execute).toHaveBeenLastCalledWith(
         "/usr/bin/open",
         ["-a", code, folder],
-        { timeout: 5000 },
+        expect.objectContaining({ timeout: 5000 }),
         expect.any(Function)
       );
     }
@@ -146,6 +154,65 @@ it("最新の作業の写し、指定フォルダ、先頭、プロジェクト�
     symlinkSync(first, scratch);
     expect(await backend.call("open_folder", input)).toMatchObject(missing);
     expect(execute).toHaveBeenCalledTimes(4);
+  } finally {
+    backend.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("ファイルと行を各アプリに渡し、起動コマンドが使えないときだけファイルを直接開く", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "octree-open-")));
+  const backend = createBackend({ dialogs: editorDialogs });
+  const path = "--help $(pwd); #.ts";
+  const full = join(root, path);
+  const line = full + ":21";
+  const go = [root, "--goto", line];
+  const open = (editor: string, line: number | null = 21) =>
+    backend.call("open_folder", { ...input, editor, file: { path, line } });
+  try {
+    writeFileSync(full, "text");
+    update(backend.db, "runs", "run_D01", { copy_path: root });
+    for (const key of ["ELECTRON_RUN_AS_NODE", "ELECTRON_RENDERER_URL", "NODE_OPTIONS", "NODE_PATH"])
+      vi.stubEnv(key, "test");
+    for (const [id, name, command, args] of [
+      ["cursor", "Cursor", "Resources/app/bin/cursor", ["--classic", ...go]],
+      ["vscode", "Visual Studio Code", "Resources/app/bin/code", go],
+      ["windsurf", "Windsurf", "Resources/app/bin/windsurf", go],
+      ["zed", "Zed", "MacOS/cli", [root, line]],
+      ["antigravity", "Antigravity IDE", "Resources/app/bin/antigravity-ide", go],
+      ["xcode", "Xcode", "Developer/usr/bin/xed", ["--line", "21", full]],
+      ["sublime", "Sublime Text", "SharedSupport/bin/subl", [root, line]],
+      ["idea", "IntelliJ IDEA", "MacOS/idea", [root, "--line", "21", full]],
+      ["webstorm", "WebStorm", "MacOS/webstorm", [root, "--line", "21", full]]
+    ] as const) {
+      const bundle = "/Applications/" + name + ".app";
+      installed.add(bundle);
+      expect(await open(id)).toEqual(ok);
+      expect(execute.mock.calls.at(-1)?.slice(0, 2)).toEqual([join(bundle, "Contents", command), args]);
+    }
+    expect(await open("finder")).toEqual(ok);
+    expect(execute.mock.calls.at(-1)?.slice(0, 2)).toEqual(["/usr/bin/open", ["-R", full]]);
+    for (const id of ["idea", "zed", "vscode", "xcode"]) {
+      expect(await open(id, null)).toEqual(ok);
+      expect(execute.mock.calls.at(-1)?.[1]).toEqual(id === "xcode" ? [full] : [root, full]);
+    }
+    execute.mockImplementationOnce((_, _args, _opts, done) => done(Error("ENOENT")));
+    expect(await open("vscode")).toEqual(ok);
+    expect(execute.mock.calls.at(-1)?.slice(0, 2)).toEqual(["/usr/bin/open", ["-a", code, full]]);
+    execute.mockImplementationOnce((_, _args, _opts, done) =>
+      done(Object.assign(Error("timeout"), { killed: true, signal: "SIGTERM" }))
+    );
+    expect(await open("vscode")).toEqual(ok);
+    for (const [, , options] of execute.mock.calls) {
+      expect(options).toMatchObject({ timeout: 5000, env: { PATH: process.env.PATH } });
+      expect(
+        Object.keys((options as { env: object }).env).filter((key) => /^(ELECTRON_|NODE_)/.test(key))
+      ).toEqual([]);
+    }
+    rmSync(full);
+    symlinkSync("/dev/null", full);
+    expect(await open("vscode")).toMatchObject(missing);
+    expect(execute).toHaveBeenCalledTimes(17);
   } finally {
     backend.close();
     rmSync(root, { recursive: true, force: true });
