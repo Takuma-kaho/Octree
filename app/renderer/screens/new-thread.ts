@@ -831,7 +831,7 @@ ${esc(e.out)}</pre></details>`;
     const end = a.state === "failed" || a.state === "stopped" ? AGENT_END[a.state] : "",
       head = `${IC.agent}${agentName(a)}${end ? `<span class="res${a.state === "failed" ? " is-bad" : " is-off"}">${end}</span>` : ""}${spent(a)}`;
     return a.result
-      ? `<details class="nt-cmd is-ag" data-key="${esc(a.id)}"><summary>${head}${IC.chev}</summary><div class="nt-agr md-report" translate="no">${markdown(a.result)}</div></details>`
+      ? `<details class="nt-cmd is-ag" data-key="${esc(a.id)}"><summary>${head}${IC.chev}</summary><div class="nt-agr md-report" translate="no">${linkFiles(markdown(a.result), T())}</div></details>`
       : `<div class="nt-cmd is-ag" data-key="${esc(a.id)}"><div class="nt-agh">${head}</div></div>`;
   }
   // 動いているあいだは「いま何をしているか」の代わりに1行で出す。押すと、それぞれが何をしているか
