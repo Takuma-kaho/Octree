@@ -54,7 +54,17 @@ export class AgentEvents {
     if (this.start.purpose !== "work") return turn.update(u);
     const direct = id === this.root;
     const tool = u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update";
-    if (this.start.engine === "claude_code" && tool) return this.claude(u);
+    if (this.start.engine === "claude_code") {
+      if (tool) return this.claude(u);
+      // 手分けした先の文。親の答えに混ぜない
+      const parent = fields(u._meta?.claudeCode).parentToolUseId;
+      if (typeof parent === "string")
+        return u.sessionUpdate === "agent_message_chunk" &&
+          u.content.type === "text" &&
+          this.tasks.has(parent)
+          ? { type: "agent", id: parent, text: u.content.text, message_id: u.messageId ?? undefined }
+          : null;
+    }
     if (this.start.engine !== "codex") return turn.update(u);
     if (u.sessionUpdate === "subagent_update") {
       const key = u.sessionId;

@@ -259,6 +259,13 @@ for await (const line of createInterface({ input: process.stdin })) {
           _meta: { claudeCode: { parentToolUseId: "b" } }
         });
         update({ sessionUpdate: "tool_call_update", toolCallId: "read", status: "completed" });
+        // 手分けした先の文。知らない先のものは、親の答えにも混ぜない
+        for (const parentToolUseId of ["b", "unknown"])
+          update({
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "Three lines" },
+            _meta: { claudeCode: { parentToolUseId } }
+          });
         agent("a", {}, { content: [{ type: "text", text: "Two lines" }] });
         agent("a", { status: "completed", rawOutput: "unwanted" });
         agent("c", {

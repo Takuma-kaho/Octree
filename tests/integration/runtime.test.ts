@@ -1929,9 +1929,12 @@ it("助手は同時に動く間だけまとめ、親の記録・答え・相談�
   expect(t.detail().artifacts[0]?.content).toMatchObject({ files: [{ path: "file", added: 1, removed: 1 }] });
   t.emit({ ...a, id: "b", state: "failed" });
   t.emit({ ...a, id: "c", state: "working" });
+  t.emit({ ...a, id: "c", text: "Checked." });
   t.emit({ type: "text", message_id: "parent", text: "Parent answer." });
   t.emit(done);
   expect(logs().map((m) => m.work?.agents?.map((a) => a.state))).toEqual([["done", "failed"], ["done"]]);
+  // 終わりの知らせが来なかったものも、最後の文を結果にする
+  expect(logs().at(-1)?.work?.agents?.[0]?.result).toBe("Checked.");
   expect(t.detail().item.ai_line).toBe("Parent answer.");
   b.call("ask", { ...t.key, choice, question: "why", attachments: [], replace_turn_id: null });
   await b.tick();

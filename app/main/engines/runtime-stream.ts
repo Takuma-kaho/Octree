@@ -1,6 +1,7 @@
 import { display } from "../files/display";
 import type { ArtifactContent } from "@shared/model/artifact";
 import type { AgentWork, Doing, Message, ModelChoice } from "@shared/model/item";
+import type { AgentState } from "@shared/codes";
 import { id, insert, one, run, update, type Db } from "../db";
 import { artifact, messageFromRow } from "../db/items";
 import { reindex } from "../db/search";
@@ -304,26 +305,25 @@ export class Stream {
         a.text = (a.text + e.text).slice(0, 8000);
         work.doing = { kind: "note", text: show(a.text).trim().split("\n").at(-1) ?? null };
       }
-      if (e.state && e.state !== "working") {
-        work.state = e.state;
-        work.ended_at = now;
-        work.doing = null;
-        work.result =
-          show(e.result ?? a.text)
-            .trim()
-            .slice(0, 4000) || null;
-        a.running.clear();
-      }
+      if (e.state && e.state !== "working") this.endAgent(a, e.state, now, e.result);
     }
     this.recordAgents();
   }
+  // 結果が別に届かなければ、最後の文を結果にする
+  private endAgent(a: Assistant, state: AgentState, now: number, result = a.text) {
+    Object.assign(a.work, {
+      state,
+      doing: null,
+      ended_at: now,
+      result: display(this.cwd, result).trim().slice(0, 4000) || null
+    });
+    a.running.clear();
+  }
   endAgents(now: number, state: "done" | "stopped") {
     let changed = false;
-    for (const { work } of this.agents.values()) {
-      if (work.state !== "working") continue;
-      work.state = state;
-      work.doing = null;
-      work.ended_at = now;
+    for (const a of this.agents.values()) {
+      if (a.work.state !== "working") continue;
+      this.endAgent(a, state, now);
       changed = true;
     }
     if (changed) this.recordAgents();

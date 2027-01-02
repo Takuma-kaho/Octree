@@ -373,6 +373,7 @@ it("Claude Code は後から届く名前と報告を取り、裏での起動を�
     { id: "a", name: "Count lines" },
     { id: "b", tool: { kind: "read", status: "running" } },
     { id: "b", tool: { kind: "read", status: "completed" } },
+    { type: "agent", id: "b", text: "Three lines" },
     { id: "a", state: "done", result: "Two lines" },
     { id: "c", state: "done", result: "Done" },
     { type: "ended", reason: "done" }

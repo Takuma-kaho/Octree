@@ -29,10 +29,13 @@ function server(entry: McpEntry): McpServer {
   return { command, args, name: entry.name, env: [] };
 }
 export function initialize(agent: ClientContext, start?: SessionStart) {
+  const work = start?.purpose === "work";
   return agent.request("initialize", {
     protocolVersion: 1,
     clientCapabilities: {
-      ...(start?.engine === "codex" && start.purpose === "work" ? { subagents: {} } : {}),
+      // 手分けした先の様子を知らせてもらう。Claude Code に subagents を名乗ると、残っていても先に終わるので、文だけを頼む
+      ...(work && start.engine === "codex" ? { subagents: {} } : {}),
+      ...(work && start.engine === "claude_code" ? { _meta: { "subagent-transcript": true } } : {}),
       session: { notices: {}, compaction: {} },
       fs: { readTextFile: false, writeTextFile: false },
       terminal: false
