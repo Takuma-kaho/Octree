@@ -708,3 +708,19 @@ button.dif-more:hover { background: color-mix(in srgb, #4F7BE0 14%, transparent)
 .itm-turn:has(.itm-plan) .itm-av.app .src, .itm-turn:has(.itm-plan) .itm-av.app .logo { width: 18px; height: 18px; }
 .itm-left:has(.itm-plan:not(.itm-art)) .itm-stack-opts > .seg-thumb { border-radius: 12px; background: var(--hover); }
 .itm-plan .itm-slot:not(.short) { padding-block: 3px; }
+
+/* ---- 変更の増減（題の下・スレッドの札） ---- */
+.itm-chg, .nt-chg { font-family: var(--mono, ui-monospace, "SF Mono", Menlo, monospace); font-size: 13px; font-variant-numeric: tabular-nums; }
+.itm-chg { display: inline-flex; gap: 6px; margin: 0 -2px; padding: 2px 6px; border-radius: 6px; }
+.itm-chg:hover { background: var(--hover); }
+
+/* ---- Open in …（差分の上） ---- */
+.pane-h .opn { display: inline-flex; margin-right: 4px; }
+.pane-chip .opn-ic, .ak-mi .opn-ic { flex: none; width: 17px; height: 17px; }
+.opn svg.opn-ic { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.opn [data-openin] { border-radius: 7px 0 0 7px; }
+.opn [data-openmenu] { padding: 0 5px; border-left: 0; border-radius: 0 7px 7px 0; }
+.opn .ak-menu { min-width: 168px; }
+.item.is-tabbed .opn .pane-chip { display: flex; }
+/* タブも並ぶ狭い幅では、印だけにする（閉じる × は、いつも見える） */
+@container (max-width: 560px) { .item.is-tabbed .opn [data-openin] span { display: none; } }

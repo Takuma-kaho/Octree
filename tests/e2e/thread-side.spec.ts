@@ -201,9 +201,9 @@ test("見ているあいだは、答えが来ても画面が替わらず、そ�
 
 test("成果物の付いた答えは、見ていても案件の画面に替わる", async ({ page, dataDir }) => {
   await openWorking(page, dataDir);
-  const diff = JSON.stringify({ kind: "code_change", files: [], added: 0, removed: 0, pull_request: null });
+  const table = JSON.stringify({ kind: "table", note: "", rows: [["a", "b"]], total: null });
   await finish(page, dataDir, {
-    extra: `INSERT INTO artifacts(id,item_id,message_id,kind,name,data,trust) VALUES ('art_fin','${ID}','fin1','code_change','',${text(diff)},'local_workspace');`
+    extra: `INSERT INTO artifacts(id,item_id,message_id,kind,name,data,trust) VALUES ('art_fin','${ID}','fin1','table','表',${text(table)},'local_workspace');`
   });
   await expect(page.locator("#item .itm-q")).toHaveText("1回目の答え。");
   await expect(page.locator("#newThreadView")).toBeHidden();
@@ -394,5 +394,127 @@ test("会話の要約は、最中は「いま」に、あとは頼んだ文と�
   await expect(page.locator("#item .pst-bub")).toHaveText([SAID, "もう一度お願い"]);
   await expect(inItem).toHaveCount(1);
   await shot(page, "compacted-past");
+  expect(problems).toEqual([]);
+});
+
+// 作業が変えたもの。n で、あとから増やせる
+const change = (n: number): string => {
+  const hunk = (at: number, line: string): object => ({
+    old_start: at,
+    new_start: at,
+    context: "",
+    lines: [
+      { sign: " ", text: "const a = 1;" },
+      { sign: "+", text: line }
+    ]
+  });
+  const file = { path: "src/色.ts", added: n, removed: 0, more: 0 };
+  const files = [{ ...file, hunks: [hunk(3, 'const text = "#fff";'), hunk(40, "// 下の変更")] }];
+  return JSON.stringify({ kind: "code_change", files, added: n, removed: 0, pull_request: null });
+};
+test("作業中でも、題の下の +n −n から差分を横に開ける。相談とは入れ替わり、終わっても開いたまま", async ({
+  app,
+  page,
+  dataDir,
+  problems
+}) => {
+  // 本物のエンジンと同じ知らせ。中身を読み直させる
+  const changed = (): Promise<void> =>
+    app.evaluate(
+      ({ BrowserWindow }, event) => BrowserWindow.getAllWindows()[0]!.webContents.send("octree:event", event),
+      { type: "item.detail_changed", item_id: ID }
+    );
+  await openWorking(page, dataDir);
+  const view = page.locator("#newThreadView"),
+    count = view.locator("[data-ntchg]"),
+    pane = page.locator(".nt-side .itm-pane");
+  await expect(count).toHaveCount(0);
+  edit(
+    dataDir,
+    // あとに並ぶのは、前に送ったコメントのために残した古い版
+    `INSERT INTO artifacts(id,item_id,message_id,kind,name,data,trust)
+      SELECT id||'_code_change','${ID}',NULL,'code_change','',${text(change(2))},'local_workspace' FROM runs WHERE item_id='${ID}';
+     INSERT INTO artifacts(id,item_id,message_id,kind,name,data,trust) VALUES ('art_old','${ID}',NULL,'code_change','',${text(change(1))},'local_workspace');`
+  );
+  await changed();
+  await expect(count).toHaveText("+2−0");
+  await count.click();
+  // 1つのファイルの、離れた変更がどちらも出る
+  await expect(pane.locator(".dif-ln.a")).toHaveCount(2);
+  await expect(pane.locator(".dif-ln.a").last()).toContainText("下の変更");
+  await expect(count).toHaveCount(0);
+  await shot(page, "beside");
+  // 作業が進むと、開いたまま新しくなる
+  edit(dataDir, `UPDATE artifacts SET data=${text(change(5))} WHERE id LIKE '%_code_change'`);
+  await changed();
+  await expect(pane.locator(".dif-fh .add")).toHaveText("+5");
+
+  // この Mac に入っているアプリから選ぶと、次からそれで開く
+  const open = pane.locator("[data-openin]");
+  await expect(open).toHaveText("Cursor で開く");
+  await pane.locator("[data-openmenu]").click();
+  await shot(page, "apps");
+  await page.keyboard.press("Escape");
+  await expect(pane.locator(".ak-menu")).toHaveCount(0);
+  await pane.locator("[data-openmenu]").click();
+  await pane.locator('[data-openwith="vscode"]').click();
+  await expect(open).toHaveText("VS Code で開く");
+  await expect(pane.locator(".ak-menu")).toHaveCount(0);
+
+  // 相談を開くと入れ替わる
+  await page.keyboard.press("a");
+  await expect(page.locator(".nt-side [data-askin]")).toBeVisible();
+  await expect(pane).toHaveCount(0);
+  // どちらに替えても、スレッドの上には重ならない
+  const beside = async (): Promise<void> => {
+    const [left, right] = await Promise.all([view.boundingBox(), page.locator(".nt-side").boundingBox()]);
+    expect(Math.round(left!.x + left!.width)).toBeLessThanOrEqual(Math.round(right!.x) + 1);
+  };
+  await beside();
+  // 開いていたメニューは、差分の裏に残さない
+  await view.locator('[data-ntmenu="pri"]').click();
+  await expect(view.locator(".ak-menu")).toBeVisible();
+  await count.click();
+  await expect(view.locator(".ak-menu")).toHaveCount(0);
+  await expect(page.locator(".nt-side [data-askin]")).toHaveCount(0);
+  await beside();
+  // Esc は、全画面 → 差分 の順に閉じ、スレッドは残る
+  await pane.locator("[data-togglefull]").click();
+  await expect(page.locator(".nt-side.is-full")).toBeVisible();
+  // 覆われて見えないスレッドは、キーで動かない
+  for (const key of ["e", "s", "r"]) await page.keyboard.press(key);
+  expect((await get(page, ID)).item).toMatchObject({ state: "in_progress" });
+  await expect(page.locator("[data-ntin]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".nt-side.is-full")).toHaveCount(0);
+  await expect(pane).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(pane).toHaveCount(0);
+  await expect(count).toBeVisible();
+
+  // 決めることが届いたら案件の画面に替わり、差分は開いたまま
+  await count.click();
+  await finish(page, dataDir, {
+    choose: true,
+    extra: "UPDATE artifacts SET message_id='fin1' WHERE id LIKE '%_code_change';"
+  });
+  await expect(page.locator("#item .itm-pane .dif-ln.a")).toHaveCount(2);
+  await expect(page.locator("#item .itm-pane [data-openin]")).toHaveText("VS Code で開く");
+  await expect(page.locator("#item [data-chg]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#item [data-chg]")).toHaveText("+5−0");
+  expect(problems).toEqual([]);
+});
+
+test("差分が付いていても、ふつうの答えなら画面は替えない", async ({ page, dataDir, problems }) => {
+  await openWorking(page, dataDir);
+  await finish(page, dataDir, {
+    extra: `INSERT INTO artifacts(id,item_id,message_id,kind,name,data,trust) VALUES ('art_chg','${ID}','fin1','code_change','',${text(change(2))},'local_workspace');`
+  });
+  const view = page.locator("#newThreadView");
+  await expect(view.locator(".itm-q")).toHaveText("1回目の答え。");
+  await expect(page.locator("#item")).toBeHidden();
+  await view.locator("[data-ntchg]").click();
+  await expect(page.locator(".nt-side .dif-ln.a")).toHaveCount(2);
   expect(problems).toEqual([]);
 });

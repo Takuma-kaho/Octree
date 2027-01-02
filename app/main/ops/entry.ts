@@ -8,6 +8,7 @@ import { OPS, isOpName, type OpReply, type OpName } from "@shared/ops";
 import { openDatabase, id, json, one, transaction, run } from "../db";
 import { identify, authorize, type Identity } from "../db/access";
 import { recoverFolders } from "../git/staging";
+import { openItemFolder } from "./items";
 import { reserveJob } from "./projects";
 import { seed } from "../demo/seed";
 import { publish } from "../events";
@@ -245,6 +246,18 @@ export function createBackend(options: Options = {}) {
         return (updates?.install() ?? Promise.resolve(false))
           .catch(() => fail("busy", "Check for updates again."))
           .then((found) => (found ? execute() : fail("not_found", "Check for updates first.")))
+          .catch(operationError);
+      }
+      if (name === "list_editors" || name === "open_folder") {
+        const checked = check();
+        if ("cached" in checked) return { ok: true, value: checked.cached };
+        if (name === "open_folder")
+          return openItemFolder(db, String(input.item_id), String(input.editor))
+            .then(() => execute())
+            .catch(operationError);
+        return services(db)
+          .dialogs.listEditors()
+          .then((editors) => execute({ editors }))
           .catch(operationError);
       }
       if (name === "create_folder" || name === "clone_repo" || name === "list_repos") {

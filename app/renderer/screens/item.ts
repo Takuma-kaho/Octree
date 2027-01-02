@@ -25,7 +25,17 @@ import { once, store } from "../store";
 import { itemSource, sourceMark } from "../shell/item-source";
 import { initAsk, type AskPanel } from "./ask";
 import { ASK_COL, DOC_BESIDE_ASK, readAskWidth, writeAskWidth } from "../shell/ask-col";
-import { bindSash, readWidth, writeWidth } from "../shell/sash";
+import { initOpenIn } from "../shell/open-in";
+import {
+  CLOSE_DRAG,
+  COL_STEP,
+  DOC_COL,
+  PANE_MIN,
+  readDocWidth,
+  SASH_W,
+  writeDocWidth
+} from "../shell/pane-col";
+import { bindSash } from "../shell/sash";
 import { captureSegs, playSegs } from "../shell/seg";
 import { moveHold, moveTo } from "../shell/move";
 import type { PickProject } from "../shell/project-add";
@@ -75,6 +85,8 @@ import {
 import { SEND_LEVELS, sendChip, sendMenu } from "../shell/sending";
 import {
   artName,
+  changeCount,
+  codeChange,
   artState,
   current,
   DEVICE,
@@ -95,18 +107,10 @@ import {
 } from "./item-view";
 import { hasLine, lineAt, lineKey } from "./diff-lines";
 
-// 列の幅（px）。CLOSE_DRAG：最小幅からさらにこれだけ引くと、その列を閉じる（左サイドバーと同じ）
-const COLS = {
-  DOC: { DEFAULT: 380, MIN: 320, MAX: 680 },
-  PANE_MIN: 400,
-  ASK: ASK_COL,
-  CLOSE_DRAG: 110,
-  STEP: 10
-};
+// 列の幅（px）
+const COLS = { DOC: DOC_COL, PANE_MIN, ASK: ASK_COL, CLOSE_DRAG, STEP: COL_STEP };
 // 並べきれないときの決まり（fit）：本文＋成果物が入らない → 成果物を全画面に。成果物＋相談が入らない → タブで切り替え。
 // 本文＋相談が入らない → 相談を本文の上に重ねる。ドラッグで広げた幅も、狭くなったら入る幅まで縮める
-const SASH_W = 8;
-const KEY_DOC = "octree.item-doc-width.v1";
 
 const ICON = {
   ask: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8"/><path d="M6.4 6.4a1.7 1.7 0 1 1 2.4 1.6c-.5.2-.8.6-.8 1.1v.3"/><circle cx="8" cy="11.3" r=".5" fill="currentColor"/></svg>',
@@ -177,6 +181,8 @@ export interface Taken {
   writing: { in: "reply" | "ask"; from: number; to: number } | null;
   // 相談のパネルを開いていた
   asking: boolean;
+  // 差分を開いていた
+  showing: boolean;
   // 返信に選んでいたモデル
   choice: ModelChoice;
 }
@@ -221,6 +227,7 @@ export function initItem({
   let paneTab: "art" | "ask" = "art"; // 狭いときだけ使う：art | ask
   let page = 0; // 試作品のページ
   let pageMenu = false;
+  const openIn = initOpenIn(() => void (item() && renderPane(true)));
   let zoomIdx: number | null = null; // 大きく見ている選択肢の絵
   const chosen: Record<string, number> = {}; // 案件ごとに、いま選んでいる選択肢（はじめはおすすめ＝0）
   // 案件ごとの、書いている途中のコメントの欄（行 → 文）。追加したら、返信の書きかけに移す
@@ -488,7 +495,7 @@ export function initItem({
   });
 
   // ---------- 列の幅（引っぱる・自動で閉じる） ----------
-  let docW = readWidth(KEY_DOC, COLS.DOC);
+  let docW = readDocWidth();
   let askW = readAskWidth();
   let animTimer = 0;
   const widthOf = (el: Element): number => el.getBoundingClientRect().width;
@@ -512,7 +519,7 @@ export function initItem({
     sashAsk.setAttribute("aria-valuenow", String(askW));
   }
   function saveCols(): void {
-    writeWidth(KEY_DOC, docW);
+    writeDocWidth(docW);
     writeAskWidth(askW);
   }
   function smooth(): void {
@@ -769,16 +776,20 @@ export function initItem({
     const ctx: ArtContext = { arts: [], open: paneIdx, sel: selIdx(x) };
     const rule = d.proposal?.recommend_reason;
     docEl.classList.toggle("is-past", past.open);
+    const thread = current(d)
+      .map((m) => turnHtml(m, d, ctx))
+      .join("");
+    // 前の回の変更も、題の下から開ける
+    const change = codeChange(d);
+    if (change && !ctx.arts.some((a) => a.id === change.id)) ctx.arts.push(change);
+    paneArts = ctx.arts;
     const html = `
       <h1 class="itm-title" translate="no">${esc(x.title)}</h1>
-      ${metaHtml(x)}
+      ${metaHtml(x, change)}
       ${past.open ? `<div class="pst-log">${exchangesHtml(pastOf(d), true)}</div>` : askedHtml(d) || triggerHtml(d.trigger)}
-      <div class="itm-thread">${current(d)
-        .map((m) => turnHtml(m, d, ctx))
-        .join("")}</div>
+      <div class="itm-thread">${thread}</div>
       ${rule ? `<div class="itm-rule">↺ ${esc(rule)}</div>` : ""}
       ${draftHtml(x, d)}`;
-    paneArts = ctx.arts;
     return html;
   }
   function drawSide(x: ItemSummary): void {
@@ -829,6 +840,7 @@ export function initItem({
     paneTab = "art";
     page = 0;
     pageMenu = false;
+    openIn.reset();
     past.reset();
     closeZoom();
     paint(paneEl, "");
@@ -1199,6 +1211,7 @@ export function initItem({
             : ""
         }
         <span class="grow"></span>
+        ${isKind(a, "code_change") ? openIn.html(detail(x)) : ""}
         ${isFull() ? `<button type="button" class="pane-btn${askOpen ? " is-on" : ""}" data-ask>${ICON.ask}<span>Ask</span></button>` : ""}
         <button type="button" class="chrome-btn pane-cmt${commenting ? " is-on" : ""}" data-comment="${commenting ? 0 : 1}" aria-label="Comment">${ACT.reply}</button>
         <button type="button" class="chrome-btn" data-togglefull aria-label="${full ? "Exit full screen" : "Full screen"}">${full ? ICON.exitFull : ICON.full}</button>
@@ -1274,25 +1287,29 @@ export function initItem({
     pinFrame = requestAnimationFrame(placePins);
   }).observe(paneEl);
 
-  function markOpenCard(): void {
-    docEl
-      .querySelectorAll<HTMLElement>(".itm-art.is-openable")
-      .forEach((el, k) => el.classList.toggle("is-open", k === paneIdx));
-  }
   function openPane(i: number, wantFull = false): void {
     if (!paneArts[i]) return;
     if (paneIdx !== i) page = 0;
     pageMenu = false;
+    openIn.reset();
+    const shut = paneIdx === null;
     paneIdx = i;
     full = wantFull;
     commenting = false;
     paneTab = "art";
     layout();
+    // スレッドの画面で幅を変えていれば、それに合わせる
+    if (shut) {
+      docW = clamp(readDocWidth(), COLS.DOC.MIN, maxDoc());
+      applyCols();
+    }
     renderPane();
     renderDock();
-    markOpenCard();
+    // 開いているカードの枠と、題の下の +n −n
+    redrawDoc();
   }
   function closePane(): void {
+    openIn.reset();
     paneIdx = null;
     full = false;
     commenting = false;
@@ -1300,7 +1317,7 @@ export function initItem({
     layout();
     renderPane();
     renderDock();
-    markOpenCard();
+    redrawDoc();
   }
   function toggleFull(): void {
     if (paneIdx === null) return;
@@ -1372,9 +1389,15 @@ export function initItem({
 
   // ---------- 決める・返答する（どちらもバトンを渡すので、次の案件へ） ----------
   // 題の下の行：プロジェクト · 優先度（押すと変えられる）
-  function metaHtml(x: ItemSummary): string {
+  function metaHtml(x: ItemSummary, change?: Of<"code_change">): string {
     const pj = store.project(x.project_id);
-    return `<div class="itm-meta">${projMark(pj)}${pj ? `<span translate="no">${esc(pj.name)}</span>` : "<span>No project</span>"}<span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${menu === "metapri" ? " is-on" : ""}" data-primenu aria-haspopup="menu">${priBars(x.priority)}${PRI_NAME[x.priority]}</button></span>${x.priority_source === "learned" ? '<span class="sep">·</span>learned' : ""}${past.button(pastMarks(detail(x)))}</div>`;
+    // 差分を開いているあいだは、同じ数を2つ並べない
+    const at = change ? paneArts.findIndex((a) => a.id === change.id) : -1,
+      count =
+        change && at !== paneIdx
+          ? `<span class="sep">·</span><button type="button" class="itm-chg" data-chg="${at}" aria-label="Code changes">${changeCount(change)}</button>`
+          : "";
+    return `<div class="itm-meta">${projMark(pj)}${pj ? `<span translate="no">${esc(pj.name)}</span>` : "<span>No project</span>"}<span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${menu === "metapri" ? " is-on" : ""}" data-primenu aria-haspopup="menu">${priBars(x.priority)}${PRI_NAME[x.priority]}</button></span>${x.priority_source === "learned" ? '<span class="sep">·</span>learned' : ""}${count}${past.button(pastMarks(detail(x)))}</div>`;
   }
   // ---------- 右上の ⋯（その他）と、優先度・プロジェクトのメニュー ----------
   // menu：null | more | pri | proj（⋯ から） | metapri（題の下の優先度から）
@@ -2163,6 +2186,11 @@ export function initItem({
     }
     render(true);
     // 書いていた続きから。1文字も、画面のキーにしない
+    if (taken?.showing) {
+      const change = codeChange(detail(must(item(), "item")));
+      const i = paneArts.findIndex((a) => a.id === change?.id);
+      if (i >= 0) openPane(i);
+    }
     if (at?.in === "ask") askPanel.focus();
     const field = at?.in === "ask" ? askEl.querySelector<HTMLTextAreaElement>("[data-askin]") : replyInput();
     if (at) field?.setSelectionRange(at.from, at.to);
@@ -2388,6 +2416,8 @@ export function initItem({
     if (t.closest("[data-zoomclose]")) return closeZoom();
     const ch = t.closest<HTMLElement>("[data-choose]");
     if (ch && !commenting) return choose(Number(ch.dataset.choose));
+    const shown = item();
+    if (shown && openIn.click(t, detail(shown))) return;
     if (t.closest("[data-pagemenu]")) {
       pageMenu = !pageMenu;
       return renderPane();
@@ -2398,6 +2428,8 @@ export function initItem({
       pageMenu = false;
       return renderPane();
     }
+    const chg = t.closest<HTMLElement>("[data-chg]");
+    if (chg) return openPane(Number(chg.dataset.chg));
     const pp = t.closest<HTMLElement>("[data-pane]");
     if (pp)
       return paneIdx === Number(pp.dataset.pane) && !isFull()
@@ -2503,7 +2535,7 @@ export function initItem({
       renderDock();
     } else if (closeMenu()) return;
     else if (root.querySelector(".snd-menu")) renderSend(false);
-    else if (!askPanel.closeMenu()) closePageMenu();
+    else if (!askPanel.closeMenu() && !openIn.closeMenu()) closePageMenu();
   });
   onKeys("screen", (e) => {
     if (!isOpen()) return;

@@ -57,7 +57,13 @@ export interface RuntimeOptions {
 }
 export type DemoImmediateOp = Exclude<
   OpName,
-  "export_data" | "choose_folder" | "create_folder" | "list_repos" | "clone_repo"
+  | "export_data"
+  | "choose_folder"
+  | "create_folder"
+  | "list_repos"
+  | "clone_repo"
+  | "list_editors"
+  | "open_folder"
 >;
 export type ImmediateOp = Exclude<
   DemoImmediateOp,

@@ -9,7 +9,11 @@ import type { Updates } from "../platform/updates";
 import type { Context } from "./context";
 
 // latest：調べて見つけた、アプリの新しい版
-export type Prepared = ConnectorPrepared & { mcp?: PreparedServer; latest?: string | null };
+export type Prepared = ConnectorPrepared & {
+  mcp?: PreparedServer;
+  latest?: string | null;
+  editors?: OpOutput<"list_editors">["editors"];
+};
 export type Operations<N extends OpName> = {
   [K in N]: (ctx: Context & Prepared, input: OpParsed<K>) => OpOutput<K>;
 };

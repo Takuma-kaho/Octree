@@ -21,7 +21,7 @@ import {
   type Db,
   type Row
 } from "../db";
-import { currentRun } from "../db/items";
+import { currentRun, runWithFolder } from "../db/items";
 import { complete, enqueue } from "../db/effects";
 import { getSettings } from "../db/settings";
 import { publish } from "../events";
@@ -410,15 +410,7 @@ export function createRuntime(
         const waiting = cleanup.wait(one(db, "SELECT copy_path FROM runs WHERE id=?", key)?.copy_path);
         if (waiting) await waiting;
         if (!valid()) return;
-        const saved = required(
-          one(
-            db,
-            `SELECT r.*,i.project_id,CASE WHEN i.project_id IS NULL THEN r.scratch_path ELSE coalesce(f.path,(SELECT path FROM project_folders WHERE project_id=i.project_id ORDER BY seq LIMIT 1)) END folder
-          FROM runs r JOIN items i ON i.id=r.item_id LEFT JOIN project_folders f ON f.id=r.folder_id
-          WHERE r.id=? AND i.deleted_at IS NULL`,
-            key
-          )
-        );
+        const saved = required(runWithFolder(db, { run_id: key }));
         folder = String(saved.folder ?? "");
         projectFolder = !!saved.project_id;
         if (!projectFolder) checkScratch(folder);

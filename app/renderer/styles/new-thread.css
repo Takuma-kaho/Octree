@@ -202,7 +202,11 @@ button.nt-tag:hover, .nt-tag.is-on { background: var(--hover); border-color: var
 .nt-side .itm-ask { display: flex; flex: 1; min-width: 0; animation: itm-slide .22s var(--ease) backwards; }
 /* 並べきれない幅では、本文の上に重ねる */
 .nt-side.is-over { box-shadow: -24px 0 48px -24px rgba(0, 0, 0, .55); }
-.nt-side.is-over .itm-sash { display: none; }
+.nt-side.is-over .itm-sash, .nt-side.is-full .itm-sash { display: none; }
+.nt-side .itm-pane { display: flex; flex: 1; min-width: 0; animation: itm-slide .22s var(--ease) backwards; }
+.nt-side.is-full .itm-pane { border-left: 0; }
+.nt-side .itm-sash[data-sash="doc"] { display: block; }
+.nt-side.is-full .itm-sash[data-sash="doc"] { display: none; }
 
 /* 見ているあいだの会話：頼んだ文が上に来るまで、下をあける */
 .pst-ex + .nt-last { min-height: calc(100vh - 290px); margin-top: 46px; }

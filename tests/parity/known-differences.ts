@@ -35,7 +35,8 @@ export type KnownDifferenceId =
   | "thread-actions-in-one-bar"
   | "only-says-thinking"
   | "ask-floating-actions"
-  | "see-through-notices";
+  | "see-through-notices"
+  | "change-within-reach";
 
 export type KnownDifference = {
   id: KnownDifferenceId;
@@ -421,6 +422,15 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
       "thread-sent-finished"
     ],
     allowedSelectors: [".itm-doc", ".nt-doc"]
+  },
+  {
+    id: "change-within-reach",
+    summary: "コードの変更を、題の下の「+42 −8」からも開け、差分の上からエディタで開ける",
+    prototypeBehavior: "差分はカードからだけ開き、カードの題はいつも「Code changes」",
+    intendedAppBehavior:
+      "題の下に増減を出し、差分の見出しに「Open in …」を足す。PR があれば、カードと差分の題は「Pull request #128」（tests/e2e/thread-side.spec.ts）",
+    affectedScenes: ["item-D01", "item-D01-artifact-beside", "item-D01-ask-answer", "item-D01-more-menu"],
+    allowedSelectors: [".itm-meta", ".pane-h", ".itm-art.is-openable .itm-art-h"]
   },
   {
     id: "attach-file-only",

@@ -1,5 +1,6 @@
 import { secretFiles } from "./engines/mcp-config";
 import { searchPath } from "./engines/process";
+import { editorDialogs } from "./platform/editors";
 import { notifications } from "./platform/notifications";
 import { mac, openNotificationSettings } from "./platform/mac";
 import { ModeMismatch } from "./platform/sample";
@@ -124,6 +125,7 @@ if (!prepare() || !app.requestSingleInstanceLock()) {
             emit({ type: "update.ready", version });
           }),
         dialogs: {
+          ...(live ? editorDialogs : {}),
           focus: front,
           openNotificationSettings,
           openExternal: (url) => {

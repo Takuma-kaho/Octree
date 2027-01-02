@@ -10,7 +10,7 @@ import { command } from "./command";
 export function expand(path: string) {
   return path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
 }
-async function directory(path: string) {
+export async function directory(path: string) {
   const full = expand(path);
   if (isAbsolute(full) && (await stat(full).catch(() => null))?.isDirectory()) return realpath(full);
   return fail("not_found", "Choose an existing folder.");

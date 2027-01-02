@@ -229,6 +229,24 @@ export const itemOps = {
     effect: "reversible",
     errors: ["not_found"]
   }),
+  list_editors: defineOp({
+    about: "List the editors installed on this Mac and Finder.",
+    input: z.object({}),
+    output: z.object({
+      editors: z.array(z.object({ id: z.string(), name: z.string(), icon: z.string().nullable() }))
+    }),
+    callers: HUMAN,
+    effect: "read",
+    errors: []
+  }),
+  open_folder: defineOp({
+    about: "Open the thread’s working folder in an editor or Finder.",
+    input: ItemId.extend({ editor: z.string() }),
+    output: z.object({}),
+    callers: HUMAN,
+    effect: "reversible",
+    errors: ["not_found"]
+  }),
   open_in_source: defineOp({
     about:
       "Open the item in the app it came from. With reply, open the reply box there with the draft filled in.",
