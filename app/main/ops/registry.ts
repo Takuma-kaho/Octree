@@ -64,6 +64,8 @@ export type DemoImmediateOp = Exclude<
   | "clone_repo"
   | "list_editors"
   | "open_folder"
+  | "find_files"
+  | "read_file"
 >;
 export type ImmediateOp = Exclude<
   DemoImmediateOp,

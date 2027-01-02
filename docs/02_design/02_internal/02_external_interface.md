@@ -218,6 +218,8 @@ Antigravity と Grok の違いは、`engines/dialect.ts` の形にそろえて h
 | ログインで開く | `app.setLoginItemSettings` | 設定のとおり |
 | 鍵の保管 | Electron の safeStorage | `secrets/<コネクターのID>.bin` に暗号化して置く（ファイル仕様書 FL7） |
 | 作業フォルダを開く | Electron の `nativeImage`、`/usr/bin/open` | `/Applications`、その中の `Utilities`、`~/Applications` で見つけたエディタをアイコンつきで並べ、最後に Finder を出す。選んだアプリとフォルダは別々の引数で渡し、5秒で打ち切る |
+| 作業フォルダのファイルを読む | `git ls-files`、Node のファイル操作 | 短い名前は Git の一覧で1つに決まるときだけ補う。文字は UTF-8 で400 KB・5,000行まで、画像は5 MB まで |
+| ファイルを開く | 選んだエディタ付属のコマンド、`/usr/bin/open` | 指定された行を開く（Cursor は Classic、Antigravity IDE は同名の別アプリと区別）。コマンドが使えなければファイルだけを開く。Finder はファイルを選択して見せる。起動は5秒まで待つ |
 | 終了 | `will-quit` | 確認を出さず、作業を停止中にして保存する。最大8秒待つ |
 
 - 知らせは全件、緊急と高のみ、なしから選ぶ。音は設定に従う。知らせない時間はエンジンからの確認だけが対象

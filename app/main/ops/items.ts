@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { appCanRead } from "../db/access";
+import type { WorkingFolder } from "../files/names";
 import type { OpParsed } from "@shared/ops";
 import type { itemOps } from "@shared/ops/items";
 import { all, one, run, update, type Db } from "../db";
@@ -24,10 +25,12 @@ type Supported =
   | "set_setting"
   | "set_policy";
 
-export function openItemFolder(db: Db, item_id: string, editor: string) {
-  const row = required(runWithFolder(db, { item_id }));
-  const folder = typeof row.copy_path === "string" && isAbsolute(row.copy_path) ? row.copy_path : row.folder;
-  return services(db).dialogs.openFolder(editor, String(folder ?? ""), !row.project_id);
+export function itemFolder(db: Db, item_id: string): WorkingFolder | null {
+  const row = runWithFolder(db, { item_id });
+  if (!row) return null;
+  const copy = typeof row.copy_path === "string" && isAbsolute(row.copy_path) ? row.copy_path : null;
+  const original = String(row.folder ?? "");
+  return { path: copy ?? original, original: copy ? original : null, scratch: !row.project_id };
 }
 
 function project(db: Db, key: string) {
@@ -42,8 +45,8 @@ export const handlers: Operations<Supported> = {
   list_editors: ({ editors }) => ({ editors: required(editors) }),
   // アプリが開くのを待つのは入口（entry.ts）
   open_folder: () => ({}),
-  find_files: () => ({ files: [] }),
-  read_file: () => fail("not_found"),
+  find_files: ({ foundFiles }) => required(foundFiles),
+  read_file: ({ file }) => required(file),
   open_notification_settings({ db }) {
     services(db).dialogs.openNotificationSettings?.();
     return {};
