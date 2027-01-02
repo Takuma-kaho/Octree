@@ -58,7 +58,7 @@ export function toolsFor(level: AppLevel): Tool[] {
     const annotations =
       def.effect === "read"
         ? { readOnlyHint: true, openWorldHint: false }
-        : def.effect === "reversible"
+        : def.effect === "reversible" && name !== "open_pull_request"
           ? { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
           : undefined;
     return [ToolSchema.parse({ name, description: def.about, inputSchema: schema, annotations })];
@@ -86,8 +86,9 @@ export async function openGateway({
   const keys = new Map<string, Grant>();
   const apps = new Map<string, Grant>();
   const tools = toolsFor("work");
-  // 予定の案は、Octree のスレッドの中でだけ出せる
-  const forApps = (level: AppLevel) => toolsFor(level).filter((t) => t.name !== "propose_event");
+  // 予定の案と PR は、Octree のスレッドの中でだけ出せる
+  const forApps = (level: AppLevel) =>
+    toolsFor(level).filter((t) => t.name !== "propose_event" && t.name !== "open_pull_request");
   const lists = { view: forApps("view"), suggest: forApps("suggest"), work: forApps("work") };
   const available = new Set(tools.map((t) => t.name));
   function revoke(id: string) {
@@ -103,6 +104,7 @@ export async function openGateway({
   ) {
     const actor: Identity = { actor: app ? "other_app" : "agent", id };
     // ほかのアプリには作業のフォルダがない。差分のファイル名（files[].path）は、ただの文なので通す
+    if (app && name === "open_pull_request") return result(error("not_allowed"), true);
     if (app && byPath(args))
       return result(
         error("invalid_request", "Use base64 for images. External apps cannot supply paths."),
@@ -133,9 +135,15 @@ export async function openGateway({
     for (;;) {
       if (signal.aborted || (app && !identify(db, actor))) return result(error("paused"), true);
       const reply = await call(name, parsed.data, actor);
-      // 予定の案だけは、直し方（空いている時間など）も渡す
+      // 予定の案と PR は直し方も渡す
       if (!reply.ok)
-        return result(error(reply.error.code, name === "propose_event" ? reply.error.hint : undefined), true);
+        return result(
+          error(
+            reply.error.code,
+            name === "propose_event" || name === "open_pull_request" ? reply.error.hint : undefined
+          ),
+          true
+        );
       const data = present(db, id, name, reply.value, offset, input, actor, clock());
       const left = until - Date.now();
       if (name !== "wait_for_decision" || !("state" in data) || data.state !== "waiting" || left <= 0)

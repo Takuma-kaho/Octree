@@ -273,6 +273,15 @@ export function createBackend(options: Options = {}) {
           .finally(() => result.cleanup())
           .catch(operationError);
       }
+      if (name === "open_pull_request") {
+        const checked = check();
+        const prepare = services(db).preparePull;
+        if (identity.actor !== "agent" || !prepare) fail("not_allowed");
+        if ("cached" in checked) return { ok: true, value: checked.cached };
+        return prepare(identity.id, OPS.open_pull_request.input.parse(input))
+          .then((pull) => execute({ pull }))
+          .catch(operationError);
+      }
       const { hub, servers } = services(db);
       if (hub || servers) {
         const checked = check();

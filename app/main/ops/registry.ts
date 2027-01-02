@@ -67,6 +67,7 @@ export type DemoImmediateOp = Exclude<
 >;
 export type ImmediateOp = Exclude<
   DemoImmediateOp,
+  | "open_pull_request"
   | "save_mcp"
   | "sign_in_mcp"
   | "connect"
@@ -123,6 +124,7 @@ export function register(
     : null;
   install(core.db, {
     hub,
+    preparePull: live?.preparePull,
     priorities,
     servers,
     live: !!live || options.mode === "live",

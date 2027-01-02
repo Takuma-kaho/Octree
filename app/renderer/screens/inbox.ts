@@ -19,7 +19,7 @@ import { failed, failText, undoFailed } from "../shell/failure";
 import { FIELD, onKeys } from "../shell/front";
 import { paint, repaint } from "../shell/paint";
 import { onePress } from "../shell/press";
-import { WORK_NAME } from "../shell/search";
+import { workName } from "../shell/search";
 import { press } from "../shell/send";
 import { toast as notify } from "../shell/toast";
 import { newTurn } from "../shell/turn";
@@ -363,7 +363,7 @@ export function initInbox({
     if (tab === "decide") return bars(x.priority);
     if (tab !== "progress" || !x.work_state) return "";
     const cls = x.work_state === "queued" ? " is-queued" : x.work_state === "stopped" ? " is-stopped" : "";
-    return `<span class="ibx-work${cls}">${x.resume_at ? "Continues " + esc(resumeTime(x.resume_at)) : WORK_NAME[x.work_state]}</span>`;
+    return `<span class="ibx-work${cls}">${x.resume_at ? "Continues " + esc(resumeTime(x.resume_at)) : workName(x)}</span>`;
   }
   // 出るときの動きは1回だけ。印を残すと、次に描き直したときに全部の行が消えて出直す
   let entering: ReturnType<typeof setTimeout> | undefined;

@@ -104,6 +104,8 @@
 | スレッドに続きを頼む | `reply_thread` | ○ | 作業（判断待ち・停止中を除く） | | R で開く |
 | 作業を止める・続ける | `stop_run`／`resume_run` | ○ | — | | S（■・▶） |
 | 判断を頼む（優先度は任意） | `ask_decision` | | 提案 | | — |
+| 本人が選んだ変更で PR を作る・更新する | `open_pull_request` | — | 提案（選んだ回の担当だけ） | | — |
+| チェック後の自動マージをやめる | `cancel_auto_merge` | ○ | — | | — |
 | 報告を出す（優先度は任意） | `post_update` | | 提案 | | — |
 | 自分が頼んだ判断の結果を取り消し期間のあとに受け取る | `get_decision`／`wait_for_decision` | | 提案 | | — |
 | 自動の作業を作る・直す・止める・消す | `save_automation`／`delete_automation` | ○ | — | | — |

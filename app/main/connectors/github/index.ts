@@ -40,6 +40,7 @@ function mine(n: Notice) {
 export function github(base = "https://api.github.com"): Connector {
   const apiFor = (a: Account) => githubApi(base, a);
   return {
+    githubApi: (a, signal) => githubApi(base, a, signal),
     async connect(fields): Promise<Connected> {
       const token = fields.token?.trim();
       if (!token && Object.keys(fields).length) fail("auth_expired");
@@ -233,7 +234,8 @@ export function github(base = "https://api.github.com"): Connector {
           merge_method,
           sha: head
         });
-        if (!result.merged || !result.sha) fail("not_connected");
+        if (!result.merged) fail("send_failed");
+        if (!result.sha) fail("not_connected");
         return result.sha;
       }
       if (out.action === "approve")

@@ -283,14 +283,15 @@ export const ruleOps: Operations<"save_rule" | "delete_rule"> = {
 };
 
 // 同じリポジトリのフォルダを持つか。自分で選んだフォルダは、Git の設定を見る
-export function holdsRepo(folder: { path: string; github_repo: string | null }, repo: string | null) {
-  if (!repo) return false;
-  const name = repo.toLowerCase();
-  if (folder.github_repo) return folder.github_repo.toLowerCase() === name;
+export function folderRepos(folder: { path: string; github_repo: string | null }) {
+  if (folder.github_repo) return [folder.github_repo.toLowerCase()];
   try {
     const config = readFileSync(join(expand(folder.path), ".git", "config"), "utf8").toLowerCase();
-    return [...config.matchAll(/github\.com[:/]([^\s]+?)(?:\.git)?\s*$/gm)].some((m) => m[1] === name);
+    return [...config.matchAll(/github\.com[:/]([^\s]+?)(?:\.git)?\s*$/gm)].map((m) => m[1]!);
   } catch {
-    return false;
+    return [];
   }
+}
+export function holdsRepo(folder: { path: string; github_repo: string | null }, repo: string | null) {
+  return !!repo && folderRepos(folder).includes(repo.toLowerCase());
 }

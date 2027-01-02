@@ -1617,13 +1617,6 @@ it("コマンドの差分は最後の読み取りを待って問いに載せ、�
   expect(first.artifacts).toMatchObject([
     { id: t.id + "_code_change", message_id: message.id, content: folderResult().change }
   ]);
-  const pull = { repo: "owner/repo", number: 7, head: "branch", base: "main" };
-  run(
-    b.db,
-    "UPDATE artifacts SET data=json_set(data,'$.pull_request',json(?)) WHERE id=?",
-    JSON.stringify(pull),
-    first.artifacts[0]!.id
-  );
   b.live.workspaces.changes = (...args) => {
     calls.push(args);
     return Promise.resolve({ ...folderResult(), touched: false });
@@ -1640,10 +1633,7 @@ it("コマンドの差分は最後の読み取りを待って問いに載せ、�
   await b.tick();
   t.emit(done);
   await b.tick();
-  expect(t.detail().artifacts[0]).toMatchObject({
-    message_id: t.detail().messages.at(-1)?.id,
-    content: { pull_request: pull }
-  });
+  expect(t.detail().artifacts[0]?.message_id).toBe(t.detail().messages.at(-1)?.id);
 });
 
 it("読み取り中に止めても古い結果は次の回に入らず、次の依頼を一度だけ渡す", async () => {

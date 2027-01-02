@@ -446,6 +446,10 @@ function outside({ caller, db, now }: Context, shown: unknown) {
     insert(db, "run_events", { run_id: caller.id, event_type: "addresses", payload, at: now });
 }
 export const aiHandlers: Operations<keyof typeof aiOps> = {
+  open_pull_request(ctx) {
+    if (!ctx.pull || ctx.caller.actor !== "agent") fail("not_allowed");
+    return ctx.pull.save(ctx);
+  },
   search_connector(ctx, { service, limit }) {
     if (!ctx.hits) fail("not_connected");
     const hits = ctx.hits.slice(0, limit);

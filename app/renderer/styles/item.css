@@ -78,6 +78,7 @@
 .itm-ok { display: flex; align-items: center; gap: 9px; padding: 6px 12px; border-top: 1px solid var(--hair); font-size: 14px; }
 .itm-ok:first-of-type { border-top: 0; }
 .itm-ok::before { content: "✓"; color: var(--working); font-size: 13.5px; }
+.itm-ok.is-bad::before { content: "✕"; color: #E0453A; }
 .itm-ok .t { margin-left: auto; color: var(--muted); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; }
 .itm-opts { display: grid; gap: 8px; margin-top: 10px; }
 .itm-opts.n2 { grid-template-columns: 1fr 1fr; }

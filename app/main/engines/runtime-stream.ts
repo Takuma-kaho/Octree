@@ -78,6 +78,7 @@ export class Stream {
   private tools = new Map<string, string>();
   private dirty = new Map<string, Fields>();
   private changes?: Change;
+  // この回で、ファイルが変わったか
   touched = false;
   private plan?: ArtifactContent;
   // 判断を頼んだあとの締めの一言。問いの下に並べず、作業の記録に入れる
@@ -88,6 +89,8 @@ export class Stream {
   private compacting = new Set<string>();
   // 会話の要約の記録（エンジンの番号 → 1通）
   private compactions = new Map<string, string>();
+  // この回で、PR を作ったか、PR に足した
+  published = false;
   last = "";
   // この頼みを渡す直前の記録の番号。あとに出た提案と報告を見分ける
   since = 0;

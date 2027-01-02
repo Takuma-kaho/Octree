@@ -1,3 +1,5 @@
+import { pullWatcher } from "./github/watch";
+import { ciBranch } from "./github/ci";
 import { liveSender } from "./sender";
 import type { Sender } from "../ops/outbox";
 import { CONNECT_FIELDS, CONNECT_METHOD, SEND_UNDO_MS } from "@shared/model/connect";
@@ -163,6 +165,18 @@ export function createHub(options: {
         const items = page.items.filter(
           (x) =>
             x.messages.length &&
+            !(
+              service === "github" &&
+              x.kind === "ci" &&
+              one(
+                db,
+                `SELECT 1 FROM pulls p JOIN items i ON i.id=p.id
+              WHERE p.repo=? COLLATE NOCASE AND p.branch=? AND p.state NOT IN ('merged','closed')
+              AND i.state NOT IN ('hidden','done') AND i.deleted_at IS NULL`,
+                x.scope,
+                ciBranch(x.id) ?? null
+              )
+            ) &&
             !(x.calendar && planned) &&
             (every || x.messages.at(-1)?.mine || feed === "all" || !x.automatic)
         );
@@ -350,8 +364,10 @@ export function createHub(options: {
       archiving.delete(item);
     }
   }
+  const watch = pullWatcher(db, outside.connectors.github, clock, write, expired, () => closed);
   function tick() {
     if (closed) return;
+    watch();
     const now = clock();
     for (const row of all(
       db,

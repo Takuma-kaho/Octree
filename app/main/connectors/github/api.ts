@@ -12,7 +12,7 @@ export async function ghToken(account?: string) {
   ]).catch(() => fail("auth_expired"));
   return token || fail("auth_expired");
 }
-export async function githubApi(base: string, a: Account) {
+export async function githubApi(base: string, a: Account, signal?: AbortSignal) {
   const url = new URL(base);
   if (url.origin !== "https://api.github.com" && url.hostname !== "127.0.0.1") fail("not_connected");
   const token = a.credential.token || (await ghToken(a.account));
@@ -20,7 +20,7 @@ export async function githubApi(base: string, a: Account) {
     const res = await fetch(base + path, {
       method,
       redirect: "error",
-      signal: AbortSignal.timeout(30000),
+      signal: signal ?? AbortSignal.timeout(30000),
       headers: {
         Authorization: "Bearer " + token,
         Accept: "application/vnd.github+json",

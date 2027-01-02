@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { adoption, publishPull, target } from "../connectors/github/publish";
+import type { OpParsed } from "@shared/ops";
 import { effortsOf, limitsOf } from "@shared/engines";
 import { agentConnectors } from "../connectors/lookup";
 import { copyCleanup } from "./copies";
@@ -46,13 +48,17 @@ interface Folder {
   dirty: boolean;
   next: number;
   reading?: Promise<void>;
-  ending?: boolean;
 }
 interface Turn {
   folder?: Folder;
   // Git で数えている作業。この回だけ読めなくても、エンジンの差分とは混ぜない
   tracked: boolean;
   stream: Stream;
+  option?: string;
+  // PR を作っている途中
+  opening?: boolean;
+  // 終わりの知らせを受けて、最後の確かめをしている
+  ending?: boolean;
   waiting?: { key: string; token: string };
   permissions: PermissionEvent[];
   records: Extract<EngineEvent, { type: "text" | "tool" | "plan" | "compaction" }>[];
@@ -69,13 +75,28 @@ function reason(code: unknown, fallback = failed) {
     return "Usage limit reached. Try again later or choose another engine.";
   return fallback;
 }
+// この回を始めた、PR についての本人の選択。途中で止まって「もう一度」を選んだときは、その前の選択を引き継ぐ
+function pullChoice(db: Db, item_id: string, option_id?: string) {
+  const option = option_id && one(db, "SELECT recovery FROM options WHERE id=?", option_id);
+  if (!option || option.recovery === null) return option_id;
+  const last = one(
+    db,
+    `SELECT o.id,o.pull_action,d.at FROM decisions d LEFT JOIN options o ON o.id=d.option_id
+     WHERE d.item_id=? AND d.undone_at IS NULL AND (o.id IS NULL OR o.recovery IS NULL) ORDER BY d.rowid DESC LIMIT 1`,
+    item_id
+  );
+  if (!last?.pull_action) return undefined;
+  return one(db, "SELECT 1 FROM messages WHERE item_id=? AND author_kind='user' AND at>?", item_id, last.at!)
+    ? undefined
+    : String(last.id);
+}
 const pending =
   "SELECT 1 FROM effect_outbox WHERE run_id=? AND status='pending' AND kind IN ('prompt_engine','answer_request')";
 // 閉じたときに動いていた作業の印
 const REOPEN = "reopen";
 export function createRuntime(
   db: Db,
-  { host, gateway, workspaces }: LiveOptions,
+  { host, gateway, workspaces, outside }: LiveOptions,
   clock: () => number,
   emit?: (event: OctreeEvent) => void
 ) {
@@ -162,26 +183,49 @@ export function createRuntime(
       });
     return folder.reading;
   }
-  // 終わりだけを待たせる。止めたり次の回が始まったりしたら、古い読み取りは捨てる。
-  async function lastRead(t: Turn, folder: Folder, event: Extract<EngineEvent, { type: "ended" }>) {
-    const key = t.stream.run;
-    folder.ending = true;
-    const current = () => !closed && db.isOpen && turns.get(key) === t;
-    const read = async () => {
-      if (folder.reading) await folder.reading;
-      if (current()) await refresh(t, folder);
-    };
+  async function within<T>(work: Promise<T>) {
     let timer: NodeJS.Timeout;
-    await Promise.race([
-      read(),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, 5000);
+    return Promise.race([
+      work.catch(() => undefined),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), 5000);
       })
-    ]);
-    clearTimeout(timer!);
-    if (current()) receive(key, event, t);
+    ]).finally(() => clearTimeout(timer));
   }
-  function receive(key: string, e: EngineEvent, ready?: Turn) {
+  // いまの姿まで読む。途中の読み取りは、最後の変更より前のものかもしれない
+  async function reread(t: Turn, folder: Folder) {
+    if (folder.reading) await folder.reading;
+    if (!closed && turns.get(t.stream.run) === t) await refresh(t, folder);
+  }
+  // エージェントが自分で作った PR を探すか。問いを出しているときは、答えてもらうのが先
+  const adopts = (t: Turn) =>
+    !!outside &&
+    !t.stream.published &&
+    !t.waiting &&
+    !!target(db, t.stream.run) &&
+    !one(db, "SELECT 1 FROM proposals WHERE item_id=? AND state='open'", t.stream.item);
+  // 終わりだけを待たせる：最後の差分を読み、PR を探してから、問いを作る（どちらも5秒まで）。
+  // 止めたり次の回が始まったりしたら、古い結果は捨てる
+  async function settle(t: Turn, event: Extract<EngineEvent, { type: "ended" }>) {
+    const key = t.stream.run,
+      { folder } = t;
+    const current = () => !closed && db.isOpen && turns.get(key) === t;
+    if (folder) await within(reread(t, folder));
+    if (current() && event.reason === "done" && adopts(t)) {
+      const save = await within(
+        Promise.resolve().then(() => adoption(db, t.stream, outside!.connectors.github))
+      );
+      if (save && current() && one(db, "SELECT 1 FROM runs WHERE id=? AND state='working'", key))
+        try {
+          write(save);
+        } catch {
+          // 結び付けられなくても、作業の終わりは必ず届ける
+          t.stream.published = false;
+        }
+    }
+    if (current()) receive(key, event, true);
+  }
+  function receive(key: string, e: EngineEvent, settled = false) {
     if (closed || asks.receive(key, e)) return;
     const row = one(db, "SELECT state FROM runs WHERE id=?", key);
     if (!row) return;
@@ -191,16 +235,17 @@ export function createRuntime(
       return;
     }
     const s = t.stream;
-    if (t.folder?.ending && !ready) return;
-    if (e.type === "ended" && t.folder && !ready) {
+    if (t.ending && !settled) return;
+    if (e.type === "ended" && !settled && (t.folder || (e.reason === "done" && adopts(t)))) {
+      t.ending = true;
       write((ctx) => {
         flush(ctx, t, true);
-        // もう答えを待っていない。最後の読み取りのあいだに、答えさせない
+        // もう答えを待っていない。最後の確かめのあいだに、答えさせない
         t.permissions = [];
         if (t.waiting) withdraw(ctx, s, t.waiting.key);
         t.waiting = undefined;
       });
-      void lastRead(t, t.folder, e);
+      void settle(t, e);
       return;
     }
     if (e.type === "tool" && t.tracked) {
@@ -269,7 +314,7 @@ export function createRuntime(
       }
     });
   }
-  const unlisten = host.listen(receive);
+  const unlisten = host.listen((key, e) => receive(key, e));
   // エンジンに渡す前に止まった依頼は、そのまま（本文・添付・頼んだ人ごと）渡し直す
   function requeue(key: string, now: number) {
     run(
@@ -452,7 +497,8 @@ export function createRuntime(
         let lost = false;
         const mcp = servers(db, gateway.url),
           octree_calendar = agentConnectors(db).some((c) => c.service === "google_calendar"),
-          config = JSON.stringify({ cwd, choice, mcp, octree_calendar });
+          offersPull = !!outside?.connectors.github.githubApi && !!target(db, key),
+          config = JSON.stringify({ cwd, choice, mcp, octree_calendar, offersPull });
         if (sessions.get(key)?.config !== config) {
           if (sessions.has(key)) await stop(key, false);
           if (!valid()) return;
@@ -464,7 +510,7 @@ export function createRuntime(
             cwd,
             session_id: typeof saved.session_id === "string" ? saved.session_id : null,
             purpose: "work",
-            instructions: instructions(db),
+            instructions: instructions(db, offersPull),
             octree_calendar,
             mcp: [
               { name: "octree", url: gateway.url, headers: { Authorization: "Bearer " + token } },
@@ -523,6 +569,7 @@ export function createRuntime(
           stream,
           folder: folderDiff,
           tracked,
+          option: pullChoice(db, p.item_id, p.option_id),
           permissions: [],
           records: [],
           flushed: clock()
@@ -566,7 +613,7 @@ export function createRuntime(
     for (const t of turns.values()) {
       if (t.records.length && ctx.now - t.flushed >= 250) flush(ctx, t);
       const f = t.folder;
-      if (f?.dirty && !f.reading && !f.ending && ctx.now >= f.next) void refresh(t, f);
+      if (f?.dirty && !f.reading && !t.ending && ctx.now >= f.next) void refresh(t, f);
     }
   }
   // 閉じるとき（quitting）と、開いたとき。開いたときにまだ動いている印が残っていたら、前は落ちて終わっている
@@ -613,6 +660,29 @@ export function createRuntime(
     });
   }
   return {
+    async preparePull(this: void, key: string, input: OpParsed<"open_pull_request">) {
+      const turn = turns.get(key);
+      if (!turn?.option || !outside || turn.ending)
+        throw new Failure("not_allowed", "Choose a pull request action first.");
+      if (turn.opening) throw new Failure("busy", "Wait for the previous operation to finish.");
+      turn.opening = true;
+      try {
+        // この回で変えたばかりのファイルも入れる
+        if (turn.folder) await within(reread(turn, turn.folder));
+        return await publishPull(
+          db,
+          turn.stream,
+          turn.option,
+          input,
+          workspaces,
+          outside.connectors.github,
+          clock,
+          () => !closed && turns.get(key) === turn && !turn.ending
+        );
+      } finally {
+        turn.opening = false;
+      }
+    },
     start(request) {
       queue("start_thread", request);
     },
@@ -694,5 +764,13 @@ export function createRuntime(
       ]);
       await Promise.allSettled([host.dispose(), gateway.close()]);
     }
-  } satisfies EnginePort & { recover(quitting?: boolean): void; tick(): void; close(): Promise<void> };
+  } satisfies EnginePort & {
+    preparePull(
+      key: string,
+      input: OpParsed<"open_pull_request">
+    ): Promise<import("../connectors/github/publish").PreparedPull>;
+    recover(quitting?: boolean): void;
+    tick(): void;
+    close(): Promise<void>;
+  };
 }

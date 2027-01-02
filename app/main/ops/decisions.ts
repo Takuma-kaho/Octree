@@ -110,7 +110,16 @@ const onDiff = (d: ItemDetail) => (c: DiffComment) => {
 };
 function plan(db: Db, d: ItemDetail, op: Input, human: boolean): Plan {
   const { item, proposal, request, draft } = d;
-  if (item.state !== "needs_decision" && !(op.name === "mark_done" && finishes(item, human)))
+  if (
+    item.state !== "needs_decision" &&
+    !(op.name === "mark_done" && finishes(item, human)) &&
+    !(
+      human &&
+      item.pull &&
+      item.work_state === "queued" &&
+      ["hide", "reply", "reply_by_voice"].includes(op.name)
+    )
+  )
     fail("duplicate");
   // アプリからの問いは、続きの作業もアプリが受け持つ。
   const app =
@@ -505,8 +514,11 @@ export function decide(ctx: Context, op: Input) {
     );
     op = { name: "reply", input: { ...op.input, attachments } };
   }
+  const before = getItem(db, op.input.item_id);
+  // PR のチェックを待っているだけなら、止めるエンジンはない。取り消すと、また待つ
+  const waits = !!before.pull && before.work_state === "queued";
   const stopped =
-    op.name === "mark_done" && finishes(getItem(db, op.input.item_id), caller.actor === "user")
+    op.name === "mark_done" && finishes(before, caller.actor === "user") && !waits
       ? stopFirst(ctx, op.input.item_id)
       : undefined;
   const d = detail(db, required(itemRow(db, op.input.item_id)));
@@ -516,6 +528,14 @@ export function decide(ctx: Context, op: Input) {
   // 予定を作る・変える・消すのは、いつも本人が決める。任せる範囲があっても、ほかからは決めさせない
   if (caller.actor !== "user" && proposal?.options.some((o) => o.event)) fail("human_only");
   const p = plan(db, d, op, caller.actor === "user");
+  if (
+    p.option &&
+    caller.actor !== "user" &&
+    (one(db, "SELECT 1 FROM options WHERE id=? AND pull_action IS NOT NULL", p.option.id) ||
+      (item.pull && p.external === "merge"))
+  )
+    fail("human_only");
+  if (item.pull && p.state === "in_progress") update(db, "pulls", item.id, { auto_merge: false });
   if (op.name === "reply" && p.kind !== "instruct" && op.input.attachments.some((a) => a.kind === "chat"))
     fail("invalid_request");
   const recovery = p.option?.recovery;

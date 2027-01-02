@@ -30,17 +30,20 @@ export function summary(r: Row) {
     sender: r.sender_name,
     unread: !!r.unread,
     batch: batch(r),
+    pull: json(r.pull),
     app: clientApp(r.app)
   });
 }
 // 一覧と変更のお知らせには、いまの作業の予約だけを載せる。
-export const itemColumns = `items.*, EXISTS(SELECT 1 FROM requests WHERE item_id=items.id AND state='pending'
+export const itemColumns = `items.*, (SELECT json_object('number',number,'url',url,'state',state,'passed',passed,'total',total,
+ 'auto_merge',json(CASE WHEN auto_merge THEN 'true' ELSE 'false' END)) FROM pulls WHERE id=items.id) AS pull, EXISTS(SELECT 1 FROM requests WHERE item_id=items.id AND state='pending'
  AND json_extract(detail,'$.temporary_high')=1) AS temporary_high,
  EXISTS(SELECT 1 FROM requests WHERE item_id=items.id AND state='pending') AS asking,
  CASE WHEN items.state='needs_decision' THEN (SELECT json_object('id',o.id,'kind',o.next_kind) FROM proposals p
   JOIN options o ON o.proposal_id=p.id WHERE p.item_id=items.id AND p.state='open' AND o.next_kind IN ('merge','send_reply')
   AND o.next_state!='needs_decision' AND o.result_text!='' AND coalesce(o.action,o.rsvp,o.event,o.move) IS NULL
   AND NOT EXISTS(SELECT 1 FROM conversations WHERE item_id=items.id AND event IS NOT NULL)
+  AND NOT EXISTS(SELECT 1 FROM pulls WHERE id=items.id AND state='blocked')
   ORDER BY o.seq LIMIT 1) END AS batch_option,
  items.state='done' AND items.outcome='marked_done' AND NOT EXISTS(SELECT 1 FROM decisions
   WHERE item_id=items.id AND undone_at IS NULL AND at>=items.arrived_at) AS untouched,
@@ -236,13 +239,15 @@ export function detail(db: Db, row: Row) {
     key,
     key
   ).map(artifact);
-  // 同じ1通では、絵や試作品を先に、それ以外は作業の差分から見せる。
+  // 同じ1通では、絵や試作品、作業の差分、ほかの順。落ちたチェックがあれば、それを先に見せて、差分は最後
   for (const diff of artifacts.filter((a) => a.message_id && a.id.endsWith("_code_change"))) {
     const same = artifacts.filter((a) => a.message_id === diff.message_id);
-    if (same.length < 2 || same.some((a) => a.content.kind === "test_result" || a.content.kind === "error"))
-      continue;
+    if (same.length < 2) continue;
+    const failed = same.some(
+      ({ content }) => content.kind === "test_result" && content.rows.some((r) => r.failed)
+    );
     const rank = (a: Artifact) =>
-      ["image", "prototype", "comparison"].includes(a.content.kind) ? 0 : a === diff ? 1 : 2;
+      a === diff ? (failed ? 3 : 1) : ["image", "prototype", "comparison"].includes(a.content.kind) ? 0 : 2;
     same.sort((a, b) => rank(a) - rank(b));
     let index = 0;
     for (const [i, a] of artifacts.entries())

@@ -28,6 +28,26 @@ export const startedFrom = (db: Db, item: string) =>
   String(one(db, "SELECT parent_item_id id FROM items WHERE id=? AND automation_id IS NULL", item)?.id ?? "");
 export function destination(db: Db, item: string, key: string, option?: string) {
   if (planned(db, key, option)) return { thread: null, subject: null, to: [], cc: [], meta: {} };
+  if (option) {
+    const pull = one(
+      db,
+      `SELECT p.*,c.agents_allowed,s.selected FROM pulls p JOIN options o ON p.proposal_id=o.proposal_id
+      JOIN connectors c ON c.id=p.connector_id LEFT JOIN connector_scopes s ON s.connector_id=c.id AND s.remote_id=p.repo
+      WHERE p.id=? AND p.connector_id=? AND o.id=? AND o.next_kind='merge'`,
+      item,
+      key,
+      option
+    );
+    if (pull && (!pull.agents_allowed || !pull.selected)) return null;
+    if (pull)
+      return {
+        thread: String(pull.repo) + "#" + String(pull.number),
+        subject: null,
+        to: [],
+        cc: [],
+        meta: { repo: String(pull.repo), number: String(pull.number), head: String(pull.head) }
+      };
+  }
   // Issue から始めたスレッドの「Done に移す」「コメントする」は、元の Issue に届ける
   const talk = conversation(db, item) ?? conversation(db, startedFrom(db, item));
   if (!talk || talk.connector_id !== key) return null;
@@ -45,9 +65,11 @@ const payload = z.object({
   attachments: outsideAttachment.array().default([])
 });
 export function sameTarget(db: Db, send: Row) {
-  if (planned(db, String(send.connector_id), payload.parse(json(send.payload)).option_id)) return true;
+  const { option_id } = payload.parse(json(send.payload));
+  if (planned(db, String(send.connector_id), option_id)) return true;
   const old = target.safeParse(json(send.destination));
-  const current = destination(db, String(send.item_id), String(send.connector_id));
+  const current = destination(db, String(send.item_id), String(send.connector_id), option_id);
+  if (send.kind === "merge" && old.success && old.data.meta.head !== current?.meta.head) return false;
   if (!old.success || !current) return false;
   const addresses = (t: z.infer<typeof target>) =>
     JSON.stringify([t.thread, t.to.map((p) => p.address), t.cc.map((p) => p.address)]);

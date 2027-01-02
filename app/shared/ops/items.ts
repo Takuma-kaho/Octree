@@ -247,6 +247,14 @@ export const itemOps = {
     effect: "reversible",
     errors: ["not_found"]
   }),
+  cancel_auto_merge: defineOp({
+    about: "Stop merging by itself when the checks pass. The user is asked instead.",
+    input: ItemId,
+    output: z.object({ item: ItemSummary }),
+    callers: HUMAN,
+    effect: "reversible",
+    errors: ["not_found"]
+  }),
   open_in_source: defineOp({
     about:
       "Open the item in the app it came from. With reply, open the reply box there with the draft filled in.",

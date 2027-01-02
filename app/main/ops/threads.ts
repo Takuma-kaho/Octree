@@ -176,6 +176,12 @@ function start(ctx: Context, input: OpParsed<"start_thread">, job?: Automation) 
 }
 export function resume(ctx: Context, key: string, runId: string, byTimer = false) {
   const { db, now } = ctx;
+  if (one(db, "SELECT 1 FROM runs WHERE id=? AND waiting_for='pull'", runId)) {
+    update(db, "runs", runId, { state: "succeeded", waiting_for: null, stopped_at: null, resume_at: null });
+    update(db, "items", key, { work_state: "queued", state_changed_at: now });
+    update(db, "pulls", key, { checked_at: null });
+    return;
+  }
   update(db, "runs", runId, {
     state: "working",
     stopped_at: null,
@@ -234,7 +240,8 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
     if (session.state === "stopped" && !services(db).live) resume(ctx, item_id, session.id);
     // 次の返信の許可を、今の作業には適用しない。
     const deferred = services(db).live && session.state === "working";
-    const queued = item.work_state === "queued";
+    const queued = item.work_state === "queued" && !item.pull;
+    if (item.pull) update(db, "pulls", item.id, { auto_merge: false });
     const trust = weakest(callerTrust(ctx.caller), itemTrust(db, item_id));
     update(db, "runs", session.id, {
       ...(deferred ? {} : config),
@@ -244,6 +251,7 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
       state: queued ? "queued" : "working",
       ended_at: null,
       stopped_at: null,
+      ...(session.waiting_for === "pull" ? { waiting_for: null, resume_at: null } : {}),
       trust
     });
     update(db, "items", item_id, {
@@ -286,6 +294,11 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
       update(db, "runs", session.id, { resume_at: null });
       return { item: changed(ctx, item_id, true) };
     }
+    if (item.pull && item.work_state === "queued" && session.state === "succeeded") {
+      update(db, "items", item_id, { work_state: "stopped", state_changed_at: now });
+      update(db, "runs", session.id, { state: "stopped", stopped_at: now, waiting_for: "pull" });
+      return { item: changed(ctx, item_id, true) };
+    }
     if (!["working", "queued", "waiting_user"].includes(session.state)) fail("not_found");
     // 処理ロジック3-3。送信担当が拾えない状態にしてからエンジンを止める。
     update(db, "runs", session.id, { state: "stopped", stopped_at: now });
@@ -312,7 +325,8 @@ export const threadHandlers: Operations<keyof typeof threadOps> = {
     const item = getItem(ctx.db, item_id),
       session = required(currentRun(ctx.db, item_id));
     if (resume_at !== undefined) return scheduleResume(ctx, item_id, resume_at);
-    if (session.state !== "stopped") return { item };
+    if (session.state !== "stopped" || (session.waiting_for === "pull" && item.state !== "in_progress"))
+      return { item };
     if (!services(ctx.db).live) available(ctx.db, session.choice.engine, false);
     resume(ctx, item_id, session.id);
     return { item: changed(ctx, item_id, true) };
