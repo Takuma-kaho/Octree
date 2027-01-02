@@ -210,3 +210,26 @@ button.nt-tag:hover, .nt-tag.is-on { background: var(--hover); border-color: var
 
 /* 見ているあいだの会話：頼んだ文が上に来るまで、下をあける */
 .pst-ex + .nt-last { min-height: calc(100vh - 290px); margin-top: 46px; }
+/* 手分け：動いているあいだは1行で出し、押すと、それぞれが何をしているか */
+.nt-ag { margin-top: 14px; }
+.nt-ag > summary { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; color: var(--muted); list-style: none; cursor: pointer; }
+.nt-ag > summary::-webkit-details-marker { display: none; }
+.nt-ag > summary:hover { color: var(--fg); }
+.nt-log .nt-ag .ak-think { margin-top: 0; }
+.nt-ag > summary > .ak-ic { flex: none; width: 12px; height: 12px; transition: transform .18s var(--ease); }
+.nt-ag:not([open]) > summary > .ak-ic { transform: rotate(-90deg); }
+.nt-agl { display: grid; gap: 2px; max-width: 440px; margin: 8px 0 0 27px; font-size: 13.5px; }
+.nt-agl > div { display: grid; grid-template-columns: 14px minmax(0, auto) minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 28px; }
+.nt-agl i { justify-self: center; width: 6px; height: 6px; border-radius: 50%; background: var(--working); }
+.nt-agl .ak-ic { width: 14px; height: 14px; color: var(--working); }
+.nt-agl .is-failed .ak-ic { color: var(--bad, #E06464); }
+.nt-agl .is-stopped .ak-ic { color: var(--muted); }
+.nt-agl .nm, .nt-agl .do { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nt-agl .do { color: var(--muted); font-size: 13px; }
+:is(.nt-agl, .is-ag) .t { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.is-ag .nm { min-width: 0; overflow: hidden; color: var(--fg); text-overflow: ellipsis; white-space: nowrap; }
+.nt-agh { display: flex; align-items: center; gap: 7px; height: 28px; color: var(--muted); font-size: 13px; }
+.is-ag .ak-ic { flex: none; width: 15px; height: 15px; }
+.is-ag .res.is-bad { color: var(--bad, #E06464); }
+.nt-cmd.is-ag .res.is-off { color: var(--muted); }
+.nt-agr { margin: 6px 0 2px; padding: 10px 12px; border: 1px solid var(--hair); border-radius: 10px; background: color-mix(in srgb, var(--fg) 3%, var(--card)); font-size: 13.5px; line-height: 1.65; }

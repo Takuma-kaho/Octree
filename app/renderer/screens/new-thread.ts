@@ -9,7 +9,7 @@ import { markdown, rich } from "../shell/markdown";
 // - 動きと部品は shell/agent-ui.ts（右パネルと共通）
 // - スレッドの中身（1通ずつ）は裏が持つ。ここが持つのは、書きかけと、箱の下で選んでいる途中のものだけ
 import type { Engine, Mode, Priority } from "@shared/codes";
-import type { DiffComment, Doing, ItemDetail, ItemSummary, Message } from "@shared/model/item";
+import type { AgentWork, DiffComment, Doing, ItemDetail, ItemSummary, Message } from "@shared/model/item";
 import { eatKey, fitTalk, startTalk, type Talk } from "../shell/talk";
 import { appendSpeech, dictate, type Dictation } from "../shell/voice";
 import { DOING, SUGGESTIONS } from "../data/labels";
@@ -125,6 +125,9 @@ const IC = {
     '<path d="M5.5 3.5v6.2a1.8 1.8 0 0 0 1.8 1.8h0M5.5 6.2h3.2a1.8 1.8 0 0 0 1.8-1.8V3.5"/><circle cx="5.5" cy="3" r="1.2"/><circle cx="10.5" cy="3" r="1.2"/><circle cx="8.6" cy="12.6" r="1.2"/>'
   ),
   check: ic('<path d="M3.5 8.5 6.5 11.5 12.5 5"/>'),
+  agent: ic(
+    '<circle cx="8" cy="3.6" r="1.6"/><circle cx="3.8" cy="12" r="1.6"/><circle cx="12.2" cy="12" r="1.6"/><path d="M8 5.2v3M8 8.2 4.6 10.6M8 8.2l3.4 2.4"/>'
+  ),
   ask: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8"/><path d="M6.4 6.4a1.7 1.7 0 1 1 2.4 1.6c-.5.2-.8.6-.8 1.1v.3"/><circle cx="8" cy="11.3" r=".5" fill="currentColor"/></svg>',
   clock: ic('<circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.3"/>'),
   term: ic('<rect x="2" y="3" width="12" height="10" rx="1.8"/><path d="M4.8 6.4 6.8 8l-2 1.6M8.4 10h2.8"/>')
@@ -216,6 +219,8 @@ type Entry =
   // q：大きく出す一文（問い、報告の題）。text には入れない
   | { k: "p" | "s"; text: string; q?: string }
   | { k: "cmd"; text: string; res: string; out: string; bad: boolean }
+  // 手分けで動いた助手（サブエージェント）
+  | { k: "agents"; text: string; list: AgentWork[] }
   // 作業中に作った画像。src が null のあいだは、描いている途中
   | { k: "browser"; id: string; text: string; steps: string[]; src: string | null }
   | { k: "img"; id: string; name: string; src: string | null }
@@ -230,11 +235,12 @@ type Entry =
   // 別のプロジェクトへ移した記録
   | { k: "moved"; name: string; path: string };
 type TextEntry = Extract<Entry, { k: "p" | "s" }>;
+type AgentsEntry = Extract<Entry, { k: "agents" }>;
 type HeadEntry = Extract<Entry, { k: "head" }>;
 // エンジンの1回分（名前の行から、次のあなたの頼みまで）。途中で画像ができたら、そこで分ける（後ろは名前の行なし）
 interface Segment {
   head: HeadEntry | null;
-  list: (TextEntry | Extract<Entry, { k: "cmd" }>)[];
+  list: (TextEntry | AgentsEntry | Extract<Entry, { k: "cmd" }>)[];
 }
 // 裏の1通を、並べる形に直す。エンジンの名前の行は、話し手が変わったところに足す
 // picks：選んだボタン。文は残らないので、選んだ時刻のところに入れる
@@ -282,6 +288,7 @@ function entries(messages: Message[], d: ItemDetail, picks: ItemDetail["picks"] 
           out: m.command.output,
           bad: !!m.command.exit_code
         });
+      else if (m.work?.agents) out.push({ k: "agents", text, list: m.work.agents });
       else if (m.work?.kind === "used_browser")
         out.push({ k: "browser", id: m.id, text, steps: m.work.steps ?? [], src: m.image?.src ?? null });
       else if (m.image) out.push({ k: "img", id: m.id, ...m.image });
@@ -409,7 +416,7 @@ function threadOf(d: ItemDetail): Entry[] {
 }
 
 // スレッドに並ぶもの。増えたら、下へ送る
-const LINES = ".nt-p, .nt-step, .nt-cmd, .nt-you, .nt-who, .nt-img";
+const LINES = ".nt-p, .nt-step, .nt-cmd, .nt-ag, .nt-you, .nt-who, .nt-img";
 const isMine = (e: Entry): e is Extract<Entry, { k: "you" | "sent" }> => e.k === "you" || e.k === "sent";
 // ふだん見せるのは、最後の自分の入力から。終わった案件で、そのあとに答えがなければ、答えのあるところから
 function shownFrom(items: Entry[], done: boolean): number {
@@ -794,6 +801,7 @@ export function initNewThread({
     if (e.k === "head")
       return `<div class="nt-who is-agent">${av(e.engine)}<b>${engineName(e.engine)}</b><span class="t">${esc(modelLabel(e.engine, e.model))} · ${ago(e.at)}</span></div>`;
     if (e.k === "s") return `<div class="nt-step">${esc(e.text)}</div>`;
+    if (e.k === "agents") return e.list.map(agentHtml).join("");
     // 実行したコマンド：1行で出し、押すと出力（読むだけ）
     if (e.k === "cmd")
       return `<details class="nt-cmd"><summary>${IC.term}<span class="tx">Ran</span><code>${esc(e.text)}</code><span class="res${e.bad ? " is-bad" : ""}">${esc(e.res)}</span>${IC.chev}</summary><pre class="nt-term" translate="no"><span class="pr">$</span> ${esc(e.text)}
@@ -802,6 +810,47 @@ ${esc(e.out)}</pre></details>`;
       ? `<div class="nt-p md-report" translate="no">${linkFiles(markdown(e.text), T())}</div>`
       : `<p class="nt-p"${keep(e.text)}>${esc(e.text)}</p>`;
   }
+
+  // ---------- 手分け（エンジンが自分で動かす助手） ----------
+  const agentName = ({ name }: AgentWork): string =>
+    name ? `<span class="nm" translate="no">${esc(name)}</span>` : '<span class="nm">Agent</span>';
+  // かかった時間。動いているあいだは、5秒ごとに進める
+  function spent({ started_at, ended_at }: AgentWork): string {
+    const s = Math.max(0, Math.round(((ended_at ?? Date.now()) - started_at) / 1000));
+    const time =
+      s < 60
+        ? `${ended_at ? s : s - (s % 5)}s`
+        : s < 3600
+          ? `${Math.floor(s / 60)}m`
+          : `${Math.floor(s / 3600)}h`;
+    return `<span class="t">${time}</span>`;
+  }
+  const AGENT_END = { done: "Done", failed: "Failed", stopped: "Stopped" };
+  // 終わったあとの記録。押すと、返してきた文
+  function agentHtml(a: AgentWork): string {
+    const end = a.state === "failed" || a.state === "stopped" ? AGENT_END[a.state] : "",
+      head = `${IC.agent}${agentName(a)}${end ? `<span class="res${a.state === "failed" ? " is-bad" : " is-off"}">${end}</span>` : ""}${spent(a)}`;
+    return a.result
+      ? `<details class="nt-cmd is-ag" data-key="${esc(a.id)}"><summary>${head}${IC.chev}</summary><div class="nt-agr md-report" translate="no">${markdown(a.result)}</div></details>`
+      : `<div class="nt-cmd is-ag" data-key="${esc(a.id)}"><div class="nt-agh">${head}</div></div>`;
+  }
+  // 動いているあいだは「いま何をしているか」の代わりに1行で出す。押すと、それぞれが何をしているか
+  const isBusy = (e: Entry): e is AgentsEntry =>
+    e.k === "agents" && e.list.some((a) => a.state === "working") && working(T());
+  function busyHtml(items: Entry[]): string {
+    const list = items.filter(isBusy).flatMap((e) => e.list),
+      n = list.filter((a) => a.state === "working").length;
+    if (!n) return "";
+    const row = (a: AgentWork): string => {
+      const on = a.state === "working",
+        doing = a.state === "working" ? doingText(a.doing) : AGENT_END[a.state];
+      return `<div class="is-${a.state}" data-key="${esc(a.id)}">${on ? "<i></i>" : a.state === "done" ? IC.check : IC.x}${agentName(a)}<span class="do">${esc(doing)}</span>${spent(a)}</div>`;
+    };
+    return `<details class="nt-ag"><summary>${thinkHtml(`${n} ${n === 1 ? "agent" : "agents"} working`)}${IC.chev}</summary><div class="nt-agl">${list.map(row).join("")}</div></details>`;
+  }
+  setInterval(() => {
+    if (isOpen() && root.querySelector(".nt-ag[open]")) quiet();
+  }, 5000);
 
   // 作業の記録は流さない。エンジンの最新の一文だけを「いま」として出し、ほかの記録は1行にたたむ（押すと全部）。
   // 作業中は、いちばん下に「いま何をしているか」を出す（中身は showNow が入れる）
@@ -853,14 +902,14 @@ ${esc(e.out)}</pre></details>`;
         said: mine && isMine(mine) ? { text: mine.text, at: mine.at, own: true } : null,
         at: at && "at" in at ? at.at : d.item.arrived_at,
         engine: list.find((e): e is HeadEntry => e.k === "head")?.engine,
-        html: partsHtml(raiseCompacted(list))
+        html: partsHtml(raiseCompacted(list.filter((e) => !isBusy(e))))
       };
     });
     const tail =
       st === "stopped" && d.item.resume_at
         ? `<div class="nt-end is-wait">${IC.clock}<span>Continues at ${esc(resumeTime(d.item.resume_at))}</span>${cancelBtn("data-nt-cancel-resume")}</div>`
         : working(d)
-          ? '<div class="nt-think"></div>'
+          ? busyHtml(items) || '<div class="nt-think"></div>'
           : "";
     // 会話のあいだは、いまの1往復に1画面ぶんの高さを取る。頼んだ文を上に置いたまま、答えが下に伸びる
     return talking && !past.open && list.length > 1
@@ -884,7 +933,7 @@ ${esc(e.out)}</pre></details>`;
         parts.push(seg);
         continue;
       }
-      if (seg && (e.k === "p" || e.k === "s" || e.k === "cmd")) {
+      if (seg && (e.k === "p" || e.k === "s" || e.k === "cmd" || e.k === "agents")) {
         seg.list.push(e);
         continue;
       }
@@ -898,7 +947,7 @@ ${esc(e.out)}</pre></details>`;
     const ps = seg.list.filter((e): e is TextEntry => e.k === "p");
     const now = ps[ps.length - 1];
     const rest = seg.list.filter((e) => e !== now);
-    const steps = rest.filter((e) => e.k === "s" || e.k === "cmd");
+    const steps = rest.filter((e) => e.k !== "p");
     const sum = (steps.length ? steps : rest.slice(0, 1))
       .map((e) =>
         e.k === "cmd"
@@ -1195,6 +1244,10 @@ ${esc(e.out)}</pre></details>`;
   // 変わったときだけ、文を入れ替える
   function showNow(): void {
     const box = root.querySelector<HTMLElement>(".nt-think");
+    const steady = (el: Element): void => {
+      for (const a of el.getAnimations({ subtree: true })) if (a instanceof CSSAnimation) a.startTime = 0;
+    };
+    root.querySelectorAll(".nt-ag").forEach(steady);
     if (!box) return;
     const text = doingText(thread()?.run?.doing) || "Thinking";
     const said = box.querySelector<HTMLElement>(".t-think");
@@ -1203,7 +1256,7 @@ ${esc(e.out)}</pre></details>`;
     else box.innerHTML = thinkHtml(text);
     nowText = text;
     // 部品が入れ替わっても、点と光が頭から始まり直さないように、いつも同じ時計で動かす
-    for (const a of box.getAnimations({ subtree: true })) if (a instanceof CSSAnimation) a.startTime = 0;
+    steady(box);
   }
 
   // ---------- 送る ----------
