@@ -26,6 +26,8 @@ import { itemSource, sourceMark } from "../shell/item-source";
 import { initAsk, type AskPanel } from "./ask";
 import { ASK_COL, DOC_BESIDE_ASK, readAskWidth, writeAskWidth } from "../shell/ask-col";
 import { initOpenIn } from "../shell/open-in";
+import { onFiles, pressedFile, type FileAt } from "../shell/file-links";
+import { initMoreMenu } from "../shell/more-menu";
 import {
   CLOSE_DRAG,
   COL_STEP,
@@ -37,13 +39,13 @@ import {
 } from "../shell/pane-col";
 import { bindSash } from "../shell/sash";
 import { captureSegs, playSegs } from "../shell/seg";
-import { moveHold, moveTo } from "../shell/move";
+import { moveTo } from "../shell/move";
 import type { PickProject } from "../shell/project-add";
 import { projMark } from "../shell/project-mark";
 import { ACT, actBtn } from "../shell/item-acts";
 import { hideTip } from "../shell/tip";
 import { isSendKey } from "../shell/prefs";
-import { PRI_NAME, PRI_ORDER, priBars, priMenu, projMenu, tellLearned } from "../shell/pri-menu";
+import { PRI_NAME, PRI_ORDER, priBars, priMenu, tellLearned } from "../shell/pri-menu";
 import { createModelPicker, DEFAULT_EFFORT, engineName, keepInside } from "../shell/agent-ui";
 import { attachTo } from "../shell/attach";
 import { draftBox, draftOf, setDraft } from "../shell/drafts";
@@ -105,6 +107,7 @@ import {
   type Of,
   type OpenKind
 } from "./item-view";
+import { initFileView } from "./file-view";
 import { hasLine, lineAt, lineKey } from "./diff-lines";
 
 // 列の幅（px）
@@ -128,13 +131,7 @@ const ICON = {
   desk: '<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M6 13.5h4"/></svg>',
   tablet: '<svg viewBox="0 0 16 16"><rect x="3.5" y="2" width="9" height="12" rx="1.5"/></svg>',
   phone: '<svg viewBox="0 0 16 16"><rect x="5" y="2" width="6" height="12" rx="1.5"/></svg>',
-  pointer: '<svg viewBox="0 0 16 16"><path d="M4 2.5l8 5-3.5 1L7 12Z"/></svg>',
-  unread:
-    '<svg class="ak-ic" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>',
-  out: '<svg class="ak-ic" viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M13.5 2.5 8 8M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg>',
-  chevR: '<svg class="ak-ic chev-r" viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5"/></svg>',
-  hideMi:
-    '<svg class="ak-ic" viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z"/><circle cx="8" cy="8" r="1.8"/><path d="M3 13 13 3"/></svg>'
+  pointer: '<svg viewBox="0 0 16 16"><path d="M4 2.5l8 5-3.5 1L7 12Z"/></svg>'
 };
 
 // 選べるもの。needsReply：決めずに返信の欄を開く（「自分で書く」など）
@@ -181,8 +178,8 @@ export interface Taken {
   writing: { in: "reply" | "ask"; from: number; to: number } | null;
   // 相談のパネルを開いていた
   asking: boolean;
-  // 差分を開いていた
-  showing: boolean;
+  // 横に開いていたもの。file が null なら差分
+  showing: { file: { at: FileAt; back: boolean } | null } | null;
   // 返信に選んでいたモデル
   choice: ModelChoice;
 }
@@ -227,7 +224,18 @@ export function initItem({
   let paneTab: "art" | "ask" = "art"; // 狭いときだけ使う：art | ask
   let page = 0; // 試作品のページ
   let pageMenu = false;
-  const openIn = initOpenIn(() => void (item() && renderPane(true)));
+  // 右で読んでいるファイル。差分から開いたときは、paneIdx に差分が残っていて、そこへ戻れる
+  const file = initFileView(
+    () => void (item() && renderPane(true)),
+    () => (file.back ? backToDiff() : closePane())
+  );
+  let diffTop = 0; // 差分から開いたとき、見ていたところ
+  const paneShown = (): boolean => paneIdx !== null || !!file.at;
+  const openIn = initOpenIn(
+    () => void (item() && renderPane(true)),
+    () => file.at
+  );
+  onFiles(() => isOpen() && update());
   let zoomIdx: number | null = null; // 大きく見ている選択肢の絵
   const chosen: Record<string, number> = {}; // 案件ごとに、いま選んでいる選択肢（はじめはおすすめ＝0）
   // 案件ごとの、書いている途中のコメントの欄（行 → 文）。追加したら、返信の書きかけに移す
@@ -314,10 +322,11 @@ export function initItem({
   let forceFull = false; // 本文と成果物が並ばないので、成果物を全画面にしている
   let tabbed = false; // 成果物と相談をタブで切り替えている
   let overlayAsk = false; // 相談を本文の上に重ねている
-  const isFull = (): boolean => paneIdx !== null && (full || forceFull);
+  const isFull = (): boolean => paneShown() && (full || forceFull);
   // 全画面のときは、決める操作を成果物のパネルの右下に出す
   const dock = (): HTMLElement => (isFull() && paneEl.querySelector<HTMLElement>(".pane-dock")) || dockEl;
-  const openArt = (): Of<OpenKind> | undefined => (paneIdx === null ? undefined : paneArts[paneIdx]);
+  const openArt = (): Of<OpenKind> | undefined =>
+    paneIdx === null || file.at ? undefined : paneArts[paneIdx];
   // ピン（成果物に立てた印）
   // - page：付けたページ（試作品の入力・確認・完了）。ほかのページでは出さない
   // - path・fx・fy：押した部品と、その中の位置。端末の切り替えで大きさが変わっても、同じところを指す
@@ -365,7 +374,7 @@ export function initItem({
   function fit(): boolean {
     const W = root.clientWidth;
     if (!W) return false;
-    const pane = paneIdx !== null;
+    const pane = paneShown();
     const ff = pane && W < COLS.DOC.MIN + COLS.PANE_MIN + SASH_W;
     const tb =
       pane &&
@@ -458,7 +467,7 @@ export function initItem({
   const askPanel: AskPanel = initAsk({
     el: askEl,
     item,
-    headExtra: () => (paneIdx !== null ? tabsHtml() : ""),
+    headExtra: () => (paneShown() ? tabsHtml() : ""),
     refOptions,
     refLabel,
     freshRefs,
@@ -507,8 +516,7 @@ export function initItem({
     Math.min(COLS.DOC.MAX, root.clientWidth - COLS.PANE_MIN - (askShown() ? widthOf(askEl) : 0));
   // 相談がとれる最大：本文（と成果物）の最小幅を残す
   const maxAsk = (): number => {
-    const rest =
-      paneIdx === null ? DOC_BESIDE_ASK : isFull() ? COLS.PANE_MIN : widthOf(leftEl) + COLS.PANE_MIN;
+    const rest = !paneShown() ? DOC_BESIDE_ASK : isFull() ? COLS.PANE_MIN : widthOf(leftEl) + COLS.PANE_MIN;
     return Math.min(COLS.ASK.MAX, root.clientWidth - rest);
   };
 
@@ -535,11 +543,13 @@ export function initItem({
 
   // 本文｜成果物のあいだ。左へ引きすぎると本文をたたむ（全画面）、右へ引きすぎると成果物を閉じる
   bindSash(sashDoc, {
-    onStart: (): { mode: "full" | "split" | "nopane"; w0: number; idx: number; page: number } => ({
+    onStart: () => ({
       mode: isFull() ? "full" : "split",
       w0: isFull() ? COLS.DOC.MIN : widthOf(leftEl),
-      idx: paneIdx ?? 0,
-      page
+      idx: paneIdx,
+      page,
+      file: file.at,
+      back: file.back
     }),
     onMove: (x, d) => {
       const dx = x - d.startX;
@@ -553,7 +563,10 @@ export function initItem({
       }
       if (d.mode === "nopane") {
         if (-dx < COLS.CLOSE_DRAG) return;
-        openPane(d.idx);
+        if (d.file) {
+          paneIdx = d.idx;
+          openFile(d.file, d.back);
+        } else openPane(d.idx ?? 0);
         page = d.page;
         renderPane();
         docW = clamp(maxDoc(), COLS.DOC.MIN, COLS.DOC.MAX);
@@ -671,7 +684,7 @@ export function initItem({
   function layout(): void {
     fit();
     sashLabels();
-    const hasPane = paneIdx !== null;
+    const hasPane = paneShown();
     root.classList.toggle("has-pane", hasPane);
     root.classList.toggle("is-full", hasPane && isFull());
     root.classList.toggle("is-forcefull", forceFull);
@@ -835,6 +848,7 @@ export function initItem({
   // 出しているものを、次の案件のものに入れ替える前に、右のパネルを閉じる
   function reset(): void {
     paneIdx = null;
+    file.close();
     full = false;
     commenting = false;
     paneTab = "art";
@@ -855,10 +869,7 @@ export function initItem({
   function render(anim = false): void {
     const x = item();
     if (!x) return;
-    if (menu) {
-      menu = null;
-      renderMenu();
-    }
+    closeMenu();
     paint(docEl, docHtml(x));
     drawSide(x);
     scrollEl.scrollTop = 0;
@@ -947,7 +958,8 @@ export function initItem({
       if (!isOpen() || !x || acting === x.id) return;
       if (!waits(x)) cancelVoice();
       redrawDoc();
-      if (menu === "metapri" && !root.querySelector(".itm-prihost .ak-menu")) renderMenu();
+      file.refresh(detail(x));
+      if (priOpen && !root.querySelector(".itm-prihost .ak-menu")) renderPri();
       renderPane(true);
       renderDock(true);
       askPanel.update();
@@ -1178,10 +1190,37 @@ export function initItem({
   // ---------- 右のパネル：成果物 ----------
   const tabsHtml = (): string => {
     const a = openArt();
-    return `<div class="pane-tabs" data-seg="tabs"><button type="button" class="${paneTab === "art" ? "is-on" : ""}" data-tab="art">${esc(a ? artName(a) : "Artifact")}</button><button type="button" class="${paneTab === "ask" ? "is-on" : ""}" data-tab="ask"><span class="ask-dot"></span>Ask</button></div>`;
+    return `<div class="pane-tabs" data-seg="tabs"><button type="button" class="${paneTab === "art" ? "is-on" : ""}" data-tab="art">${esc(file.at ? fileName(file.at) : a ? artName(a) : "Artifact")}</button><button type="button" class="${paneTab === "ask" ? "is-on" : ""}" data-tab="ask"><span class="ask-dot"></span>Ask</button></div>`;
   };
 
+  const fileName = ({ path }: FileAt): string => path.slice(path.lastIndexOf("/") + 1);
+  const askChip = (): string =>
+    isFull()
+      ? `<button type="button" class="pane-btn${askOpen ? " is-on" : ""}" data-ask>${ICON.ask}<span>Ask</span></button>`
+      : "";
+  const paneEnd =
+    (): string => `<button type="button" class="chrome-btn" data-togglefull aria-label="${full ? "Exit full screen" : "Full screen"}">${full ? ICON.exitFull : ICON.full}</button>
+        <button type="button" class="chrome-btn" data-closepane aria-label="Close">${ICON.close}</button>`;
+  function renderFile(quiet: boolean, at: FileAt, x: ItemSummary): void {
+    (quiet ? repaint : paint)(
+      paneEl,
+      `<div class="pane-h">
+        ${tabsHtml()}
+        ${file.back ? `<button type="button" class="chrome-btn pane-back" data-backdiff aria-label="Back">${ICON.chev}</button>` : ""}
+        <b class="pane-title is-path" translate="no" data-full>${esc(at.path)}</b>
+        <span class="grow"></span>
+        ${openIn.html(detail(x))}
+        ${askChip()}
+        ${paneEnd()}
+      </div>
+      <div class="pane-body is-file"><div class="pane-canvas">${file.html()}</div></div>
+      <div class="pane-dock"></div>`
+    );
+    file.settle(paneEl);
+  }
   function renderPane(quiet = false): void {
+    const reading = item();
+    if (file.at && reading) return renderFile(quiet, file.at, reading);
     const a = openArt(),
       x = item(),
       put = quiet || (a && isKind(a, "prototype") && !a.content.demo) ? repaint : paint,
@@ -1212,10 +1251,9 @@ export function initItem({
         }
         <span class="grow"></span>
         ${isKind(a, "code_change") ? openIn.html(detail(x)) : ""}
-        ${isFull() ? `<button type="button" class="pane-btn${askOpen ? " is-on" : ""}" data-ask>${ICON.ask}<span>Ask</span></button>` : ""}
+        ${askChip()}
         <button type="button" class="chrome-btn pane-cmt${commenting ? " is-on" : ""}" data-comment="${commenting ? 0 : 1}" aria-label="Comment">${ACT.reply}</button>
-        <button type="button" class="chrome-btn" data-togglefull aria-label="${full ? "Exit full screen" : "Full screen"}">${full ? ICON.exitFull : ICON.full}</button>
-        <button type="button" class="chrome-btn" data-closepane aria-label="Close">${ICON.close}</button>
+        ${paneEnd()}
       </div>
       <div class="pane-body${commenting ? " is-commenting" : ""}">
         <div class="pane-canvas" style="--fw:${isForm ? DEVICE[device] : "620px"}">${paneCanvas(a, detail(x), lineNotes(x), selIdx(x), page)}</div>
@@ -1292,9 +1330,13 @@ export function initItem({
     if (paneIdx !== i) page = 0;
     pageMenu = false;
     openIn.reset();
-    const shut = paneIdx === null;
+    const shut = !paneShown();
+    file.close();
     paneIdx = i;
     full = wantFull;
+    showPane(shut);
+  }
+  function showPane(shut: boolean): void {
     commenting = false;
     paneTab = "art";
     layout();
@@ -1308,9 +1350,30 @@ export function initItem({
     // 開いているカードの枠と、題の下の +n −n
     redrawDoc();
   }
+  // back：差分のファイル名から開いた。全画面で見ていたら、そのまま
+  function openFile(at: FileAt, back: boolean): void {
+    const x = item();
+    if (!x) return;
+    const shut = !paneShown();
+    if (back) diffTop = paneEl.querySelector(".pane-body")?.scrollTop ?? 0;
+    else paneIdx = null;
+    pageMenu = false;
+    openIn.reset();
+    file.open(detail(x), at, back);
+    showPane(shut);
+  }
+  function backToDiff(): void {
+    openIn.reset();
+    file.close();
+    renderPane();
+    renderDock();
+    const body = paneEl.querySelector(".pane-body");
+    if (body) body.scrollTop = diffTop;
+  }
   function closePane(): void {
     openIn.reset();
     paneIdx = null;
+    file.close();
     full = false;
     commenting = false;
     paneTab = "art";
@@ -1320,7 +1383,7 @@ export function initItem({
     redrawDoc();
   }
   function toggleFull(): void {
-    if (paneIdx === null) return;
+    if (!paneShown()) return;
     full = !full;
     layout();
     renderPane();
@@ -1391,54 +1454,58 @@ export function initItem({
   // 題の下の行：プロジェクト · 優先度（押すと変えられる）
   function metaHtml(x: ItemSummary, change?: Of<"code_change">): string {
     const pj = store.project(x.project_id);
-    // 差分を開いているあいだは、同じ数を2つ並べない
+    // 右を開いているあいだは出さない（差分なら同じ数が2つ並び、幅も足りない。本文のカードからは開ける）
     const at = change ? paneArts.findIndex((a) => a.id === change.id) : -1,
       count =
-        change && at !== paneIdx
+        change && !paneShown()
           ? `<span class="sep">·</span><button type="button" class="itm-chg" data-chg="${at}" aria-label="Code changes">${changeCount(change)}</button>`
           : "";
-    return `<div class="itm-meta">${projMark(pj)}${pj ? `<span translate="no">${esc(pj.name)}</span>` : "<span>No project</span>"}<span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${menu === "metapri" ? " is-on" : ""}" data-primenu aria-haspopup="menu">${priBars(x.priority)}${PRI_NAME[x.priority]}</button></span>${x.priority_source === "learned" ? '<span class="sep">·</span>learned' : ""}${count}${past.button(pastMarks(detail(x)))}</div>`;
+    return `<div class="itm-meta">${projMark(pj)}${pj ? `<span translate="no">${esc(pj.name)}</span>` : "<span>No project</span>"}<span class="sep">·</span><span class="itm-prihost"><button type="button" class="itm-pri${priOpen ? " is-on" : ""}" data-primenu aria-haspopup="menu">${priBars(x.priority)}${PRI_NAME[x.priority]}</button></span>${x.priority_source === "learned" ? '<span class="sep">·</span>learned' : ""}${count}${past.button(pastMarks(detail(x)))}</div>`;
   }
-  // ---------- 右上の ⋯（その他）と、優先度・プロジェクトのメニュー ----------
-  // menu：null | more | pri | proj（⋯ から） | metapri（題の下の優先度から）
-  let menu: "more" | "pri" | "proj" | "metapri" | null = null;
-  const moreEl = document.createElement("div");
-  moreEl.className = "itm-morelayer";
-  must(moreBtn.parentElement, "more button parent").append(moreEl);
-  function renderMenu(anim = false): void {
+  // ---------- 題の下の優先度のメニューと、右上の ⋯（shell/more-menu） ----------
+  let priOpen = false;
+  function renderPri(anim = false): void {
     const x = item();
-    const top = !!menu && menu !== "metapri";
-    moreBtn.classList.toggle("is-on", top);
-    moreBtn.setAttribute("aria-expanded", String(top));
     root.querySelector(".itm-prihost .ak-menu")?.remove();
-    root.querySelector("[data-primenu]")?.classList.toggle("is-on", menu === "metapri");
-    moreEl.innerHTML = "";
-    if (!menu || !x) return;
-    const cls = anim ? " is-new" : "";
-    if (menu === "metapri")
-      return root.querySelector(".itm-prihost")?.insertAdjacentHTML("beforeend", priMenu(x.priority, cls));
-    if (menu === "pri") moreEl.innerHTML = priMenu(x.priority, "is-right" + cls);
-    else if (menu === "proj")
-      moreEl.innerHTML = projMenu(x.project_id, "is-right" + cls, moveHold(detail(x)));
-    else
-      moreEl.innerHTML = `<div class="ak-menu is-right itm-mm${cls}" role="menu" aria-label="More">
-        <button type="button" class="ak-mi" role="menuitem" data-mm="unread">${ICON.unread}<span class="tx">Mark as unread</span></button>
-        <button type="button" class="ak-mi" role="menuitem" data-mm="pri">${priBars(x.priority)}<span class="tx">Change priority</span><span class="sub">${PRI_NAME[x.priority]}</span>${ICON.chevR}</button>
-        <button type="button" class="ak-mi" role="menuitem" data-mm="proj">${projMark(store.project(x.project_id))}<span class="tx">Move to project</span><span class="sub" translate="no">${esc(store.project(x.project_id)?.name ?? "")}</span>${ICON.chevR}</button>
-        ${x.app ? "" : `<button type="button" class="ak-mi" role="menuitem" data-mm="open">${ICON.out}<span class="tx">Open in ${itemSource(x).name}</span></button>`}
-        ${waits(x) ? `<div class="hr"></div><button type="button" class="ak-mi" role="menuitem" data-mm="hide">${ICON.hideMi}<span class="tx">Hide</span></button>` : ""}
-      </div>`;
+    root.querySelector("[data-primenu]")?.classList.toggle("is-on", priOpen);
+    if (priOpen && x)
+      root
+        .querySelector(".itm-prihost")
+        ?.insertAdjacentHTML("beforeend", priMenu(x.priority, anim ? " is-new" : ""));
   }
-  const closeMenu = (): boolean => {
-    if (!menu) return false;
-    menu = null;
-    renderMenu();
+  const closePri = (): boolean => {
+    if (!priOpen) return false;
+    priOpen = false;
+    renderPri();
     return true;
   };
+  const more = initMoreMenu({
+    btn: moreBtn,
+    detail: () => {
+      const x = item();
+      return x && detail(x);
+    },
+    pickProject,
+    setPri,
+    setProj,
+    forItem: {
+      unread() {
+        const x = item();
+        if (!x) return;
+        const done = onePress(),
+          stay = here(look);
+        void once(`item:${x.id}`, () => store.call("mark_unread", { item_id: x.id }))
+          .then((out) => out && item()?.id === x.id && stay() && exit(), failed(x.title))
+          .finally(done);
+      },
+      canHide: () => waits(item()),
+      hide: openWhy
+    }
+  });
+  const closeMenu = (): boolean => more.close() || closePri();
   function setPri(to: Priority): void {
     const x = item();
-    menu = null;
-    renderMenu();
+    closePri();
     if (!x || x.priority === to) return;
     void once(`item:${x.id}`, () => store.call("set_priority", { item_id: x.id, priority: to })).then(
       (out) => {
@@ -1452,55 +1519,8 @@ export function initItem({
   }
   function setProj(id: string): void {
     const x = item();
-    menu = null;
-    renderMenu();
     if (x) moveTo(detail(x), id);
   }
-  function onMenuClick(e: Event): void {
-    const x = item();
-    if (!x) return;
-    const mm = near(e, "[data-mm]");
-    if (mm) {
-      const k = mm.dataset.mm;
-      if (k === "pri" || k === "proj") {
-        menu = k;
-        return renderMenu(true);
-      }
-      closeMenu();
-      if (k === "unread") {
-        const done = onePress(),
-          stay = here(look);
-        return void once(`item:${x.id}`, () => store.call("mark_unread", { item_id: x.id }))
-          .then((out) => out && item()?.id === x.id && stay() && exit(), failed(x.title))
-          .finally(done);
-      }
-      if (k === "open" && !x.app) {
-        const at = itemSource(x).name;
-        return void store
-          .call("open_in_source", { item_id: x.id })
-          .then(() => void notify(x.title, `Opened in ${at}`), failed(x.title, { at }));
-      }
-      if (k === "hide") return openWhy();
-    }
-    const sp = near(e, "[data-setpri]");
-    const to = oneOf(PRI_ORDER, sp?.dataset.setpri);
-    if (to) return setPri(to);
-    if (near(e, "[data-new-project]")) {
-      closeMenu();
-      return pickProject((id) => {
-        if (item()?.id !== x.id) return;
-        moreBtn.focus({ preventScroll: true });
-        if (id) setProj(id);
-      });
-    }
-    const pj = near(e, "[data-setproj]");
-    if (pj?.dataset.setproj) return setProj(pj.dataset.setproj);
-  }
-  moreBtn.addEventListener("click", () => {
-    menu = menu && menu !== "metapri" ? null : "more";
-    renderMenu(true);
-  });
-  moreEl.addEventListener("click", onMenuClick);
   // 返信のモデルのポップアップ：外を押すと閉じる。検索の入力
   document.addEventListener("pointerdown", (e) => {
     if (replyMenu && !near(e, ".itm-replywrap .ak-pop, .itm-replywrap [data-ak-model]")) {
@@ -1706,8 +1726,7 @@ export function initItem({
     if (!e.composedPath().some((x) => x instanceof Element && x.matches(".pane-pagewrap"))) closePageMenu();
   });
   document.addEventListener("pointerdown", (e) => {
-    if (menu && !moreEl.contains(targetOf(e)) && !moreBtn.contains(targetOf(e)) && !near(e, ".itm-prihost"))
-      closeMenu();
+    if (!near(e, ".itm-prihost")) closePri();
   });
 
   type Settled = OpOutput<"mark_done">;
@@ -1762,6 +1781,7 @@ export function initItem({
       mode,
       askOpen,
       paneIdx,
+      file.at,
       paneTab,
       full,
       commenting,
@@ -2187,9 +2207,11 @@ export function initItem({
     render(true);
     // 書いていた続きから。1文字も、画面のキーにしない
     if (taken?.showing) {
+      const { file: was } = taken.showing;
       const change = codeChange(detail(must(item(), "item")));
       const i = paneArts.findIndex((a) => a.id === change?.id);
-      if (i >= 0) openPane(i);
+      if (i >= 0 && (!was || was.back)) openPane(i);
+      if (was) openFile(was.at, was.back && i >= 0);
     }
     if (at?.in === "ask") askPanel.focus();
     const field = at?.in === "ask" ? askEl.querySelector<HTMLTextAreaElement>("[data-askin]") : replyInput();
@@ -2207,6 +2229,7 @@ export function initItem({
     closeZoom();
     hideTip();
     paneIdx = null;
+    file.close();
     full = false;
     layout();
     if (root.contains(document.activeElement)) blurActive();
@@ -2247,8 +2270,8 @@ export function initItem({
       return;
     }
     if (t.closest("[data-primenu]")) {
-      menu = menu === "metapri" ? null : "metapri";
-      return renderMenu(true);
+      priOpen = !priOpen;
+      return renderPri(true);
     }
     if (t.closest(".itm-replywrap [data-ak-model]")) {
       keepReply();
@@ -2322,7 +2345,11 @@ export function initItem({
       }
       return;
     }
-    if (t.closest(".itm-prihost .ak-menu")) return onMenuClick(e);
+    if (t.closest(".itm-prihost .ak-menu")) {
+      const to = oneOf(PRI_ORDER, near(e, "[data-setpri]")?.dataset.setpri);
+      if (to) setPri(to);
+      return;
+    }
     // 下書きの「送る」の横：この相手への次からの返信を、どこまで任せるか
     const sh = t.closest<HTMLElement>(".snd-host"),
       sl = t.closest<HTMLElement>("[data-sendset]");
@@ -2364,6 +2391,8 @@ export function initItem({
     if (onLineClick(t)) return;
     // 成果物の中の操作（右のパネルでコメント中は、ピンを立てるほうが先）
     if (!(commenting && t.closest(".pane-canvas"))) {
+      const at = pressedFile(t);
+      if (at) return openFile(at, !!t.closest(".pane-canvas"));
       const x = item();
       const aid = t.closest<HTMLElement>("[data-aid]")?.dataset.aid ?? "";
       const cv = t.closest<HTMLElement>("[data-chartview]");
@@ -2428,6 +2457,7 @@ export function initItem({
       pageMenu = false;
       return renderPane();
     }
+    if (t.closest("[data-backdiff]")) return backToDiff();
     const chg = t.closest<HTMLElement>("[data-chg]");
     if (chg) return openPane(Number(chg.dataset.chg));
     const pp = t.closest<HTMLElement>("[data-pane]");
@@ -2621,7 +2651,8 @@ export function initItem({
         if (zoomIdx !== null) closeZoom();
         else if (full) toggleFull();
         else if (askOpen) closeAsk();
-        else if (paneIdx !== null) closePane();
+        else if (file.back) backToDiff();
+        else if (paneShown()) closePane();
         else exit();
         break;
       case "Enter": {

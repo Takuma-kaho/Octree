@@ -15,7 +15,7 @@ function parseInline(line: string, cell = false) {
   let at = 0,
     emphasis = false;
   for (const m of line.matchAll(
-    /`([^`]+)`|(\*+|_+)|\[([^[\]]{1,500})\]\((?:(https?:\/\/[^\s()<>"]+)|<?(?!\s*[a-z][a-z\d+.-]*:)[^()<>]+>?)\)|<br\s*\/?>/gi
+    /`([^`]+)`|(\*+|_+)|\[([^[\]]{1,500})\]\((?:(https?:\/\/[^\s()<>"]+)|<?(?!\s*[a-z][a-z\d+.-]*:)([^()<>]+)>?)\)|<br\s*\/?>/gi
   )) {
     out.push(esc(line.slice(at, m.index)));
     at = m.index + m[0].length;
@@ -64,7 +64,8 @@ function parseInline(line: string, cell = false) {
           "</a>"
       );
     } else if (m[3] && !m[4])
-      out.push("<code>" + esc(m[3]) + "</code>"); // ファイルへのリンクは、名前だけ見せる
+      // ファイルへのリンクは、名前だけ見せる。場所は、押して開けるように持っておく（shell/file-links）
+      out.push(`<code data-file="${esc(m[5]?.trim() ?? "")}">${esc(m[3])}</code>`);
     else out.push(esc(m[0]));
   }
   out.push(esc(line.slice(at)));
@@ -98,7 +99,17 @@ export const rich = (text: string): boolean =>
 export function markdown(source: string) {
   return render(source.replaceAll("\r\n", "\n").split("\n"), 0);
 }
-function render(lines: string[], depth: number): string {
+// 文書（.md）を1つ読むとき。会話の中と違って、いちばん上の見出しは大きく出す
+export const documentHtml = (source: string): string =>
+  render(
+    source
+      .replaceAll("\r\n", "\n")
+      .replace(/^---\n[\s\S]*?\n---\n/, "")
+      .split("\n"),
+    0,
+    "h3"
+  );
+function render(lines: string[], depth: number, top = "h4"): string {
   const blocks: string[] = [];
   let paragraph: string[] = [];
   function flush() {
@@ -129,7 +140,8 @@ function render(lines: string[], depth: number): string {
       blocks.push("<pre>" + esc(code.join("\n")) + "</pre>");
     } else if (head) {
       flush();
-      blocks.push("<h4>" + inline(head[1]!) + "</h4>");
+      const tag = line.startsWith("# ") ? top : "h4";
+      blocks.push(`<${tag}>${inline(head[1]!)}</${tag}>`);
     } else if (list.test(line)) {
       flush();
       const tag = /^\s*\d/.test(line) ? "ol" : "ul";

@@ -124,6 +124,7 @@ function showInboxChrome(): void {
   $("chromeItem").hidden = true;
   $("viewOptions").hidden = false;
   $("newThreadTop").hidden = false;
+  $("threadMore").hidden = true;
   button("navBack").disabled = true;
   setInboxTitle(inbox.currentTitle());
 }
@@ -165,6 +166,7 @@ const setThreadChrome: NewThreadOptions["onChrome"] = ({ view, title, at }) => {
   // 並べ方は一覧だけ。New thread は、もうその画面にいるときは出さない
   $("viewOptions").hidden = true;
   $("newThreadTop").hidden = view === "new";
+  $("threadMore").hidden = view === "new";
   button("navBack").disabled = false;
   $("pageTitle").innerHTML =
     view === "new"
@@ -185,6 +187,7 @@ const inbox: Inbox = initInbox({
 
 const thread: NewThread = initNewThread({
   root: $("newThreadView"),
+  moreBtn: $("threadMore"),
   pickProject: (done) => projectAdd.pick(done),
   onChrome: setThreadChrome,
   onOpenSettings: (page) => settings.open({ page }),

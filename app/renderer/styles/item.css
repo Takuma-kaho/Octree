@@ -342,11 +342,15 @@ button.pane-chip svg { width: 13px; height: 13px; fill: none; stroke: currentCol
 .itm-pri:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 /* 右上の ⋯：その他のメニュー */
 #chromeItem { position: relative; }
-#itemMore.is-on { background: var(--hover); color: var(--fg); }
+#itemMore.is-on, #threadMore.is-on { background: var(--hover); color: var(--fg); }
 .itm-mm { min-width: 280px; }
 .itm-mm .ak-mi .tx { white-space: nowrap; }
 .itm-mm .ak-mi .sub { color: var(--muted); font-size: 13px; white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
 .itm-mm .ak-mi .chev-r { width: 13px; height: 13px; margin-left: -4px; }
+/* Open in：名前を押すとすぐ開き、› でアプリを選ぶ */
+.opn-row { display: flex; gap: 2px; }
+.opn-row .opn-pick { flex: none; justify-content: center; width: 34px; padding: 0; }
+.itm-mm .opn-pick .chev-r { margin: 0; }
 .itm-meta .pri-bars { width: 14px; height: 10px; gap: 1.5px; }
 .itm-meta .pri-bars i { width: 2.5px; }
 .itm-meta .pri-bars i:nth-child(1) { height: 3px; }
@@ -518,10 +522,14 @@ button.pane-chip svg { width: 13px; height: 13px; fill: none; stroke: currentCol
 
 /* コードの変更（右のパネル） */
 .dif { overflow: hidden; border: 1px solid var(--hair); border-radius: 12px; background: var(--card); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; }
-.dif-fh { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border-top: 1px solid var(--hair); background: color-mix(in srgb, var(--fg) 3%, transparent); color: var(--fg); font: inherit; font-size: 13px; text-align: left; }
+.dif-fh { cursor: pointer; display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border-top: 1px solid var(--hair); background: color-mix(in srgb, var(--fg) 3%, transparent); color: var(--fg); font: inherit; font-size: 13px; text-align: left; }
 .dif-fh:first-child { border-top: 0; }
-.dif-fh .chev { flex: none; width: 13px; height: 13px; fill: none; stroke: var(--muted); stroke-width: 1.6; transition: transform .15s; }
-.dif-fh[aria-expanded="false"] .chev { transform: rotate(-90deg); }
+.dif-fh .chev { display: grid; flex: none; place-items: center; width: 13px; height: 13px; border-radius: 3px; }
+.dif-fh .chev svg { width: 13px; height: 13px; fill: none; stroke: var(--muted); stroke-width: 1.6; transition: transform .15s; }
+.dif-fh .chev[aria-expanded="false"] svg { transform: rotate(-90deg); }
+/* 押すと、変わっていないところも含めて全部読める */
+.dif-fh .nm button { max-width: 100%; overflow: hidden; font: inherit; text-overflow: ellipsis; vertical-align: bottom; white-space: nowrap; }
+.dif-fh .nm button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .dif-fh .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dif-ln { display: grid; grid-template-columns: 36px 36px 16px minmax(0, 1fr); line-height: 20px; }
 .dif-ln .no { padding-right: 8px; color: color-mix(in srgb, var(--muted) 70%, transparent); font-size: 11.5px; text-align: right; user-select: none; }
@@ -725,3 +733,21 @@ button.dif-more:hover { background: color-mix(in srgb, #4F7BE0 14%, transparent)
 .item.is-tabbed .opn .pane-chip { display: flex; }
 /* タブも並ぶ狭い幅では、印だけにする（閉じる × は、いつも見える） */
 @container (max-width: 560px) { .item.is-tabbed .opn [data-openin] span { display: none; } }
+/* 右で読むファイル（screens/file-view）。見た目は差分と同じで、番号は1列 */
+.md-file { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--fg) 28%, transparent); text-underline-offset: 3px; cursor: pointer; }
+.md-file:hover { text-decoration-color: currentColor; }
+.md-file:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+.pane-title.is-path { font-family: var(--mono, ui-monospace, "SF Mono", Menlo, monospace); font-size: 13px; font-weight: 400; }
+.pane-h .pane-back { margin-left: -8px; }
+.pane-back svg { transform: rotate(90deg); }
+.pane-body.is-file { place-items: start center; }
+.fil { padding: 6px 0; }
+.fil .dif-ln { grid-template-columns: 48px minmax(0, 1fr); }
+.fil .dif-ln .no { padding-right: 12px; }
+.fil .dif-ln.is-at { background: color-mix(in srgb, #E8A33D 16%, transparent); }
+.fil-doc { padding: 22px 26px 26px; border: 1px solid var(--hair); border-radius: 12px; background: var(--card); font-size: 14.5px; line-height: 1.7; }
+.fil-doc h3 { font-size: 18px; font-weight: 600; }
+.fil-doc h4 { font-size: 15px; }
+.fil-doc > * + :is(h3, h4) { margin-top: 18px; }
+.fil-img { display: block; max-width: 100%; margin: 0 auto; border: 1px solid var(--hair); border-radius: 12px; }
+.fil-none { margin: 0; padding: 40px 0; color: var(--muted); text-align: center; }
