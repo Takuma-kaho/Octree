@@ -42,33 +42,25 @@ interface FileDiff {
   patch?: string;
 }
 type Change = NonNullable<Incoming["change"]>;
+// 1ファイルに出す行数。これより長い差分は、残りの行数だけを出す
+const FILE_LINES = 400;
 function diff(f: FileDiff): Change["files"][number] {
-  const file = { path: f.filename, added: f.additions, removed: f.deletions };
-  if (!f.patch || f.patch.length > 1024 * 1024) return { ...file, hunk: null };
-  const [header, ...raw] = f.patch.split("\n");
-  const match = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@\s?(.*)$/.exec(header ?? "");
-  if (!match) return { ...file, hunk: null };
-  const lines: NonNullable<Change["files"][number]["hunk"]>["lines"] = [];
-  let count = 0,
-    first = true;
-  for (const row of raw) {
-    if (row.startsWith("@@")) first = false;
+  const hunks: Change["files"][number]["hunks"] = [];
+  const file = { path: f.filename, added: f.additions, removed: f.deletions, hunks, more: 0 };
+  if (!f.patch || f.patch.length > 1024 * 1024) return file;
+  let shown = 0;
+  for (const row of f.patch.split("\n")) {
+    const at = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@\s?(.*)$/.exec(row);
+    if (at) {
+      if (shown < FILE_LINES)
+        hunks.push({ old_start: Number(at[1]), new_start: Number(at[2]), context: at[3] ?? "", lines: [] });
+      continue;
+    }
     const sign = row[0];
-    if (sign === " " || sign === "+" || sign === "-") {
-      count++;
-      if (first && lines.length < 200) lines.push({ sign, text: row.slice(1) });
-    }
+    if (sign !== " " && sign !== "+" && sign !== "-") continue;
+    if (shown++ < FILE_LINES) hunks.at(-1)?.lines.push({ sign, text: row.slice(1) });
   }
-  return {
-    ...file,
-    hunk: {
-      old_start: Number(match[1]),
-      new_start: Number(match[2]),
-      context: match[3] ?? "",
-      lines,
-      more: count - lines.length
-    }
-  };
+  return { ...file, more: Math.max(0, shown - FILE_LINES) };
 }
 export function parseId(id: string) {
   const [, repo, number] = /^([\w.-]+\/[\w.-]+)#([1-9]\d*)$/.exec(id) ?? [];

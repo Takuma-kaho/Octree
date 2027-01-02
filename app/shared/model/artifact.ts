@@ -17,16 +17,17 @@ const DiffFile = z.object({
   path: z.string(),
   added: z.number().int(),
   removed: z.number().int(),
-  hunk: z
-    .object({
+  // 変わった所ごとに1つ。画像などの、行で比べられないファイルは空
+  hunks: z.array(
+    z.object({
       old_start: z.number().int(),
       new_start: z.number().int(),
       context: z.string(),
-      lines: z.array(DiffLine),
-      // 出していない残りの行数
-      more: z.number().int()
+      lines: z.array(DiffLine)
     })
-    .nullable()
+  ),
+  // 長すぎて、最後に出していない行数
+  more: z.number().int()
 });
 
 export const ArtifactContent = z.discriminatedUnion("kind", [

@@ -660,7 +660,7 @@ it("コピーが作れないときは元の場所で、添付と差分コメン�
   expect(changes[0]?.content).toMatchObject({
     added: 1,
     removed: 1,
-    files: [{ hunk: { lines: [{ text: "a" }, { text: "c" }] } }]
+    files: [{ hunks: [{ lines: [{ text: "a" }, { text: "c" }] }] }]
   });
   const comments = [
     { artifact_id: changes[0]!.id, path: "foo", side: "new" as const, line: 1, body: "Change it" }

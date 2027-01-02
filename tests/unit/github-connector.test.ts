@@ -56,7 +56,7 @@ const pr = {
   deletions: 1,
   state: "open"
 };
-it("polls conditionally, filters CI and parses just the first hunk", async () => {
+it("polls conditionally, filters CI and parses every hunk", async () => {
   let conditional = "";
   const api = await mock(({ pathname }, req, res) => {
     switch (pathname) {
@@ -113,7 +113,10 @@ it("polls conditionally, filters CI and parses just the first hunk", async () =>
   expect(r.items.map((i) => i.id)).toEqual(["org/repo#5", "org/repo@failed"]);
   expect(r.items[1]).toMatchObject({ reply: null, automatic: false, kind: "ci" });
   expect(ArtifactContent.parse(r.items[0]?.change)).toMatchObject({
-    files: [{ hunk: { more: 1, context: "fn" } }, { hunk: null }]
+    files: [
+      { hunks: [{ context: "fn" }, { old_start: 7, lines: [{ sign: "+", text: "c" }] }], more: 0 },
+      { hunks: [] }
+    ]
   });
   expect((await api.fetch(a, { ...request, cursor: r.cursor })).items).toEqual([]);
   expect(conditional).toBe(new Date(updated_at).toUTCString());

@@ -1537,67 +1537,73 @@ export const artifacts = [
           path: "src/sync/queue.ts",
           added: 31,
           removed: 6,
-          hunk: {
-            old_start: 12,
-            new_start: 12,
-            context: " export class SyncQueue {",
-            lines: [
-              { sign: " ", text: "  private pending = new Map<string, Note>();" },
-              { sign: "-", text: "  private running = 0;" },
-              { sign: "+", text: "  private tail: Promise<void> = Promise.resolve();" },
-              { sign: " ", text: "" },
-              { sign: "-", text: "  push(note: Note) {" },
-              { sign: "-", text: "    this.pending.set(note.id, note);" },
-              { sign: "-", text: "    void this.flush(note.id);" },
-              { sign: "+", text: "  // 前の書き込みが終わってから、次を始める" },
-              { sign: "+", text: "  enqueue(task: () => Promise<void>) {" },
-              { sign: "+", text: "    this.tail = this.tail.then(task, task);" },
-              { sign: "+", text: "    return this.tail;" },
-              { sign: "+", text: "  }" },
-              { sign: "+", text: "" },
-              { sign: "+", text: "  push(note: Note) {" },
-              { sign: "+", text: "    this.pending.set(note.id, note);" },
-              { sign: "+", text: "    return this.enqueue(() => this.flush(note.id));" },
-              { sign: " ", text: "  }" }
-            ],
-            more: 22
-          }
+          hunks: [
+            {
+              old_start: 12,
+              new_start: 12,
+              context: " export class SyncQueue {",
+              lines: [
+                { sign: " ", text: "  private pending = new Map<string, Note>();" },
+                { sign: "-", text: "  private running = 0;" },
+                { sign: "+", text: "  private tail: Promise<void> = Promise.resolve();" },
+                { sign: " ", text: "" },
+                { sign: "-", text: "  push(note: Note) {" },
+                { sign: "-", text: "    this.pending.set(note.id, note);" },
+                { sign: "-", text: "    void this.flush(note.id);" },
+                { sign: "+", text: "  // 前の書き込みが終わってから、次を始める" },
+                { sign: "+", text: "  enqueue(task: () => Promise<void>) {" },
+                { sign: "+", text: "    this.tail = this.tail.then(task, task);" },
+                { sign: "+", text: "    return this.tail;" },
+                { sign: "+", text: "  }" },
+                { sign: "+", text: "" },
+                { sign: "+", text: "  push(note: Note) {" },
+                { sign: "+", text: "    this.pending.set(note.id, note);" },
+                { sign: "+", text: "    return this.enqueue(() => this.flush(note.id));" },
+                { sign: " ", text: "  }" }
+              ]
+            }
+          ],
+          more: 22
         },
         {
           path: "src/sync/merge.ts",
           added: 9,
           removed: 2,
-          hunk: {
-            old_start: 40,
-            new_start: 40,
-            context: " export function merge(local: Note, remote: Note) {",
-            lines: [
-              { sign: "-", text: "  if (remote.updatedAt > local.updatedAt) return remote;" },
-              { sign: "+", text: "  // 時計のずれに負けないよう、版の番号でくらべる" },
-              { sign: "+", text: "  if (remote.version !== local.version) {" },
-              { sign: "+", text: "    return remote.version > local.version ? remote : local;" },
-              { sign: "+", text: "  }" },
-              { sign: " ", text: "  return local;" }
-            ],
-            more: 4
-          }
+          hunks: [
+            {
+              old_start: 40,
+              new_start: 40,
+              context: " export function merge(local: Note, remote: Note) {",
+              lines: [
+                { sign: "-", text: "  if (remote.updatedAt > local.updatedAt) return remote;" },
+                { sign: "+", text: "  // 時計のずれに負けないよう、版の番号でくらべる" },
+                { sign: "+", text: "  if (remote.version !== local.version) {" },
+                { sign: "+", text: "    return remote.version > local.version ? remote : local;" },
+                { sign: "+", text: "  }" },
+                { sign: " ", text: "  return local;" }
+              ]
+            }
+          ],
+          more: 4
         },
         {
           path: "tests/sync.test.ts",
           added: 2,
           removed: 0,
-          hunk: {
-            old_start: 88,
-            new_start: 88,
-            context: ' describe("sync", () => {',
-            lines: [
-              { sign: " ", text: '  it("同じメモを2台で同時に直す", twoDevices);' },
-              { sign: "+", text: '  it("保存の順番を守る", keepsOrder);' },
-              { sign: "+", text: '  it("オフラインから戻ったとき", afterOffline);' },
-              { sign: " ", text: "});" }
-            ],
-            more: 0
-          }
+          hunks: [
+            {
+              old_start: 88,
+              new_start: 88,
+              context: ' describe("sync", () => {',
+              lines: [
+                { sign: " ", text: '  it("同じメモを2台で同時に直す", twoDevices);' },
+                { sign: "+", text: '  it("保存の順番を守る", keepsOrder);' },
+                { sign: "+", text: '  it("オフラインから戻ったとき", afterOffline);' },
+                { sign: " ", text: "});" }
+              ]
+            }
+          ],
+          more: 0
         }
       ]
     }

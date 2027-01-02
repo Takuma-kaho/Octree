@@ -15,7 +15,7 @@ import type { BrowserAction, EngineEvent, ToolCall } from "./types";
 
 type Change = Extract<ArtifactContent, { kind: "code_change" }>;
 type FileChange = Change["files"][number];
-type Line = NonNullable<FileChange["hunk"]>["lines"][number];
+type Line = FileChange["hunks"][number]["lines"][number];
 type Fields = Pick<Message, "kind" | "body"> &
   Partial<Pick<Message, "image" | "work" | "command" | "headline" | "failed" | "label">>;
 
@@ -40,18 +40,20 @@ function fileChange(path: string, before: string[], after: string[]): FileChange
     path,
     added: after.length - start - tail,
     removed: before.length - start - tail,
-    hunk: {
-      old_start: 1,
-      new_start: 1,
-      context: "",
-      more: 0,
-      lines: [
-        ...part(before.slice(0, start), " "),
-        ...part(before.slice(start, before.length - tail), "-"),
-        ...part(after.slice(start, after.length - tail), "+"),
-        ...part(after.slice(after.length - tail), " ")
-      ]
-    }
+    more: 0,
+    hunks: [
+      {
+        old_start: 1,
+        new_start: 1,
+        context: "",
+        lines: [
+          ...part(before.slice(0, start), " "),
+          ...part(before.slice(start, before.length - tail), "-"),
+          ...part(after.slice(start, after.length - tail), "+"),
+          ...part(after.slice(after.length - tail), " ")
+        ]
+      }
+    ]
   };
 }
 function browserWords({ action, host }: BrowserAction) {
@@ -296,7 +298,8 @@ export class Stream {
         path = show(diff.path);
       const prior = change.files.find((f) => f.path === path);
       const before =
-        prior?.hunk?.lines.filter((l) => l.sign !== "+").map((l) => l.text) ?? lines(diff.old_text).map(show);
+        prior?.hunks[0]?.lines.filter((l) => l.sign !== "+").map((l) => l.text) ??
+        lines(diff.old_text).map(show);
       const file = fileChange(path, before, lines(diff.new_text).map(show));
       change.files = change.files.filter((f) => f.path !== path);
       if (file.added || file.removed) change.files.push(file);

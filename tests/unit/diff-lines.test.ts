@@ -13,10 +13,15 @@ it("消した行は前のファイル、ほかは新しいファイルの番号�
     path: at.path,
     added: 1,
     removed: 1,
-    hunk: { old_start: 11, new_start: 21, context: "", lines: [sign(" "), sign("-"), sign("+")], more: 0 }
+    hunks: [
+      { old_start: 11, new_start: 21, context: "", lines: [sign(" "), sign("-"), sign("+")] },
+      { old_start: 41, new_start: 50, context: "", lines: [sign("-")] }
+    ],
+    more: 0
   };
   const has = (side: "old" | "new", line: number): boolean => hasLine([file], { ...at, side, line });
   expect([has("old", 12), has("new", 21), has("new", 22)]).toEqual([true, true, true]);
+  expect(has("old", 41)).toBe(true);
   // 変わっていない行は、新しいほうの番号だけで指す
   expect([has("old", 11), has("new", 12), has("new", 23)]).toEqual([false, false, false]);
 });

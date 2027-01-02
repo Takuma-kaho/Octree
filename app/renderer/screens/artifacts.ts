@@ -230,6 +230,7 @@ function notesHtml(key: string, { sent, mine, writing }: LineNotes): string {
     ? `${said}<div class="dif-cmt is-mine" data-key="mine:${esc(key)}" ${at}>${ICON.chat}<button type="button" class="tx" data-difcm translate="no">${esc(own.body)}</button><button type="button" class="x" data-difrm aria-label="Delete comment">${trash}</button></div>`
     : said;
 }
+const UNFOLD = '<svg viewBox="0 0 16 16"><path d="M5 6.5 8 3.5l3 3M5 9.5l3 3 3-3"/></svg>';
 export function diffHtml(
   artifact_id: string,
   files: Content<"code_change">["files"],
@@ -238,24 +239,34 @@ export function diffHtml(
 ): string {
   return `<div class="dif">${files
     .map((f, fi) => {
-      const { path, added, removed, hunk: h } = f;
+      const { path, added, removed, hunks, more } = f;
       const shut = folded.has(fi);
       const head = `<button type="button" class="dif-fh" data-fold="${fi}" aria-expanded="${!shut}"><svg class="chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg><span class="nm">${esc(path)}</span><span class="add">+${added}</span><span class="del">${removed ? `−${removed}` : ""}</span></button>`;
-      if (shut || !h) return head;
-      const rows = numbered(f)
-        .map(({ sign: k, text: s, was, now }) => {
-          const cls = k === "+" ? "a" : k === "-" ? "r" : "";
-          const key = lineKey({
-            artifact_id,
-            path,
-            side: now === null ? "old" : "new",
-            line: now ?? was ?? 0
-          });
-          const said = notesHtml(key, notes);
-          return `<div class="dif-ln ${cls}" data-line="${esc(key)}">${notes.add ? '<button type="button" class="dif-add" data-difcm tabindex="-1" aria-label="Comment">+</button>' : ""}<span class="no">${was ?? ""}</span><span class="no">${now ?? ""}</span><span class="sg">${k === " " ? "" : k === "-" ? "−" : "+"}</span><code>${hl(s)}</code></div>${said}`;
+      if (shut) return head;
+      const row = ({ sign: k, text: s, was, now }: ReturnType<typeof numbered>[number]): string => {
+        const cls = k === "+" ? "a" : k === "-" ? "r" : "";
+        const key = lineKey({
+          artifact_id,
+          path,
+          side: now === null ? "old" : "new",
+          line: now ?? was ?? 0
+        });
+        return `<div class="dif-ln ${cls}" data-line="${esc(key)}">${notes.add ? '<button type="button" class="dif-add" data-difcm tabindex="-1" aria-label="Comment">+</button>' : ""}<span class="no">${was ?? ""}</span><span class="no">${now ?? ""}</span><span class="sg">${k === " " ? "" : k === "-" ? "−" : "+"}</span><code>${hl(s)}</code></div>${notesHtml(key, notes)}`;
+      };
+      // 次の変わった所までの、変わっていない行数
+      const gap = (i: number): number => {
+        const h = hunks[i]!,
+          next = hunks[i + 1];
+        return next ? next.new_start - h.new_start - h.lines.filter((l) => l.sign !== "-").length : 0;
+      };
+      return `${head}${hunks
+        .map((h, i) => {
+          const n = gap(i);
+          return `${numbered(h).map(row).join("")}${n > 0 ? `<div class="dif-more" role="img" aria-label="${n} more lines">${UNFOLD}</div>` : ""}`;
         })
-        .join("");
-      return `${head}${rows}${h.more ? `<button type="button" class="dif-more" data-difmore aria-label="${h.more} more lines"><svg viewBox="0 0 16 16"><path d="M5 6.5 8 3.5l3 3M5 9.5l3 3 3-3"/></svg></button>` : ""}`;
+        .join(
+          ""
+        )}${more ? `<button type="button" class="dif-more" data-difmore aria-label="${more} more lines">${UNFOLD}</button>` : ""}`;
     })
     .join("")}</div>`;
 }

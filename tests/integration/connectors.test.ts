@@ -551,7 +551,7 @@ it("見たあとに PR が変わっていたら承認せず、新しい変更を
     added: 1,
     removed: 0,
     pull_request: { repo: "org/repo", number: 5, head: "topic", base: "main" },
-    files: [{ path, added: 1, removed: 0, hunk: null }]
+    files: [{ path, added: 1, removed: 0, hunks: [], more: 0 }]
   });
   const pr = (head: string, path: string) =>
     incoming("org/repo#5", "please review", {

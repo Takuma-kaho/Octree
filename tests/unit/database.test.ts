@@ -1,12 +1,15 @@
 import { mkdtempSync, rmSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
+import { ArtifactContent } from "@shared/model/artifact";
 import { createBackend } from "../../app/main/ops/entry";
 import { initial } from "../../app/main/db/migrations/001-initial";
 import { sending } from "../../app/main/db/migrations/002-sending";
 import { all, openDatabase, one } from "../../app/main/db";
 import { detail, itemRow } from "../../app/main/db/items";
+import { codeChanges } from "../../app/main/db/migrations/028-code-changes";
 import { engineList } from "../../app/main/db/migrations/022-engine-list";
 
 it("既存のDBを更新前にコピーし失敗時は全体を戻す", () => {
@@ -175,4 +178,38 @@ it("旧版で隠した相談を別々に戻し、続きとピンは開いてい�
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+it("差分の変わった所を、1つだけの形から、いくつも持てる形に移す", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE artifacts(kind TEXT, data TEXT); CREATE TABLE runs(id TEXT)");
+  const lines = [{ sign: "+", text: '"a"' }];
+  const file = (hunk: object | null) => ({ path: "a.ts", added: 1, removed: 0, hunk });
+  const head = { kind: "code_change", added: 1, removed: 0, pull_request: null };
+  const old = { old_start: 3, new_start: 4, context: "fn", lines, more: 7 };
+  const save = db.prepare("INSERT INTO artifacts VALUES(?,?)");
+  save.run("code_change", JSON.stringify({ ...head, files: [file(old), file(null)] }));
+  save.run("code_change", JSON.stringify({ ...head, files: [] }));
+  save.run("table", JSON.stringify({ files: [file(null)] }));
+  db.exec(codeChanges);
+  const [changed, empty, other] = db
+    .prepare("SELECT data FROM artifacts")
+    .all()
+    .map((r) => JSON.parse(String(r.data)) as { files: unknown[] });
+  expect(ArtifactContent.parse(changed)).toEqual({
+    ...head,
+    files: [
+      {
+        path: "a.ts",
+        added: 1,
+        removed: 0,
+        hunks: [{ old_start: 3, new_start: 4, context: "fn", lines }],
+        more: 7
+      },
+      { path: "a.ts", added: 1, removed: 0, hunks: [], more: 0 }
+    ]
+  });
+  expect(empty?.files).toEqual([]);
+  expect(other?.files).toEqual([file(null)]);
+  db.close();
 });

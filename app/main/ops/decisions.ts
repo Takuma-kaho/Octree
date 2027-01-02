@@ -101,11 +101,12 @@ function stopFirst(ctx: Context, item_id: string): Change["run"] {
 // 差分に出ている行を指しているか
 const onDiff = (d: ItemDetail) => (c: DiffComment) => {
   const diff = d.artifacts.find((a) => a.id === c.artifact_id)?.content;
-  const hunk = diff?.kind === "code_change" ? diff.files.find((f) => f.path === c.path)?.hunk : null;
-  if (!hunk) return false;
-  const length = hunk.lines.filter((l) => l.sign !== (c.side === "old" ? "+" : "-")).length;
-  const start = c.side === "old" ? hunk.old_start : hunk.new_start;
-  return c.line >= start && c.line < start + length;
+  const hunks = diff?.kind === "code_change" ? diff.files.find((f) => f.path === c.path)?.hunks : null;
+  return !!hunks?.some((hunk) => {
+    const length = hunk.lines.filter((l) => l.sign !== (c.side === "old" ? "+" : "-")).length;
+    const start = c.side === "old" ? hunk.old_start : hunk.new_start;
+    return c.line >= start && c.line < start + length;
+  });
 };
 function plan(db: Db, d: ItemDetail, op: Input, human: boolean): Plan {
   const { item, proposal, request, draft } = d;
