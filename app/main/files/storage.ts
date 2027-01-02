@@ -11,7 +11,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-import type { OpOutput } from "@shared/ops";
+import { demoFiles } from "../demo/files";
+import type { WorkingFolder } from "./names";
+import type { OpOutput, OpParsed } from "@shared/ops";
 import type { Repo } from "@shared/model/world";
 import { afterTransaction, all, one, type Db } from "../db";
 import { resolveInside } from "../safe-path";
@@ -21,7 +23,9 @@ export interface Dialogs {
   openExternal?(url: string): void;
   openNotificationSettings?(): void;
   listEditors(): Promise<OpOutput<"list_editors">["editors"]>;
-  openFolder(editor: string, folder: string, scratch: boolean): Promise<void>;
+  openFolder(editor: string, folder: WorkingFolder, file: OpParsed<"open_folder">["file"]): Promise<void>;
+  findFiles(folder: WorkingFolder, names: string[]): Promise<OpOutput<"find_files">>;
+  readFile(folder: WorkingFolder, path: string): Promise<OpOutput<"read_file">>;
   chooseFolder(near?: string): string | null | Promise<string | null>;
   saveExport(name: string): string | null | Promise<string | null>;
   createFolder(path: string): Promise<void>;
@@ -29,13 +33,13 @@ export interface Dialogs {
   cloneRepo(url: string, path: string): Promise<void>;
 }
 export const demoDialogs: Dialogs = {
+  ...demoFiles,
   listEditors: () =>
     Promise.resolve([
       { id: "cursor", name: "Cursor", icon: null },
       { id: "vscode", name: "VS Code", icon: null },
       { id: "finder", name: "Finder", icon: null }
     ]),
-  openFolder: () => Promise.resolve(),
   chooseFolder: () => null,
   saveExport: () => null,
   createFolder: () => Promise.resolve(),

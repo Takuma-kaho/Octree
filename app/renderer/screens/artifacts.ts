@@ -9,6 +9,7 @@ import type { ArtifactContent } from "@shared/model/artifact";
 import type { DiffComment } from "@shared/model/item";
 import { ic as icon, IC as ICON } from "../shell/agent-ui";
 import { esc } from "../shell/dom";
+import { fileAttr, type FileAt } from "../shell/file-links";
 import { lineKey, numbered } from "./diff-lines";
 
 // ---------- 案の画面（設定画面の3つの案） ----------
@@ -181,7 +182,7 @@ export function postImage(v: number, small = false): string {
 // ---------- コードの変更 ----------
 const KW =
   /\b(private|public|new|return|if|else|const|let|await|async|export|function|class|this|void|import|from|it|expect)\b/g;
-function hl(code: string): string {
+export function hl(code: string): string {
   // 文字列・注釈を先に切り出してから、残りに言葉の色をつける
   const out: string[] = [];
   const re = /(\/\/.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`)/g;
@@ -230,18 +231,22 @@ function notesHtml(key: string, { sent, mine, writing }: LineNotes): string {
     ? `${said}<div class="dif-cmt is-mine" data-key="mine:${esc(key)}" ${at}>${ICON.chat}<button type="button" class="tx" data-difcm translate="no">${esc(own.body)}</button><button type="button" class="x" data-difrm aria-label="Delete comment">${trash}</button></div>`
     : said;
 }
-const UNFOLD = '<svg viewBox="0 0 16 16"><path d="M5 6.5 8 3.5l3 3M5 9.5l3 3 3-3"/></svg>';
+export const UNFOLD = '<svg viewBox="0 0 16 16"><path d="M5 6.5 8 3.5l3 3M5 9.5l3 3 3-3"/></svg>';
 export function diffHtml(
   artifact_id: string,
   files: Content<"code_change">["files"],
   folded: ReadonlySet<number>,
-  notes: LineNotes
+  notes: LineNotes,
+  // ファイル全体を開けるもの（手元のフォルダにあるもの）だけ、場所を返す
+  whole: (path: string) => FileAt | null = () => null
 ): string {
   return `<div class="dif">${files
     .map((f, fi) => {
       const { path, added, removed, hunks, more } = f;
       const shut = folded.has(fi);
-      const head = `<button type="button" class="dif-fh" data-fold="${fi}" aria-expanded="${!shut}"><svg class="chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg><span class="nm">${esc(path)}</span><span class="add">+${added}</span><span class="del">${removed ? `−${removed}` : ""}</span></button>`;
+      const at = whole(path),
+        name = esc(path);
+      const head = `<div class="dif-fh" data-fold="${fi}"><button type="button" class="chev" aria-expanded="${!shut}" aria-label="${name}"><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></button><span class="nm">${at ? `<button type="button" ${fileAttr(at)}>${name}</button>` : name}</span><span class="add">+${added}</span><span class="del">${removed ? `−${removed}` : ""}</span></div>`;
       if (shut) return head;
       const row = ({ sign: k, text: s, was, now }: ReturnType<typeof numbered>[number]): string => {
         const cls = k === "+" ? "a" : k === "-" ? "r" : "";

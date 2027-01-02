@@ -182,6 +182,8 @@ export const ITEM: readonly StringRow[] = [
   ["Code changes", "コードの変更", "代码改动", "程式碼變更", "코드 변경", "Cambios de código", "Alterações de código", "Modifications du code", "Codeänderungen"],
   ["Pull request #{n}", "PR #{n}", "PR #{n}", "PR #{n}", "PR #{n}", "PR #{n}", "PR #{n}", "PR #{n}", "PR #{n}"],
   ["Choose an app", "アプリを選ぶ", "选择应用", "選擇應用程式", "앱 선택", "Elegir una app", "Escolher um app", "Choisir une app", "App wählen"],
+  ["This file can’t be shown here", "このファイルは、ここでは表示できません", "无法在此显示此文件", "無法在此顯示此檔案", "이 파일은 여기에 표시할 수 없습니다", "Este archivo no se puede mostrar aquí", "Não é possível mostrar este arquivo aqui", "Ce fichier ne peut pas être affiché ici", "Diese Datei kann hier nicht angezeigt werden"],
+  ["More lines", "続きがあります", "还有更多行", "還有更多行", "줄이 더 있음", "Hay más líneas", "Há mais linhas", "Il y a d’autres lignes", "Weitere Zeilen"],
   // PR を作ってからマージまで
   ["Create pull request", "PR を作る", "创建 PR", "建立 PR", "PR 만들기", "Crear PR", "Criar PR", "Créer la PR", "PR erstellen"],
   ["Update pull request", "PR に足す", "更新 PR", "更新 PR", "PR 업데이트", "Actualizar el PR", "Atualizar o PR", "Mettre à jour la PR", "PR aktualisieren"],

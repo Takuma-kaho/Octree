@@ -518,3 +518,72 @@ test("差分が付いていても、ふつうの答えなら画面は替えな�
   await expect(page.locator(".nt-side .dif-ln.a")).toHaveCount(2);
   expect(problems).toEqual([]);
 });
+
+test("答えに出てきたファイルを横で読み、判断待ちになっても続けて読める", async ({
+  app,
+  page,
+  dataDir,
+  problems
+}) => {
+  await openWorking(page, dataDir);
+  const view = page.locator("#newThreadView"),
+    pane = page.locator(".nt-side .itm-pane"),
+    title = pane.locator(".pane-title");
+  const said =
+    "`src/sync/queue.ts:15` を直し、決まりは `docs/sync.md` に書きました。`src/none.ts` は消しました。";
+  edit(
+    dataDir,
+    `INSERT INTO messages(id,item_id,seq,author_kind,engine,kind,body,comments,attachments,trust,failed,at)
+      VALUES ('said','${ID}',80,'agent','claude_code','report',${text(said)},'[]','[]','local_workspace',0,${Date.now()});
+     INSERT INTO artifacts(id,item_id,message_id,kind,name,data,trust)
+      SELECT id||'_code_change','${ID}',NULL,'code_change','',${text(change(2).replace("src/色.ts", "src/sync/queue.ts"))},'local_workspace' FROM runs WHERE item_id='${ID}';`
+  );
+  await app.evaluate(
+    ({ BrowserWindow }, event) => BrowserWindow.getAllWindows()[0]!.webContents.send("octree:event", event),
+    { type: "item.detail_changed", item_id: ID }
+  );
+  // 押せるのは、本当にあるものだけ
+  const names = view.locator(".nt-now .md-file");
+  await expect(names).toHaveText(["src/sync/queue.ts:15", "docs/sync.md"]);
+  await names.first().click();
+  await expect(title).toHaveText("src/sync/queue.ts");
+  await expect(pane.locator(".dif-ln.is-at .no")).toHaveText("15");
+  await shot(page, "file");
+  await names.last().press("Enter");
+  await expect(pane.locator(".fil-doc h3")).toHaveText("メモの同期");
+
+  // 右上の ⋯ からも、フォルダを開くアプリを選べる
+  await page.locator("#threadMore").click();
+  await page.locator("#chromeInbox .opn-pick").click();
+  await shot(page, "more-apps");
+  await page.locator('#chromeInbox [data-openwith="vscode"]').click();
+  await expect(page.locator("#chromeInbox .ak-menu")).toHaveCount(0);
+  await page.locator("#threadMore").click();
+  await expect(page.locator("#chromeInbox [data-openin]")).toHaveText("VS Code で開く");
+  await page.keyboard.press("Escape");
+  await expect(title).toBeVisible();
+
+  // 差分のファイル名からは全体を開き、差分に戻れる
+  await view.locator("[data-ntchg]").click();
+  await pane.locator(".dif-fh .nm button").click();
+  await expect(title).toHaveText("src/sync/queue.ts");
+  await page.keyboard.press("Escape");
+  await expect(pane.locator(".dif-ln.a")).toHaveCount(2);
+  await pane.locator(".dif-fh .nm button").click();
+
+  // 決めることが届いても、読んでいたファイルは開いたまま。Esc は差分へ戻り、次で閉じる
+  await finish(page, dataDir, {
+    choose: true,
+    extra: "UPDATE artifacts SET message_id='fin1' WHERE id LIKE '%_code_change';"
+  });
+  const kept = page.locator("#item .itm-pane");
+  await expect(kept.locator(".pane-title")).toHaveText("src/sync/queue.ts");
+  await page.keyboard.press("Escape");
+  await expect(kept.locator(".dif-ln.a")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#item [data-chg]")).toBeVisible();
+  // ⋯ は、案件の画面でも同じ並び
+  await page.locator("#itemMore").click();
+  await expect(page.locator(".itm-mm [data-openin]")).toHaveText("VS Code で開く");
+  expect(problems).toEqual([]);
+});

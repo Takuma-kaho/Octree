@@ -90,6 +90,8 @@ import {
 } from "../shell/agent-ui";
 import { blurActive, esc, fieldAt, hits, inputAt, must, near, need, oneOf, targetOf } from "../shell/dom";
 import { moveHold, moveTo } from "../shell/move";
+import { initMoreMenu } from "../shell/more-menu";
+import { linkFiles, onFiles, pressedFile, type FileAt } from "../shell/file-links";
 import type { PickProject } from "../shell/project-add";
 import { projMark } from "../shell/project-mark";
 import { calendarHtml, eventLabel, eventPlanHtml, skipEvent } from "./calendar";
@@ -166,6 +168,8 @@ export type ThreadTab = "decide" | "progress" | "done";
 export interface NewThreadOptions {
   pickProject: PickProject;
   root: HTMLElement;
+  // 右上の ⋯
+  moreBtn: HTMLElement;
   // at：いまの案件が並んでいる、一覧のタブ
   onChrome: (o: { view: ThreadView; title: string; at: ThreadTab }) => void;
   onExit: (from: ThreadView, id: string | null, tab: ThreadTab) => void;
@@ -422,6 +426,7 @@ const REPEAT_PAGES: RepeatPage[] = ["freq", "time", "date", "every"];
 export function initNewThread({
   pickProject,
   root,
+  moreBtn,
   onChrome,
   onExit,
   onOpenSettings,
@@ -545,6 +550,19 @@ export function initNewThread({
     ask.close();
     diff.open();
   }
+  function openFile(at: FileAt): void {
+    menu = null;
+    ask.close();
+    diff.openFile(at);
+  }
+  onFiles(() => isOpen() && view === "thread" && update());
+  const more = initMoreMenu({
+    btn: moreBtn,
+    detail: () => (isOpen() && view === "thread" ? thread() : undefined),
+    pickProject,
+    setPri: (to) => setOpt("pri", to),
+    setProj: (to) => setOpt("proj", to)
+  });
 
   function openDock(): void {
     keepTalk();
@@ -781,7 +799,7 @@ export function initNewThread({
       return `<details class="nt-cmd"><summary>${IC.term}<span class="tx">Ran</span><code>${esc(e.text)}</code><span class="res${e.bad ? " is-bad" : ""}">${esc(e.res)}</span>${IC.chev}</summary><pre class="nt-term" translate="no"><span class="pr">$</span> ${esc(e.text)}
 ${esc(e.out)}</pre></details>`;
     return rich(e.text)
-      ? `<div class="nt-p md-report" translate="no">${markdown(e.text)}</div>`
+      ? `<div class="nt-p md-report" translate="no">${linkFiles(markdown(e.text), T())}</div>`
       : `<p class="nt-p"${keep(e.text)}>${esc(e.text)}</p>`;
   }
 
@@ -893,7 +911,7 @@ ${esc(e.out)}</pre></details>`;
       ? ""
       : `${now.q ? `<p class="itm-q" translate="no">${esc(now.q)}</p>` : ""}${
           rich(now.text) || now.text.trim().includes("\n")
-            ? `<div class="nt-p nt-now md-report" translate="no">${markdown(now.text)}</div>`
+            ? `<div class="nt-p nt-now md-report" translate="no">${linkFiles(markdown(now.text), T())}</div>`
             : `<p class="nt-p nt-now"${keep(now.text)}><span>${esc(now.text)}</span></p>`
         }`;
     const restHtml = rest.length
@@ -948,7 +966,7 @@ ${esc(e.out)}</pre></details>`;
               ? '<span class="nt-tag">To decide</span>'
               : '<span class="nt-tag is-status">In progress</span>';
     // 差分を開いているあいだは、同じ数を2つ並べない
-    const change = diff.isOpen ? undefined : codeChange(t);
+    const change = diff.isDiff ? undefined : codeChange(t);
     return `<div class="nt-scroll"><div class="pst-frame"><div class="nt-doc${past.open ? " is-past" : ""}${entering ? " is-entering" : ""}">
         <h1 class="nt-title" translate="no">${esc(x.title)}</h1>
         <div class="nt-tags">${tag}${b.pri}${b.proj}${person ? "" : b.mode}${change ? `<button type="button" class="nt-tag nt-chg" data-ntchg aria-label="Code changes">${changeCount(change)}</button>` : ""}${auto && auto.repeat.kind !== "similar" ? `<button type="button" class="nt-tag is-repeat" data-ntautolink>${IC.repeat}${esc(repeatShort(auto.repeat))}</button>` : ""}${pastButton(t, st)}</div>
@@ -1429,7 +1447,7 @@ ${esc(e.out)}</pre></details>`;
       { text, refs } = box(),
       choice = picker.choice(),
       asking = ask.isOpen,
-      showing = diff.isOpen;
+      showing = diff.isOpen ? { file: diff.file } : null;
     const said = ask.hasFocus || asked ? ask.field : null;
     // 欄を開いて書いていたとき。まだ空でも、カーソルがあれば、次の1文字が画面のキーになる
     const writes = dockOpen && (ta === document.activeElement || !!text || refs.length > 0 || isReading(key));
@@ -1445,6 +1463,7 @@ ${esc(e.out)}</pre></details>`;
         ? { in: "reply", from: start + here.from, to: start + here.to }
         : null;
     menu = null;
+    more.close();
     root.hidden = true;
     cur = null;
     forget();
@@ -1459,6 +1478,7 @@ ${esc(e.out)}</pre></details>`;
   }
   // 見ていたスレッドの中身を手放す
   function leave(): void {
+    more.close();
     rec?.cancel();
     talk?.cancel();
     ask.close();
@@ -1740,6 +1760,8 @@ ${esc(e.out)}</pre></details>`;
     if (t.closest("[data-vedit]")) return talk?.edit();
     if (t.closest("[data-ntask]")) return toggleAsk();
     if (t.closest("[data-ntchg]")) return openDiff();
+    const at = pressedFile(t);
+    if (at) return openFile(at);
     if (t.closest("[data-ntdone], [data-done]")) return finish();
     if (t.closest("[data-ntdock]")) {
       dockOpen = true;
@@ -1832,7 +1854,7 @@ ${esc(e.out)}</pre></details>`;
     }
     if (e.key !== "Escape") return;
     e.preventDefault();
-    if (ask.closeMenu() || diff.closeMenu()) return;
+    if (more.close() || ask.closeMenu() || diff.closeMenu()) return;
     if (hits(e, "[data-ak-mq]")) {
       menu = null;
       render(true);

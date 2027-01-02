@@ -12,6 +12,7 @@ import { bubbleHtml, clockLabel, compactedHtml, isCompacted, type Exchange } fro
 import { minutesAgo, timeLabel } from "../shell/prefs";
 import { safeColor } from "../shell/project-mark";
 import { esc } from "../shell/dom";
+import { fileAt, linkFiles } from "../shell/file-links";
 import {
   barsHtml,
   diffHtml,
@@ -265,7 +266,7 @@ export function paneCanvas(
   if (isKind(a, "prototype")) return formPage(a, page);
   if (isKind(a, "comparison")) return `<div class="pv-compare">${optsHtml(a, sel, "choose")}</div>`;
   if (isKind(a, "code_change"))
-    return `<div data-aid="${esc(a.id)}">${diffHtml(a.id, a.content.files, artState(a.id).folded, { ...notes, sent: d.messages.flatMap((m) => m.comments) })}</div>`;
+    return `<div data-aid="${esc(a.id)}">${diffHtml(a.id, a.content.files, artState(a.id).folded, { ...notes, sent: d.messages.flatMap((m) => m.comments) }, (path) => fileAt(d, path))}</div>`;
   if (isKind(a, "image")) return photosPane(a);
   return isKind(a, "post") ? postHtml(a) : "";
 }
@@ -296,15 +297,17 @@ const PULL_ASK =
 export const isPullAsk = (text: string): boolean => PULL_ASK.test(text);
 const own = (m: Message): boolean => m.body === null && (m.failed || isPullAsk(m.headline ?? ""));
 // エージェントの報告と問いは、箇条書きや強調があれば整えて見せる
-function textHtml(m: Message, ps: string[]): string {
+const FORMATTED = ["report", "question", "proposal"];
+function textHtml(m: Message, ps: string[], format = FORMATTED.includes(m.kind)): string {
   const text = ps.join("\n\n");
-  if (m.author_kind === "agent" && ["report", "question"].includes(m.kind) && rich(text))
+  if (m.author_kind === "agent" && format && rich(text))
     return `<div class="itm-p md-report" translate="no">${markdown(text)}</div>`;
   return ps.map((p) => `<p class="itm-p"${own(m) ? "" : ' translate="no"'}>${esc(p)}</p>`).join("");
 }
 // 引用や予定の説明が長いときは、3行でたたむ（下がうっすら消える）。押すと全部。エージェントの答えはたたまない
 export function bodyHtml(m: Message, ps: string[]): string {
-  const h = textHtml(m, ps);
+  // 予定に入れる文は、送るとおりに見せる
+  const h = textHtml(m, ps, m.kind !== "proposal" && FORMATTED.includes(m.kind));
   return ps.join("").length < 140 ? h : foldHtml(h);
 }
 function foldHtml(h: string): string {
@@ -463,7 +466,7 @@ function pastTurn(m: Message, d: ItemDetail): string {
   const name = person
     ? `<b translate="no">${esc(m.author_name ?? "")}</b>`
     : `<b>${esc(x.app?.name ?? engineName(m.engine ?? itemSource(x).engine ?? "claude_code"))}</b>`;
-  return `<div class="pst-turn"><div class="itm-th">${markOf(m, x)}${name}${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}${person ? `<span class="t">${clockLabel(m.at)}</span>` : ""}</div>${m.headline ? `<p class="itm-q"${own(m) ? "" : ' translate="no"'}>${esc(m.headline)}</p>` : ""}${textHtml(m, paras(m))}${artsOf(
+  return `<div class="pst-turn"><div class="itm-th">${markOf(m, x)}${name}${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}${person ? `<span class="t">${clockLabel(m.at)}</span>` : ""}</div>${m.headline ? `<p class="itm-q"${own(m) ? "" : ' translate="no"'}>${esc(m.headline)}</p>` : ""}${linkFiles(textHtml(m, paras(m)), d)}${artsOf(
     d,
     m
   )
@@ -505,5 +508,5 @@ export function turnHtml(m: Message, d: ItemDetail, ctx: ArtContext): string {
   const card = plan ? eventPlanHtml(plan, (text) => bodyHtml(m, text.split(/\n{2,}/))) : "";
   // 答えを待って止まっているのは、許可を聞いているときだけ
   const paused = !x.app && d.request && d.request.kind !== "question" && m === current(d).at(-1);
-  return `<div class="itm-turn${m.failed ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${agentMark(m, x)}</span><b>${esc(x.app?.name ?? engineName(m.engine ?? itemSource(x).engine ?? "claude_code"))}</b>${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}<span class="t">${plan ? sourceMark("google_calendar") + " " : ""}${t}</span></div>${!plan && m.headline ? `<p class="itm-q"${own(m) ? "" : ' translate="no"'}>${esc(m.headline)}</p>` : ""}${textHtml(m, ps)}${card}${arts}${paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}</div>`;
+  return `<div class="itm-turn${m.failed ? " is-fail" : ""}"><div class="itm-th"><span class="itm-av app">${agentMark(m, x)}</span><b>${esc(x.app?.name ?? engineName(m.engine ?? itemSource(x).engine ?? "claude_code"))}</b>${m.label ? `<span class="sub">${esc(m.label)}</span>` : ""}<span class="t">${plan ? sourceMark("google_calendar") + " " : ""}${t}</span></div>${!plan && m.headline ? `<p class="itm-q"${own(m) ? "" : ' translate="no"'}>${esc(m.headline)}</p>` : ""}${linkFiles(textHtml(m, ps), d)}${card}${arts}${paused ? '<div class="itm-paused">Work is paused until you answer</div>' : ""}</div>`;
 }

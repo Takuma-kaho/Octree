@@ -425,12 +425,23 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
   },
   {
     id: "change-within-reach",
-    summary: "コードの変更を、題の下の「+42 −8」からも開け、差分の上からエディタで開ける",
-    prototypeBehavior: "差分はカードからだけ開き、カードの題はいつも「Code changes」",
+    summary: "コードの変更を、題の下の「+42 −8」からも開け、右上の ⋯ と差分の上からエディタで開ける",
+    prototypeBehavior:
+      "差分はカードからだけ開き、カードの題はいつも「Code changes」。⋯ は案件だけにあり、「Open in Claude Code」は何も開かない",
     intendedAppBehavior:
-      "題の下に増減を出し、差分の見出しに「Open in …」を足す。PR があれば、カードと差分の題は「Pull request #128」（tests/e2e/thread-side.spec.ts）",
-    affectedScenes: ["item-D01", "item-D01-artifact-beside", "item-D01-ask-answer", "item-D01-more-menu"],
-    allowedSelectors: [".itm-meta", ".pane-h", ".itm-art.is-openable .itm-art-h"]
+      "題の下に増減を出し、差分の見出しと ⋯ に「Open in …」を足す。⋯ はスレッドにも置く。PR があれば、カードと差分の題は「Pull request #128」（tests/e2e/thread-side.spec.ts）",
+    affectedScenes: [
+      "item-D01",
+      "item-D01-artifact-beside",
+      "item-D01-ask-answer",
+      "item-D01-more-menu",
+      "thread-P01",
+      "thread-P03",
+      "thread-C01",
+      "thread-C05",
+      "thread-sent-finished"
+    ],
+    allowedSelectors: [".itm-meta", ".pane-h", ".itm-art.is-openable .itm-art-h", ".itm-mm", "#chromeInbox"]
   },
   {
     id: "attach-file-only",

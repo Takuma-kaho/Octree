@@ -8,14 +8,14 @@ import { OPS, isOpName, type OpReply, type OpName } from "@shared/ops";
 import { openDatabase, id, json, one, transaction, run } from "../db";
 import { identify, authorize, type Identity } from "../db/access";
 import { recoverFolders } from "../git/staging";
-import { openItemFolder } from "./items";
+import { itemFolder } from "./items";
 import { reserveJob } from "./projects";
 import { seed } from "../demo/seed";
 import { publish } from "../events";
 import type { Review } from "../policy";
 import { services, type Prepared } from "./services";
 import { handlers, register, type RuntimeOptions, type ImmediateOp, type DemoImmediateOp } from "./registry";
-import { changed, fail, Failure, getItem, touchRecent, type Context } from "./context";
+import { changed, fail, Failure, getItem, required, touchRecent, type Context } from "./context";
 import { fakeSender, processOne, restartGrace, type Sender } from "./outbox";
 import { hasChat } from "./attachments";
 import { saveReplyDraft } from "./decisions";
@@ -248,16 +248,37 @@ export function createBackend(options: Options = {}) {
           .then((found) => (found ? execute() : fail("not_found", "Check for updates first.")))
           .catch(operationError);
       }
-      if (name === "list_editors" || name === "open_folder") {
+      if (
+        name === "list_editors" ||
+        name === "open_folder" ||
+        name === "find_files" ||
+        name === "read_file"
+      ) {
         const checked = check();
         if ("cached" in checked) return { ok: true, value: checked.cached };
-        if (name === "open_folder")
-          return openItemFolder(db, String(input.item_id), String(input.editor))
-            .then(() => execute())
+        const { dialogs } = services(db);
+        if (name === "list_editors")
+          return dialogs
+            .listEditors()
+            .then((editors) => execute({ editors }))
             .catch(operationError);
-        return services(db)
-          .dialogs.listEditors()
-          .then((editors) => execute({ editors }))
+        const folder = itemFolder(db, String(input.item_id));
+        if (name === "find_files") {
+          if (!folder) return execute({ foundFiles: { files: [] } });
+          return dialogs
+            .findFiles(folder, OPS.find_files.input.parse(input).names)
+            .then((foundFiles) => execute({ foundFiles }))
+            .catch(operationError);
+        }
+        if (name === "read_file")
+          return dialogs
+            .readFile(required(folder), String(input.path))
+            .then((file) => execute({ file }))
+            .catch(operationError);
+        const { editor, file } = OPS.open_folder.input.parse(input);
+        return dialogs
+          .openFolder(editor, required(folder), file)
+          .then(() => execute())
           .catch(operationError);
       }
       if (name === "create_folder" || name === "clone_repo" || name === "list_repos") {

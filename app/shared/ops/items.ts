@@ -240,11 +240,45 @@ export const itemOps = {
     errors: []
   }),
   open_folder: defineOp({
-    about: "Open the thread’s working folder in an editor or Finder.",
-    input: ItemId.extend({ editor: z.string() }),
+    about: "Open the thread’s working folder, or one file in it, in an editor or Finder.",
+    input: ItemId.extend({
+      editor: z.string(),
+      // フォルダの中のファイルを開くとき。path は find_files と read_file が返したもの
+      file: z
+        .object({ path: z.string().min(1).max(2000), line: z.number().int().positive().nullable() })
+        .nullable()
+        .default(null)
+    }),
     output: z.object({}),
     callers: HUMAN,
     effect: "reversible",
+    errors: ["not_found"]
+  }),
+  // 答えに出てきたファイル名のうち、作業するフォルダに本当にあるもの。name は聞かれたまま返す
+  find_files: defineOp({
+    about: "Find which of these file names exist in the thread’s working folder.",
+    input: ItemId.extend({ names: z.array(z.string().min(1).max(1000)).max(100) }),
+    output: z.object({
+      files: z.array(
+        z.object({ name: z.string(), path: z.string(), line: z.number().int().positive().nullable() })
+      )
+    }),
+    callers: HUMAN,
+    effect: "read",
+    errors: ["not_found"]
+  }),
+  // text：文字のファイル。src：画像（data:）。どちらでもなければ両方 null。more：長いので途中まで
+  read_file: defineOp({
+    about: "Read one file in the thread’s working folder.",
+    input: ItemId.extend({ path: z.string().min(1).max(2000) }),
+    output: z.object({
+      path: z.string(),
+      text: z.string().nullable(),
+      src: z.string().nullable(),
+      more: z.boolean()
+    }),
+    callers: HUMAN,
+    effect: "read",
     errors: ["not_found"]
   }),
   cancel_auto_merge: defineOp({
