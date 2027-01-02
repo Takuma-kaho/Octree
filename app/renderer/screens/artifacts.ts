@@ -257,7 +257,10 @@ export function diffHtml(
       const gap = (i: number): number => {
         const h = hunks[i]!,
           next = hunks[i + 1];
-        return next ? next.new_start - h.new_start - h.lines.filter((l) => l.sign !== "-").length : 0;
+        // ファイルの種類が変わったときは、消したほうと足したほうが並ぶだけ
+        return next?.old_start && h.new_start
+          ? next.new_start - h.new_start - h.lines.filter((l) => l.sign !== "-").length
+          : 0;
       };
       return `${head}${hunks
         .map((h, i) => {

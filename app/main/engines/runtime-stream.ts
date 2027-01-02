@@ -1,10 +1,11 @@
 import { display } from "../files/display";
 import type { ArtifactContent } from "@shared/model/artifact";
 import type { Doing, Message, ModelChoice } from "@shared/model/item";
-import { all, id, insert, one, run, update, type Db } from "../db";
+import { id, insert, one, run, update, type Db } from "../db";
 import { artifact, messageFromRow } from "../db/items";
 import { reindex } from "../db/search";
 import { setDoing } from "../demo/engine";
+import { changeKey, setChange, type CodeChange as Change } from "../ops/code-change";
 import { writeMessage } from "../ops/messages";
 import { required, type Context } from "../ops/context";
 import { encodedLimit, screenshotLimit } from "./events";
@@ -12,7 +13,6 @@ import { imageType } from "../files/storage";
 import { services } from "../ops/services";
 import type { BrowserAction, EngineEvent, FolderChanges, ToolCall } from "./types";
 
-type Change = Extract<ArtifactContent, { kind: "code_change" }>;
 type FileChange = Change["files"][number];
 type Line = FileChange["hunks"][number]["lines"][number];
 type Fields = Pick<Message, "kind" | "body"> &
@@ -123,7 +123,7 @@ export class Stream {
   }
   save(ctx: Context, data: ArtifactContent, message_id: string | null = null) {
     const { db } = ctx;
-    const key = ["code_change", "report"].includes(data.kind) ? this.run + "_" + data.kind : id("art");
+    const key = data.kind === "report" ? this.run + "_report" : id("art");
     const values = { data, trust: this.trust(db) };
     if (one(db, "SELECT 1 FROM artifacts WHERE id=?", key)) update(db, "artifacts", key, values);
     else
@@ -137,9 +137,11 @@ export class Stream {
       });
     ctx.events.push({ type: "item.detail_changed", item_id: this.item });
   }
-  folderChange(ctx: Context, result: FolderChanges, live: boolean) {
+  folderChange(ctx: Context, result: FolderChanges, live: boolean, fresh: boolean) {
     this.touched = result.touched;
     update(ctx.db, "runs", this.run, { base: result.base });
+    // ここから数えはじめた回で何も変えていなければ、前からある差分（前の版のものなど）をそのまま残す
+    if (fresh && !result.touched) return;
     this.changes = result.change;
     if (live) this.saveChange(ctx);
   }
@@ -151,43 +153,17 @@ export class Stream {
     const { db } = ctx;
     const change = this.changes!;
     this.changes = undefined;
-    const key = this.run + "_code_change";
-    const row = one(db, "SELECT * FROM artifacts WHERE id=?", key);
-    if (row) {
-      const prior = JSON.parse(String(row.data)) as Change;
-      change.pull_request = prior.pull_request;
-      if (change.files.length && JSON.stringify(change) === row.data) return;
-      // 送ったコメントやピンの参照先だけは、その時点の内容で残す。
-      const refs = all(
-        db,
-        `SELECT m.id,c.key FROM messages m,json_each(m.comments) c
-        WHERE m.item_id=? AND json_extract(c.value,'$.artifact_id')=?`,
-        this.item,
-        key
-      );
-      if (refs.length || one(db, "SELECT 1 FROM pins WHERE artifact_id=?", key)) {
-        const copy = id("art");
-        insert(db, "artifacts", { ...row, id: copy });
-        run(db, "UPDATE pins SET artifact_id=? WHERE artifact_id=?", copy, key);
-        for (const ref of refs)
-          run(
-            db,
-            "UPDATE messages SET comments=json_set(comments,?,?) WHERE id=?",
-            "$[" + Number(ref.key) + "].artifact_id",
-            copy,
-            ref.id!
-          );
-        update(db, "artifacts", key, { message_id: null });
-      }
-    }
-    if (change.files.length) this.save(ctx, change);
-    else if (row) {
-      run(db, "DELETE FROM artifacts WHERE id=?", key);
-      ctx.events.push({ type: "item.detail_changed", item_id: this.item });
-    }
+    setChange(ctx, { item: this.item, run: this.run, trust: this.trust(db) }, change);
   }
   attachChange(db: Db, message: string) {
-    if (this.touched) update(db, "artifacts", this.run + "_code_change", { message_id: message });
+    // 途中で止まった回など、まだどの1通にも付いていない差分も、ここで出す
+    run(
+      db,
+      "UPDATE artifacts SET message_id=? WHERE id=? AND (? OR message_id IS NULL)",
+      message,
+      changeKey(this.run),
+      Number(this.touched)
+    );
   }
   private browse(t: ToolCall, action: BrowserAction) {
     let group = this.browsers.get(t.id);
@@ -335,7 +311,7 @@ export class Stream {
     for (const diff of t.diffs) {
       if (diff.old_text !== diff.new_text) this.touched = true;
       if (!this.changes) {
-        const saved = one(db, "SELECT * FROM artifacts WHERE id=?", this.run + "_code_change");
+        const saved = one(db, "SELECT * FROM artifacts WHERE id=?", changeKey(this.run));
         const prior = saved && artifact(saved).content;
         this.changes =
           prior?.kind === "code_change"

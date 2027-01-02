@@ -135,3 +135,81 @@ it("表示を300ファイル・各400行に抑えても行数と対象は全部�
   expect(result.change.files[0]?.hunks[0]?.lines).toHaveLength(400);
   expect(await work.changedPaths!(root, result.base)).toHaveLength(301);
 });
+
+it("はじめの回が読み取る前に止まっても、その回の変更を落とさない", async () => {
+  const { root, write, work, commit } = repository();
+  write("a", "a\n");
+  commit();
+  const first = (await work.snapshot!(root))!;
+  write("a", "changed\n");
+  const next = (await work.snapshot!(root))!;
+  write("b", "b\n");
+  const result = (await work.changes!(root, first, next))!;
+  expect(result.change.files.map((f) => f.path)).toEqual(["a", "b"]);
+  expect(await work.changedPaths!(root, result.base)).toEqual(["a", "b"]);
+});
+
+it("本人の Git の設定や、フォルダの外の食い違いがあっても読める", async () => {
+  const { root, git, write, work, commit } = repository();
+  mkdirSync(join(root, "sub"));
+  write("sub/file", "1\n\n3\n4\n");
+  write("outside", "base\n");
+  commit();
+  git("config", "diff.suppressBlankEmpty", "true");
+  git("config", "core.autocrlf", "input");
+  git("config", "core.safecrlf", "true");
+  const main = git("branch", "--show-current");
+  git("switch", "-qc", "other");
+  write("outside", "theirs\n");
+  commit();
+  git("switch", "-q", main);
+  write("outside", "ours\n");
+  commit();
+  expect(() => git("merge", "other")).toThrow();
+  const cwd = join(root, "sub");
+  const start = (await work.snapshot!(cwd))!;
+  write("sub/file", "1\n\n3\nchanged\n");
+  write("sub/mixed", "a\r\nb\n");
+  const { change } = (await work.changes!(cwd, start, start))!;
+  expect(change.files.map((f) => f.path)).toEqual(["file", "mixed"]);
+  // 空の行も1行に数える。抜けると、行へのコメントがずれる
+  expect(change.files[0]?.hunks[0]?.lines.map((l) => l.sign + l.text)).toEqual([
+    " 1",
+    " ",
+    " 3",
+    "-4",
+    "+changed"
+  ]);
+  expect(git("ls-files", "--unmerged", "outside")).not.toBe("");
+});
+
+it("ファイルとフォルダが入れ替わっても、本人のものを作業のものにしない", async () => {
+  const { root, write, work, commit } = repository();
+  write("name", "before\n");
+  commit();
+  const start = (await work.snapshot!(root))!;
+  write("name", "after\n");
+  const first = (await work.changes!(root, start, start))!;
+  rmSync(join(root, "name"));
+  mkdirSync(join(root, "name"));
+  write("name/mine", "mine\n");
+  const next = (await work.snapshot!(root))!;
+  write("more", "more\n");
+  const second = (await work.changes!(root, first.base, next))!;
+  expect(second.change.files.map((f) => f.path)).toEqual(["more"]);
+  expect(await work.changedPaths!(root, second.base)).toEqual(["more"]);
+});
+
+it("1行だけの大きなファイルがあっても、ほかのファイルは見せる", async () => {
+  const { root, write, work, commit } = repository();
+  write("bundle", "a");
+  write("small", "a\n");
+  commit();
+  const start = (await work.snapshot!(root))!;
+  write("bundle", "b".repeat(17 * 1024 * 1024));
+  write("small", "b\n");
+  const { change } = (await work.changes!(root, start, start))!;
+  expect(change.files.map((f) => f.path)).toEqual(["bundle", "small"]);
+  expect(change.files[0]?.hunks[0]?.lines.at(-1)?.text).toHaveLength(1999);
+  expect(change.files[1]?.hunks[0]?.lines.map((l) => l.text)).toEqual(["a", "b"]);
+});

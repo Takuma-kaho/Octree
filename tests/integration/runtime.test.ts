@@ -1800,3 +1800,80 @@ it.each(["close", "crash"])(
     expect(d.run?.state).toBe("working");
   }
 );
+
+it("返信に付けた差分は、そのあと差分が変わっても消えても、送ったときの内容で渡る", async () => {
+  const b = fixture(),
+    t = b.start();
+  b.live.workspaces.snapshot = () => Promise.resolve("start");
+  b.live.workspaces.changes = () => Promise.resolve(folderResult());
+  await b.tick();
+  t.emit(done);
+  await b.tick();
+  const first = t.detail().artifacts[0]!;
+  b.call("reply", {
+    ...t.key,
+    body: "これを見て",
+    comments: [],
+    attachments: [{ kind: "artifact", artifact_id: first.id }],
+    choice
+  });
+  await b.tick(4000);
+  expect(JSON.stringify(b.prompts[1])).toContain("generated");
+  b.live.workspaces.changes = () =>
+    Promise.resolve({ ...folderResult(), change: { ...folderResult().change, files: [], added: 0 } });
+  t.emit(done);
+  await b.tick();
+  const d = t.detail(),
+    src = d.messages.flatMap((m) => m.attachments)[0]!.src;
+  expect(src).not.toBe(first.id);
+  expect(d.artifacts).toMatchObject([{ id: src, content: first.content }]);
+});
+
+it("止まった回の差分は、次の回が何も変えなくても問いに載せる。読めない回に、エンジンの差分を混ぜない", async () => {
+  const b = fixture(),
+    t = b.start();
+  b.live.workspaces.snapshot = () => Promise.resolve("start");
+  b.live.workspaces.changes = () => Promise.resolve(folderResult());
+  await b.tick();
+  t.emit({
+    type: "tool",
+    tool: { ...tool, kind: "execute", command: { line: "generate", output: "", exit_code: 0 } }
+  });
+  await b.tick(2000);
+  await b.tick();
+  expect(t.detail().artifacts).toMatchObject([{ message_id: null }]);
+  b.call("stop_run", t.key);
+  b.call("resume_run", t.key);
+  b.live.workspaces.snapshot = () => Promise.resolve(null);
+  await b.tick();
+  await b.tick();
+  expect(b.prompts).toHaveLength(2);
+  t.emit({
+    type: "tool",
+    tool: { ...tool, kind: "edit", diffs: [{ path: "other", old_text: "a", new_text: "b" }] }
+  });
+  t.emit(done);
+  await b.tick();
+  expect(t.detail().artifacts).toMatchObject([
+    { message_id: t.detail().messages.at(-1)?.id, content: folderResult().change }
+  ]);
+});
+
+it("終わった作業の許可は、最後の読み取りを待つあいだも答えさせない", async () => {
+  const b = fixture(),
+    t = b.start(),
+    read = Promise.withResolvers<ReturnType<typeof folderResult>>();
+  b.live.workspaces.snapshot = () => Promise.resolve("start");
+  b.live.workspaces.changes = () => read.promise;
+  await b.tick();
+  t.emit(permission);
+  expect(t.detail().request).not.toBeNull();
+  t.emit(done);
+  expect(t.detail().request).toBeNull();
+  // 終わりのあとに遅れて届いた確認も、出さない
+  t.emit({ ...permission, permission_id: "late" });
+  expect(t.detail()).toMatchObject({ request: null, item: { state: "in_progress" } });
+  read.resolve(folderResult());
+  await b.tick();
+  expect(t.detail().proposal?.options.map((o) => o.label)).toEqual(["Looks good", "Write it myself"]);
+});

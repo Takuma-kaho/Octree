@@ -15,6 +15,8 @@ const diff = [
   "--relative",
   "--submodule=short"
 ];
+// 1行に出す長さ。まとめて1行にしたファイルもある
+const LINE = 2000;
 const paths = (output: string) => output.split("\0").filter(Boolean);
 
 // 作業コピーごとの index を複製する。更新時のフックや監視も本人のものを動かさない。
@@ -33,6 +35,13 @@ async function read<T>(cwd: string, use: (git: Git, tree: string) => Promise<T>)
         "core.splitIndex=false",
         "-c",
         "submodule.recurse=false",
+        // 本人の設定で、行が抜けたり、読めなくなったりしないように
+        "-c",
+        "diff.suppressBlankEmpty=false",
+        "-c",
+        "diff.ignoreSubmodules=none",
+        "-c",
+        "core.safecrlf=false",
         ...args
       ],
       cwd,
@@ -53,8 +62,14 @@ async function read<T>(cwd: string, use: (git: Git, tree: string) => Promise<T>)
     await copyFile(source, path);
     // 同じ秒に同じ長さで書き換えたファイルを Git が見逃さないようにする。
     await utimes(path, index.atime, Math.floor(index.mtimeMs / 1000));
-    const edited = await git(["ls-files", "--modified", "-z", "--", "."]);
-    if (edited) await git(["update-index", "--add", "--remove", "-z", "--stdin"], edited);
+    const edited = paths(await git(["ls-files", "--modified", "-z", "--", "."]));
+    // 解決していない食い違いが1つでも残ると tree にできない。このフォルダの外のものも、いまの中身にする
+    const unmerged = paths(await git(["ls-files", "--unmerged", "-z", "--", ":/"])).map((row) =>
+      row.slice(row.indexOf("\t") + 1)
+    );
+    const stale = new Set([...edited, ...unmerged]);
+    if (stale.size)
+      await git(["update-index", "--add", "--remove", "-z", "--stdin"], [...stale].join("\0") + "\0");
     const untracked = paths(await git(["ls-files", "--others", "--exclude-standard", "-z", "--", "."]));
     const include: string[] = [];
     for (let i = 0; i < untracked.length; i += 64) {
@@ -86,9 +101,11 @@ async function previous(git: Git, base: string) {
 }
 async function beforeTree(git: Git, base: string, start: string) {
   if (base === start) return start;
+  // はじめの回が読み取りの前に止まっていたら、base はまだ作業前の姿そのもの。そこからの変更は、その回のもの。
   // 古い tree が Git に片づけられていたら、今回から数える。
-  const prior = await previous(git, base).catch(() => null);
-  if (!prior) return start;
+  const prior = await previous(git, base).catch(() => undefined);
+  if (prior === undefined) return start;
+  if (!prior) return base;
   if (prior.after === start) return prior.before;
   // 今回の開始時点に、前回までに触ったファイルだけ元の内容を戻す。追加ファイルは取り除く。
   const raw = paths(
@@ -104,9 +121,12 @@ async function beforeTree(git: Git, base: string, start: string) {
     else restore.push(mode + " " + hash + "\t" + name);
   }
   await git(["read-tree", start]);
-  const root = await git(["rev-parse", "--show-toplevel"]);
-  await git(["-C", root, "update-index", "-z", "--index-info"], [...remove, ...restore].join("\0") + "\0");
-  return git(["write-tree"]);
+  await git(["update-index", "-z", "--index-info"], [...remove, ...restore].join("\0") + "\0");
+  const before = await git(["write-tree"]);
+  // 本人が同じ名前でファイルとフォルダを入れ替えていると、戻したときに本人のものが押し出される。そのときも今回から数える
+  const own = new Set(raw.filter((_, i) => i % 2));
+  const moved = paths(await git([...diff, "--no-relative", "--name-only", "-z", start, before, "--", "."]));
+  return moved.every((name) => own.has(name)) ? before : start;
 }
 
 async function content(git: Git, cwd: string, before: string, tree: string) {
@@ -135,7 +155,16 @@ async function content(git: Git, cwd: string, before: string, tree: string) {
     last = "",
     inHunk = false;
   await git(
-    [...diff, "--unified=3", "--inter-hunk-context=0", before, tree, "--", "."],
+    [
+      "--literal-pathspecs",
+      ...diff,
+      "--unified=3",
+      "--inter-hunk-context=0",
+      before,
+      tree,
+      "--",
+      ...change.files.map((f) => f.path)
+    ],
     undefined,
     (line) => {
       if (line.startsWith("diff --git ")) {
@@ -164,7 +193,8 @@ async function content(git: Git, cwd: string, before: string, tree: string) {
       const sign = line[0],
         hunk = file.hunks.at(-1);
       if (!inHunk || !hunk || (sign !== " " && sign !== "+" && sign !== "-")) return;
-      if (shown++ < 400) hunk.lines.push({ sign, text: display(cwd, line.slice(1).replace(/\r$/, "")) });
+      if (shown++ < 400)
+        hunk.lines.push({ sign, text: display(cwd, line.slice(1, LINE).replace(/\r$/, "")) });
       else file.more++;
     }
   );

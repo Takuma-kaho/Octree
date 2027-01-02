@@ -73,7 +73,8 @@ export function command(
       output += chunk;
       if (index?.line) {
         const lines = output.split("\n");
-        output = lines.pop()!;
+        // 改行のない大きなファイルは、頭だけを持つ
+        output = lines.pop()!.slice(0, 65536);
         for (const line of lines) index.line(line);
       }
       if (output.length > 16 * 1024 * 1024)

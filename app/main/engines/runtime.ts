@@ -50,6 +50,8 @@ interface Folder {
 }
 interface Turn {
   folder?: Folder;
+  // Git で数えている作業。この回だけ読めなくても、エンジンの差分とは混ぜない
+  tracked: boolean;
   stream: Stream;
   waiting?: { key: string; token: string };
   permissions: PermissionEvent[];
@@ -150,7 +152,9 @@ export function createRuntime(
       const result = await workspaces.changes!(s.cwd, folder.base, folder.start);
       if (!result || closed || !db.isOpen || turns.get(s.run) !== t) return;
       if (!one(db, "SELECT 1 FROM runs WHERE id=? AND state IN ('working','waiting_user')", s.run)) return;
-      write((ctx) => s.folderChange(ctx, result, getSettings(db).show_work !== "when_done"));
+      write((ctx) =>
+        s.folderChange(ctx, result, getSettings(db).show_work !== "when_done", folder.base === folder.start)
+      );
     })()
       .catch(() => {})
       .finally(() => {
@@ -187,14 +191,21 @@ export function createRuntime(
       return;
     }
     const s = t.stream;
+    if (t.folder?.ending && !ready) return;
     if (e.type === "ended" && t.folder && !ready) {
-      if (t.folder.ending) return;
-      write((ctx) => flush(ctx, t, true));
+      write((ctx) => {
+        flush(ctx, t, true);
+        // もう答えを待っていない。最後の読み取りのあいだに、答えさせない
+        t.permissions = [];
+        if (t.waiting) withdraw(ctx, s, t.waiting.key);
+        t.waiting = undefined;
+      });
       void lastRead(t, t.folder, e);
       return;
     }
-    if (e.type === "tool" && t.folder) {
+    if (e.type === "tool" && t.tracked) {
       if (
+        t.folder &&
         e.tool.status !== "running" &&
         (e.tool.kind === "edit" || e.tool.kind === "execute" || e.tool.command)
       )
@@ -478,7 +489,8 @@ export function createRuntime(
           update(db, "runs", key, { session_id: opened.session_id });
         }
         const stream = new Stream(key, p.item_id, choice, cwd);
-        let folderDiff: Folder | undefined;
+        let folderDiff: Folder | undefined,
+          tracked = false;
         if (workspaces.snapshot && workspaces.changes) {
           let start: string | null;
           try {
@@ -494,15 +506,14 @@ export function createRuntime(
             "SELECT json_extract(payload,'$.location') location FROM run_events WHERE run_id=? AND event_type='folder' ORDER BY seq DESC LIMIT 1",
             key
           );
-          const reset = rebuilt || last?.location !== location;
+          const reset = rebuilt || (!!last && last.location !== location);
           const base = !reset && typeof saved.base === "string" ? saved.base : start;
+          tracked = !!base;
           if (start && base) folderDiff = { start, base, dirty: false, next: 0 };
-          if (reset || base !== saved.base)
+          if (!last || reset || base !== saved.base)
             write((ctx) => {
-              if (reset) {
-                record(ctx, key, "folder", { location });
-                if (last || rebuilt) stream.resetChange(ctx);
-              }
+              if (!last || reset) record(ctx, key, "folder", { location });
+              if (reset) stream.resetChange(ctx);
               update(db, "runs", key, { base });
             });
         }
@@ -516,7 +527,14 @@ export function createRuntime(
             text: "The working copy was recreated from the current project folder, so recheck its contents before continuing."
           });
         stream.since = Number(one(db, "SELECT coalesce(max(seq),0) n FROM run_events")?.n);
-        turns.set(key, { stream, folder: folderDiff, permissions: [], records: [], flushed: clock() });
+        turns.set(key, {
+          stream,
+          folder: folderDiff,
+          tracked,
+          permissions: [],
+          records: [],
+          flushed: clock()
+        });
         // ここから先は、エンジンが受け取ったかもしれない
         run(db, "UPDATE effect_outbox SET payload=json_set(payload,'$.handed',1) WHERE id=?", effect);
         await host.prompt(key, input);
@@ -667,6 +685,9 @@ export function createRuntime(
     async close() {
       closed = true;
       unlisten();
+      // 途中の読み取りが、一時フォルダを片づけるのを待つ
+      const reading = Promise.allSettled([...turns.values()].flatMap((t) => t.folder?.reading ?? []));
+      await Promise.race([reading, new Promise((done) => setTimeout(done, 1500))]);
       await cleanup.close();
       await asks.close();
       write((ctx) => {

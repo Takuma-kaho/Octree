@@ -320,7 +320,14 @@ function startWork(ctx: Context, d: ItemDetail, p: Plan, prev: Change, until: nu
       agent_id: engine.id,
       started_by: "user",
       ...(run
-        ? required(one(db, "SELECT folder_id,scratch_path,copy_path FROM runs WHERE id=?", run.id))
+        ? required(
+            one(
+              db,
+              // 同じスレッドのまま替えたエンジンは、前のエンジンが変えたものも引き継ぐ
+              `SELECT folder_id,scratch_path,copy_path${prev.child ? "" : ",base"} FROM runs WHERE id=?`,
+              run.id
+            )
+          )
         : {
             scratch_path: item.project_id ? null : scratchPath(ctx, key, item.title),
             folder_id: p.handoff ? workFolder(db, item) : null
