@@ -106,9 +106,12 @@ async function contents(handle: FileHandle, path: string, size: number): Promise
   const data = Buffer.allocUnsafe(Math.min(size, type ? imageLimit : textLimit));
   let end = 0;
   let lines = 0;
+  // 読んでいるあいだに短くなることがある
+  let all = false;
   while (end < data.length && lines < 5000) {
     const { bytesRead } = await handle.read(data, end, Math.min(data.length - end, 64 * 1024));
-    if (!bytesRead) break;
+    all = !bytesRead;
+    if (all) break;
     const start = end;
     end += bytesRead;
     if (!type) {
@@ -127,10 +130,12 @@ async function contents(handle: FileHandle, path: string, size: number): Promise
       return { ...unsupported, src: `data:image/${type};base64,${bytes.toString("base64")}` };
     }
     if (bytes.includes(0)) return unsupported;
-    const more = end < size;
+    const more = !all && end < size;
     // バイト数の上限で文字や行を分断しない。
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: more });
-    return { ...unsupported, text: more ? text.slice(0, text.lastIndexOf("\n") + 1) : text, more };
+    // 1行だけの大きなファイルは、行の途中まで見せる
+    const last = more ? text.lastIndexOf("\n") + 1 : 0;
+    return { ...unsupported, text: last ? text.slice(0, last) : text, more };
   } catch {
     return unsupported;
   }

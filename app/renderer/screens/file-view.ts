@@ -5,7 +5,7 @@ import type { ItemDetail } from "@shared/model/item";
 import type { OpOutput } from "@shared/ops";
 import { esc } from "../shell/dom";
 import { failed } from "../shell/failure";
-import { forgetFile, type FileAt } from "../shell/file-links";
+import { folderOf, forgetFile, type FileAt } from "../shell/file-links";
 import { documentHtml } from "../shell/markdown";
 import { store } from "../store";
 import { hl, UNFOLD } from "./artifacts";
@@ -26,19 +26,18 @@ export interface FileView {
   // 作業が進んだとき。変わっているかもしれないので、読み直す
   refresh: (d: ItemDetail) => void;
 }
-const stamp = (d: ItemDetail): string => {
-  const c = codeChange(d)?.content;
-  return `${d.run?.id} ${d.run?.state} ${c?.added} ${c?.removed}`;
-};
+// 読み直すかどうかを決めるもの：作業の様子と、そのファイルの変更
+const stamp = (d: ItemDetail, { path }: FileAt): string =>
+  JSON.stringify([d.run?.id, d.run?.state, codeChange(d)?.content.files.find((f) => f.path === path)]);
 const moreHtml = `<div class="dif-more" role="img" aria-label="More lines">${UNFOLD}</div>`;
 const linesHtml = (text: string, line: number | null, more: boolean): string => {
   const list = text.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
-  return `<div class="dif fil">${list
+  return `<div class="dif fil"><div class="fil-in">${list
     .map(
       (s, i) =>
         `<div class="dif-ln${i + 1 === line ? " is-at" : ""}"><span class="no">${i + 1}</span><code>${hl(s)}</code></div>`
     )
-    .join("")}${more ? moreHtml : ""}</div>`;
+    .join("")}</div>${more ? moreHtml : ""}</div>`;
 };
 // redraw：中身が届いたとき。gone：読めなくて閉じるとき
 export function initFileView(redraw: () => void, gone: () => void): FileView {
@@ -46,20 +45,24 @@ export function initFileView(redraw: () => void, gone: () => void): FileView {
     back = false,
     body: Body | null = null,
     seen = "",
+    folder = "",
+    // 何回目の読み込みか。あとから読んだものを、先に頼んだ答えで戻さない
+    turn = 0,
     moved = false;
   function read(d: ItemDetail, first: boolean): void {
-    const want = at;
+    const want = at,
+      mine = ++turn;
     if (!want) return;
-    seen = stamp(d);
+    seen = stamp(d, want);
     store.call("read_file", { item_id: d.item.id, path: want.path }).then(
       (got) => {
-        if (at !== want || JSON.stringify(got) === JSON.stringify(body)) return;
+        if (mine !== turn || JSON.stringify(got) === JSON.stringify(body)) return;
         body = got;
         redraw();
       },
       (error: unknown) => {
         // 読み直しで読めなくなっても、読んでいたものはそのまま残す
-        if (at !== want || !first) return;
+        if (mine !== turn || (!first && body)) return;
         forgetFile(d, want.path);
         gone();
         failed(d.item.title)(error);
@@ -78,9 +81,11 @@ export function initFileView(redraw: () => void, gone: () => void): FileView {
       back = from;
       body = null;
       moved = false;
+      folder = folderOf(d);
       read(d, true);
     },
     close() {
+      turn++;
       at = body = null;
       back = false;
     },
@@ -98,7 +103,10 @@ export function initFileView(redraw: () => void, gone: () => void): FileView {
       el.querySelector(".dif-ln.is-at")?.scrollIntoView({ block: "center" });
     },
     refresh(d) {
-      if (at && seen !== stamp(d)) read(d, false);
+      if (!at) return;
+      // 別のプロジェクトへ移した。前のフォルダのファイルは、もうこのスレッドのものではない
+      if (folder !== folderOf(d)) gone();
+      else if (seen !== stamp(d, at)) read(d, false);
     }
   };
 }

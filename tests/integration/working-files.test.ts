@@ -135,6 +135,9 @@ it("UTF-8 は行末までで切り、バイナリや拡張子だけの画像、5
   expect(await save("a", lines)).toMatchObject({ value: { text: lines, more: false } });
   expect(await save("a", lines + "次")).toMatchObject({ value: { text: lines, more: true } });
   expect(await save("a", "a\n" + "字".repeat(150000))).toMatchObject({ value: { text: "a\n", more: true } });
+  expect(await save("a", "x".repeat(500000))).toMatchObject({
+    value: { text: "x".repeat(400 * 1024), more: true }
+  });
   const unsupported = { value: { text: null, src: null, more: false } };
   expect(await save("a", "a\0b")).toMatchObject(unsupported);
   expect(await save("a", Buffer.from([0xff]))).toMatchObject(unsupported);

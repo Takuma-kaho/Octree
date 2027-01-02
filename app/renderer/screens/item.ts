@@ -1190,7 +1190,7 @@ export function initItem({
   // ---------- 右のパネル：成果物 ----------
   const tabsHtml = (): string => {
     const a = openArt();
-    return `<div class="pane-tabs" data-seg="tabs"><button type="button" class="${paneTab === "art" ? "is-on" : ""}" data-tab="art">${esc(file.at ? fileName(file.at) : a ? artName(a) : "Artifact")}</button><button type="button" class="${paneTab === "ask" ? "is-on" : ""}" data-tab="ask"><span class="ask-dot"></span>Ask</button></div>`;
+    return `<div class="pane-tabs" data-seg="tabs"><button type="button" class="${paneTab === "art" ? "is-on" : ""}" data-tab="art"${file.at ? ' translate="no"' : ""}>${esc(file.at ? fileName(file.at) : a ? artName(a) : "Artifact")}</button><button type="button" class="${paneTab === "ask" ? "is-on" : ""}" data-tab="ask"><span class="ask-dot"></span>Ask</button></div>`;
   };
 
   const fileName = ({ path }: FileAt): string => path.slice(path.lastIndexOf("/") + 1);
@@ -1202,6 +1202,7 @@ export function initItem({
     (): string => `<button type="button" class="chrome-btn" data-togglefull aria-label="${full ? "Exit full screen" : "Full screen"}">${full ? ICON.exitFull : ICON.full}</button>
         <button type="button" class="chrome-btn" data-closepane aria-label="Close">${ICON.close}</button>`;
   function renderFile(quiet: boolean, at: FileAt, x: ItemSummary): void {
+    const segs = captureSegs(paneEl);
     (quiet ? repaint : paint)(
       paneEl,
       `<div class="pane-h">
@@ -1216,6 +1217,7 @@ export function initItem({
       <div class="pane-body is-file"><div class="pane-canvas">${file.html()}</div></div>
       <div class="pane-dock"></div>`
     );
+    playSegs(paneEl, segs);
     file.settle(paneEl);
   }
   function renderPane(quiet = false): void {
@@ -1355,7 +1357,8 @@ export function initItem({
     const x = item();
     if (!x) return;
     const shut = !paneShown();
-    if (back) diffTop = paneEl.querySelector(".pane-body")?.scrollTop ?? 0;
+    // つまみで閉じてから戻したときは、もう差分がない。前に見ていたところのまま
+    if (back) diffTop = paneEl.querySelector(".pane-body")?.scrollTop ?? diffTop;
     else paneIdx = null;
     pageMenu = false;
     openIn.reset();
@@ -2483,6 +2486,7 @@ export function initItem({
       if (paneTab === "ask" && !askOpen) return openAsk();
       layout();
       renderPane();
+      renderDock();
       if (askOpen) renderAsk();
       return;
     }

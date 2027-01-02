@@ -92,7 +92,10 @@ export function initOpenIn(redraw: () => void, file: () => FileAt | null = () =>
         ? `<div class="opn-row"><button type="button" class="ak-mi" role="menuitem" data-openin="${esc(now.id)}">${mark(now)}<span class="tx">Open in ${esc(now.name)}</span></button><button type="button" class="ak-mi opn-pick" role="menuitem" data-mm="apps" aria-label="Choose an app">${RIGHT}</button></div>`
         : "";
     },
-    list: rows,
+    list() {
+      ask();
+      return rows();
+    },
     html(d) {
       const now = shown(d);
       if (!now) return "";
@@ -115,7 +118,7 @@ export function initOpenIn(redraw: () => void, file: () => FileAt | null = () =>
           // 覚えられなくても開く
         }
         open = false;
-        redraw();
+        for (const draw of redraws) draw();
       }
       launch(id, d);
       return true;

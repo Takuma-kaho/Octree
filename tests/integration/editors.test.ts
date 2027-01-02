@@ -1,14 +1,20 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { EventEmitter } from "node:events";
 import { afterEach, expect, it, vi } from "vitest";
 import { insert, one, update } from "../../app/main/db";
 import { createBackend } from "../../app/main/ops/entry";
 import { editorDialogs } from "../../app/main/platform/editors";
 
-const { installed, execute, thumbnail } = vi.hoisted(() => ({
+const { installed, execute, started, ending, thumbnail } = vi.hoisted(() => ({
   installed: new Set<string>(),
   execute: vi.fn((_file: string, _args: string[], _options: object, done: (error?: Error) => void) => done()),
+  // エディタ付属のコマンド。ending：終わり方（null なら動き続ける）
+  started: vi.fn(),
+  ending: new (class {
+    code: number | null = 0;
+  })(),
   thumbnail: vi.fn((path: string) =>
     path === "/Applications/Cursor.app"
       ? Promise.reject(Error())
@@ -18,7 +24,14 @@ const { installed, execute, thumbnail } = vi.hoisted(() => ({
 vi.mock("electron", () => ({ nativeImage: { createThumbnailFromPath: thumbnail } }));
 vi.mock("node:child_process", async (load) => ({
   ...(await load<typeof import("node:child_process")>()),
-  execFile: execute
+  execFile: execute,
+  spawn: (...args: unknown[]) => {
+    started(...args);
+    const child = Object.assign(new EventEmitter(), { unref() {}, kill: () => expect.unreachable() });
+    const { code } = ending;
+    if (code !== null) setTimeout(() => (child.emit("exit", code), child.emit("close")));
+    return child;
+  }
 }));
 vi.mock("node:fs/promises", async (load) => {
   const fs = await load<typeof import("node:fs/promises")>();
@@ -32,8 +45,10 @@ vi.mock("node:fs/promises", async (load) => {
 });
 afterEach(() => {
   installed.clear();
+  ending.code = 0;
   vi.clearAllMocks();
   vi.unstubAllEnvs();
+  vi.useRealTimers();
 });
 
 const input = { item_id: "itm_D01", editor: "vscode" };
@@ -188,23 +203,29 @@ it("ファイルと行を各アプリに渡し、起動コマンドが使えな�
       const bundle = "/Applications/" + name + ".app";
       installed.add(bundle);
       expect(await open(id)).toEqual(ok);
-      expect(execute.mock.calls.at(-1)?.slice(0, 2)).toEqual([join(bundle, "Contents", command), args]);
+      expect(started.mock.calls.at(-1)?.slice(0, 2)).toEqual([join(bundle, "Contents", command), args]);
     }
     expect(await open("finder")).toEqual(ok);
     expect(execute.mock.calls.at(-1)?.slice(0, 2)).toEqual(["/usr/bin/open", ["-R", full]]);
     for (const id of ["idea", "zed", "vscode", "xcode"]) {
       expect(await open(id, null)).toEqual(ok);
-      expect(execute.mock.calls.at(-1)?.[1]).toEqual(id === "xcode" ? [full] : [root, full]);
+      expect(started.mock.calls.at(-1)?.[1]).toEqual(id === "xcode" ? [full] : [root, full]);
     }
-    execute.mockImplementationOnce((_, _args, _opts, done) => done(Error("ENOENT")));
+    expect(execute).toHaveBeenCalledTimes(1);
+    ending.code = 1;
     expect(await open("vscode")).toEqual(ok);
     expect(execute.mock.calls.at(-1)?.slice(0, 2)).toEqual(["/usr/bin/open", ["-a", code, full]]);
-    execute.mockImplementationOnce((_, _args, _opts, done) =>
-      done(Object.assign(Error("timeout"), { killed: true, signal: "SIGTERM" }))
-    );
-    expect(await open("vscode")).toEqual(ok);
-    for (const [, , options] of execute.mock.calls) {
-      expect(options).toMatchObject({ timeout: 5000, env: { PATH: process.env.PATH } });
+    // 本体がそのまま動き続けても、止めず、二重にも開かない
+    ending.code = null;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const kept = open("idea");
+    await vi.waitFor(() => expect(started).toHaveBeenCalledTimes(15));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await kept).toEqual(ok);
+    vi.useRealTimers();
+    expect(execute).toHaveBeenCalledTimes(2);
+    for (const [, , options] of [...execute.mock.calls, ...started.mock.calls]) {
+      expect(options).toMatchObject({ env: { PATH: process.env.PATH } });
       expect(
         Object.keys((options as { env: object }).env).filter((key) => /^(ELECTRON_|NODE_)/.test(key))
       ).toEqual([]);
@@ -212,7 +233,7 @@ it("ファイルと行を各アプリに渡し、起動コマンドが使えな�
     rmSync(full);
     symlinkSync("/dev/null", full);
     expect(await open("vscode")).toMatchObject(missing);
-    expect(execute).toHaveBeenCalledTimes(17);
+    expect(started).toHaveBeenCalledTimes(15);
   } finally {
     backend.close();
     rmSync(root, { recursive: true, force: true });

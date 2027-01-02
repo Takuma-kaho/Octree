@@ -14,48 +14,67 @@ interface Known {
   at: FileAt | null;
   asked: number;
 }
-const known = new Map<string, Map<string, Known>>();
+const known = new Map<string, { folder: string; files: Map<string, Known> }>();
 const AGAIN = 10000;
+// 1回に聞ける数と、名前の長さ（shared/ops の find_files と同じ）
 const MAX = 100;
+const LONG = 1000;
+// 覚えておく案件の数。古いものから忘れる
+const KEEP = 50;
+// 別のプロジェクトへ移すと、同じ名前でも別のファイルになる
+export const folderOf = ({ item, run }: ItemDetail): string =>
+  JSON.stringify([item.project_id, run?.id, run?.folder_path, run?.separate_copy]);
+function filesOf(d: ItemDetail): Map<string, Known> {
+  const id = d.item.id,
+    folder = folderOf(d),
+    was = known.get(id);
+  if (was?.folder === folder) return was.files;
+  known.delete(id);
+  const files = new Map<string, Known>();
+  known.set(id, { folder, files });
+  const [oldest] = known.keys();
+  if (known.size > KEEP && oldest !== undefined) known.delete(oldest);
+  return files;
+}
 const redraws = new Set<() => void>();
 export const onFiles = (redraw: () => void): void => void redraws.add(redraw);
 
-let waiting = new Map<string, Set<string>>();
+let waiting = new Map<string, { files: Map<string, Known>; names: Set<string> }>();
 function flush(): void {
   const asks = waiting;
   waiting = new Map();
-  for (const [item_id, names] of asks) {
-    const list = [...names].slice(0, MAX);
-    store.call("find_files", { item_id, names: list }).then(
-      ({ files }) => {
-        const mine = known.get(item_id);
-        for (const { name, path, line } of files) mine?.set(name, { at: { path, line }, asked: Date.now() });
-        if (files.length) for (const redraw of redraws) redraw();
-      },
-      // 分からなければ、ふつうの文字のまま
-      () => {}
-    );
+  for (const [item_id, { files: mine, names }] of asks) {
+    const list = [...names];
+    for (let i = 0; i < list.length; i += MAX)
+      store.call("find_files", { item_id, names: list.slice(i, i + MAX) }).then(
+        ({ files }) => {
+          for (const { name, path, line } of files) mine.set(name, { at: { path, line }, asked: Date.now() });
+          if (files.length) for (const redraw of redraws) redraw();
+        },
+        // 分からなければ、ふつうの文字のまま
+        () => {}
+      );
   }
 }
 // 場所が分かっていれば返す。まだなら裏に聞く
 export function fileAt(d: ItemDetail, name: string): FileAt | null {
-  if (!d.run) return null;
-  const id = d.item.id,
-    mine = known.get(id) ?? new Map<string, Known>();
-  known.set(id, mine);
-  const was = mine.get(name);
+  if (!d.run || !name || name.length > LONG) return null;
+  const files = filesOf(d),
+    was = files.get(name);
   if (!was?.at && (!was || Date.now() - was.asked > AGAIN)) {
-    mine.set(name, { at: null, asked: Date.now() });
+    files.set(name, { at: null, asked: Date.now() });
     if (!waiting.size) setTimeout(flush);
-    waiting.set(id, (waiting.get(id) ?? new Set()).add(name));
+    const id = d.item.id,
+      asks = waiting.get(id);
+    if (asks?.files === files) asks.names.add(name);
+    else waiting.set(id, { files, names: new Set([name]) });
   }
   return was?.at ?? null;
 }
 // 開こうとしたら、もうなかった
 export const forgetFile = (d: ItemDetail, path: string): void => {
-  const mine = known.get(d.item.id);
-  for (const [name, { at }] of mine ?? [])
-    if (at?.path === path) mine?.set(name, { at: null, asked: Date.now() });
+  const files = filesOf(d);
+  for (const [name, { at }] of files) if (at?.path === path) files.set(name, { at: null, asked: Date.now() });
 };
 
 const CODE = /<code(?: data-file="([^"]*)")?>([^<]+)<\/code>/g;

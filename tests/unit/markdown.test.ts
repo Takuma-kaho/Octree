@@ -10,6 +10,10 @@ it("タグと危険なリンクを文字として表示する", () => {
   expect(html).toContain("<code>&lt;img&gt;</code>");
   expect(html).toContain('href="https://example.org/a?b=1&amp;c=2"');
   expect(markdown("[a.md](<docs/a.md>)")).toBe('<p><code data-file="docs/a.md">a.md</code></p>');
+  // 行の番号は、アドレスの種類ではない
+  expect(markdown("[queue.ts](queue.ts:21)")).toBe('<p><code data-file="queue.ts:21">queue.ts</code></p>');
+  for (const url of ["javascript:alert", "tel:0312345678", "mailto:a@example.test"])
+    expect(markdown(`[x](${url})`)).toBe(`<p>[x](${url})</p>`);
   expect(html).toContain("[危険](javascript:alert)");
   expect(html).toContain("<td>2</td>");
   expect(html).toContain("<pre>&lt;/pre&gt;</pre>");

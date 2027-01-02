@@ -1,5 +1,5 @@
 import { nativeImage } from "electron";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -64,15 +64,18 @@ function editorEnvironment() {
   return env;
 }
 
-async function launch(program: string, args: string[]) {
-  // ファイルを開いたあとも終了しないアプリがある。待ち時間を過ぎても二重に開かない。
-  try {
-    await limited(execute(program, args, { timeout: 5000, env: editorEnvironment() }));
-  } catch (error) {
-    if (error instanceof Error && (error.message === "timeout" || ("killed" in error && error.killed)))
-      return;
-    throw error;
-  }
+const launch = (args: string[]) =>
+  limited(execute("/usr/bin/open", args, { timeout: 5000, env: editorEnvironment() }));
+// エディタ付属のコマンド。起動した本体がそのまま動き続けることもあるので、すぐの失敗だけを待ち、止めない
+function start(program: string, args: string[]) {
+  return new Promise<void>((resolve, reject) => {
+    const child = spawn(program, args, { detached: true, stdio: "ignore", env: editorEnvironment() });
+    const timer = setTimeout(resolve, 5000);
+    child.once("error", reject);
+    child.once("exit", (code) => (code === 0 ? resolve() : reject(Error("editor"))));
+    child.once("close", () => clearTimeout(timer));
+    child.unref();
+  });
 }
 
 export const editorDialogs: Pick<Dialogs, "listEditors" | "openFolder" | "findFiles" | "readFile"> = {
@@ -94,19 +97,17 @@ export const editorDialogs: Pick<Dialogs, "listEditors" | "openFolder" | "findFi
     try {
       if (file) {
         const target = await workingFile(folder, file.path);
-        if (!app.cli) return await launch("/usr/bin/open", ["-R", target.full]);
+        if (!app.cli) return void (await launch(["-R", target.full]));
         const args = editorArgs(editor, target.root, target.full, file.line);
-        return await launch(join(bundle, "Contents", app.cli), args).catch(async () => {
+        return await start(join(bundle, "Contents", app.cli), args).catch(async () => {
           const checked = await workingFile(folder, file.path);
-          return launch("/usr/bin/open", ["-a", bundle, checked.full]);
+          await launch(["-a", bundle, checked.full]);
         });
       }
       const root = await limited(workingRoot(folder)).catch(() =>
         fail("not_found", "Check that the working folder still exists.")
       );
-      await limited(
-        execute("/usr/bin/open", ["-a", bundle, root], { timeout: 5000, env: editorEnvironment() })
-      );
+      await launch(["-a", bundle, root]);
     } catch (error) {
       if (error instanceof Failure) throw error;
       fail("not_found", "Check that the app and the working folder are still available.");

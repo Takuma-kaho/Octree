@@ -297,15 +297,17 @@ const PULL_ASK =
 export const isPullAsk = (text: string): boolean => PULL_ASK.test(text);
 const own = (m: Message): boolean => m.body === null && (m.failed || isPullAsk(m.headline ?? ""));
 // エージェントの報告と問いは、箇条書きや強調があれば整えて見せる
-function textHtml(m: Message, ps: string[]): string {
+const FORMATTED = ["report", "question", "proposal"];
+function textHtml(m: Message, ps: string[], format = FORMATTED.includes(m.kind)): string {
   const text = ps.join("\n\n");
-  if (m.author_kind === "agent" && ["report", "question"].includes(m.kind) && rich(text))
+  if (m.author_kind === "agent" && format && rich(text))
     return `<div class="itm-p md-report" translate="no">${markdown(text)}</div>`;
   return ps.map((p) => `<p class="itm-p"${own(m) ? "" : ' translate="no"'}>${esc(p)}</p>`).join("");
 }
 // 引用や予定の説明が長いときは、3行でたたむ（下がうっすら消える）。押すと全部。エージェントの答えはたたまない
 export function bodyHtml(m: Message, ps: string[]): string {
-  const h = textHtml(m, ps);
+  // 予定に入れる文は、送るとおりに見せる
+  const h = textHtml(m, ps, m.kind !== "proposal" && FORMATTED.includes(m.kind));
   return ps.join("").length < 140 ? h : foldHtml(h);
 }
 function foldHtml(h: string): string {

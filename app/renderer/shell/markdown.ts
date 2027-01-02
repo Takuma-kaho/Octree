@@ -15,7 +15,7 @@ function parseInline(line: string, cell = false) {
   let at = 0,
     emphasis = false;
   for (const m of line.matchAll(
-    /`([^`]+)`|(\*+|_+)|\[([^[\]]{1,500})\]\((?:(https?:\/\/[^\s()<>"]+)|<?(?!\s*[a-z][a-z\d+.-]*:)([^()<>]+)>?)\)|<br\s*\/?>/gi
+    /`([^`]+)`|(\*+|_+)|\[([^[\]]{1,500})\]\((?:(https?:\/\/[^\s()<>"]+)|<?(?!\s*[a-z][a-z\d+.-]*:(?!\d{1,6}(?:[:-]\d+)?\s*>?\)))([^()<>]+)>?)\)|<br\s*\/?>/gi
   )) {
     out.push(esc(line.slice(at, m.index)));
     at = m.index + m[0].length;
