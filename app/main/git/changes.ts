@@ -60,8 +60,10 @@ async function read<T>(cwd: string, use: (git: Git, tree: string) => Promise<T>)
     for (let i = 0; i < untracked.length; i += 64) {
       await Promise.all(
         untracked.slice(i, i + 64).map(async (name) => {
-          const file = await lstat(join(cwd, name));
-          if ((file.isFile() || file.isSymbolicLink()) && file.size <= 1024 * 1024) include.push(name);
+          // 動いているサーバーなどの一時ファイルは、調べるあいだに消えることがある
+          const file = await lstat(join(cwd, name)).catch(() => null);
+          if (file && (file.isFile() || file.isSymbolicLink()) && file.size <= 1024 * 1024)
+            include.push(name);
         })
       );
     }
