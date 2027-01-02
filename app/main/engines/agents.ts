@@ -77,9 +77,10 @@ export class AgentEvents {
       const child: Child = previous ?? { direct, turn: new TurnEvents(), running: false };
       this.children.set(key, child);
       if (u.title !== undefined) child.name = u.title ?? "";
-      // 動いていると言われたあいだだけ待つ。様子が分からなくなったら（null や unknown）、もう待たない
+      // 動いているあいだだけ待つ。許可や返事を待っているのも、動いているうち（requires_action）。
+      // 様子が分からなくなったら（null や unknown）、もう待たない
       const was = child.running;
-      if (u.state !== undefined) child.running = u.state?.state === "running";
+      if (u.state !== undefined) child.running = !!u.state && !["idle", "unknown"].includes(u.state.state);
       if (child.running && !was) child.turn = new TurnEvents();
       if (!direct) return null;
       if (child.running || !was)

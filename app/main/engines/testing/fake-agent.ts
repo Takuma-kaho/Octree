@@ -251,7 +251,7 @@ for await (const line of createInterface({ input: process.stdin })) {
           child({ title: "Read" });
           child({ state: { state: "running" } });
           say("val=" + key.slice(0, -4));
-          child({ title: "Read more" });
+          child({ title: "Read more", state: { state: "requires_action" } });
           say(key.slice(-4) + "!");
           end();
           child({ state: { state: "idle", stopReason: "end_turn" } });

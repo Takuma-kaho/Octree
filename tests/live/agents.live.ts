@@ -14,7 +14,7 @@ import { openLive } from "../../app/main/live";
 
 const CHEAP = /haiku|luna|mini/i;
 const WORK =
-  "Subagent 1 is named 'Count lines': it runs `sleep 5; wc -l a.txt`. Subagent 2 is named 'Write note': it creates the file note.txt containing the single line `hello`. Do none of this yourself.";
+  "Subagent 1 is named 'Count lines': it runs `sleep 5; wc -l a.txt`. Subagent 2 is named 'Write note': it creates the file note.txt containing the single line `hello`; if that needs approval, it asks for it. Do none of this yourself.";
 const CASES = {
   // 親が待つ
   waits: `Use exactly two subagents in parallel. ${WORK} Wait for both, then answer with one short line.`,
