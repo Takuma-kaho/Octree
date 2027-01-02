@@ -48,6 +48,7 @@ import {
   type Said
 } from "../shell/past";
 import { onePress } from "../shell/press";
+import { awaitsChecks, checksText } from "../shell/search";
 import { isReading, press, type Press } from "../shell/send";
 import { actBtn } from "../shell/item-acts";
 import { toast, toastShown } from "../shell/toast";
@@ -93,7 +94,15 @@ import type { PickProject } from "../shell/project-add";
 import { projMark } from "../shell/project-mark";
 import { calendarHtml, eventLabel, eventPlanHtml, skipEvent } from "./calendar";
 import type { Taken } from "./item";
-import { bodyHtml, changeCount, codeChange, madeImage, toggleBody, triggerHtml } from "./item-view";
+import {
+  bodyHtml,
+  changeCount,
+  codeChange,
+  isPullAsk,
+  madeImage,
+  toggleBody,
+  triggerHtml
+} from "./item-view";
 import { initThreadAsk } from "./thread-ask";
 import { initThreadDiff } from "./thread-diff";
 
@@ -211,7 +220,7 @@ type Entry =
   | { k: "sent"; to: string; text: string; at: number }
   // 終わったときの一行と、順番待ちの理由
   | { k: "done"; text: string; at: number }
-  | { k: "wait"; text: string }
+  | { k: "wait"; text: string; merges?: boolean }
   // エンジンが会話を要約した記録
   | { k: "compacted"; html: string }
   // 別のプロジェクトへ移した記録
@@ -302,11 +311,18 @@ function entries(messages: Message[], d: ItemDetail, picks: ItemDetail["picks"] 
   pick(Infinity);
   return out;
 }
+// PR の様子から Octree が書いた問いだけは、画面の言葉で出す
+const keep = (text: string): string => (isPullAsk(text) ? "" : ' translate="no"');
+const mergeText = ({ pull }: ItemSummary): string =>
+  `Merges when checks pass${pull?.total ? ` · ${pull.passed} / ${pull.total}` : ""}`;
 // 開いた案件のスレッド。この画面で決めた案件なら、「問い → 決めたこと → そのあと」を並べる
 function threadOf(d: ItemDetail): Entry[] {
   const { item: x, messages, decision, run } = d;
-  const waits: Entry[] =
-    x.work_state === "queued" && run?.waiting_for ? [{ k: "wait", text: run.waiting_for }] : [];
+  const waits: Entry[] = awaitsChecks(x)
+    ? [{ k: "wait", text: x.pull?.auto_merge ? mergeText(x) : checksText(x), merges: !!x.pull?.auto_merge }]
+    : x.work_state === "queued" && run?.waiting_for
+      ? [{ k: "wait", text: run.waiting_for }]
+      : [];
   const change = !d.proposal && d.change;
   // エンジンの案件は、やり取りを全部並べる（ふだん見せるのは、最後の入力から。logHtml）
   if (itemSource(x).engine && !change) {
@@ -319,7 +335,7 @@ function threadOf(d: ItemDetail): Entry[] {
       ...entries(messages, d, d.picks),
       ...(quiet && x.state === "done"
         ? [{ k: "done" as const, text: x.ai_line ?? "Marked done", at: x.state_changed_at }]
-        : quiet
+        : quiet && !awaitsChecks(x)
           ? [{ k: "s" as const, text: x.ai_line ?? "Working" }]
           : []),
       ...waits
@@ -720,6 +736,9 @@ export function initNewThread({
   }
 
   const ago = (at: number): string => (minutesAgo(at) < 1 ? "just now" : timeLabel(at, { suffix: " ago" }));
+  // 「やめる」は、画面の言葉ごとに言い方がちがうので、この場で選ぶ
+  const cancelBtn = (attr: string): string =>
+    `<button type="button" class="st-btn is-sm is-ghost" ${attr} translate="no">${esc(CANCEL_RESUME[COLS.indexOf(prefs().language)]!)}</button>`;
   function entryHtml(e: Entry): string {
     // 相手からのメッセージ（Gmail・Slack など）と、あなたが送った返事
     if (e.k === "plan" || e.k === "compacted") return e.html;
@@ -730,7 +749,8 @@ export function initNewThread({
     // 終わったときの一行（Merged・Replied など）と、順番待ちの理由
     if (e.k === "done")
       return `<div class="nt-end is-done">${IC.check}<span>${esc(e.text)}</span><span class="t">${ago(e.at)}</span></div>`;
-    if (e.k === "wait") return `<div class="nt-end is-wait">${IC.clock}<span>${esc(e.text)}</span></div>`;
+    if (e.k === "wait")
+      return `<div class="nt-end is-wait">${IC.clock}<span>${esc(e.text)}</span>${e.merges ? cancelBtn("data-nt-cancel-merge") : ""}</div>`;
     if (e.k === "moved")
       return `<div class="nt-end">${projMark(store.data.projects.find((p) => p.name === e.name))}<span>Moved to ${esc(e.name)}</span><code>${esc(e.path)}</code><span>Works here from your next message</span></div>`;
     if (e.k === "you")
@@ -762,7 +782,7 @@ export function initNewThread({
 ${esc(e.out)}</pre></details>`;
     return rich(e.text)
       ? `<div class="nt-p md-report" translate="no">${markdown(e.text)}</div>`
-      : `<p class="nt-p" translate="no">${esc(e.text)}</p>`;
+      : `<p class="nt-p"${keep(e.text)}>${esc(e.text)}</p>`;
   }
 
   // 作業の記録は流さない。エンジンの最新の一文だけを「いま」として出し、ほかの記録は1行にたたむ（押すと全部）。
@@ -818,10 +838,9 @@ ${esc(e.out)}</pre></details>`;
         html: partsHtml(raiseCompacted(list))
       };
     });
-    const cancel = CANCEL_RESUME[COLS.indexOf(prefs().language)]!;
     const tail =
       st === "stopped" && d.item.resume_at
-        ? `<div class="nt-end is-wait">${IC.clock}<span>Continues at ${esc(resumeTime(d.item.resume_at))}</span><button type="button" class="st-btn is-sm is-ghost" data-nt-cancel-resume translate="no">${esc(cancel)}</button></div>`
+        ? `<div class="nt-end is-wait">${IC.clock}<span>Continues at ${esc(resumeTime(d.item.resume_at))}</span>${cancelBtn("data-nt-cancel-resume")}</div>`
         : working(d)
           ? '<div class="nt-think"></div>'
           : "";
@@ -866,7 +885,7 @@ ${esc(e.out)}</pre></details>`;
       .map((e) =>
         e.k === "cmd"
           ? `<span><code>${esc(e.text)}</code> <span class="res${e.bad ? " is-bad" : ""}">${esc(e.res)}</span></span>`
-          : `<span${e.k === "p" ? ' translate="no"' : ""}>${esc(e.text)}</span>`
+          : `<span${e.k === "p" ? keep(e.text) : ""}>${esc(e.text)}</span>`
       )
       .join("<i>·</i>");
     // 段落や箇条書きのある答えは、整えて出す
@@ -875,7 +894,7 @@ ${esc(e.out)}</pre></details>`;
       : `${now.q ? `<p class="itm-q" translate="no">${esc(now.q)}</p>` : ""}${
           rich(now.text) || now.text.trim().includes("\n")
             ? `<div class="nt-p nt-now md-report" translate="no">${markdown(now.text)}</div>`
-            : `<p class="nt-p nt-now" translate="no"><span>${esc(now.text)}</span></p>`
+            : `<p class="nt-p nt-now"${keep(now.text)}><span>${esc(now.text)}</span></p>`
         }`;
     const restHtml = rest.length
       ? `<details class="nt-steps"><summary><span class="ln">${sum}</span>${IC.chev}</summary><div class="nt-steps-in">${rest.map(entryHtml).join("")}</div></details>`
@@ -922,7 +941,7 @@ ${esc(e.out)}</pre></details>`;
       st === "done"
         ? `<span class="nt-tag is-done">${IC.check}${esc(x.state === "hidden" ? "Hidden" : x.ai_line || "Done")}</span>`
         : st === "queued"
-          ? `<span class="nt-tag is-queued">${IC.clock}Queued</span>`
+          ? `<span class="nt-tag is-queued">${IC.clock}${awaitsChecks(x) ? "Waiting" : "Queued"}</span>`
           : st === "stopped"
             ? '<span class="nt-tag is-stopped">Stopped</span>'
             : st === "waiting"
@@ -1703,6 +1722,13 @@ ${esc(e.out)}</pre></details>`;
     if (t.closest("[data-nt-cancel-resume]")) {
       const x = T().item;
       void once(`run:${x.id}`, () => store.call("resume_run", { item_id: x.id, resume_at: null })).catch(
+        failed(x.title)
+      );
+      return;
+    }
+    if (t.closest("[data-nt-cancel-merge]")) {
+      const x = T().item;
+      void once(`run:${x.id}`, () => store.call("cancel_auto_merge", { item_id: x.id })).catch(
         failed(x.title)
       );
       return;

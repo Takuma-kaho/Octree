@@ -40,7 +40,14 @@ export const fold = (s: string): string =>
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
-export const WORK_NAME = { working: "Working", queued: "Queued", stopped: "Stopped" } as const;
+const WORK_NAME = { working: "Working", queued: "Queued", stopped: "Stopped" } as const;
+// PR のチェックを待っているところ。エンジンは動いていない
+export const awaitsChecks = (x: ItemSummary): boolean =>
+  x.work_state === "queued" && x.pull?.state === "checking";
+export const checksText = ({ pull }: ItemSummary): string =>
+  pull?.total ? `Checks ${pull.passed} / ${pull.total}` : "Waiting for checks";
+export const workName = (x: ItemSummary): string =>
+  x.work_state ? (awaitsChecks(x) ? checksText(x) : WORK_NAME[x.work_state]) : "";
 
 const GROUPS: [state: ItemState, name: string][] = [
   ["needs_decision", "To decide"],
@@ -79,7 +86,7 @@ export function initSearch({ trigger, scrim, input, body, settings, onOpen }: Se
       x.state === "needs_decision"
         ? priBars(x.priority)
         : x.state === "in_progress" && x.work_state
-          ? `<span class="sr-work">${WORK_NAME[x.work_state]}</span>`
+          ? `<span class="sr-work">${workName(x)}</span>`
           : "";
     return {
       type: "item",

@@ -194,8 +194,11 @@ function artifact(a: Artifact, ctx?: ArtContext): string {
     case "error":
       return `<div class="itm-code"><span class="bad">${esc(c.line)}</span>   <span class="dim">${esc(c.note)}</span></div>`;
     case "test_result":
-      return `<div class="itm-art">${a.name ? `<div class="itm-art-h"><b>${esc(a.name)}</b><span class="r add">${esc(c.summary ?? "")}</span></div>` : ""}${c.rows
-        .map((r) => `<div class="itm-ok">${esc(r.name)}<span class="t">${esc(r.result)}</span></div>`)
+      return `<div class="itm-art">${a.name ? `<div class="itm-art-h"><b>${esc(a.name)}</b><span class="r${c.rows.some((r) => r.failed) ? "" : " add"}">${esc(c.summary ?? "")}</span></div>` : ""}${c.rows
+        .map(
+          (r) =>
+            `<div class="itm-ok${r.failed ? " is-bad" : ""}">${esc(r.name)}<span class="t">${esc(r.result)}</span></div>`
+        )
         .join("")}</div>`;
     case "report":
       return planHtml(c);
@@ -287,7 +290,11 @@ const agentMark = (m: Message, x: ItemSummary): string =>
   x.app ? itemSource(x).mark : sourceMark(m.engine ?? itemSource(x).engine ?? "claude_code");
 
 // 止まった理由の題（engines/runtime-failure）だけは、本プロダクトの文なので画面の言語で出す。本文は付かない
-const own = (m: Message): boolean => m.failed && m.body === null;
+// PR の様子から Octree が書く問いも同じ
+const PULL_ASK =
+  /^(?:All checks passed\. Merge\?|No checks ran\. Merge\?|\d+ checks? failed\. Fix (?:it|them)\?|This (?:conflicts with|is behind) .+\. Fix it\?|GitHub needs a review before merging|GitHub isn’t connected, so this pull request isn’t being watched)$/;
+export const isPullAsk = (text: string): boolean => PULL_ASK.test(text);
+const own = (m: Message): boolean => m.body === null && (m.failed || isPullAsk(m.headline ?? ""));
 // エージェントの報告と問いは、箇条書きや強調があれば整えて見せる
 function textHtml(m: Message, ps: string[]): string {
   const text = ps.join("\n\n");
