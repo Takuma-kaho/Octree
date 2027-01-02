@@ -180,6 +180,8 @@ export const ITEM: readonly StringRow[] = [
 
   // デモの案件に出てくる言葉（エージェントが書いた選択肢・成果物）
   ["Code changes", "コードの変更", "代码改动", "程式碼變更", "코드 변경", "Cambios de código", "Alterações de código", "Modifications du code", "Codeänderungen"],
+  ["Pull request #{n}", "PR #{n}", "PR #{n}", "PR #{n}", "PR #{n}", "PR #{n}", "PR #{n}", "PR #{n}", "PR #{n}"],
+  ["Choose an app", "アプリを選ぶ", "选择应用", "選擇應用程式", "앱 선택", "Elegir una app", "Escolher um app", "Choisir une app", "App wählen"],
   ["{n} files", "{n} ファイル", "{n} 个文件", "{n} 個檔案", "파일 {n}개", "{n} archivos", "{n} arquivos", "{n} fichiers", "{n} Dateien"],
   ["Sync tests", "同期のテスト", "同步测试", "同步測試", "동기화 테스트", "Pruebas de sincronización", "Testes de sincronização", "Tests de synchronisation", "Synchronisierungstests"],
   ["{a} / {b} passed", "{a} / {b} 件成功", "{a} / {b} 通过", "{a} / {b} 通過", "{a} / {b} 통과", "{a} / {b} superadas", "{a} / {b} aprovados", "{a} / {b} réussis", "{a} / {b} bestanden"],

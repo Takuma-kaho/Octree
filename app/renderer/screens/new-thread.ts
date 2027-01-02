@@ -93,8 +93,9 @@ import type { PickProject } from "../shell/project-add";
 import { projMark } from "../shell/project-mark";
 import { calendarHtml, eventLabel, eventPlanHtml, skipEvent } from "./calendar";
 import type { Taken } from "./item";
-import { bodyHtml, madeImage, toggleBody, triggerHtml } from "./item-view";
+import { bodyHtml, changeCount, codeChange, madeImage, toggleBody, triggerHtml } from "./item-view";
 import { initThreadAsk } from "./thread-ask";
+import { initThreadDiff } from "./thread-diff";
 
 const IC = {
   ...BASE_IC,
@@ -498,7 +499,10 @@ export function initNewThread({
   const ask = initThreadAsk({
     root,
     item: () => (isOpen() && view === "thread" ? thread()?.item : undefined),
-    onToggle: () => isOpen() && quiet(),
+    onToggle: () => {
+      if (ask.isOpen) diff.close();
+      if (isOpen()) quiet();
+    },
     // 相談の答えを、作業への返信に使う。書きかけがあれば、その後ろに足す
     onPromote: (text) => {
       const now = box().text.trimEnd();
@@ -508,6 +512,16 @@ export function initNewThread({
     onAttach: (chat) => {
       setBox({ refs: [...box().refs.filter((r) => r.kind !== "chat" || r.id !== chat.id), chat] });
       openDock();
+    }
+  });
+
+  // 横の差分。相談とは、どちらか1つだけを出す
+  const diff = initThreadDiff({
+    root,
+    detail: () => (isOpen() && view === "thread" ? thread() : undefined),
+    onToggle: () => {
+      if (diff.isOpen) ask.close();
+      if (isOpen()) quiet();
     }
   });
 
@@ -909,9 +923,11 @@ ${esc(e.out)}</pre></details>`;
             : st === "waiting"
               ? '<span class="nt-tag">To decide</span>'
               : '<span class="nt-tag is-status">In progress</span>';
+    // 差分を開いているあいだは、同じ数を2つ並べない
+    const change = diff.isOpen ? undefined : codeChange(t);
     return `<div class="nt-scroll"><div class="pst-frame"><div class="nt-doc${past.open ? " is-past" : ""}${entering ? " is-entering" : ""}">
         <h1 class="nt-title" translate="no">${esc(x.title)}</h1>
-        <div class="nt-tags">${tag}${b.pri}${b.proj}${person ? "" : b.mode}${auto && auto.repeat.kind !== "similar" ? `<button type="button" class="nt-tag is-repeat" data-ntautolink>${IC.repeat}${esc(repeatShort(auto.repeat))}</button>` : ""}${pastButton(t, st)}</div>
+        <div class="nt-tags">${tag}${b.pri}${b.proj}${person ? "" : b.mode}${change ? `<button type="button" class="nt-tag nt-chg" data-ntchg aria-label="Code changes">${changeCount(change)}</button>` : ""}${auto && auto.repeat.kind !== "similar" ? `<button type="button" class="nt-tag is-repeat" data-ntautolink>${IC.repeat}${esc(repeatShort(auto.repeat))}</button>` : ""}${pastButton(t, st)}</div>
         <div class="nt-log">${logHtml(t, st)}</div>
       </div>${past.side(t, past.open ? saidIn(itemsOf(t, st)) : [])}</div></div>
       <div class="nt-dock">${dock}</div>`;
@@ -1071,6 +1087,7 @@ ${esc(e.out)}</pre></details>`;
     if (sending) return;
     quiet();
     ask.update();
+    diff.update();
   }
   function quiet(): void {
     whenTyped(() => {
@@ -1387,7 +1404,8 @@ ${esc(e.out)}</pre></details>`;
       key = boxKey(),
       { text, refs } = box(),
       choice = picker.choice(),
-      asking = ask.isOpen;
+      asking = ask.isOpen,
+      showing = diff.isOpen;
     const said = ask.hasFocus || asked ? ask.field : null;
     // 欄を開いて書いていたとき。まだ空でも、カーソルがあれば、次の1文字が画面のキーになる
     const writes = dockOpen && (ta === document.activeElement || !!text || refs.length > 0 || isReading(key));
@@ -1408,7 +1426,8 @@ ${esc(e.out)}</pre></details>`;
     forget();
     past.reset();
     ask.close();
-    return { writing, asking, choice };
+    diff.close();
+    return { writing, asking, showing, choice };
   }
   function forget(): void {
     since = null;
@@ -1419,6 +1438,7 @@ ${esc(e.out)}</pre></details>`;
     rec?.cancel();
     talk?.cancel();
     ask.close();
+    diff.close();
     const was = cur;
     cur = null;
     if (was !== null) store.release(was);
@@ -1688,6 +1708,7 @@ ${esc(e.out)}</pre></details>`;
     if (t.closest("[data-vcancel]")) return talk?.cancel();
     if (t.closest("[data-vedit]")) return talk?.edit();
     if (t.closest("[data-ntask]")) return ask.isOpen ? ask.close() : ask.open();
+    if (t.closest("[data-ntchg]")) return diff.open();
     if (t.closest("[data-ntdone], [data-done]")) return finish();
     if (t.closest("[data-ntdock]")) {
       dockOpen = true;
@@ -1780,7 +1801,7 @@ ${esc(e.out)}</pre></details>`;
     }
     if (e.key !== "Escape") return;
     e.preventDefault();
-    if (ask.closeMenu()) return;
+    if (ask.closeMenu() || diff.closeMenu()) return;
     if (hits(e, "[data-ak-mq]")) {
       menu = null;
       render(true);
@@ -1827,7 +1848,7 @@ ${esc(e.out)}</pre></details>`;
       if (e.key === "Escape") ask.stopRec();
       return;
     }
-    // Esc は内側から順に閉じる：（メニュー →）聞き取り → 相談 → 返事の欄 → Inbox へ戻る
+    // Esc は内側から順に閉じる：（メニュー →）聞き取り → 相談か差分 → 返事の欄 → Inbox へ戻る
     if (e.key === "Escape") {
       e.preventDefault();
       if (rec) {
@@ -1835,6 +1856,8 @@ ${esc(e.out)}</pre></details>`;
         render(true);
       } else if (ask.isOpen && !hits(e, "[data-ntin]")) {
         ask.close();
+      } else if (diff.isOpen && !hits(e, "[data-ntin]")) {
+        diff.back();
       } else if (dockOpen) {
         dockOpen = false;
         dockFresh = true;

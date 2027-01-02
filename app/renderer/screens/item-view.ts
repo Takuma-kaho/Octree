@@ -59,7 +59,23 @@ const OPENABLE = {
 export type OpenKind = keyof typeof OPENABLE;
 export const isOpenable = (a: Artifact): a is Of<OpenKind> => a.content.kind in OPENABLE;
 export const artName = (a: Artifact): string =>
-  isOpenable(a) && (a.content.kind !== "prototype" || !a.name) ? OPENABLE[a.content.kind] : a.name;
+  a.content.kind === "code_change" && a.content.pull_request
+    ? `Pull request #${a.content.pull_request.number}`
+    : isOpenable(a) && (a.content.kind !== "prototype" || !a.name)
+      ? OPENABLE[a.content.kind]
+      : a.name;
+// いまのコードの変更と、題の下に出す増減。変更がなければ出さない。
+// 送ったコメントやピンの付いた前の版も残っているので、作業のもの（<作業のID>_code_change）を先に選ぶ
+export const codeChange = (d: ItemDetail): Of<"code_change"> | undefined => {
+  const all = d.artifacts.filter((a) => isKind(a, "code_change"));
+  return (
+    all.find((a) => a.id === `${d.run?.id}_code_change`) ??
+    all.findLast((a) => a.id.endsWith("_code_change")) ??
+    all.at(-1)
+  );
+};
+export const changeCount = ({ content: { added, removed } }: Of<"code_change">): string =>
+  `<span class="add">+${added}</span><span class="del">−${removed}</span>`;
 
 // 本文を描きながら、右で開けるものを集める。open：開いているもの、sel：選んでいる選択肢（どちらも番号）
 export interface ArtContext {
@@ -142,7 +158,7 @@ function openable(a: Of<OpenKind>, i: number, isOpen: boolean, sel: number): str
   const at = `data-pane="${i}"`;
   if (isKind(a, "code_change")) {
     const { files, added, removed, pull_request } = a.content;
-    return `<div class="${cls}" ${at}>${cardHead("Code changes", `${files.length} files · +${added} −${removed}`, pull_request ? sourceMark("github") : "")}<div>${files
+    return `<div class="${cls}" ${at}>${cardHead(artName(a), `${files.length} files · +${added} −${removed}`, pull_request ? sourceMark("github") : "")}<div>${files
       .map(
         (f) =>
           `<div class="itm-file"><span>${esc(f.path)}</span><span class="add">+${f.added}</span><span class="del">${f.removed ? `−${f.removed}` : ""}</span></div>`
@@ -369,8 +385,10 @@ export function isPlainAnswer(d: ItemDetail): boolean {
     proposal.options.every((o) => o.next_kind === "other" && !o.recovery && !o.event) &&
     now.length > 0 &&
     now.every((m) => !m.failed) &&
-    // 計画（report）は、スレッドの右にも出る
-    !artifacts.some((a) => a.content.kind !== "report" && now.some((m) => m.id === a.message_id))
+    // 計画（report）と差分は、スレッドの右にも出る
+    !artifacts.some(
+      (a) => !["report", "code_change"].includes(a.content.kind) && now.some((m) => m.id === a.message_id)
+    )
   );
 }
 // 前のやり取り：自分の入力（と、選んだボタン）ごとに分ける。答えがいまの回にある最後の入力は、入力だけになる
