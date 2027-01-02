@@ -16,7 +16,7 @@ const WRITTEN = new Set([
 ]);
 
 // 作業の記録（Read 14 files など）は、画面の言葉として訳す
-const LOG = /^(Read|Changed|Updated) \d/;
+const LOG = /^((Read|Changed|Updated) \d|\d+ agents?$)/;
 
 // 決まった値、場所、番号。書きかえると、データとして読めなくなる
 const FIXED =

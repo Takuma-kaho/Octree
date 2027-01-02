@@ -815,16 +815,19 @@ ${esc(e.out)}</pre></details>`;
   const agentName = ({ name }: AgentWork): string =>
     name ? `<span class="nm" translate="no">${esc(name)}</span>` : '<span class="nm">Agent</span>';
   // かかった時間。動いているあいだは、5秒ごとに進める
-  function spent({ started_at, ended_at }: AgentWork): string {
-    const s = Math.max(0, Math.round(((ended_at ?? Date.now()) - started_at) / 1000));
-    const time =
-      s < 60
-        ? `${ended_at ? s : s - (s % 5)}s`
-        : s < 3600
-          ? `${Math.floor(s / 60)}m`
-          : `${Math.floor(s / 3600)}h`;
-    return `<span class="t">${time}</span>`;
+  function spentText(from: number, to: number | null): string {
+    const s = Math.max(0, Math.round(((to ?? Date.now()) - from) / 1000));
+    if (s < 60) return `${to ? s : s - (s % 5)}s`;
+    return s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`;
   }
+  const spent = ({ started_at, ended_at }: AgentWork): string =>
+    `<span class="t"${ended_at ? "" : ` data-since="${started_at}"`}>${spentText(started_at, ended_at)}</span>`;
+  // 時間の文字だけを替える。画面ごと描き直すと、書いている返事やボタンに触ってしまう
+  setInterval(() => {
+    if (!isOpen()) return;
+    for (const el of root.querySelectorAll<HTMLElement>(".nt-ag[open] [data-since]"))
+      el.textContent = spentText(Number(el.dataset.since), null);
+  }, 5000);
   const AGENT_END = { done: "Done", failed: "Failed", stopped: "Stopped" };
   // 終わったあとの記録。押すと、返してきた文
   function agentHtml(a: AgentWork): string {
@@ -844,13 +847,10 @@ ${esc(e.out)}</pre></details>`;
     const row = (a: AgentWork): string => {
       const on = a.state === "working",
         doing = a.state === "working" ? doingText(a.doing) : AGENT_END[a.state];
-      return `<div class="is-${a.state}" data-key="${esc(a.id)}">${on ? "<i></i>" : a.state === "done" ? IC.check : IC.x}${agentName(a)}<span class="do">${esc(doing)}</span>${spent(a)}</div>`;
+      return `<div class="is-${a.state}" data-key="${esc(a.id)}">${on ? "<i></i>" : a.state === "done" ? IC.check : IC.x}${agentName(a)}<span class="do"${on && a.doing?.kind === "note" ? ' translate="no"' : ""}>${esc(doing)}</span>${spent(a)}</div>`;
     };
     return `<details class="nt-ag"><summary>${thinkHtml(`${n} ${n === 1 ? "agent" : "agents"} working`)}${IC.chev}</summary><div class="nt-agl">${list.map(row).join("")}</div></details>`;
   }
-  setInterval(() => {
-    if (isOpen() && root.querySelector(".nt-ag[open]")) quiet();
-  }, 5000);
 
   // 作業の記録は流さない。エンジンの最新の一文だけを「いま」として出し、ほかの記録は1行にたたむ（押すと全部）。
   // 作業中は、いちばん下に「いま何をしているか」を出す（中身は showNow が入れる）

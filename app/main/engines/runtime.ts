@@ -419,6 +419,12 @@ export function createRuntime(
     }
     const session = currentRun(db, p.item_id);
     if (!session || session.id !== key) {
+      // 別のエンジンで続けたあとも、止めると決めた前の作業は止める
+      const old = session && p.cancel && valid() ? turns.get(key) : undefined;
+      if (old) {
+        write((ctx) => flush(ctx, old, "stopped"));
+        await stop(key);
+      }
       write((ctx) => result(ctx, "cancelled"));
       return;
     }

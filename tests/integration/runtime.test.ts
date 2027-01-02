@@ -1962,6 +1962,56 @@ it("助手のコマンドでも作業中の差分を読み直し、止めたら�
     { state: "stopped", doing: null, ended_at: 1800000000250 }
   ]);
 });
+it("助手がブラウザで見たものは外の文として扱い、断った道具は、していることに残さない", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  const a = { type: "agent", id: "a" } as const;
+  const command: ToolCall = {
+    ...tool,
+    id: "cmd",
+    kind: "execute",
+    paths: [],
+    command: { line: "rm -rf x", output: "", exit_code: null }
+  };
+  const agents = () => t.detail().messages.flatMap((m) => m.work?.agents ?? []);
+  t.emit({ ...a, state: "working" });
+  t.emit({ ...a, tool: { ...tool, id: "web", kind: "other", browser: { action: "open", host: "x.test" } } });
+  t.emit({ ...a, tool: { ...command, status: "running" } });
+  await b.tick(250);
+  expect(t.detail().messages.find((m) => m.work?.kind === "used_browser")?.trust).toBe("external_untrusted");
+  expect(agents()).toMatchObject([{ doing: { kind: "running", text: "rm -rf x" } }]);
+  t.emit({ ...permission, tool: command });
+  const { request, proposal } = t.detail();
+  b.call("answer_request", { ...t.key, request_id: request!.id, option_id: proposal!.options[0]!.id });
+  await b.tick(4000);
+  expect(agents()).toMatchObject([{ state: "working", doing: null }]);
+  // 許可のあとに終わったものは、答えたあとの記録に並ぶ
+  t.emit({ ...a, state: "done" });
+  await b.tick(250);
+  const { messages, picks } = t.detail();
+  expect(messages.find((m) => m.work?.kind === "agents")!.at).toBeGreaterThan(picks.at(-1)!.at);
+});
+it("許可を待つあいだに別のエンジンへ替えたら、前の作業と助手を止める", async () => {
+  const b = fixture(),
+    t = b.start();
+  await b.tick();
+  t.emit({ type: "agent", id: "a", state: "working" });
+  await b.tick(250);
+  t.emit(permission);
+  b.call("reply", {
+    ...t.key,
+    choice: { ...choice, engine: "claude_code", model: "Sonnet" },
+    body: "Go on",
+    comments: [],
+    attachments: []
+  });
+  await b.tick(4000);
+  await b.tick(250);
+  expect(t.detail().messages.flatMap((m) => m.work?.agents ?? [])).toMatchObject([{ state: "stopped" }]);
+  expect(b.cancelled).toContain(t.id);
+  expect(b.opens.at(-1)).toMatchObject({ engine: "claude_code" });
+});
 it("落ちたとき、完了した助手の結果は残し、動いていた助手だけを止める", async () => {
   const path = place(),
     b = fixture(path),

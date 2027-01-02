@@ -7,7 +7,7 @@ import { launch, locate, versionOf, type HostOptions, type Installation } from "
 import { inspect, prepare } from "./session";
 import { Permissions, withdrawn } from "./permissions";
 import { fields } from "./events";
-import { AgentEvents } from "./agents";
+import { AgentEvents, type Child } from "./agents";
 import { DIALECTS } from "./dialect";
 import { openCodeEnv, openCodeTool } from "./opencode";
 import { codexEnv } from "./own-connectors";
@@ -74,6 +74,8 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
       }
       const tail = tails.get(channel);
       const chunk = (event.type === "text" || event.type === "agent") && event.text !== undefined;
+      // 名前だけの知らせは、文の途中にも届く。ためている文はそのまま、続きを待つ
+      if (event.type === "agent" && !chunk && !event.state && !event.tool) return emit(event);
       if (tail && (!chunk || event.message_id !== tail.message_id)) {
         emit(tail);
         tails.delete(channel);
@@ -103,6 +105,7 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
     let answered = false;
     let reset: number | null = null;
     let turn: AgentEvents | undefined;
+    const children = new Map<string, Child>();
     let waiting = false;
     let cancelling: NodeJS.Timeout | undefined;
     let sessionId = "";
@@ -235,7 +238,7 @@ export function createEngineHost(options: HostOptions = {}): EngineHost {
       if (!connection || closed || !sessionId || turn) return Promise.reject(Error("busy"));
       reset = null;
       answered = false;
-      const current = (turn = new AgentEvents(start, sessionId));
+      const current = (turn = new AgentEvents(start, sessionId, children));
       const prompt = parts.map(block);
       if (preamble) prompt.unshift({ type: "text", text: preamble });
       preamble = "";

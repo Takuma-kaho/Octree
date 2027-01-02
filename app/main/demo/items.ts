@@ -982,7 +982,7 @@ export const messages = [
           id: "rotation",
           name: "回転時の表示",
           state: "working",
-          doing: { kind: "running", text: "swift test" },
+          doing: { kind: "reading", text: "LayoutTests.swift" },
           result: null,
           started_at: 1,
           ended_at: null

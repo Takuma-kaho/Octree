@@ -376,8 +376,11 @@ it("Claude Code は後から届く名前と報告を取り、裏での起動を�
     { type: "agent", id: "b", text: "Three lines" },
     { id: "a", state: "done", result: "Two lines" },
     { id: "c", state: "done", result: "Done" },
+    { id: "c", name: "Late name" },
     { type: "ended", reason: "done" }
   ]);
+  // 終わったものを、もう一度動かさない
+  expect(events.filter((e) => e.type === "agent" && e.id === "c" && e.state)).toHaveLength(2);
 });
 it("Codex は親が終わっても再び動く子を待ち、孫は許可だけ、知らない会話は取り下げる", async () => {
   await host.open(start);
@@ -413,6 +416,28 @@ it("Codex は親が終わっても再び動く子を待ち、孫は許可だけ�
   await prompt("subagents");
   await until("ended", 2);
   expect(events.at(-2)).toMatchObject({ text: "false" });
+});
+it("Codex の子は動いているあいだだけ待つ。次の頼みでも名前を覚えていて、文の途中の名前で鍵を漏らさない", async () => {
+  await host.open(start);
+  await prompt("child:1");
+  await until("ended");
+  const agents = () => events.flatMap((e) => (e.type === "agent" ? [[e.name, e.state]] : []));
+  expect(agents().filter(([, state]) => state)).toEqual([
+    ["Read", "working"],
+    ["Read more", "done"]
+  ]);
+  expect(events.map((e) => (e.type === "agent" ? (e.text ?? "") : "")).join("")).toBe("val=[redacted]!");
+  // 終わったあとに届いた付け足しを、動いていると取り違えない
+  events.length = 0;
+  await prompt("child:2");
+  await until("ended");
+  expect(events).toHaveLength(1);
+  await prompt("child:3");
+  await until("ended", 2);
+  expect(agents()).toEqual([
+    ["Read more", "working"],
+    ["Read more", "stopped"]
+  ]);
 });
 it("Codex の子を待っている途中も、止めたら確認を取り下げてすぐ終わる", async () => {
   await host.open(start);

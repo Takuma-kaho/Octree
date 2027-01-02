@@ -2,7 +2,7 @@ import type { SessionUpdate, ToolCallUpdate } from "@agentclientprotocol/sdk/uns
 import { fields, TurnEvents } from "./events";
 import type { EngineEvent, SessionStart } from "./types";
 
-interface Child {
+export interface Child {
   direct: boolean;
   turn: TurnEvents;
   running: boolean;
@@ -10,6 +10,7 @@ interface Child {
 }
 interface Task {
   async: boolean;
+  ended?: boolean;
   name?: string;
   result?: string;
 }
@@ -33,15 +34,18 @@ function report(value: unknown) {
 
 // Codex は会話ごと、Claude Code は同じ会話の中の道具ごとに、手分けした先を知らせる。
 export class AgentEvents {
-  private children = new Map<string, Child>();
   private tasks = new Map<string, Task>();
   private parents = new Map<string, string>();
   private quiet = new Set<string>();
   private parent = new TurnEvents();
   constructor(
     private start: SessionStart,
-    private root: string
-  ) {}
+    private root: string,
+    // Codex の子は、次の頼みでも名乗らずに動きだすことがある。会話を閉じるまで覚えておく
+    private children: Map<string, Child>
+  ) {
+    for (const child of children.values()) child.running = false;
+  }
   session(id: string) {
     return id === this.root ? this.parent : this.children.get(id)?.turn;
   }
@@ -70,20 +74,29 @@ export class AgentEvents {
       const key = u.sessionId;
       const previous = this.children.get(key);
       if (key === this.root || (previous && previous.direct !== direct)) return null;
-      const child: Child = previous ?? { direct, turn: new TurnEvents(), running: true };
+      const child: Child = previous ?? { direct, turn: new TurnEvents(), running: false };
       this.children.set(key, child);
-      const idle = child.running && u.state?.state === "idle";
-      const start = !previous || (!child.running && u.state?.state === "running");
-      if (start || idle) child.running = !idle;
       if (u.title !== undefined) child.name = u.title ?? "";
-      if (!direct || (!start && !idle && u.title === undefined)) return null;
-      if (!idle) return { type: "agent", id: key, name: child.name, state: start ? "working" : undefined };
-      const reason = fields(u.state).stopReason;
+      // 動いていると言われたあいだだけ待つ。様子が分からなくなったら（null や unknown）、もう待たない
+      const was = child.running;
+      if (u.state !== undefined) child.running = u.state?.state === "running";
+      if (child.running && !was) child.turn = new TurnEvents();
+      if (!direct) return null;
+      if (child.running || !was)
+        return child.running && (!was || u.title !== undefined)
+          ? { type: "agent", id: key, name: child.name, state: was ? undefined : "working" }
+          : null;
+      const { state, stopReason } = fields(u.state);
       return {
         type: "agent",
         id: key,
         name: child.name,
-        state: reason === "cancelled" ? "stopped" : reason && reason !== "end_turn" ? "failed" : "done"
+        state:
+          state !== "idle" || stopReason === "cancelled"
+            ? "stopped"
+            : stopReason && stopReason !== "end_turn"
+              ? "failed"
+              : "done"
       };
     }
     if (tool) {
@@ -126,14 +139,16 @@ export class AgentEvents {
     if (response.isAsync === true) task.async = true;
     // 結果は、完了の知らせより先に届く。裏で動くときの完了は、起動できたという意味。
     if (!task.async) task.result ??= report(response.content) ?? report(u.rawOutput);
-    const ended = u.status === "failed" || (u.status === "completed" && !task.async);
+    // 終わりは1回だけ。あとから届くのは、名前だけを直す
+    const ended = !task.ended && (u.status === "failed" || (u.status === "completed" && !task.async));
     if (previous && !ended && (typeof name !== "string" || task.name === name)) return null;
     if (typeof name === "string") task.name = name;
+    if (ended) task.ended = true;
     return {
       type: "agent",
       id,
       name: task.name,
-      state: ended ? (u.status === "failed" ? "failed" : "done") : "working",
+      state: ended ? (u.status === "failed" ? "failed" : "done") : previous ? undefined : "working",
       result: ended ? task.result : undefined
     };
   }

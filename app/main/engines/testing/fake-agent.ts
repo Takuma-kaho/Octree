@@ -238,6 +238,32 @@ for await (const line of createInterface({ input: process.stdin })) {
         ask({ toolCallId: "edit" }, "unknown");
         break;
       }
+      // 子の知らせのうしろに続くもの：終わったあとの付け足し、次の頼みで名乗らずに動く、様子が分からなくなる
+      if (action.startsWith("child:") && subagents) {
+        const child = (fields: object) =>
+          update({ sessionUpdate: "subagent_update", sessionId: "late", ...fields });
+        const say = (text: string) =>
+          update(
+            { sessionUpdate: "agent_message_chunk", messageId: "m", content: { type: "text", text } },
+            "late"
+          );
+        if (action === "child:1") {
+          child({ title: "Read" });
+          child({ state: { state: "running" } });
+          say("val=" + key.slice(0, -4));
+          child({ title: "Read more" });
+          say(key.slice(-4) + "!");
+          end();
+          child({ state: { state: "idle", stopReason: "end_turn" } });
+        }
+        child({ capabilities: { cancel: null } });
+        if (action === "child:3") {
+          child({ state: { state: "running" } });
+          child({ state: { state: "unknown" } });
+        }
+        if (action !== "child:1") end();
+        break;
+      }
       if (action === "agents" && !subagents) {
         const agent = (toolCallId: string, changes: object = {}, toolResponse?: object) =>
           update({
@@ -277,6 +303,9 @@ for await (const line of createInterface({ input: process.stdin })) {
             }
           ]
         });
+        // 終わったあとに届く名前と、2度目の終わり
+        agent("c", { rawInput: { description: "Late name" } });
+        agent("c", { status: "completed" });
         end();
         break;
       }

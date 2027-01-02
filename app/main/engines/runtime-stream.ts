@@ -121,8 +121,9 @@ export class Stream {
   write(ctx: Context, fields: Fields, key = id("msg")) {
     const { db, events } = ctx;
     if (one(db, "SELECT 1 FROM messages WHERE id=?", key)) {
-      // 許可をまたいだ操作も、判断後のスレッドに残す。
-      update(db, "messages", key, fields.work?.kind === "used_browser" ? { ...fields, at: ctx.now } : fields);
+      // 許可をまたいだ操作と手分けも、判断後のスレッドに残す。
+      const goes = fields.work?.kind === "used_browser" || fields.work?.kind === "agents";
+      update(db, "messages", key, goes ? { ...fields, at: ctx.now } : fields);
       const message = messageFromRow(required(one(db, "SELECT * FROM messages WHERE id=?", key)));
       events.push({ type: "thread.message", item_id: this.item, message });
       return key;
@@ -206,10 +207,20 @@ export class Stream {
     }
   }
   // 許可を聞いた道具は、答えが出るまで動いていない。断られたら、そのまま終わりの知らせが来ないこともある
-  asked(tool: string | undefined) {
+  asked(ctx: Context, tool: string | undefined) {
     if (tool) this.running.delete(tool);
     this.compacting.clear();
     this.doing = this.currentTool();
+    for (const a of this.agents.values()) {
+      if (!tool || !a.running.delete(tool)) continue;
+      a.work.doing = latest(a.running);
+      this.recordAgents();
+      // このあと何も届かないことがあるので、もう出している記録はすぐに直す
+      const key = this.agentGroup!;
+      if (!one(ctx.db, "SELECT 1 FROM messages WHERE id=?", key)) continue;
+      this.write(ctx, this.dirty.get(key)!, key);
+      this.dirty.delete(key);
+    }
   }
   private known(tool: string) {
     return this.running.has(tool) || this.tools.has(tool) || this.browsers.has(tool);
@@ -270,6 +281,12 @@ export class Stream {
     const show = (text: string) => display(this.cwd, text);
     let a = this.agents.get(e.id);
     if (e.tool) this.diff(db, e.tool);
+    // 外のページを見たことと、その画面は、自分で見たときと同じに残す（読んだ文を信用しすぎないため）
+    if (e.tool?.browser) {
+      const { doing } = this;
+      this.browse(e.tool, e.tool.browser);
+      this.doing = doing;
+    }
     if (!a && !e.state) return;
     if (!a || (a.work.state !== "working" && e.state === "working")) {
       if (![...this.agents.values()].some((v) => v.work.state === "working")) {
