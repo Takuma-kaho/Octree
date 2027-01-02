@@ -318,6 +318,7 @@ export function processOne(ctx: Context, sender: Sender, clock: () => number) {
           saveDraft(db, getItem(db, itemId), payload.body, now, { actor: "user" });
         update(db, "outbound", String(send.id), { state: "waiting" });
         undo(ctx, String(send.id), true, true);
+        if (send.kind === "merge") update(db, "pulls", itemId, { checked_at: null, auto_merge: false });
         if (code === "duplicate") {
           if (one(db, "SELECT 1 FROM connectors WHERE id=? AND service='github'", send.connector_id!))
             afterTransaction(db, (ok) => ok && hub?.reread(itemId));
@@ -334,6 +335,11 @@ export function processOne(ctx: Context, sender: Sender, clock: () => number) {
         changed(ctx, itemId, true);
       }
       if (external && hub) {
+        if (send.kind === "merge") {
+          update(db, "pulls", itemId, { state: "merged", auto_merge: false });
+          // 次に変えるものは、新しい変更として数えはじめる
+          run(db, "UPDATE runs SET base=NULL WHERE item_id=?", itemId);
+        }
         recordSent(db, send, external, now);
         const fresh = one(
           db,

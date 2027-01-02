@@ -1,3 +1,5 @@
+import { target, workflows } from "../connectors/github/publish";
+import { changeKey, linkPull } from "../ops/code-change";
 import { stopUntil } from "./resume";
 import { failure, type Problem } from "./runtime-failure";
 import type { RequestAnswer } from "@shared/codes";
@@ -254,6 +256,44 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
     return;
   }
   if (pending) run(db, "UPDATE proposals SET state='replaced' WHERE item_id=? AND state='open'", s.item);
+  const open = item.pull && !["merged", "closed"].includes(item.pull.state);
+  linkPull(db, s.item);
+  // 片づいた PR の差分には、その番号が残っている。また何かを変えると外れて、次の PR を出せる
+  const change = one(
+    db,
+    "SELECT id,json_extract(data,'$.pull_request.number') number FROM artifacts WHERE id=?",
+    changeKey(s.run)
+  );
+  const repo =
+    change &&
+    (open || change.number === null) &&
+    !issue &&
+    !background &&
+    !notify &&
+    services(db).hub &&
+    target(db, s.run);
+  // アカウントを切っていたら、待っても見に行けない。ふつうの答えとして見せる
+  if (open && target(db, s.run) && !issue && !background && !notify && (s.published || !s.touched)) {
+    update(db, "pulls", s.item, { checked_at: null, proposal_id: null, state: "checking" });
+    // PR を作った回は、次の問いから読ませる。質問に答えただけの回は、その答えも問いの上に残す
+    const from = one(
+      db,
+      "SELECT coalesce((SELECT seq FROM messages WHERE id=?),max(seq)+1) seq FROM messages WHERE item_id=?",
+      (!s.published && s.report) || null,
+      s.item
+    );
+    update(db, "items", s.item, {
+      current_from_seq: from?.seq,
+      state: "in_progress",
+      work_state: "queued",
+      unread: false,
+      prep: "none",
+      ai_line: null,
+      state_changed_at: now
+    });
+    changed(ctx, s.item, true);
+    return;
+  }
   const first = firstSentence(last) || last;
   const question = plain(first) || first;
   if (issue) {
@@ -299,16 +339,36 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
     const source = finishIssue(db, s.item);
     let seq = 0;
     if (source) insert(db, "options", { id: id("opt"), proposal_id, seq: ++seq, ...source });
-    insert(db, "options", {
-      id: id("opt"),
-      proposal_id,
-      seq: ++seq,
-      label: "Looks good",
-      result_text: "Marked done",
-      next_kind: "other",
-      next_state: "done",
-      recommended: !asked && !source
-    });
+    if (repo) {
+      const offer = (label: string, pull_action: string, recommended: boolean) =>
+        insert(db, "options", {
+          id: id("opt"),
+          proposal_id,
+          seq: ++seq,
+          label,
+          pull_action,
+          connector_id: repo.connector_id,
+          result_text: "Working",
+          next_kind: "continue_work",
+          next_state: "in_progress",
+          recommended
+        });
+      if (open) offer("Update pull request", "update", !asked);
+      else {
+        offer("Create pull request", "create", !asked);
+        if (workflows(s.cwd)) offer("Merge when checks pass", "auto", false);
+      }
+    } else
+      insert(db, "options", {
+        id: id("opt"),
+        proposal_id,
+        seq: ++seq,
+        label: "Looks good",
+        result_text: "Marked done",
+        next_kind: "other",
+        next_state: "done",
+        recommended: !asked && !source
+      });
     insert(db, "options", {
       id: id("opt"),
       proposal_id,
@@ -327,7 +387,9 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
       s.last ? s.report : undefined
     );
     attachLoose(db, s.run, message);
-    s.attachChange(db, message);
+    // 前の回からの変更でも、PR にするかを聞くなら一緒に見せる
+    if (repo) update(db, "artifacts", changeKey(s.run), { message_id: message });
+    else s.attachChange(db, message);
     focus(ctx, s.item, message);
   }
   if (notify) {

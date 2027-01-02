@@ -46,6 +46,11 @@ export const handlers: Operations<Supported> = {
     services(db).dialogs.openNotificationSettings?.();
     return {};
   },
+  cancel_auto_merge(ctx, { item_id }) {
+    getItem(ctx.db, item_id);
+    update(ctx.db, "pulls", item_id, { auto_merge: false });
+    return { item: changed(ctx, item_id) };
+  },
   get_overview: ({ db, now }) => overview(db, now),
   list_projects: ({ db }) => ({ projects: projects(db) }),
   list_rules: ({ db }) => ({ rules: rules(db) }),

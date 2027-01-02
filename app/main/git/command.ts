@@ -23,7 +23,8 @@ export function command(
   cwd?: string,
   extra: NodeJS.ProcessEnv = {},
   timeout = 30000,
-  index?: { path: string; input?: string; line?: (line: string) => void }
+  index?: { path: string; input?: string; line?: (line: string) => void },
+  hint = false
 ) {
   return new Promise<string>((resolve, reject) => {
     const env: NodeJS.ProcessEnv = {
@@ -81,7 +82,8 @@ export function command(
         stop(new Failure("too_large", "Reduce the size of the result and try again."));
     });
     child.stderr!.setEncoding("utf8").on("data", (chunk: string) => {
-      if (message.length < 8192) message += chunk;
+      if (hint) message = (message + chunk).slice(-8192);
+      else if (message.length < 8192) message += chunk;
     });
     child.once("error", () => {
       clearTimeout(timer);
@@ -90,6 +92,14 @@ export function command(
     child.once("close", (code) => {
       clearTimeout(timer);
       if (code === 0) return resolve(output.trimEnd());
+      // 本人が選んだコミットと送信の失敗だけ、直すために末尾を作業中の相手へ返す
+      if (hint && (message.trim() || output.trim()))
+        return reject(
+          new Failure(
+            "busy",
+            (message.trim() || output.trim()).split("\n").slice(-10).join("\n").slice(-2000)
+          )
+        );
       if (/not a git repository/i.test(message))
         return reject(new Failure("not_found", "Choose a Git repository."));
       if (/rate limit/i.test(message))

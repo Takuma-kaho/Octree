@@ -13,6 +13,8 @@ export const BatchKind = z.enum(["merge", "draft", "report", "ci", "closed"]);
 export const Priority = z.enum(["urgent", "high", "medium", "low"]);
 export const PrioritySource = z.enum(["ai", "user", "learned"]);
 export const WorkState = z.enum(["working", "queued", "stopped"]);
+// スレッドが作った PR の様子。checking はチェックを待っている、blocked は食い違いやレビュー待ちで進めない
+export const PullState = z.enum(["checking", "passed", "failed", "blocked", "merged", "closed"]);
 
 // ---------- 4章 1通 ----------
 export const AuthorKind = z.enum(["person", "agent", "user", "system"]);

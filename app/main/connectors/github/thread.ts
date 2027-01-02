@@ -35,7 +35,7 @@ export interface Issue extends Comment {
   deletions: number;
   requested_reviewers?: Author[];
 }
-interface FileDiff {
+export interface FileDiff {
   filename: string;
   additions: number;
   deletions: number;
@@ -44,7 +44,7 @@ interface FileDiff {
 type Change = NonNullable<Incoming["change"]>;
 // 1ファイルに出す行数。これより長い差分は、残りの行数だけを出す
 const FILE_LINES = 400;
-function diff(f: FileDiff): Change["files"][number] {
+export function diff(f: FileDiff): Change["files"][number] {
   const hunks: Change["files"][number]["hunks"] = [];
   const file = { path: f.filename, added: f.additions, removed: f.deletions, hunks, more: 0 };
   if (!f.patch || f.patch.length > 1024 * 1024) return file;

@@ -188,6 +188,7 @@ export interface Account {
   save?(next: Credential, previous: Credential): void;
 }
 export interface Connector {
+  githubApi?(this: void, account: Account, signal?: AbortSignal): Promise<import("./github/api").Api>;
   // 欄に入れたものを確かめる。GitHub は fields が空なら手元の gh を使う
   connect(fields: Record<string, string>): Promise<Connected>;
   scopes(account: Account): Promise<Scope[]>;

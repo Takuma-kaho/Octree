@@ -38,6 +38,20 @@ export const ItemSummary = z.object({
   unread: z.boolean(),
   // 似た案件のまとめ。option_id は、まとめて決めるときに選ぶもの（報告だけなら null で、完了にする）
   batch: z.object({ kind: C.BatchKind, option_id: z.string().nullable() }).nullable().default(null),
+  // このスレッドの PR。チェックを待っているあいだ（checking）は、進行中の順番待ち（work_state は queued）にいる
+  pull: z
+    .object({
+      number: z.number().int(),
+      url: z.string(),
+      state: C.PullState,
+      // 終わって通ったチェックの数と、全部の数。まだ分からないときは 0
+      passed: z.number().int(),
+      total: z.number().int(),
+      // 全部通ったら、聞かずにマージする
+      auto_merge: z.boolean()
+    })
+    .nullable()
+    .default(null),
   arrived_at: Time,
   state_changed_at: Time
 });

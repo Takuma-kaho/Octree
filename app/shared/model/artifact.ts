@@ -84,7 +84,8 @@ export const ArtifactContent = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("test_result"),
     summary: z.string().nullable(),
-    rows: z.array(z.object({ name: z.string(), result: z.string() }))
+    // failed は、落ちたもの
+    rows: z.array(z.object({ name: z.string(), result: z.string(), failed: z.boolean().optional() }))
   }),
   z.object({ kind: z.literal("command"), line: z.string() }),
   z.object({ kind: z.literal("error"), line: z.string(), note: z.string() }),

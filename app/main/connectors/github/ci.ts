@@ -63,17 +63,31 @@ function cause(failed: { job: string; steps: string[]; notes: string[] }[]) {
   const [first] = failed;
   return first ? "Failed at " + (first.steps[0]?.replace(/^Run /, "") ?? first.job).slice(0, 60) : null;
 }
+export function ciBranch(id: string) {
+  return parse(id.slice(id.indexOf("@") + 1))?.branch;
+}
+async function notesFor(api: Api, repo: string, id: number) {
+  const notes = await api.json<{ annotation_level: string; message: string }[]>(
+    "/repos/" + repo + "/check-runs/" + id + "/annotations?per_page=20"
+  );
+  return notes.filter((x) => x.annotation_level === "failure").map((x) => x.message.trim());
+}
+export async function checkReason(api: Api, repo: string, id: number) {
+  const notes = (await notesFor(api, repo, id).catch(unlessBlocked)) ?? [];
+  // 実行係が必ず付ける決まり文句は、理由にならない
+  const note = notes.find((n) => !/^Process completed with exit code \d+\.?$/.test(n));
+  if (note) return note.slice(0, 500);
+  const job = await api.json<Job>("/repos/" + repo + "/actions/jobs/" + id).catch(unlessBlocked);
+  return job?.steps?.find((s) => s.conclusion === "failure")?.name;
+}
 async function reasons(api: Api, repo: string, run: Run) {
   const { jobs } = await api.json<{ jobs: Job[] }>("/repos/" + repo + "/actions/runs/" + run.id + "/jobs");
   const failed = [];
   for (const job of jobs.filter((j) => j.conclusion === "failure").slice(0, 5)) {
-    const notes = await api.json<{ annotation_level: string; message: string }[]>(
-      "/repos/" + repo + "/check-runs/" + job.id + "/annotations?per_page=20"
-    );
     failed.push({
       job: job.name,
       steps: job.steps?.filter((s) => s.conclusion === "failure").map((s) => s.name) ?? [],
-      notes: notes.filter((x) => x.annotation_level === "failure").map((x) => x.message.trim())
+      notes: await notesFor(api, repo, job.id)
     });
   }
   return {

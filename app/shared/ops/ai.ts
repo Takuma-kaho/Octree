@@ -191,6 +191,21 @@ export const aiOps = {
     input: request.extend({ timeout_seconds: z.number().int().min(0).max(60).default(60) }),
     output: answer
   }),
+  open_pull_request: defineOp({
+    callers: suggest,
+    // 外に出るが、本人が選んだ直後の回でだけ動く。任せる範囲では決めない
+    effect: "reversible",
+    errors: ["not_allowed", "not_connected", "auth_expired", "invalid_request", "busy", "timeout"],
+    about:
+      "Open a pull request with the changes of this thread, or add them to the one it already has. Works only in the turn the user started by choosing Create pull request, Merge when checks pass, Update pull request or Fix it. Octree makes the branch, commits only the files this thread changed, pushes and opens the pull request, so do not run git commit, git push or gh yourself. Follow the repository's own style for the branch name, commit message, title and body. These texts are published on GitHub: describe only this change, and never mention other files in the folder, local paths or this conversation. If it fails, read the hint, fix the cause and call it again.",
+    input: z.object({
+      branch: text.max(100),
+      commit_message: text.max(4000),
+      title: text.max(256),
+      body: z.string().max(60000).default("")
+    }),
+    output: z.object({ number: z.number().int(), url: z.string() })
+  }),
   post_update: defineOp({
     ...write,
     about:

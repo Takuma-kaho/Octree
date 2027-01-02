@@ -9,6 +9,7 @@ import { engineList } from "./migrations/022-engine-list";
 import { saveLocation } from "./migrations/023-save-location";
 import { ruleTrust } from "./migrations/025-rule-trust";
 import { prioritySenders } from "./migrations/027-priority-senders";
+import { pulls } from "./migrations/029-pulls";
 import { codeChanges } from "./migrations/028-code-changes";
 import { askChats } from "./migrations/026-ask-chats";
 import { continueOnOpen } from "./migrations/024-continue-on-open";
@@ -109,7 +110,8 @@ export function openDatabase(
     ruleTrust,
     askChats,
     prioritySenders,
-    codeChanges
+    codeChanges,
+    pulls
   ]
 ): Db {
   const existing = path !== ":memory:" && existsSync(path) && statSync(path).size > 0;

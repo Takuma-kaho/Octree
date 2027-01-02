@@ -35,6 +35,17 @@ function keep(db: Db, item: string, key: string) {
     );
   update(db, "artifacts", key, { message_id: null });
 }
+// 差分に付ける PR。片づいたものには、もう足さない
+function openPull(db: Db, item: string) {
+  return json(
+    one(
+      db,
+      `SELECT json_object('repo',repo,'number',number,'head',branch,'base',base) pull FROM pulls
+       WHERE id=? AND state NOT IN ('merged','closed')`,
+      item
+    )?.pull
+  ) as CodeChange["pull_request"];
+}
 // change が空なら外す
 export function setChange(
   { db, events }: Pick<Context, "db" | "events">,
@@ -44,7 +55,7 @@ export function setChange(
   const { item, trust } = target,
     key = changeKey(target.run);
   const row = one(db, "SELECT * FROM artifacts WHERE id=?", key);
-  const data = { ...change, pull_request: (json(row?.data) as CodeChange | null)?.pull_request ?? null };
+  const data = { ...change, pull_request: openPull(db, item) };
   if (!row && !data.files.length) return;
   if (row && data.files.length && JSON.stringify(data) === row.data) return;
   if (row) keep(db, item, key);
@@ -52,4 +63,17 @@ export function setChange(
   else if (row) update(db, "artifacts", key, { data, trust });
   else insert(db, "artifacts", { id: key, item_id: item, kind: "code_change", name: "", data, trust });
   events.push({ type: "item.detail_changed", item_id: item });
+}
+// PR を作ったとき。片づいたあとも、マージした差分の番号は残す
+export function linkPull(db: Db, item: string) {
+  const pull = openPull(db, item);
+  if (!pull) return;
+  run(
+    db,
+    `UPDATE artifacts SET data=json_set(data,'$.pull_request',json(?)) WHERE item_id=? AND id IN
+     (SELECT id||'_code_change' FROM runs WHERE item_id=?)`,
+    JSON.stringify(pull),
+    item,
+    item
+  );
 }

@@ -27,6 +27,7 @@
 | `items` | T01 案件 | 状態と優先度と日時、プロジェクト、コネクター、外部のID |
 | `messages` | T02 1通 | 案件と順番 |
 | `proposals` | T03 提案 | 案件 |
+| `pulls` | スレッドの PR | 案件ごとに1件、リポジトリと枝 |
 | `options` | T04 選択肢 | 提案と順番 |
 | `decisions` | T05 判断 | 案件と日時 |
 | `requests` | T06 エンジンからの確認 | 案件と状態 |
@@ -144,6 +145,12 @@
 ### 3-5. `requests`
 
 `id`、`item_id`、`run_id`、`kind`（確認の種類）、`detail`（json：コマンド、ファイル、住所など。許可待ちの表示には `temporary_high` を付ける）、`engine_options`（json：エンジンが出した選択肢）、`state`、`answer`、`answered_by`、`expires_at`、`created_at`
+
+#### スレッドの PR（29版で追加）
+
+- `options.pull_action` は `create`（作る）・`auto`（通ったらマージ）・`update`（更新）・`fix`（直す）。それ以外は空
+- `pulls` は `id`（案件ID）、`connector_id`、`repo`、`number`、`url`、`branch`、`base`（取り込み先）、`head`（先頭のコミット）、`state`、`auto_merge`、`passed`、`total`、`pushed_at`、`checked_at`、`proposal_id`（最後の問い）、`details`（チェックの結果と失敗の理由）。案件と一緒に消す
+- PR 作成の応答がなくても照合できるように、送ったリポジトリ・枝・版を `run_events` の `pull_push` に残し、PR を保存したら外す
 
 ### 3-6. `outbound`
 

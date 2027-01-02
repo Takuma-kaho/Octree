@@ -49,6 +49,9 @@ IDは、「種類を表す頭の文字＋推測されにくいランダムな文
 | 優先度を決めた元 | `ai` / `user` / `learned` | （learned だけ出す） | AI / あなた / 学習 |
 | 未読 | `true` / `false` | Unread（点） | 未読 |
 | 作業の状態（進行中のとき） | `working` / `queued` / `stopped` | Working / Queued / Stopped | 作業中 / 順番待ち / 停止中 |
+| スレッドの PR（`PullState`） | `checking` / `passed` / `failed` / `blocked` / `merged` / `closed` | （件数と問いで出す） | チェック待ち / 成功 / 失敗 / 競合・レビュー待ち / 取り込み済み / 閉じた |
+
+案件の `pull` は、追っている PR の番号・URL・状態・通った数・総数・自動マージの指定。なければ空。チェック待ちの案件は進行中の `queued`。テスト結果の行に `failed` が付いていれば失敗。
 
 ### 3-1. 案件の状態の意味
 

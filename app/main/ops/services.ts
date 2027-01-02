@@ -10,6 +10,7 @@ import type { Context } from "./context";
 
 // latest：調べて見つけた、アプリの新しい版
 export type Prepared = ConnectorPrepared & {
+  pull?: import("../connectors/github/publish").PreparedPull;
   mcp?: PreparedServer;
   latest?: string | null;
   editors?: OpOutput<"list_editors">["editors"];
@@ -19,6 +20,7 @@ export type Operations<N extends OpName> = {
 };
 export interface Services {
   engine: EnginePort;
+  preparePull?: ReturnType<typeof import("../engines/runtime").createRuntime>["preparePull"];
   priorities: ReturnType<typeof import("./learning").createPriorities> | undefined;
   storage: Storage;
   endpoint?: string;
