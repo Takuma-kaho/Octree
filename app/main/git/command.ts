@@ -22,7 +22,8 @@ export function command(
   args: string[],
   cwd?: string,
   extra: NodeJS.ProcessEnv = {},
-  timeout = 30000
+  timeout = 30000,
+  index?: { path: string; input?: string; line?: (line: string) => void }
 ) {
   return new Promise<string>((resolve, reject) => {
     const env: NodeJS.ProcessEnv = {
@@ -36,6 +37,7 @@ export function command(
       ...extra
     };
     for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]) delete env[key];
+    if (index && program === "git") env.GIT_INDEX_FILE = index.path;
     const missing = () =>
       reject(
         new Failure(
@@ -44,7 +46,13 @@ export function command(
         )
       );
     if (program === "git" && !hasGit(env.PATH)) return missing();
-    const child = spawn(program, args, { cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(program, args, {
+      cwd,
+      env,
+      detached: true,
+      stdio: [index?.input ? "pipe" : "ignore", "pipe", "pipe"]
+    });
+    if (index?.input) child.stdin?.on("error", reject).end(index.input);
     function stop(error: Failure) {
       if (child.pid) {
         try {
@@ -61,12 +69,17 @@ export function command(
     );
     let output = "",
       message = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
       output += chunk;
+      if (index?.line) {
+        const lines = output.split("\n");
+        output = lines.pop()!;
+        for (const line of lines) index.line(line);
+      }
       if (output.length > 16 * 1024 * 1024)
         stop(new Failure("too_large", "Reduce the size of the result and try again."));
     });
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    child.stderr!.setEncoding("utf8").on("data", (chunk: string) => {
       if (message.length < 8192) message += chunk;
     });
     child.once("error", () => {

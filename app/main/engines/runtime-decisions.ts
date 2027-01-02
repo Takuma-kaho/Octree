@@ -235,6 +235,13 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
   });
   if (pending && !background && !notify && !error) {
     update(db, "items", s.item, { state: "needs_decision", work_state: null });
+    const question = one(
+      db,
+      "SELECT id FROM messages WHERE item_id=? AND seq=(SELECT current_from_seq FROM items WHERE id=?) AND kind='proposal'",
+      s.item,
+      s.item
+    );
+    if (question) s.attachChange(db, String(question.id));
     // 頼んだあとの「どちらにしますか」のような一言は、問いの下に重ねず、作業の記録に入れる
     run(
       db,
@@ -320,6 +327,7 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
       s.last ? s.report : undefined
     );
     attachLoose(db, s.run, message);
+    s.attachChange(db, message);
     focus(ctx, s.item, message);
   }
   if (notify) {
@@ -330,6 +338,7 @@ export function finish(ctx: Context, s: Stream, error: Problem | null) {
     );
     if (report) {
       attachLoose(db, s.run, String(report.id));
+      s.attachChange(db, String(report.id));
       focus(ctx, s.item, String(report.id));
     }
   }

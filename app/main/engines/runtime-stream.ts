@@ -1,8 +1,7 @@
-import { homedir } from "node:os";
-import { relative } from "node:path";
+import { display } from "../files/display";
 import type { ArtifactContent } from "@shared/model/artifact";
 import type { Doing, Message, ModelChoice } from "@shared/model/item";
-import { id, insert, one, update, type Db } from "../db";
+import { all, id, insert, one, run, update, type Db } from "../db";
 import { artifact, messageFromRow } from "../db/items";
 import { reindex } from "../db/search";
 import { setDoing } from "../demo/engine";
@@ -11,7 +10,7 @@ import { required, type Context } from "../ops/context";
 import { encodedLimit, screenshotLimit } from "./events";
 import { imageType } from "../files/storage";
 import { services } from "../ops/services";
-import type { BrowserAction, EngineEvent, ToolCall } from "./types";
+import type { BrowserAction, EngineEvent, FolderChanges, ToolCall } from "./types";
 
 type Change = Extract<ArtifactContent, { kind: "code_change" }>;
 type FileChange = Change["files"][number];
@@ -19,12 +18,7 @@ type Line = FileChange["hunks"][number]["lines"][number];
 type Fields = Pick<Message, "kind" | "body"> &
   Partial<Pick<Message, "image" | "work" | "command" | "headline" | "failed" | "label">>;
 
-export function display(cwd: string, value: string) {
-  return value
-    .replaceAll(cwd + "/", "")
-    .replaceAll(cwd, ".")
-    .replaceAll(homedir() + "/", (relative(cwd, homedir()) || ".") + "/");
-}
+export { display };
 function lines(text: string | null) {
   return text ? text.replace(/\r?\n$/, "").split(/\r?\n/) : [];
 }
@@ -84,6 +78,7 @@ export class Stream {
   private tools = new Map<string, string>();
   private dirty = new Map<string, Fields>();
   private changes?: Change;
+  touched = false;
   private plan?: ArtifactContent;
   // 判断を頼んだあとの締めの一言。問いの下に並べず、作業の記録に入れる
   private trailing = new Set<string>();
@@ -141,6 +136,58 @@ export class Stream {
         ...values
       });
     ctx.events.push({ type: "item.detail_changed", item_id: this.item });
+  }
+  folderChange(ctx: Context, result: FolderChanges, live: boolean) {
+    this.touched = result.touched;
+    update(ctx.db, "runs", this.run, { base: result.base });
+    this.changes = result.change;
+    if (live) this.saveChange(ctx);
+  }
+  resetChange(ctx: Context) {
+    this.changes = { kind: "code_change", files: [], added: 0, removed: 0, pull_request: null };
+    this.saveChange(ctx);
+  }
+  private saveChange(ctx: Context) {
+    const { db } = ctx;
+    const change = this.changes!;
+    this.changes = undefined;
+    const key = this.run + "_code_change";
+    const row = one(db, "SELECT * FROM artifacts WHERE id=?", key);
+    if (row) {
+      const prior = JSON.parse(String(row.data)) as Change;
+      change.pull_request = prior.pull_request;
+      if (change.files.length && JSON.stringify(change) === row.data) return;
+      // 送ったコメントやピンの参照先だけは、その時点の内容で残す。
+      const refs = all(
+        db,
+        `SELECT m.id,c.key FROM messages m,json_each(m.comments) c
+        WHERE m.item_id=? AND json_extract(c.value,'$.artifact_id')=?`,
+        this.item,
+        key
+      );
+      if (refs.length || one(db, "SELECT 1 FROM pins WHERE artifact_id=?", key)) {
+        const copy = id("art");
+        insert(db, "artifacts", { ...row, id: copy });
+        run(db, "UPDATE pins SET artifact_id=? WHERE artifact_id=?", copy, key);
+        for (const ref of refs)
+          run(
+            db,
+            "UPDATE messages SET comments=json_set(comments,?,?) WHERE id=?",
+            "$[" + Number(ref.key) + "].artifact_id",
+            copy,
+            ref.id!
+          );
+        update(db, "artifacts", key, { message_id: null });
+      }
+    }
+    if (change.files.length) this.save(ctx, change);
+    else if (row) {
+      run(db, "DELETE FROM artifacts WHERE id=?", key);
+      ctx.events.push({ type: "item.detail_changed", item_id: this.item });
+    }
+  }
+  attachChange(db: Db, message: string) {
+    if (this.touched) update(db, "artifacts", this.run + "_code_change", { message_id: message });
   }
   private browse(t: ToolCall, action: BrowserAction) {
     let group = this.browsers.get(t.id);
@@ -286,6 +333,7 @@ export class Stream {
       this.dirty.set(key, { kind: "work_log", body: show(t.title), work: { kind: "note", count: null } });
     }
     for (const diff of t.diffs) {
+      if (diff.old_text !== diff.new_text) this.touched = true;
       if (!this.changes) {
         const saved = one(db, "SELECT * FROM artifacts WHERE id=?", this.run + "_code_change");
         const prior = saved && artifact(saved).content;
@@ -326,11 +374,10 @@ export class Stream {
       this.write(ctx, this.trailing.has(key) ? { ...fields, kind: "work_log" } : fields, key);
     }
     this.shots.clear();
-    if (this.changes) this.save(ctx, this.changes);
+    if (this.changes) this.saveChange(ctx);
     if (this.plan) this.save(ctx, this.plan);
-    if (this.dirty.size || this.changes || this.plan) reindex(ctx.db, this.item);
+    if (this.dirty.size || this.plan) reindex(ctx.db, this.item);
     this.dirty.clear();
-    this.changes = undefined;
     this.plan = undefined;
     if (finished) {
       this.running.clear();

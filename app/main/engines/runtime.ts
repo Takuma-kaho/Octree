@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { effortsOf, limitsOf } from "@shared/engines";
 import { agentConnectors } from "../connectors/lookup";
 import { copyCleanup } from "./copies";
@@ -39,7 +40,16 @@ export interface LiveOptions {
   gateway: Gateway;
   workspaces: Workspaces;
 }
+interface Folder {
+  start: string;
+  base: string;
+  dirty: boolean;
+  next: number;
+  reading?: Promise<void>;
+  ending?: boolean;
+}
 interface Turn {
+  folder?: Folder;
   stream: Stream;
   waiting?: { key: string; token: string };
   permissions: PermissionEvent[];
@@ -132,7 +142,42 @@ export function createRuntime(
       closed || sessions.has(key) || jobs.has(key) || turns.has(key) || stopping.has(key) || asks.busy()
   );
   const asks = consultations(db, host, workspaces, write, reason, (path) => cleanup.wait(path));
-  function receive(key: string, e: EngineEvent) {
+  function refresh(t: Turn, folder: Folder) {
+    const s = t.stream;
+    folder.dirty = false;
+    folder.next = clock() + 2000;
+    folder.reading = (async () => {
+      const result = await workspaces.changes!(s.cwd, folder.base, folder.start);
+      if (!result || closed || !db.isOpen || turns.get(s.run) !== t) return;
+      if (!one(db, "SELECT 1 FROM runs WHERE id=? AND state IN ('working','waiting_user')", s.run)) return;
+      write((ctx) => s.folderChange(ctx, result, getSettings(db).show_work !== "when_done"));
+    })()
+      .catch(() => {})
+      .finally(() => {
+        folder.reading = undefined;
+      });
+    return folder.reading;
+  }
+  // 終わりだけを待たせる。止めたり次の回が始まったりしたら、古い読み取りは捨てる。
+  async function lastRead(t: Turn, folder: Folder, event: Extract<EngineEvent, { type: "ended" }>) {
+    const key = t.stream.run;
+    folder.ending = true;
+    const current = () => !closed && db.isOpen && turns.get(key) === t;
+    const read = async () => {
+      if (folder.reading) await folder.reading;
+      if (current()) await refresh(t, folder);
+    };
+    let timer: NodeJS.Timeout;
+    await Promise.race([
+      read(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, 5000);
+      })
+    ]);
+    clearTimeout(timer!);
+    if (current()) receive(key, event, t);
+  }
+  function receive(key: string, e: EngineEvent, ready?: Turn) {
     if (closed || asks.receive(key, e)) return;
     const row = one(db, "SELECT state FROM runs WHERE id=?", key);
     if (!row) return;
@@ -142,6 +187,20 @@ export function createRuntime(
       return;
     }
     const s = t.stream;
+    if (e.type === "ended" && t.folder && !ready) {
+      if (t.folder.ending) return;
+      write((ctx) => flush(ctx, t, true));
+      void lastRead(t, t.folder, e);
+      return;
+    }
+    if (e.type === "tool" && t.folder) {
+      if (
+        e.tool.status !== "running" &&
+        (e.tool.kind === "edit" || e.tool.kind === "execute" || e.tool.command)
+      )
+        t.folder.dirty = true;
+      if (e.tool.diffs.length) e = { type: "tool", tool: { ...e.tool, diffs: [] } };
+    }
     if (e.type === "text" || e.type === "plan" || e.type === "tool" || e.type === "compaction") {
       const last = t.records.at(-1);
       if (e.type === "text" && last?.type === "text" && e.message_id === last.message_id) last.text += e.text;
@@ -418,6 +477,35 @@ export function createRuntime(
           sessions.set(key, { config, idle: clock() });
           update(db, "runs", key, { session_id: opened.session_id });
         }
+        const stream = new Stream(key, p.item_id, choice, cwd);
+        let folderDiff: Folder | undefined;
+        if (workspaces.snapshot && workspaces.changes) {
+          let start: string | null;
+          try {
+            start = await workspaces.snapshot(cwd);
+          } catch {
+            start = null;
+          }
+          if (!valid()) return;
+          // 同じリポジトリ内の移動も、開き直したあとも、別の場所の差分を混ぜない。
+          const location = createHash("sha256").update(cwd).digest("hex");
+          const last = one(
+            db,
+            "SELECT json_extract(payload,'$.location') location FROM run_events WHERE run_id=? AND event_type='folder' ORDER BY seq DESC LIMIT 1",
+            key
+          );
+          const reset = rebuilt || last?.location !== location;
+          const base = !reset && typeof saved.base === "string" ? saved.base : start;
+          if (start && base) folderDiff = { start, base, dirty: false, next: 0 };
+          if (reset || base !== saved.base)
+            write((ctx) => {
+              if (reset) {
+                record(ctx, key, "folder", { location });
+                if (last || rebuilt) stream.resetChange(ctx);
+              }
+              update(db, "runs", key, { base });
+            });
+        }
         available(db, choice.engine, true, clock(), choice.model);
         if (!permitted(db, p, choice)) throw Error();
 
@@ -427,9 +515,8 @@ export function createRuntime(
             type: "text",
             text: "The working copy was recreated from the current project folder, so recheck its contents before continuing."
           });
-        const stream = new Stream(key, p.item_id, choice, cwd);
         stream.since = Number(one(db, "SELECT coalesce(max(seq),0) n FROM run_events")?.n);
-        turns.set(key, { stream, permissions: [], records: [], flushed: clock() });
+        turns.set(key, { stream, folder: folderDiff, permissions: [], records: [], flushed: clock() });
         // ここから先は、エンジンが受け取ったかもしれない
         run(db, "UPDATE effect_outbox SET payload=json_set(payload,'$.handed',1) WHERE id=?", effect);
         await host.prompt(key, input);
@@ -466,7 +553,11 @@ export function createRuntime(
   }
   function stream(ctx: Context) {
     asks.stream(ctx);
-    for (const t of turns.values()) if (t.records.length && ctx.now - t.flushed >= 250) flush(ctx, t);
+    for (const t of turns.values()) {
+      if (t.records.length && ctx.now - t.flushed >= 250) flush(ctx, t);
+      const f = t.folder;
+      if (f?.dirty && !f.reading && !f.ending && ctx.now >= f.next) void refresh(t, f);
+    }
   }
   // 閉じるとき（quitting）と、開いたとき。開いたときにまだ動いている印が残っていたら、前は落ちて終わっている
   // 止めた作業には、次に開いたらすぐ続ける予約を付ける。本人が止めたものには付けない
